@@ -12,6 +12,7 @@ mod post;
 mod session;
 
 pub mod real;
+pub mod replay;
 pub mod runner;
 
 pub use post::{PostJob, PostReport};

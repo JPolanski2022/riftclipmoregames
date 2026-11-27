@@ -15,6 +15,7 @@ comes from Riot's local APIs.
 | Match engine, runner, command-line tool | `crates/engine` | Tested with a fake recorder and real ffmpeg; recording confirmed on Windows |
 | Tray app | `app/src-tauri` | Recording and playback confirmed on Windows |
 | Library window (player, timeline, clip cutting, clips, settings) | `app/ui` | Tested in a browser against a stand-in backend; **not yet run inside the app on Windows** |
+| Instant death replay | `crates/engine/src/replay.rs`, `app/src-tauri/src/replay_window.rs`, `app/ui/replay.html` | Cutting tested against a growing file; page tested in a browser; **window over the game not yet tried on Windows** |
 | In-game overlay (rank and gold panels) | `crates/overlay` | **Parked.** Windows Smart App Control blocked the overlay program; it is left out of the default build |
 
 ## Requirements (Windows PC)
@@ -47,7 +48,18 @@ Everything is stored in `Videos\Riftclip`. If something misbehaves, `riftclip.lo
 - **Clips:** every clip, automatic or saved by you; click one to play it, rename, delete or show its file.
 - **Settings:** recording quality, which moments become automatic clips and their padding, how long full recordings are kept, and the mark hotkey (F9 by default).
 
-## Instant-replay test
+## Instant replay
+
+When you die, the last 8 seconds (ending 2 seconds after the death) play muted
+in a corner window over the game, about 3 seconds after the death. It closes
+when it has played or when you respawn.
+
+- **F10** switches it between the corner and full screen; **F11** closes it.
+  These keys are only taken while a replay is showing.
+- Length, corner, size, keys and on/off are in Settings > Instant replay.
+- The game must be in **Borderless** mode; nothing can show over exclusive Fullscreen.
+
+## Instant-replay feasibility test
 
 Checks whether an in-game "replay of your death" can be cut from the recording
 while it is still being written. Quit the Riftclip tray app first, start a

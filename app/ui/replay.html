@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Riftclip Replay</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font: 13px/1.3 "Segoe UI", system-ui, sans-serif; color: #fff; user-select: none; cursor: default; }
+  video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
+  .frame { position: fixed; inset: 0; border: 2px solid rgba(240, 104, 108, .85); pointer-events: none; }
+  body.full .frame { border: 0; }
+  .badge { position: fixed; left: 10px; top: 8px; background: rgba(240, 104, 108, .95); color: #fff; font-weight: 700; letter-spacing: .08em; font-size: 11px; padding: 2px 7px; border-radius: 3px; }
+  .hint { position: fixed; right: 10px; top: 8px; background: rgba(0, 0, 0, .65); padding: 2px 8px; border-radius: 3px; color: #ddd; font-size: 11.5px; }
+  .bar { position: fixed; left: 0; bottom: 0; height: 3px; background: rgba(240, 104, 108, .9); width: 0; }
+  body.full .badge, body.full .hint { font-size: 14px; top: 16px; }
+  body.full .badge { left: 16px; }
+  body.full .hint { right: 16px; }
+</style>
+</head>
+<body>
+<video id="v" muted playsinline></video>
+<div class="frame"></div>
+<div class="badge">REPLAY</div>
+<div class="hint" id="hint"></div>
+<div class="bar" id="bar"></div>
+<script>
+"use strict";
+const tauri = window.__TAURI__;
+const v = document.getElementById("v");
+let keys = { full: "F10", close: "F11" };
+let full = false;
+
+function hint() {
+  document.getElementById("hint").textContent = `${keys.full}: ${full ? "corner" : "full screen"}  ·  ${keys.close}: close`;
+  document.body.classList.toggle("full", full);
+}
+
+function play(p) {
+  if (!p || !p.url) return;
+  keys = { full: p.fullscreen_key || "F10", close: p.close_key || "F11" };
+  full = !!p.fullscreen;
+  hint();
+  v.muted = true;
+  v.src = tauri.core.convertFileSrc(p.url);
+  v.play().catch(() => {});
+}
+
+function stop() {
+  v.pause();
+  v.removeAttribute("src");
+  v.load();
+  document.getElementById("bar").style.width = "0";
+}
+
+const finished = () => { stop(); tauri.core.invoke("replay_finished").catch(() => {}); };
+v.addEventListener("ended", finished);
+v.addEventListener("error", () => { if (v.getAttribute("src")) finished(); });
+v.addEventListener("timeupdate", () => {
+  if (v.duration > 0) document.getElementById("bar").style.width = (100 * v.currentTime / v.duration) + "%";
+});
+
+tauri.event.listen("replay-play", (e) => play(e.payload));
+tauri.event.listen("replay-stop", stop);
+tauri.event.listen("replay-layout", (e) => { full = !!e.payload; hint(); });
+// A replay requested before this page finished loading.
+tauri.core.invoke("replay_pending").then(play).catch(() => {});
+</script>
+</body>
+</html>

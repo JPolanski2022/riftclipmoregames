@@ -10,7 +10,7 @@ pub mod settings;
 pub use autoclip::{plan_clips, ClipPlan};
 pub use db::{ClipRow, EventRow, Library, MatchRow, MatchSummary, NewClip, NewEvent, NewMatch, PlayerRow};
 pub use ffmpeg::Ffmpeg;
-pub use settings::{AppSettings, AutoClipRules};
+pub use settings::{AppSettings, AutoClipRules, ReplaySettings};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

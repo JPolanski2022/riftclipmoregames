@@ -7,6 +7,7 @@
 
 mod commands;
 mod overlay_proc;
+mod replay_window;
 
 use engine::overlay::Phase;
 use engine::real::GameRecorder;
@@ -41,6 +42,7 @@ pub struct StatusInfo {
 pub struct AppState {
     pub base_dir: PathBuf,
     pub status: Mutex<StatusInfo>,
+    pub replay: Mutex<replay_window::ReplayState>,
     commands: Mutex<Sender<Command>>,
     hotkeys: Mutex<Vec<(Shortcut, Hotkey)>>,
 }
@@ -50,6 +52,8 @@ enum Hotkey {
     Mark,
     Ranks,
     Gold,
+    ReplayFullscreen,
+    ReplayClose,
 }
 
 impl AppState {
@@ -127,6 +131,7 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                 match phase {
                     Phase::Idle => {
                         overlay = None; // dropping it closes the overlay
+                        replay_window::destroy(&app);
                         in_match = false;
                         {
                             let state = app.state::<AppState>();
@@ -140,6 +145,9 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                         }
                     }
                     Phase::Loading | Phase::InGame => {
+                        if phase == Phase::InGame && current_settings(&app.state::<AppState>()).replay.enabled {
+                            replay_window::prepare(&app);
+                        }
                         if OVERLAY_ENABLED && overlay.is_none() {
                             match OverlayProcess::spawn(&base_dir.join("overlay.log")) {
                                 Ok(p) => {
@@ -211,6 +219,12 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                     }
                 }
             }
+            Update::Replay { path, length } => {
+                let settings = current_settings(&app.state::<AppState>());
+                log(&base_dir, &format!("showing a {length:.1} s death replay"));
+                replay_window::play(&app, &path, &settings.replay, &settings.hotkeys.replay_fullscreen, &settings.hotkeys.replay_close);
+            }
+            Update::Respawned => replay_window::hide(&app),
             Update::Info(s) => log(&base_dir, &s),
             Update::Error(e) => log(&base_dir, &format!("error: {e}")),
         });
@@ -219,14 +233,25 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
     });
 }
 
+/// The saved settings, or the defaults if they cannot be read.
+pub fn current_settings(state: &AppState) -> library::AppSettings {
+    Library::open(&db_path(&state.base_dir)).and_then(|l| l.settings()).unwrap_or_default()
+}
+
 /// (Re)register the global hotkeys from the saved settings. Returns a
 /// plain-language message if one could not be registered.
 pub fn register_hotkeys(app: &AppHandle, state: &AppState) -> Result<(), String> {
-    let settings = Library::open(&db_path(&state.base_dir)).and_then(|l| l.settings()).unwrap_or_default();
+    let settings = current_settings(state);
     let mut wanted = vec![(settings.hotkeys.mark, Hotkey::Mark)];
     if OVERLAY_ENABLED {
         wanted.push((settings.hotkeys.show_ranks, Hotkey::Ranks));
         wanted.push((settings.hotkeys.toggle_gold, Hotkey::Gold));
+    }
+    // The replay keys are only taken while a replay is showing, so the game
+    // gets them the rest of the time.
+    if state.replay.lock().unwrap().showing {
+        wanted.push((settings.hotkeys.replay_fullscreen, Hotkey::ReplayFullscreen));
+        wanted.push((settings.hotkeys.replay_close, Hotkey::ReplayClose));
     }
     let _ = app.global_shortcut().unregister_all();
     let mut registered = Vec::new();
@@ -254,6 +279,7 @@ fn main() {
     let state = AppState {
         base_dir: base_dir.clone(),
         status: Mutex::new(StatusInfo { text: "Starting …".into(), ..Default::default() }),
+        replay: Mutex::new(Default::default()),
         commands: Mutex::new(tx),
         hotkeys: Mutex::new(Vec::new()),
     };
@@ -271,6 +297,16 @@ fn main() {
                         Some(Hotkey::Mark) if pressed => state.send(Command::Mark),
                         Some(Hotkey::Gold) if pressed => state.send(Command::ToggleGold),
                         Some(Hotkey::Ranks) => state.send(Command::HoldRanks(pressed)),
+                        // Done on another thread: these re-register hotkeys, which
+                        // must not happen inside the hotkey callback itself.
+                        Some(Hotkey::ReplayFullscreen) if pressed => {
+                            let (app, settings) = (app.clone(), current_settings(&state).replay);
+                            std::thread::spawn(move || replay_window::toggle_fullscreen(&app, &settings));
+                        }
+                        Some(Hotkey::ReplayClose) if pressed => {
+                            let app = app.clone();
+                            std::thread::spawn(move || replay_window::hide(&app));
+                        }
                         _ => {}
                     }
                 })
@@ -293,6 +329,8 @@ fn main() {
             commands::open_path,
             commands::show_in_folder,
             commands::open_data_folder,
+            commands::replay_pending,
+            commands::replay_finished,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

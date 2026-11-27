@@ -136,6 +136,13 @@ impl Engine {
         Ok(())
     }
 
+    /// The file being recorded and how far into it the recording is, while a
+    /// match is being recorded.
+    pub fn recording_file(&self) -> Option<(PathBuf, f64)> {
+        let s = self.session.as_ref()?;
+        Some((s.raw_path.clone()?, s.recording.elapsed()))
+    }
+
     /// The most recent game state, for the overlay.
     pub fn live(&self) -> Option<&AllGameData> {
         self.session.as_ref().map(|s| &s.last_data)

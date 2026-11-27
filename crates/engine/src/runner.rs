@@ -4,12 +4,13 @@
 
 use crate::overlay::{OverlayState, Phase};
 use crate::post::{PostJob, PostReport};
+use crate::replay::{self, RespawnWatch};
 use crate::session::{Engine, Notice, RecorderBackend, Status};
 use league::client::{LcuClient, LiveClient};
 use league::ddragon::StaticData;
 use league::process::ProcessWatcher;
 use league::ranks::{self, ClientPlayer};
-use league::{gold_report, Involvement};
+use league::{gold_report, EventType, Involvement};
 use library::{Ffmpeg, Library};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -44,6 +45,10 @@ pub enum Update {
     /// A match ended and its files are being finished.
     PostStarted { duration: f64 },
     PostFinished(Result<PostReport, String>),
+    /// An instant replay of my death is ready to show.
+    Replay { path: PathBuf, length: f64 },
+    /// I am alive again; a replay still showing should close.
+    Respawned,
     Info(String),
     Error(String),
 }
@@ -52,6 +57,7 @@ enum Internal {
     Static(Box<StaticData>),
     Client { players: Vec<ClientPlayer>, my_puuid: String, queue: String },
     Post(Result<PostReport, String>),
+    Replay(Result<(PathBuf, f64), String>),
 }
 
 pub struct Runner {
@@ -122,6 +128,20 @@ impl Runner {
         self.ffmpeg.is_available()
     }
 
+    /// Cut a replay of a death at `death` seconds into the recording, in the
+    /// background, as soon as that stretch is on disk.
+    fn replay(&self, recording: PathBuf, now: f64, death: f64, n: u32, tx: &Sender<Internal>) {
+        let settings = &self.engine.settings().replay;
+        let plan = replay::plan(death, settings.length_secs);
+        let out = replay::replay_path(&self.base_dir, n);
+        let (ffmpeg, tx) = (self.ffmpeg.clone(), tx.clone());
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs_f64((plan.ready_at - now).max(0.0)));
+            let result = replay::cut(&ffmpeg, &recording, &plan, &out).map(|()| (out, plan.end - plan.start));
+            let _ = tx.send(Internal::Replay(result));
+        });
+    }
+
     fn post(&self, job: PostJob, tx: &Sender<Internal>) -> JoinHandle<()> {
         let (db, ffmpeg, tx) = (self.db_path.clone(), self.ffmpeg.clone(), tx.clone());
         std::thread::spawn(move || {
@@ -149,7 +169,10 @@ impl Runner {
         let mut jobs: Vec<JoinHandle<()>> = Vec::new();
         let mut pending_posts = 0usize;
         let mut last_poll = Instant::now() - Duration::from_secs(10);
-        let mut polls = 0u64;
+        let mut last_process_check = Instant::now() - Duration::from_secs(10);
+        let mut respawn = RespawnWatch::default();
+        let mut replays = 0u32;
+        replay::clean(&self.base_dir, None);
 
         // Champion names and item prices; the app works without them.
         {
@@ -207,17 +230,26 @@ impl Runner {
                         pending_posts = pending_posts.saturating_sub(1);
                         on_update(Update::PostFinished(result));
                     }
+                    Internal::Replay(Ok((path, length))) => {
+                        // A replay that finishes cutting after the match ended is dropped.
+                        if overlay.phase() == Phase::InGame {
+                            on_update(Update::Replay { path, length });
+                        }
+                    }
+                    Internal::Replay(Err(e)) => on_update(Update::Error(format!("instant replay failed: {e}"))),
                 }
             }
 
-            // ---- game polling, once a second
-            if last_poll.elapsed() >= Duration::from_secs(1) {
+            // ---- game polling: twice a second in a match (so a death is
+            // noticed quickly), once a second otherwise
+            let interval = if overlay.phase() == Phase::InGame { 500 } else { 1000 };
+            if last_poll.elapsed() >= Duration::from_millis(interval) {
                 last_poll = Instant::now();
-                // Listing processes is the expensive part; every other second is enough.
-                if polls.is_multiple_of(2) {
+                // Listing processes is the expensive part; every two seconds is enough.
+                if last_process_check.elapsed() >= Duration::from_secs(2) {
+                    last_process_check = Instant::now();
                     game_running = watcher.game_pid().is_some();
                 }
-                polls += 1;
                 if !game_running {
                     match_over = false;
                 }
@@ -232,6 +264,13 @@ impl Runner {
                         }
                         Notice::RecordingFailed(e) => on_update(Update::RecordingFailed(e)),
                         Notice::Event { rec_time, event } => {
+                            let my_death = event.ty == EventType::ChampionKill && event.involvement == Involvement::Victim;
+                            if my_death && self.engine.settings().replay.enabled {
+                                if let Some((recording, now)) = self.engine.recording_file() {
+                                    replays += 1;
+                                    self.replay(recording, now, rec_time, replays, &tx);
+                                }
+                            }
                             on_update(Update::Event { rec_time, detail: event.detail, involvement: event.involvement })
                         }
                         Notice::MatchFinished(job) => {
@@ -256,6 +295,8 @@ impl Runner {
                     if phase == Phase::Idle {
                         client_players.clear();
                         client_requested = false;
+                        respawn = RespawnWatch::default();
+                        replay::clean(&self.base_dir, None);
                     } else if !client_requested {
                         client_requested = true;
                         fetch_client_info(tx.clone());
@@ -272,6 +313,11 @@ impl Runner {
                     }
                 }
                 if phase == Phase::InGame {
+                    if let Some(me) = data.as_ref().and_then(|d| d.me()) {
+                        if respawn.update(me.is_dead) {
+                            on_update(Update::Respawned);
+                        }
+                    }
                     let prices = (!statics.prices.is_empty()).then_some(&statics.prices);
                     if let Some(report) = data.as_ref().and_then(|d| gold_report(d, prices)) {
                         overlay_out!(overlay.set_gold(&report, now()));

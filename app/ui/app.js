@@ -734,6 +734,15 @@ function renderSettings(info) {
       field("Objectives my team takes", "Dragon, Baron, Herald, turrets, inhibitors.", check("s-objectives", a.objectives), true),
       field("Seconds before the moment", null, num("s-before", a.pad_before, 0, 120)),
       field("Seconds after the moment", null, num("s-after", a.pad_after, 0, 120))),
+    card("Instant replay",
+      field("Show a replay when I die", "Plays muted over the game, without taking focus. The game must be in Borderless mode.", check("s-replay", s.replay.enabled)),
+      field("Replay length (seconds)", "Ends 2 seconds after the death. 3 to 30.", num("s-replay-len", s.replay.length_secs, 3, 30)),
+      field("Corner", null, h("select", { id: "s-replay-corner" }, ...[["top-left", "Top left"], ["top-right", "Top right"], ["bottom-left", "Bottom left"], ["bottom-right", "Bottom right"]].map(([v, l]) =>
+        h("option", { value: v, selected: s.replay.corner === v }, l)))),
+      field("Size", null, h("select", { id: "s-replay-size" }, ...[[22, "Small"], [30, "Medium"], [40, "Large"]].map(([v, l]) =>
+        h("option", { value: v, selected: s.replay.size_pct === v }, l)))),
+      field("Full screen / corner hotkey", "Only taken while a replay is showing.", h("input", { type: "text", id: "s-replay-full", value: s.hotkeys.replay_fullscreen })),
+      field("Close replay hotkey", null, h("input", { type: "text", id: "s-replay-close", value: s.hotkeys.replay_close }))),
     card("Storage",
       field("Recordings folder", info.data_folder, h("button", { type: "button", id: "s-folder", onclick: () => invoke("open_data_folder").catch(fail) }, "Open folder")),
       field("Delete full recordings after (days)", "0 keeps them forever. Clips are never deleted automatically.", num("s-days", s.retention_days, 0, 3650)),
@@ -755,7 +764,9 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.auto_clips = { ...s.auto_clips, enabled: $("s-auto").checked, kills: $("s-kills").checked, deaths: $("s-deaths").checked, assists: $("s-assists").checked, objectives: $("s-objectives").checked, pad_before: n("s-before"), pad_after: n("s-after") };
   s.retention_days = Math.round(n("s-days"));
   s.max_recordings_gb = Math.round(n("s-gb"));
-  s.hotkeys = { ...s.hotkeys, mark: $("s-mark").value.trim() || "F9" };
+  s.hotkeys = { ...s.hotkeys, mark: $("s-mark").value.trim() || "F9",
+    replay_fullscreen: $("s-replay-full").value.trim() || "F10", replay_close: $("s-replay-close").value.trim() || "F11" };
+  s.replay = { ...s.replay, enabled: $("s-replay").checked, length_secs: n("s-replay-len"), corner: $("s-replay-corner").value, size_pct: n("s-replay-size") };
   s.ffmpeg_path = $("s-ffmpeg").value.trim() || null;
   try {
     const warning = await invoke("save_settings", { settings: s });

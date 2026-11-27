@@ -146,5 +146,8 @@ fn settings_roundtrip_and_persist_on_disk() {
     assert!(!s.auto_clips.deaths);
     assert_eq!(s.hotkeys.mark, "Ctrl+F8");
     assert_eq!(s.fps, 60);
+    // Settings saved before a field existed load with that field's default.
+    assert_eq!(s.replay, library::ReplaySettings::default());
+    assert_eq!(s.hotkeys.replay_close, "F11");
     assert_eq!(lib.list_matches().unwrap().len(), 1);
 }

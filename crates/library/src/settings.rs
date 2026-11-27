@@ -63,11 +63,41 @@ pub struct Hotkeys {
     pub mark: String,
     pub show_ranks: String,
     pub toggle_gold: String,
+    /// Switch a showing replay between corner and full screen.
+    pub replay_fullscreen: String,
+    /// Close a showing replay.
+    pub replay_close: String,
 }
 
 impl Default for Hotkeys {
     fn default() -> Self {
-        Hotkeys { mark: "F9".into(), show_ranks: "F10".into(), toggle_gold: "F11".into() }
+        Hotkeys {
+            mark: "F9".into(),
+            show_ranks: "F10".into(),
+            toggle_gold: "F11".into(),
+            replay_fullscreen: "F10".into(),
+            replay_close: "F11".into(),
+        }
+    }
+}
+
+/// Instant replay of my deaths while the game is running.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReplaySettings {
+    pub enabled: bool,
+    /// Seconds of footage, ending shortly after the death.
+    pub length_secs: f64,
+    /// "top-left", "top-right", "bottom-left" or "bottom-right".
+    pub corner: String,
+    /// Width of the corner window as a percentage of the screen width.
+    pub size_pct: u32,
+}
+
+impl Default for ReplaySettings {
+    fn default() -> Self {
+        // Top-left: the minimap (bottom-right) and scoreboard (top-right) stay visible.
+        ReplaySettings { enabled: true, length_secs: 8.0, corner: "top-left".into(), size_pct: 30 }
     }
 }
 
@@ -89,6 +119,7 @@ pub struct AppSettings {
     pub max_recordings_gb: u32,
     pub hotkeys: Hotkeys,
     pub overlay: OverlaySettings,
+    pub replay: ReplaySettings,
 }
 
 impl Default for AppSettings {
@@ -104,6 +135,7 @@ impl Default for AppSettings {
             max_recordings_gb: 100,
             hotkeys: Hotkeys::default(),
             overlay: OverlaySettings::default(),
+            replay: ReplaySettings::default(),
         }
     }
 }

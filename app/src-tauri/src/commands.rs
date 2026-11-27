@@ -109,6 +109,9 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, settings: AppSettin
     if pads.iter().any(|p| !p.is_finite() || !(0.0..=120.0).contains(p)) {
         return Err("Clip padding must be between 0 and 120 seconds.".into());
     }
+    if !(engine::replay::MIN_LENGTH_SECS..=engine::replay::MAX_LENGTH_SECS).contains(&settings.replay.length_secs) {
+        return Err("Replay length must be between 3 and 30 seconds.".into());
+    }
     lib(&state)?.save_settings(&settings).map_err(|e| e.to_string())?;
     state.send(Command::ReloadSettings);
     Ok(crate::register_hotkeys(&app, &state).err())
@@ -178,4 +181,17 @@ pub fn show_in_folder(state: State<AppState>, path: String) -> Result<(), String
 #[tauri::command]
 pub fn open_data_folder(state: State<AppState>) {
     reveal(&state.base_dir);
+}
+
+/// The replay page asks for its replay when it loads, in case the request
+/// to play arrived before it was listening.
+#[tauri::command]
+pub fn replay_pending(state: State<AppState>) -> Option<crate::replay_window::Play> {
+    state.replay.lock().unwrap().pending.clone()
+}
+
+/// The replay page finished playing: close the window.
+#[tauri::command]
+pub fn replay_finished(app: AppHandle) {
+    crate::replay_window::hide(&app);
 }
