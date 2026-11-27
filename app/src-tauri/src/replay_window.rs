@@ -58,6 +58,7 @@ pub fn prepare(app: &AppHandle) {
         Ok(w) => {
             // Mouse input goes straight through to the game.
             let _ = w.set_ignore_cursor_events(true);
+            log(&app.state::<AppState>().base_dir, "replay window created (hidden)");
         }
         Err(e) => log(&app.state::<AppState>().base_dir, &format!("could not create the replay window: {e}")),
     }
@@ -115,7 +116,16 @@ pub fn play(app: &AppHandle, file: &Path, settings: &ReplaySettings, fullscreen_
     place(app, &w, settings, false);
     let _ = app.emit_to(LABEL, "replay-play", play);
     show_without_focus(&w);
-    let _ = crate::register_hotkeys(app, &state);
+    if let Err(e) = crate::register_hotkeys(app, &state) {
+        log(&state.base_dir, &format!("replay hotkeys: {e}"));
+    }
+    log(&state.base_dir, &format!("replay window shown: {}", file.display()));
+    // Record what Windows thinks of the window once it has had time to appear.
+    let (app2, w2) = (app.clone(), w.clone());
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        log(&app2.state::<AppState>().base_dir, &format!("replay window after 1.5 s: {}", describe(&w2)));
+    });
 }
 
 /// Switch a showing replay between corner and full screen.
@@ -152,6 +162,45 @@ pub fn hide(app: &AppHandle) {
     if was_showing {
         let _ = crate::register_hotkeys(app, &state);
     }
+}
+
+/// Window facts for the log: visibility, place, styles, focus.
+#[cfg(windows)]
+fn describe(w: &WebviewWindow) -> String {
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetLayeredWindowAttributes, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, IsWindowVisible,
+        GWL_EXSTYLE, LAYERED_WINDOW_ATTRIBUTES_FLAGS,
+    };
+    let Ok(raw) = w.hwnd() else { return "no native handle".into() };
+    let hwnd = HWND(raw.0);
+    unsafe {
+        let mut r = RECT::default();
+        let _ = GetWindowRect(hwnd, &mut r);
+        let (mut alpha, mut flags) = (0u8, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
+        let layered = GetLayeredWindowAttributes(hwnd, None, Some(&mut alpha), Some(&mut flags)).is_ok();
+        let fg = GetForegroundWindow();
+        let mut title = [0u16; 128];
+        let n = GetWindowTextW(fg, &mut title);
+        format!(
+            "visible {}, rect ({}, {})-({}, {}), ex-style {:#x}, layered attrs {} (alpha {alpha}, flags {:#x}), foreground window: {:?}{}",
+            IsWindowVisible(hwnd).as_bool(),
+            r.left,
+            r.top,
+            r.right,
+            r.bottom,
+            GetWindowLongPtrW(hwnd, GWL_EXSTYLE),
+            if layered { "set" } else { "not set" },
+            flags.0,
+            String::from_utf16_lossy(&title[..n.max(0) as usize]),
+            if fg == hwnd { " (the replay window!)" } else { "" }
+        )
+    }
+}
+
+#[cfg(not(windows))]
+fn describe(_w: &WebviewWindow) -> String {
+    "not on Windows".into()
 }
 
 #[cfg(windows)]

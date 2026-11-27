@@ -6,7 +6,7 @@ use engine::runner::{db_path, Command};
 use library::{AppSettings, ClipRow, EventRow, Ffmpeg, Library, MatchRow, MatchSummary, PlayerRow};
 use serde::Serialize;
 use std::path::Path;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 fn lib(state: &AppState) -> Result<Library, String> {
     Library::open(&db_path(&state.base_dir)).map_err(|e| e.to_string())
@@ -194,4 +194,27 @@ pub fn replay_pending(state: State<AppState>) -> Option<crate::replay_window::Pl
 #[tauri::command]
 pub fn replay_finished(app: AppHandle) {
     crate::replay_window::hide(&app);
+}
+
+/// The replay page reports what it is doing, for the log.
+#[tauri::command]
+pub fn replay_log(state: State<AppState>, message: String) {
+    let message: String = message.chars().take(300).collect();
+    crate::log(&state.base_dir, &format!("replay page: {message}"));
+}
+
+/// Show the newest clip in the replay window, to test the window without
+/// having to die in a game.
+pub fn test_replay(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let base = state.base_dir.clone();
+    let newest = lib(&state).ok().and_then(|l| l.clips(None).ok()).and_then(|c| c.into_iter().find(|c| Path::new(&c.path).is_file()));
+    match newest {
+        Some(clip) => {
+            crate::log(&base, &format!("test replay requested: {}", clip.path));
+            let settings = crate::current_settings(&state);
+            crate::replay_window::play(app, Path::new(&clip.path), &settings.replay, &settings.hotkeys.replay_fullscreen, &settings.hotkeys.replay_close);
+        }
+        None => crate::log(&base, "test replay requested, but there are no clips to show"),
+    }
 }

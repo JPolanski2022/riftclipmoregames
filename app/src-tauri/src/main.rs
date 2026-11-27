@@ -331,14 +331,16 @@ fn main() {
             commands::open_data_folder,
             commands::replay_pending,
             commands::replay_finished,
+            commands::replay_log,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
             let status = MenuItem::with_id(app, "status", "Starting …", false, None::<&str>)?;
             let open = MenuItem::with_id(app, "open", "Open library", true, None::<&str>)?;
             let folder = MenuItem::with_id(app, "folder", "Open recordings folder", true, None::<&str>)?;
+            let test = MenuItem::with_id(app, "test-replay", "Test instant replay", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&status, &PredefinedMenuItem::separator(app)?, &open, &folder, &quit])?;
+            let menu = Menu::with_items(app, &[&status, &PredefinedMenuItem::separator(app)?, &open, &folder, &test, &quit])?;
 
             let mut tray = TrayIconBuilder::with_id("main").tooltip("Riftclip").menu(&menu).show_menu_on_left_click(true);
             if let Some(icon) = app.default_window_icon() {
@@ -350,6 +352,10 @@ fn main() {
                 match event.id().as_ref() {
                     "open" => open_library(app),
                     "folder" => commands::reveal(&state.base_dir),
+                    "test-replay" => {
+                        let app = app.clone();
+                        std::thread::spawn(move || commands::test_replay(&app));
+                    }
                     "quit" => {
                         // The runner finishes any recording, then exits the app.
                         let _ = quit_status.set_text("Quitting …");

@@ -28,6 +28,8 @@ const tauri = window.__TAURI__;
 const v = document.getElementById("v");
 let keys = { full: "F10", close: "F11" };
 let full = false;
+const report = (m) => tauri.core.invoke("replay_log", { message: m }).catch(() => {});
+report("loaded");
 
 function hint() {
   document.getElementById("hint").textContent = `${keys.full}: ${full ? "corner" : "full screen"}  ·  ${keys.close}: close`;
@@ -41,7 +43,8 @@ function play(p) {
   hint();
   v.muted = true;
   v.src = tauri.core.convertFileSrc(p.url);
-  v.play().catch(() => {});
+  report("playing " + p.url);
+  v.play().catch((e) => report("play() refused: " + e));
 }
 
 function stop() {
@@ -51,9 +54,14 @@ function stop() {
   document.getElementById("bar").style.width = "0";
 }
 
-const finished = () => { stop(); tauri.core.invoke("replay_finished").catch(() => {}); };
+const finished = () => { report("finished"); stop(); tauri.core.invoke("replay_finished").catch(() => {}); };
 v.addEventListener("ended", finished);
-v.addEventListener("error", () => { if (v.getAttribute("src")) finished(); });
+v.addEventListener("error", () => {
+  if (!v.getAttribute("src")) return;
+  report("video error " + (v.error ? v.error.code + " " + v.error.message : "unknown"));
+  finished();
+});
+v.addEventListener("playing", () => report(`video playing (${v.videoWidth}x${v.videoHeight}, ${v.duration.toFixed(1)} s)`));
 v.addEventListener("timeupdate", () => {
   if (v.duration > 0) document.getElementById("bar").style.width = (100 * v.currentTime / v.duration) + "%";
 });
