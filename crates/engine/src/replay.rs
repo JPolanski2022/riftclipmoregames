@@ -62,6 +62,11 @@ pub struct RespawnWatch {
 }
 
 impl RespawnWatch {
+    /// Whether the player was dead at the last update.
+    pub fn is_dead(&self) -> bool {
+        self.dead
+    }
+
     /// Returns true on the poll where the player is alive again after being dead.
     pub fn update(&mut self, dead: bool) -> bool {
         let respawned = self.dead && !dead;

@@ -203,18 +203,34 @@ pub fn replay_log(state: State<AppState>, message: String) {
     crate::log(&state.base_dir, &format!("replay page: {message}"));
 }
 
-/// Show the newest clip in the replay window, to test the window without
-/// having to die in a game.
+/// Test the replay window without having to die. In a match this goes
+/// through the runner, which cuts the last seconds of the live recording just
+/// as for a death; otherwise the newest clip or recording is shown.
 pub fn test_replay(app: &AppHandle) {
     let state = app.state::<AppState>();
+    if state.status.lock().unwrap().match_id.is_some() {
+        crate::log(&state.base_dir, "test replay requested during a match");
+        state.send(Command::TestReplay);
+    } else {
+        play_newest(app);
+    }
+}
+
+/// Show the newest clip, or failing that the newest recording, in the replay window.
+pub fn play_newest(app: &AppHandle) {
+    let state = app.state::<AppState>();
     let base = state.base_dir.clone();
-    let newest = lib(&state).ok().and_then(|l| l.clips(None).ok()).and_then(|c| c.into_iter().find(|c| Path::new(&c.path).is_file()));
-    match newest {
-        Some(clip) => {
-            crate::log(&base, &format!("test replay requested: {}", clip.path));
+    let Ok(lib) = lib(&state) else { return };
+    let clip = lib.clips(None).ok().and_then(|c| c.into_iter().map(|c| c.path).find(|p| Path::new(p).is_file()));
+    let recording = || {
+        lib.list_matches().ok().and_then(|m| m.into_iter().filter_map(|m| m.row.recording_path).find(|p| Path::new(p).is_file()))
+    };
+    match clip.or_else(recording) {
+        Some(path) => {
+            crate::log(&base, &format!("test replay: showing {path}"));
             let settings = crate::current_settings(&state);
-            crate::replay_window::play(app, Path::new(&clip.path), &settings.replay, &settings.hotkeys.replay_fullscreen, &settings.hotkeys.replay_close);
+            crate::replay_window::play(app, Path::new(&path), &settings.replay, &settings.hotkeys.replay_fullscreen, &settings.hotkeys.replay_close);
         }
-        None => crate::log(&base, "test replay requested, but there are no clips to show"),
+        None => crate::log(&base, "test replay requested, but there are no clips or recordings to show"),
     }
 }

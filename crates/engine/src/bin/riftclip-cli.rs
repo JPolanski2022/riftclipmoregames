@@ -72,7 +72,7 @@ fn main() {
         }
         Update::PostFinished(Err(e)) => println!("Could not finish the match files: {e}"),
         Update::Replay { path, .. } => println!("Instant replay ready: {}", path.display()),
-        Update::Respawned => {}
+        Update::Respawned | Update::NoLiveRecording => {}
         Update::Info(s) => println!("{s}"),
         Update::Error(e) => println!("Error: {e}"),
     });

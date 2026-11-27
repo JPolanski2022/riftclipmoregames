@@ -225,6 +225,10 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                 replay_window::play(&app, &path, &settings.replay, &settings.hotkeys.replay_fullscreen, &settings.hotkeys.replay_close);
             }
             Update::Respawned => replay_window::hide(&app),
+            Update::NoLiveRecording => {
+                let app = app.clone();
+                std::thread::spawn(move || commands::play_newest(&app));
+            }
             Update::Info(s) => log(&base_dir, &s),
             Update::Error(e) => log(&base_dir, &format!("error: {e}")),
         });

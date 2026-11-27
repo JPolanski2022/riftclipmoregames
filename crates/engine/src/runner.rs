@@ -27,6 +27,9 @@ pub enum Command {
     /// The show-ranks key went down (`true`) or up (`false`).
     HoldRanks(bool),
     ToggleGold,
+    /// Cut and show a replay of the last few seconds now, as if I had just
+    /// died. Only does something while a match is being recorded.
+    TestReplay,
     /// Finish any match in progress and return from `run`.
     Quit,
 }
@@ -49,6 +52,8 @@ pub enum Update {
     Replay { path: PathBuf, length: f64 },
     /// I am alive again; a replay still showing should close.
     Respawned,
+    /// A test replay was asked for but no match is being recorded.
+    NoLiveRecording,
     Info(String),
     Error(String),
 }
@@ -172,6 +177,9 @@ impl Runner {
         let mut last_process_check = Instant::now() - Duration::from_secs(10);
         let mut respawn = RespawnWatch::default();
         let mut replays = 0u32;
+        // Whether a replay was already started for the current death (a death
+        // is seen both as a kill event and as the game's "dead" flag).
+        let mut replay_started = false;
         replay::clean(&self.base_dir, None);
 
         // Champion names and item prices; the app works without them.
@@ -197,6 +205,15 @@ impl Runner {
             match commands.recv_timeout(Duration::from_millis(200)) {
                 Ok(Command::Quit) | Err(RecvTimeoutError::Disconnected) => break 'main,
                 Ok(Command::Mark) => on_update(Update::Marked(self.engine.mark())),
+                Ok(Command::TestReplay) => match self.engine.recording_file() {
+                    Some((recording, now)) => {
+                        on_update(Update::Info("test replay: cutting the last seconds of the live recording".into()));
+                        replays += 1;
+                        // Pretend the death was just long enough ago for the cut to start now.
+                        self.replay(recording, now, now - replay::AFTER_DEATH_SECS - 1.0, replays, &tx);
+                    }
+                    None => on_update(Update::NoLiveRecording),
+                },
                 Ok(Command::HoldRanks(held)) => overlay_out!(overlay.hold_ranks(held, now())),
                 Ok(Command::ToggleGold) => overlay_out!(overlay.toggle_gold(now())),
                 Ok(Command::ReloadSettings) => {
@@ -265,8 +282,12 @@ impl Runner {
                         Notice::RecordingFailed(e) => on_update(Update::RecordingFailed(e)),
                         Notice::Event { rec_time, event } => {
                             let my_death = event.ty == EventType::ChampionKill && event.involvement == Involvement::Victim;
-                            if my_death && self.engine.settings().replay.enabled {
+                            if my_death {
+                                on_update(Update::Info(format!("death event seen at {rec_time:.1} s")));
+                            }
+                            if my_death && !replay_started && self.engine.settings().replay.enabled {
                                 if let Some((recording, now)) = self.engine.recording_file() {
+                                    replay_started = true;
                                     replays += 1;
                                     self.replay(recording, now, rec_time, replays, &tx);
                                 }
@@ -296,6 +317,7 @@ impl Runner {
                         client_players.clear();
                         client_requested = false;
                         respawn = RespawnWatch::default();
+                        replay_started = false;
                         replay::clean(&self.base_dir, None);
                     } else if !client_requested {
                         client_requested = true;
@@ -314,8 +336,24 @@ impl Runner {
                 }
                 if phase == Phase::InGame {
                     if let Some(me) = data.as_ref().and_then(|d| d.me()) {
+                        let was_dead = respawn.is_dead();
                         if respawn.update(me.is_dead) {
+                            replay_started = false;
+                            on_update(Update::Info("respawned".into()));
                             on_update(Update::Respawned);
+                        }
+                        // Backup trigger: the game says I am dead but no kill
+                        // event named me (or it has not arrived yet).
+                        if me.is_dead && !was_dead {
+                            on_update(Update::Info("the game reports you are dead".into()));
+                            if !replay_started && self.engine.settings().replay.enabled {
+                                if let Some((recording, now)) = self.engine.recording_file() {
+                                    replay_started = true;
+                                    replays += 1;
+                                    // Noticed within one poll (half a second) of the death.
+                                    self.replay(recording, now, now - 0.3, replays, &tx);
+                                }
+                            }
                         }
                     }
                     let prices = (!statics.prices.is_empty()).then_some(&statics.prices);
