@@ -47,6 +47,20 @@ Everything is stored in `Videos\Riftclip`. If something misbehaves, `riftclip.lo
 - **Clips:** every clip, automatic or saved by you; click one to play it, rename, delete or show its file.
 - **Settings:** recording quality, which moments become automatic clips and their padding, how long full recordings are kept, and the mark hotkey (F9 by default).
 
+## Instant-replay test
+
+Checks whether an in-game "replay of your death" can be cut from the recording
+while it is still being written. Quit the Riftclip tray app first, start a
+Practice Tool game in **Borderless** mode, then run:
+
+```
+cargo run -p recorder --release --example replay_probe
+```
+
+Play normally for the 90 seconds it runs. It prints a line every few seconds and
+a summary at the end; paste everything from "Summary" down. The replays it cut
+are in the `replay-probe` folder.
+
 ## Command-line tool (same engine, no tray or window)
 
 ```
