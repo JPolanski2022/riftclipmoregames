@@ -23,6 +23,20 @@ mod lenient {
         Ok(number(&Value::deserialize(d)?).filter(|n| n.is_finite()).unwrap_or(0.0))
     }
 
+    /// Any value; if it has an unexpected shape (null, wrong type) the
+    /// field's default is used instead of failing the whole response.
+    pub fn any<'de, D: Deserializer<'de>, T: serde::de::DeserializeOwned + Default>(d: D) -> Result<T, D::Error> {
+        Ok(T::deserialize(Value::deserialize(d)?).unwrap_or_default())
+    }
+
+    /// A list whose unreadable entries are skipped; null or a non-list is empty.
+    pub fn list<'de, D: Deserializer<'de>, T: serde::de::DeserializeOwned>(d: D) -> Result<Vec<T>, D::Error> {
+        Ok(match Value::deserialize(d)? {
+            Value::Array(items) => items.into_iter().filter_map(|v| T::deserialize(v).ok()).collect(),
+            _ => Vec::new(),
+        })
+    }
+
     pub fn u32<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
         Ok(number(&Value::deserialize(d)?).filter(|n| n.is_finite()).map_or(0, |n| n.round().clamp(0.0, u32::MAX as f64) as u32))
     }
@@ -31,18 +45,26 @@ mod lenient {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AllGameData {
+    #[serde(deserialize_with = "lenient::any")]
     pub active_player: ActivePlayer,
+    #[serde(deserialize_with = "lenient::list")]
     pub all_players: Vec<Player>,
+    #[serde(deserialize_with = "lenient::any")]
     pub events: EventList,
+    #[serde(deserialize_with = "lenient::any")]
     pub game_data: GameData,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ActivePlayer {
+    #[serde(deserialize_with = "lenient::any")]
     pub summoner_name: String,
+    #[serde(deserialize_with = "lenient::any")]
     pub riot_id: String,
+    #[serde(deserialize_with = "lenient::any")]
     pub riot_id_game_name: String,
+    #[serde(deserialize_with = "lenient::any")]
     pub riot_id_tag_line: String,
     #[serde(deserialize_with = "lenient::f64")]
     pub current_gold: f64,
@@ -53,21 +75,33 @@ pub struct ActivePlayer {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Player {
+    #[serde(deserialize_with = "lenient::any")]
     pub champion_name: String,
+    #[serde(deserialize_with = "lenient::any")]
     pub raw_champion_name: String,
+    #[serde(deserialize_with = "lenient::any")]
     pub summoner_name: String,
+    #[serde(deserialize_with = "lenient::any")]
     pub riot_id: String,
+    #[serde(deserialize_with = "lenient::any")]
     pub riot_id_game_name: String,
+    #[serde(deserialize_with = "lenient::any")]
     pub riot_id_tag_line: String,
     /// "ORDER" (blue side) or "CHAOS" (red side).
+    #[serde(deserialize_with = "lenient::any")]
     pub team: String,
     /// "TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY", or empty outside Summoner's Rift.
+    #[serde(deserialize_with = "lenient::any")]
     pub position: String,
     #[serde(deserialize_with = "lenient::u32")]
     pub level: u32,
+    #[serde(deserialize_with = "lenient::any")]
     pub is_dead: bool,
+    #[serde(deserialize_with = "lenient::any")]
     pub is_bot: bool,
+    #[serde(deserialize_with = "lenient::list")]
     pub items: Vec<Item>,
+    #[serde(deserialize_with = "lenient::any")]
     pub scores: Scores,
 }
 
@@ -81,9 +115,11 @@ pub struct Item {
     pub count: u32,
     #[serde(deserialize_with = "lenient::u32")]
     pub price: u32,
+    #[serde(deserialize_with = "lenient::any")]
     pub display_name: String,
     #[serde(deserialize_with = "lenient::u32")]
     pub slot: u32,
+    #[serde(deserialize_with = "lenient::any")]
     pub consumable: bool,
 }
 
@@ -106,6 +142,7 @@ pub struct Scores {
 #[serde(default)]
 pub struct EventList {
     #[serde(rename = "Events")]
+    #[serde(deserialize_with = "lenient::list")]
     pub events: Vec<RawEvent>,
 }
 
@@ -115,31 +152,45 @@ pub struct RawEvent {
     #[serde(deserialize_with = "lenient::u32")]
     #[serde(rename = "EventID")]
     pub event_id: u32,
+    #[serde(deserialize_with = "lenient::any")]
     pub event_name: String,
     /// Seconds on the game clock.
     #[serde(deserialize_with = "lenient::f64")]
     pub event_time: f64,
+    #[serde(deserialize_with = "lenient::any")]
     pub killer_name: String,
+    #[serde(deserialize_with = "lenient::any")]
     pub victim_name: String,
+    #[serde(deserialize_with = "lenient::list")]
     pub assisters: Vec<String>,
     #[serde(deserialize_with = "lenient::u32")]
     pub kill_streak: u32,
+    #[serde(deserialize_with = "lenient::any")]
     pub acer: String,
+    #[serde(deserialize_with = "lenient::any")]
     pub acing_team: String,
+    #[serde(deserialize_with = "lenient::any")]
     pub recipient: String,
+    #[serde(deserialize_with = "lenient::any")]
     pub dragon_type: String,
+    #[serde(deserialize_with = "lenient::any")]
     pub stolen: String,
+    #[serde(deserialize_with = "lenient::any")]
     pub turret_killed: String,
+    #[serde(deserialize_with = "lenient::any")]
     pub inhib_killed: String,
+    #[serde(deserialize_with = "lenient::any")]
     pub result: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct GameData {
+    #[serde(deserialize_with = "lenient::any")]
     pub game_mode: String,
     #[serde(deserialize_with = "lenient::f64")]
     pub game_time: f64,
+    #[serde(deserialize_with = "lenient::any")]
     pub map_name: String,
     #[serde(deserialize_with = "lenient::u32")]
     pub map_number: u32,

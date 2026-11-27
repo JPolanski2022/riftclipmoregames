@@ -10,7 +10,7 @@ use league::client::{LcuClient, LiveClient};
 use league::ddragon::StaticData;
 use league::process::ProcessWatcher;
 use league::ranks::{self, ClientPlayer};
-use league::{gold_report, EventType, Involvement};
+use league::{gold_report, AllGameData, EventType, Involvement};
 use library::{Ffmpeg, Library};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -273,17 +273,23 @@ impl Runner {
                 }
 
                 let data = if game_running && !match_over {
-                    match live_client.all_game_data() {
+                    let fetched = live_client.all_game_data_raw().map_err(|e| e.to_string()).and_then(|text| {
+                        AllGameData::parse(&text).map_err(|e| {
+                            // Keep the response that could not be read, for diagnosis.
+                            let _ = std::fs::write(self.base_dir.join("allgamedata-error.json"), &text);
+                            format!("unreadable game data ({e}); saved it to allgamedata-error.json")
+                        })
+                    });
+                    match fetched {
                         Ok(d) => {
                             if live_error.take().is_some() && overlay.phase() == Phase::InGame {
                                 on_update(Update::Info("game data is coming through again".into()));
                             }
                             Some(d)
                         }
-                        Err(e) => {
+                        Err(text) => {
                             // The API is expected to fail on the loading screen; in a
                             // match a failure means events and deaths are missed.
-                            let text = e.to_string();
                             if overlay.phase() == Phase::InGame && live_error.as_deref() != Some(text.as_str()) {
                                 on_update(Update::Error(format!("could not read game data: {text}")));
                             }

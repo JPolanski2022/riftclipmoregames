@@ -175,3 +175,26 @@ fn tolerates_odd_number_formats() {
     assert_eq!((e.event_id, e.event_time, e.kill_streak), (7, 12.5, 0));
     assert_eq!((d.game_data.game_time, d.game_data.map_number), (61.0, 11));
 }
+
+#[test]
+fn tolerates_nulls_and_wrong_types_anywhere() {
+    let json = r#"{"activePlayer":{"riotIdGameName":"Me","summonerName":null,"riotId":12},
+        "allPlayers":[{"championName":"Ahri","riotIdGameName":"Me","isDead":"yes","team":"ORDER","position":null,
+                       "items":null,"scores":null},
+                      {"championName":"Zed","riotIdGameName":"Foe","team":"CHAOS","items":[{"itemID":1001},"junk"],"isBot":null},
+                      "not a player"],
+        "events":{"Events":[{"EventID":3,"EventName":"ChampionKill","EventTime":9.5,"KillerName":"Foe","VictimName":"Me","Assisters":null,"Stolen":false},
+                            7]},
+        "gameData":null}"#;
+    let d = AllGameData::parse(json).unwrap();
+    assert_eq!(d.all_players.len(), 2);
+    assert_eq!(d.me().unwrap().champion_name, "Ahri");
+    assert!(!d.all_players[0].is_dead); // "yes" is not a bool: default
+    assert!(d.all_players[0].items.is_empty());
+    assert_eq!(d.all_players[1].items.len(), 1);
+    assert_eq!(d.events.events.len(), 1);
+    let e = &d.events.events[0];
+    assert_eq!((e.victim_name.as_str(), e.assisters.len(), e.stolen.as_str()), ("Me", 0, ""));
+    let roster = Roster::from_game(&d);
+    assert_eq!(classify(e, &roster).unwrap().involvement, Involvement::Victim);
+}
