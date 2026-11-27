@@ -180,6 +180,7 @@ impl Runner {
         // Whether a replay was already started for the current death (a death
         // is seen both as a kill event and as the game's "dead" flag).
         let mut replay_started = false;
+        let mut live_error: Option<String> = None;
         replay::clean(&self.base_dir, None);
 
         // Champion names and item prices; the app works without them.
@@ -271,7 +272,28 @@ impl Runner {
                     match_over = false;
                 }
 
-                let data = if game_running && !match_over { live_client.all_game_data().ok() } else { None };
+                let data = if game_running && !match_over {
+                    match live_client.all_game_data() {
+                        Ok(d) => {
+                            if live_error.take().is_some() && overlay.phase() == Phase::InGame {
+                                on_update(Update::Info("game data is coming through again".into()));
+                            }
+                            Some(d)
+                        }
+                        Err(e) => {
+                            // The API is expected to fail on the loading screen; in a
+                            // match a failure means events and deaths are missed.
+                            let text = e.to_string();
+                            if overlay.phase() == Phase::InGame && live_error.as_deref() != Some(text.as_str()) {
+                                on_update(Update::Error(format!("could not read game data: {text}")));
+                            }
+                            live_error = Some(text);
+                            None
+                        }
+                    }
+                } else {
+                    None
+                };
                 let mut started_now = false;
                 for notice in self.engine.tick(game_running, data.as_ref(), now_unix()) {
                     match notice {

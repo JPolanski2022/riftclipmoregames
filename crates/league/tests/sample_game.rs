@@ -157,3 +157,21 @@ fn tolerates_unknown_and_missing_fields() {
     assert!(data.me().is_none());
     assert!(gold_report(&data, Option::None).is_none());
 }
+
+#[test]
+fn tolerates_odd_number_formats() {
+    let json = r#"{"allPlayers":[{"championName":"Ahri","level":11.0,"isDead":true,
+        "scores":{"kills":"3","deaths":null,"creepScore":152.0,"wardScore":"x"},
+        "items":[{"itemID":3020.0,"price":1100,"count":-1}]}],
+        "events":{"Events":[{"EventID":7.0,"EventName":"ChampionKill","EventTime":"12.5","KillStreak":null}]},
+        "gameData":{"gameTime":61,"mapNumber":"11"}}"#;
+    let d = AllGameData::parse(json).unwrap();
+    let p = &d.all_players[0];
+    assert_eq!((p.level, p.scores.kills, p.scores.deaths, p.scores.creep_score), (11, 3, 0, 152));
+    assert_eq!(p.scores.ward_score, 0.0);
+    assert!(p.is_dead);
+    assert_eq!((p.items[0].item_id, p.items[0].price, p.items[0].count), (3020, 1100, 0));
+    let e = &d.events.events[0];
+    assert_eq!((e.event_id, e.event_time, e.kill_streak), (7, 12.5, 0));
+    assert_eq!((d.game_data.game_time, d.game_data.map_number), (61.0, 11));
+}

@@ -157,7 +157,8 @@ pub fn hide(app: &AppHandle) {
     };
     if let Some(w) = window(app) {
         let _ = app.emit_to(LABEL, "replay-stop", ());
-        let _ = w.hide();
+        hide_native(&w);
+        log(&state.base_dir, "replay window hidden");
     }
     if was_showing {
         let _ = crate::register_hotkeys(app, &state);
@@ -232,6 +233,28 @@ fn show_without_focus(w: &WebviewWindow) {
         let _ = ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE);
         let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
     }
+}
+
+/// Hide the window. It is shown directly through Windows (to avoid taking
+/// focus), so the window library does not know it is visible and would
+/// ignore its own hide request; hide it directly too.
+#[cfg(windows)]
+fn hide_native(w: &WebviewWindow) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{ShowWindowAsync, SW_HIDE};
+    match w.hwnd() {
+        Ok(raw) => unsafe {
+            let _ = ShowWindowAsync(HWND(raw.0), SW_HIDE);
+        },
+        Err(_) => {
+            let _ = w.hide();
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn hide_native(w: &WebviewWindow) {
+    let _ = w.hide();
 }
 
 #[cfg(not(windows))]
