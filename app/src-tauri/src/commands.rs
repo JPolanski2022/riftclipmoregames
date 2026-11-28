@@ -330,3 +330,21 @@ pub fn set_fullscreen(app: AppHandle, fullscreen: bool) -> Result<(), String> {
 pub fn match_stats(state: State<AppState>, match_id: i64) -> Result<library::stats::StatsReport, String> {
     library::stats::report(&lib(&state)?, match_id, 20).map_err(|e| e.to_string())
 }
+
+/// Local image files for champion portraits, by champion name. Missing ones
+/// are downloaded once and cached in the data folder; names without an icon
+/// are left out.
+#[tauri::command(async)]
+pub fn champion_icons(state: State<AppState>, names: Vec<String>) -> std::collections::HashMap<String, String> {
+    let cache = state.base_dir.join("ddragon");
+    let mut out = std::collections::HashMap::new();
+    for name in names.into_iter().take(64) {
+        if out.contains_key(&name) || name.trim().is_empty() {
+            continue;
+        }
+        if let Some(path) = league::ddragon::champion_icon(&cache, &name) {
+            out.insert(name, path.to_string_lossy().into_owned());
+        }
+    }
+    out
+}

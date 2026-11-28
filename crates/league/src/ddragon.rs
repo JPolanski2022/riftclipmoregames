@@ -37,6 +37,38 @@ impl ChampionNames {
     }
 }
 
+/// Champion display name (as the game reports it, e.g. "Wukong", "Kai'Sa")
+/// -> Data Dragon id used in image file names ("MonkeyKing", "Kaisa").
+#[derive(Debug, Clone, Default)]
+pub struct ChampionIds(HashMap<String, String>);
+
+/// Lower-case letters and digits only, so "Kai'Sa", "kaisa" and "KaiSa" match.
+fn simplify(name: &str) -> String {
+    name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+impl ChampionIds {
+    pub fn from_json(json: &str) -> serde_json::Result<Self> {
+        let v: serde_json::Value = serde_json::from_str(json)?;
+        let mut map = HashMap::new();
+        if let Some(data) = v.get("data").and_then(|d| d.as_object()) {
+            for champ in data.values() {
+                let id = champ.get("id").and_then(|k| k.as_str());
+                let name = champ.get("name").and_then(|n| n.as_str());
+                if let (Some(id), Some(name)) = (id, name) {
+                    map.insert(simplify(name), id.to_string());
+                    map.insert(simplify(id), id.to_string());
+                }
+            }
+        }
+        Ok(ChampionIds(map))
+    }
+
+    pub fn id_for(&self, name: &str) -> Option<&str> {
+        self.0.get(&simplify(name)).map(String::as_str)
+    }
+}
+
 /// The newest patch in `…/api/versions.json` (a JSON array, newest first).
 pub fn latest_version(json: &str) -> Option<String> {
     let v: Vec<String> = serde_json::from_str(json).ok()?;
@@ -86,6 +118,32 @@ mod fetch {
         Some(text)
     }
 
+    /// The square portrait of a champion (by display name), cached under
+    /// `cache/<patch>/champion/<Id>.png`. Uses the newest patch already in the
+    /// cache (see `load`), downloading the image the first time it is needed.
+    pub fn champion_icon(cache: &Path, name: &str) -> Option<PathBuf> {
+        let version = newest_cached(cache)?;
+        let dir = cache.join(&version);
+        let ids = ChampionIds::from_json(&std::fs::read_to_string(dir.join("champion.json")).ok()?).ok()?;
+        let id = ids.id_for(name)?;
+        let path = dir.join("champion").join(format!("{id}.png"));
+        if path.is_file() {
+            return Some(path);
+        }
+        let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(15)).build().ok()?;
+        let resp = client.get(format!("{BASE}/cdn/{version}/img/champion/{id}.png")).send().ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let bytes = resp.bytes().ok()?;
+        std::fs::create_dir_all(path.parent()?).ok()?;
+        // Write then rename, so a half-written file is never shown.
+        let tmp = path.with_extension("part");
+        std::fs::write(&tmp, &bytes).ok()?;
+        std::fs::rename(&tmp, &path).ok()?;
+        Some(path)
+    }
+
     /// Load static data for the current patch, downloading it into `cache`
     /// if needed. Offline, the newest cached patch is used. `None` when there
     /// is neither a connection nor a cache.
@@ -101,7 +159,7 @@ mod fetch {
 }
 
 #[cfg(feature = "client")]
-pub use fetch::load;
+pub use fetch::{champion_icon, load};
 
 #[cfg(test)]
 mod tests {
@@ -117,6 +175,19 @@ mod tests {
         assert_eq!(names.len(), 2);
         assert_eq!(names.get(62), Some("Wukong"));
         assert_eq!(names.get(1), None);
+    }
+
+    #[test]
+    fn champion_ids() {
+        let json = r#"{"data":{"MonkeyKing":{"id":"MonkeyKing","key":"62","name":"Wukong"},
+            "Kaisa":{"id":"Kaisa","key":"145","name":"Kai'Sa"},"Nunu":{"id":"Nunu","key":"20","name":"Nunu & Willump"}}}"#;
+        let ids = ChampionIds::from_json(json).unwrap();
+        assert_eq!(ids.id_for("Wukong"), Some("MonkeyKing"));
+        assert_eq!(ids.id_for("MonkeyKing"), Some("MonkeyKing"));
+        assert_eq!(ids.id_for("Kai'Sa"), Some("Kaisa"));
+        assert_eq!(ids.id_for("kaisa"), Some("Kaisa"));
+        assert_eq!(ids.id_for("Nunu & Willump"), Some("Nunu"));
+        assert_eq!(ids.id_for("Nobody"), None);
     }
 
     #[test]

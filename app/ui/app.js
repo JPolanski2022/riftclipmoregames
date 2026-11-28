@@ -217,6 +217,34 @@ function rankText(p) {
   return tier + (p.rank_division ? " " + p.rank_division : "") + " · " + p.rank_lp + " LP";
 }
 
+// ================================================================ champion icons
+
+const champIcons = new Map(); // champion name -> image URL, or null when there is none
+
+/** Make sure icons for these champions are known; re-render when new ones arrive. */
+function wantIcons(names) {
+  const missing = [...new Set(names.filter((n) => n && !champIcons.has(n)))];
+  if (!missing.length) return;
+  for (const n of missing) champIcons.set(n, null); // asked for; don't ask again
+  invoke("champion_icons", { names: missing }).then((found) => {
+    let any = false;
+    for (const [name, path] of Object.entries(found || {})) { champIcons.set(name, fileUrl(path)); any = true; }
+    if (any) {
+      renderMatchList();
+      if (state.matchTab === "players") renderBelow();
+    }
+  }).catch(() => {});
+}
+
+/** A round champion portrait, falling back to the first letter. */
+function champIcon(name, cls) {
+  const url = champIcons.get(name);
+  const el = h("span", { class: "champ " + (cls || ""), title: name || "" });
+  if (url) el.style.backgroundImage = `url("${url}")`;
+  else el.textContent = (name || "?").slice(0, 1);
+  return el;
+}
+
 // ================================================================ state
 
 const state = {
@@ -319,14 +347,14 @@ async function loadMatches() {
 
 function renderMatchList() {
   const list = $("match-list");
+  wantIcons(state.matches.map((m) => m.champion));
   if (!state.matches.length) {
     list.replaceChildren(h("div", { class: "empty", style: "padding:14px;font-size:12.5px" }, "Matches appear here after you play with Riftclip running."));
     return;
   }
   list.replaceChildren(...state.matches.map((m) => {
     const live = state.status.match_id === m.id;
-    const av = h("span", { class: "av" }, live && h("span", { class: "live" }));
-    if (m.thumbnail_path) av.style.backgroundImage = `url("${fileUrl(m.thumbnail_path)}")`;
+    const av = h("span", { class: "av" }, champIcon(m.champion, "big"), live && h("span", { class: "live" }));
     const win = m.result === "win", loss = m.result === "loss";
     return h("div", { class: "wl" + (m.id === state.selectedId ? " selected" : ""), onclick: () => { if (state.tab !== "matches") showTab("matches"); selectMatch(m.id).catch(fail); } },
       av,
@@ -1042,6 +1070,7 @@ function moments() {
 
 function playersCard() {
   const d = state.details;
+  wantIcons(d.players.map((p) => p.champion));
   if (!d.players.length) return h("div", { class: "card" }, h("div", { class: "empty" }, "No player information for this match."));
   const myTeam = (d.players.find((p) => p.is_me) || d.players[0]).team;
   const links = (state.links && state.links.players) || [];
@@ -1049,7 +1078,7 @@ function playersCard() {
   const ordered = [...d.players.filter((p) => p.team === myTeam), ...d.players.filter((p) => p.team !== myTeam)];
   const firstEnemy = ordered.findIndex((p) => p.team !== myTeam);
   const rows = ordered.map((p, i) => h("tr", { class: i === firstEnemy && i > 0 ? "sep" : "" },
-    h("td", { class: p.is_me ? "me" : "" }, p.champion || "?"),
+    h("td", { class: p.is_me ? "me" : "" }, h("span", { class: "champ-cell" }, champIcon(p.champion), p.champion || "?")),
     h("td", {}, p.opgg
       ? h("a", { href: "#", class: "opgg", title: "Open on op.gg", onclick: (e) => { e.preventDefault(); invoke("open_opgg", { url: p.opgg }).catch(fail); } }, p.name)
       : p.name),

@@ -375,6 +375,7 @@ fn main() {
             commands::open_opgg,
             commands::set_fullscreen,
             commands::match_stats,
+            commands::champion_icons,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
