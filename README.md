@@ -43,6 +43,11 @@ Everything is stored in `Videos\Riftclip`. If something misbehaves, `riftclip.lo
 ## Using the library window
 
 - **Matches:** pick a match on the left. Click a marker or a timeline row to jump to 5 seconds before that moment.
+- **Timeline filters:** the chips above the moment list (Kills, Deaths, Assists, Objectives, Marks, Others) choose which
+  markers show, each with its own icon. Your choice is remembered.
+- **Watching clips:** clicking a clip plays it on the full match timeline, with its range highlighted; it stops at the
+  clip end. For older matches whose full recording was deleted, the clip plays in the same viewer on its own.
+- **Favorites:** star a clip (☆) in a match, in Clips, or while watching it; the ★ Favorites tab lists them.
 - **Cutting a clip:** press **Clip** on a timeline row, or use **Set start** / **Set end** (keys **I** / **O**) and drag the gold handles, then **Save clip**. Clips are cut on one-second boundaries.
 - **Bigger player:** **Larger** (key **L**) hides the side list and panels; **Full screen** (key **F**, or double-click the video) fills the screen. **Esc** returns.
 - **Keys:** Space plays and pauses, Left/Right skip 5 seconds (with Shift: 1 second).

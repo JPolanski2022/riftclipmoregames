@@ -69,6 +69,11 @@ pub fn rename_clip(state: State<AppState>, id: i64, title: String) -> Result<(),
 }
 
 #[tauri::command]
+pub fn set_favorite(state: State<AppState>, id: i64, favorite: bool) -> Result<(), String> {
+    lib(&state)?.set_favorite(id, favorite).map_err(|_| "That clip no longer exists.".to_string())
+}
+
+#[tauri::command]
 pub fn delete_clip(state: State<AppState>, id: i64) -> Result<(), String> {
     manage::delete_clip(&lib(&state)?, id)
 }

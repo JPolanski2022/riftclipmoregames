@@ -162,6 +162,8 @@ pub struct NewClip {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ClipRow {
     pub id: i64,
+    /// Starred by the user; shown in Favorites.
+    pub favorite: bool,
     pub match_id: Option<i64>,
     pub start: f64,
     pub end: f64,
@@ -219,10 +221,11 @@ fn clip_row(r: &Row) -> rusqlite::Result<ClipRow> {
         title: r.get(6)?,
         auto: r.get(7)?,
         created_at: r.get(8)?,
+        favorite: r.get(9)?,
     })
 }
 
-const CLIP_COLS: &str = "id, match_id, start_time, end_time, path, thumbnail_path, title, auto, created_at";
+const CLIP_COLS: &str = "id, match_id, start_time, end_time, path, thumbnail_path, title, auto, created_at, favorite";
 
 impl Library {
     pub fn open(path: &Path) -> Result<Self> {
@@ -239,7 +242,41 @@ impl Library {
         // Columns added after the first release.
         add_column(&conn, "matches", "region", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "players", "riot_id", "TEXT NOT NULL DEFAULT ''")?;
-        Ok(Library { conn })
+        add_column(&conn, "clips", "favorite", "INTEGER NOT NULL DEFAULT 0")?;
+        let lib = Library { conn };
+        lib.tidy_unit_names()?;
+        Ok(lib)
+    }
+
+    /// Earlier versions stored raw game names such as
+    /// `Turret_TChaos_L1_P0_…`; rewrite them as readable ones.
+    fn tidy_unit_names(&self) -> Result<()> {
+        let pattern = "(detail LIKE '%Turret#_%' ESCAPE '#' OR detail LIKE '%Minion#_%' ESCAPE '#'
+                        OR detail LIKE '%Barracks#_%' ESCAPE '#' OR detail LIKE '%SRU#_%' ESCAPE '#')";
+        let my_team = |match_id: Option<i64>| -> String {
+            match_id
+                .and_then(|id| {
+                    self.conn
+                        .query_row("SELECT team FROM players WHERE match_id = ?1 AND is_me = 1", [id], |r| r.get::<_, String>(0))
+                        .ok()
+                })
+                .unwrap_or_default()
+        };
+        for (table, col) in [("events", "detail"), ("clips", "title")] {
+            let sql = format!("SELECT id, match_id, {col} FROM {table} WHERE {}", pattern.replace("detail", col));
+            let rows: Vec<(i64, Option<i64>, String)> = self
+                .conn
+                .prepare(&sql)?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            for (id, match_id, text) in rows {
+                let tidy = league::events::tidy_text(&text, &my_team(match_id));
+                if tidy != text {
+                    self.conn.execute(&format!("UPDATE {table} SET {col} = ?2 WHERE id = ?1"), params![id, tidy])?;
+                }
+            }
+        }
+        Ok(())
     }
 
     // ---- matches
@@ -458,6 +495,10 @@ impl Library {
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map([arg], clip_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn set_favorite(&self, id: i64, favorite: bool) -> Result<()> {
+        self.changed(self.conn.execute("UPDATE clips SET favorite = ?2 WHERE id = ?1", params![id, favorite])?)
     }
 
     pub fn rename_clip(&self, id: i64, title: &str) -> Result<()> {

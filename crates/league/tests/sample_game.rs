@@ -213,3 +213,41 @@ fn tolerates_nulls_and_wrong_types_anywhere() {
     let roster = Roster::from_game(&d);
     assert_eq!(classify(e, &roster).unwrap().involvement, Involvement::Victim);
 }
+
+#[test]
+fn structures_and_minions_get_readable_names_and_the_right_team() {
+    use league::RawEvent;
+    let data = sample();
+    let roster = Roster::from_game(&data); // I am on ORDER
+    let ev = |name: &str, f: &dyn Fn(&mut RawEvent)| {
+        let mut e = RawEvent { event_id: 1, event_name: name.into(), event_time: 5.0, ..Default::default() };
+        f(&mut e);
+        classify(&e, &roster).unwrap()
+    };
+    let k = ev("ChampionKill", &|e| {
+        e.killer_name = "Turret_TChaos_L1_P0_1017949901_0".into();
+        e.victim_name = "Mid Me".into();
+    });
+    assert_eq!((k.detail.as_str(), k.involvement), ("Enemy turret killed Ahri", Involvement::Victim));
+    let k = ev("ChampionKill", &|e| {
+        e.killer_name = "Turret_TOrder_L1_P0_688256741_0".into();
+        e.victim_name = "MidFoe".into();
+    });
+    assert_eq!((k.detail.as_str(), k.involvement), ("Allied turret killed Zed", Involvement::Team));
+    // Minions take an enemy turret: my team, not "none".
+    let t = ev("TurretKilled", &|e| {
+        e.killer_name = "Minion_T100L1S31N0084".into();
+        e.turret_killed = "Turret_TChaos_R_03_A".into();
+    });
+    assert_eq!((t.detail.as_str(), t.involvement), ("Enemy turret destroyed by allied minions", Involvement::Team));
+    let t = ev("TurretKilled", &|e| {
+        e.killer_name = "Minion_T200L1S53N0221".into();
+        e.turret_killed = "Turret_TOrder_L1_P0_1_0".into();
+    });
+    assert_eq!((t.detail.as_str(), t.involvement), ("Allied turret destroyed by enemy minions", Involvement::Enemy));
+    let i = ev("InhibKilled", &|e| {
+        e.killer_name = "MidFoe".into();
+        e.inhib_killed = "Barracks_TOrder_L1".into();
+    });
+    assert_eq!((i.detail.as_str(), i.involvement), ("Allied inhibitor destroyed by Zed", Involvement::Enemy));
+}

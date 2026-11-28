@@ -92,6 +92,10 @@ fn clips_survive_match_deletion() {
     assert_eq!(lib.clips(None).unwrap().iter().map(|c| c.id).collect::<Vec<_>>(), vec![c2, c1]); // newest first
     assert_eq!(lib.list_matches().unwrap()[0].clip_count, 2);
 
+    assert!(!lib.get_clip(c1).unwrap().favorite);
+    lib.set_favorite(c1, true).unwrap();
+    assert!(lib.get_clip(c1).unwrap().favorite);
+    assert!(matches!(lib.set_favorite(9999, true), Err(Error::NotFound)));
     lib.rename_clip(c1, "Outplay").unwrap();
     assert_eq!(lib.get_clip(c1).unwrap().title, "Outplay");
     assert!(lib.get_clip(c1).unwrap().auto);
@@ -186,4 +190,24 @@ fn opening_an_older_database_adds_the_new_columns() {
     assert_eq!(lib.get_match(1).unwrap().region, "NA");
     assert_eq!(lib.players(1).unwrap()[0].riot_id, "Me#NA1");
     assert_eq!(lib.list_matches().unwrap()[0].row.region, "NA");
+}
+
+#[test]
+fn raw_unit_names_from_older_versions_are_tidied_on_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lib.db");
+    {
+        let mut lib = Library::open(&path).unwrap();
+        let id = lib.insert_match(&new_match(1)).unwrap();
+        lib.set_players(id, &[PlayerRow { team: "ORDER".into(), is_me: true, name: "Me".into(), ..Default::default() }]).unwrap();
+        lib.insert_event(id, &event(Some(1), EventType::ChampionKill, Involvement::Victim, 5.0, "Turret_TChaos_L1_P0_1017949901_0 killed Garen")).unwrap();
+        lib.insert_event(id, &event(Some(2), EventType::Turret, Involvement::None, 9.0, "Turret destroyed by Minion_T100L1S31N0084")).unwrap();
+        lib.insert_clip(&NewClip { match_id: Some(id), start: 0.0, end: 5.0, path: "c.mp4".into(), thumbnail_path: None,
+            title: "Turret_TChaos_L1_P0_1017949901_0 killed Garen".into(), auto: true, created_at: 1 }).unwrap();
+    }
+    let lib = Library::open(&path).unwrap();
+    let ev = lib.events(1).unwrap();
+    assert_eq!(ev[0].detail, "Enemy turret killed Garen");
+    assert_eq!(ev[1].detail, "Turret destroyed by allied minions");
+    assert_eq!(lib.clips(None).unwrap()[0].title, "Enemy turret killed Garen");
 }

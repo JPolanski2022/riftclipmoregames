@@ -167,3 +167,36 @@ table.players .num { text-align: right; font-variant-numeric: tabular-nums; colo
 
 a.opgg { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--faint); }
 a.opgg:hover { color: var(--accent); border-bottom-color: var(--accent); }
+
+/* event badges with icons (timeline markers and list rows) */
+.badge-ev { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; flex: none; border: 2px solid var(--bg); box-sizing: content-box; }
+.badge-ev .ico { width: 13px; height: 13px; fill: #0b0e13; }
+.badge-ev.k-death .ico, .badge-ev.k-enemy .ico, .badge-ev.k-other .ico, .badge-ev.k-assist .ico { fill: #fff; }
+.badge-ev.big { width: 24px; height: 24px; }
+.badge-ev.big .ico { width: 16px; height: 16px; }
+.timeline { height: 58px; }
+.timeline .tl-track { top: 32px; }
+.timeline .tl-playhead { top: 22px; }
+.timeline .tl-handle { top: 24px; }
+.tl-marker.badge-ev { position: absolute; top: 2px; margin-left: -12px; cursor: pointer; z-index: 1; }
+.tl-marker.badge-ev.big { margin-left: -14px; top: 0; }
+.tl-marker.badge-ev::after { content: none; }
+.tl-marker.badge-ev:hover { transform: scale(1.25); z-index: 4; }
+.tl-clip.active { background: rgba(230,185,85,.30); border-color: var(--gold); }
+
+/* filter chips */
+.card > header.wrap { flex-wrap: wrap; row-gap: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { font-size: 12.5px; padding: 2px 9px; border-radius: 12px; background: transparent; color: var(--dim); border-color: var(--line-2); }
+.chip.on { background: var(--panel-2); color: var(--text); border-color: var(--accent); }
+.chip .n { margin-left: 6px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.chip.on .n { color: var(--dim); }
+.row.dim { opacity: .45; }
+.row.selected { background: #1d2330; }
+
+/* favorites */
+.star { font-size: 16px; line-height: 1; padding: 2px 5px; color: var(--faint); }
+.star.on { color: var(--gold); }
+.card-star { position: absolute; right: 4px; top: 3px; background: rgba(0,0,0,.55); border-radius: 4px; }
+.notice-line { color: var(--dim); font-size: 12.5px; }
+.clip-banner .spacer { flex: 1; }

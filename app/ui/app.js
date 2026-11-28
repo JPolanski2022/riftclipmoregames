@@ -96,29 +96,92 @@ const hideTip = () => { $("tip").hidden = true; };
 
 // ---------- event presentation ----------
 
-/** CSS class for an event's colour. */
-function eventKind(e) {
-  if (e.type === "manual") return "k-mark";
-  const objective = ["dragon", "baron", "herald", "voidgrubs", "atakhan", "turret", "inhibitor"].includes(e.type);
-  if (objective) return ["killer", "assist", "team"].includes(e.involvement) ? "k-obj" : "k-enemy";
-  if (e.involvement === "killer") return "k-kill";
-  if (e.involvement === "victim") return "k-death";
-  if (e.involvement === "assist") return "k-assist";
-  if (e.type === "ace") return e.involvement === "team" ? "k-obj" : "k-enemy";
-  return "k-other";
-}
-/** Is this one of my own moments (as opposed to something others did)? */
-const isMine = (e) => e.type === "manual" || ["killer", "victim", "assist"].includes(e.involvement);
-const isObjective = (e) => ["dragon", "baron", "herald", "voidgrubs", "atakhan", "turret", "inhibitor", "ace"].includes(e.type);
+const OBJECTIVES = ["dragon", "baron", "herald", "voidgrubs", "atakhan", "turret", "inhibitor"];
 const hiddenTypes = ["game_start", "game_end"];
 
-function visibleEvents(events, filter) {
-  return events.filter((e) => {
-    if (hiddenTypes.includes(e.type)) return false;
-    if (filter === "all") return true;
-    if (filter === "mine") return isMine(e);
-    return isMine(e) || isObjective(e); // "key": my plays and objectives
-  });
+/** Which filter an event belongs to. */
+function category(e) {
+  if (e.type === "manual") return "marks";
+  const mine = ["killer", "assist", "team"].includes(e.involvement);
+  if (OBJECTIVES.includes(e.type)) return mine ? "objectives" : "others";
+  if (e.involvement === "killer") return "kills";
+  if (e.involvement === "victim") return "deaths";
+  if (e.involvement === "assist") return "assists";
+  return "others";
+}
+
+const FILTERS = [
+  ["kills", "Kills"], ["deaths", "Deaths"], ["assists", "Assists"],
+  ["objectives", "Objectives"], ["marks", "Marks"], ["others", "Others"],
+];
+
+function loadFilters() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("riftclip.filters") || "null");
+    if (Array.isArray(saved)) return new Set(saved);
+  } catch (_) { /* storage unavailable */ }
+  return new Set(["kills", "deaths", "assists", "objectives", "marks"]);
+}
+function saveFilters() {
+  try { localStorage.setItem("riftclip.filters", JSON.stringify([...state.filters])); } catch (_) { /* fine */ }
+}
+
+function visibleEvents(events) {
+  return events.filter((e) => !hiddenTypes.includes(e.type) && state.filters.has(category(e)));
+}
+
+/** CSS class for an event's colour. */
+function eventKind(e) {
+  const c = category(e);
+  if (c === "others") return OBJECTIVES.includes(e.type) || e.type === "ace" ? "k-enemy" : "k-other";
+  return { kills: "k-kill", deaths: "k-death", assists: "k-assist", objectives: "k-obj", marks: "k-mark" }[c];
+}
+
+// Small white icons (24x24 view box) drawn inside the markers.
+const ICONS = {
+  sword: "M6.2 3l7.6 7.6-2.2 2.2L4 5.2V3zm11.6 0H20v2.2l-7.6 7.6-2.2-2.2zM3.5 16.9l3.6-3.6 3.6 3.6-1.4 1.4-.7-.7-2.2 2.2.7.7L5.7 22l-3.6-3.6 1.4-1.4.7.7 2.2-2.2zm17 0-1.4 1.4-.7-.7-2.2 2.2.7.7-1.4 1.4-3.6-3.6 1.4-1.4.7.7 2.2-2.2-.7-.7 1.4-1.4z",
+  skull: "M12 2C7 2 3.5 5.6 3.5 10.3c0 2.7 1.2 4.9 3.3 6.3V20a1 1 0 0 0 1 1h1.7v-2h1.5v2h2v-2h1.5v2h1.7a1 1 0 0 0 1-1v-3.4c2.1-1.4 3.3-3.6 3.3-6.3C20.5 5.6 17 2 12 2zm-3.3 7.3a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm6.6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM12 14.2l1.3 2.3h-2.6z",
+  assist: "M12 3.5l2.4 5 5.4.6-4 3.7 1.1 5.3L12 15.4l-4.9 2.7 1.1-5.3-4-3.7 5.4-.6z",
+  dragon: "M12 2c1 3.2 4.6 4.7 4.6 9.1A4.6 4.6 0 0 1 12 15.7a4.6 4.6 0 0 1-4.6-4.6c0-2.1 1.1-3.3 2-4.2.1 1.5.8 2.6 2 3 .3-3.3-.3-5.6.6-7.9zM6 17h12v2H6zm2 3h8v2H8z",
+  baron: "M4 7l4 3.5L12 4l4 6.5L20 7l-1.6 11H5.6zm1.6 12.5h12.8V21H5.6z",
+  eye: "M12 5C6.5 5 2.7 9.3 2 12c.7 2.7 4.5 7 10 7s9.3-4.3 10-7c-.7-2.7-4.5-7-10-7zm0 11.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-6.8a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6z",
+  tower: "M7 2h2v2h2V2h2v2h2V2h2v5l-2 2v9l2 2v2H5v-2l2-2V9L5 7V2h2zm3 9v4h4v-4z",
+  crystal: "M12 2l6 7-6 13L6 9zm0 4.2L9.2 9 12 15.3 14.8 9z",
+  flag: "M5 2h2v20H5zm3 1h10.5l-2.3 4 2.3 4H8z",
+  dot: "M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10z",
+};
+
+function iconName(e) {
+  switch (e.type) {
+    case "manual": return "flag";
+    case "dragon": return "dragon";
+    case "baron": case "atakhan": return "baron";
+    case "herald": case "voidgrubs": return "eye";
+    case "turret": return "tower";
+    case "inhibitor": return "crystal";
+  }
+  if (e.involvement === "victim") return "skull";
+  if (e.involvement === "assist") return "assist";
+  if (e.involvement === "killer") return "sword";
+  if (e.type === "champion_kill" || e.type === "ace" || e.type === "multikill") return e.involvement === "enemy" ? "skull" : "sword";
+  return "dot";
+}
+
+function icon(name) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "ico");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", ICONS[name] || ICONS.dot);
+  svg.append(path);
+  return svg;
+}
+
+/** The round coloured badge used for an event on the timeline and in lists. */
+function eventBadge(e, extraClass) {
+  const big = e.type === "multikill" || e.type === "baron" || e.type === "atakhan";
+  return h("span", { class: `badge-ev ${eventKind(e)}${big ? " big" : ""} ${extraClass || ""}` }, icon(iconName(e)));
 }
 
 function rankText(p) {
@@ -134,10 +197,12 @@ const state = {
   matches: [],
   selectedId: null,
   details: null,       // match_details of the selected match
-  eventFilter: "key",
-  playingClip: null,   // a clip row when the player shows a clip instead of the match
+  filters: loadFilters(), // event categories shown on the timeline and in the list
+  activeClip: null,    // the clip being watched: a highlighted range of the match
+  clipFile: false,     // true when that clip plays from its own file (full recording deleted)
   sel: null,           // {start, end} selection for a new clip, in seconds
   clipFilter: "all",
+  clipsOnlyFavorites: false,
   settings: null,
   status: { text: "", match_id: null, recording: false, since: null },
   padBefore: 12,
@@ -152,10 +217,14 @@ function showTab(tab) {
   if (view !== "normal") setView("normal");
   state.tab = tab;
   for (const b of $("tabs").children) b.classList.toggle("active", b.dataset.tab === tab);
-  for (const t of ["matches", "clips", "settings"]) $("view-" + t).hidden = t !== tab;
+  const shown = tab === "favorites" ? "clips" : tab;
+  for (const t of ["matches", "clips", "settings"]) $("view-" + t).hidden = t !== shown;
+  state.clipsOnlyFavorites = tab === "favorites";
+  const head = document.querySelector(".clips-head h2");
+  if (head) head.textContent = tab === "favorites" ? "Favorites" : "All clips";
   if (tab !== "matches" && video) video.pause();
   if (tab === "matches") loadMatches().catch(fail);
-  if (tab === "clips") loadClips().catch(fail);
+  if (tab === "clips" || tab === "favorites") loadClips().catch(fail);
   if (tab === "settings") loadSettings().catch(fail);
 }
 for (const b of $("tabs").children) b.addEventListener("click", () => showTab(b.dataset.tab));
@@ -230,7 +299,8 @@ function renderMatchList() {
 
 async function selectMatch(id) {
   state.selectedId = id;
-  state.playingClip = null;
+  state.activeClip = null;
+  state.clipFile = false;
   state.sel = null;
   state.details = await invoke("match_details", { id });
   state.links = await invoke("opgg_links", { matchId: id }).catch(() => null);
@@ -244,8 +314,13 @@ async function refreshDetails() {
   const before = state.details;
   state.details = await invoke("match_details", { id: state.selectedId });
   state.links = await invoke("opgg_links", { matchId: state.selectedId }).catch(() => null);
-  const sameVideo = before && before.match.recording_path === state.details.match.recording_path;
+  if (state.activeClip) {
+    state.activeClip = state.details.clips.find((c) => c.id === state.activeClip.id) || null;
+    if (!state.activeClip) state.clipFile = false;
+  }
+  const sameVideo = before && before.match.recording_path === state.details.match.recording_path && (state.activeClip || !state.clipFile);
   if (sameVideo && video) {
+    renderClipBanner();
     renderLower();
     renderTimeline();
   } else {
@@ -254,28 +329,44 @@ async function refreshDetails() {
 }
 
 // ---------- match view ----------
+//
+// Everything on the timeline is in match time (seconds into the full
+// recording). Normally the player shows the full recording, so match time and
+// video time are the same and a clip is just a highlighted range. When the
+// full recording has been deleted, a clip plays from its own file and the
+// timeline covers only that clip.
 
-function duration() {
-  if (video && isFinite(video.duration) && video.duration > 0 && !state.playingClip) return video.duration;
-  return state.details ? state.details.match.duration : 0;
+/** The stretch of match time the player and timeline cover: [start, end]. */
+function domain() {
+  if (state.clipFile && state.activeClip) {
+    const c = state.activeClip;
+    const len = video && isFinite(video.duration) && video.duration > 0 ? video.duration : c.end - c.start;
+    // The cut starts on a keyframe at or before the clip start; the file is
+    // anchored at its end, which is exact.
+    return [Math.max(0, c.end - len), c.end];
+  }
+  const len = video && isFinite(video.duration) && video.duration > 0 ? video.duration : state.details ? state.details.match.duration : 0;
+  return [0, len];
 }
+function duration() { const [a, b] = domain(); return b - a; }
+/** Current position in match time. */
+function now() { return video ? domain()[0] + video.currentTime : 0; }
 
 function seek(t, play) {
   if (!video) return;
-  if (state.playingClip) backToMatch(t, play);
-  else {
-    video.currentTime = clamp(t, 0, Math.max(0, duration() - 0.05));
-    if (play) video.play().catch(() => {});
-  }
+  const [a, b] = domain();
+  if (state.clipFile && (t < a - 0.5 || t > b)) return; // outside the clip: nothing to show
+  video.currentTime = clamp(t - a, 0, Math.max(0, b - a - 0.05));
+  if (play) video.play().catch(() => {});
 }
 
 function renderMatchView() {
-  const view = $("match-view");
+  const box = $("match-view");
   const d = state.details;
   video = null;
   tl = null;
   if (!d) {
-    view.replaceChildren(h("div", { class: "empty" }, state.matches.length ? "Select a match." : ""));
+    box.replaceChildren(h("div", { class: "empty" }, state.matches.length ? "Select a match." : ""));
     return;
   }
   const m = d.match;
@@ -298,11 +389,13 @@ function renderMatchView() {
 
   if (live) {
     player.append(h("div", { class: "notice" }, "This match is being played right now. The recording will be available when it ends."));
-  } else if (m.recording_path) {
-    video = h("video", { src: fileUrl(m.recording_path), preload: "metadata", controls: false });
+  } else if (m.recording_path || d.clips.length) {
+    const firstClip = !m.recording_path ? d.clips[0] : null;
+    if (firstClip) { state.activeClip = firstClip; state.clipFile = true; }
+    video = h("video", { src: fileUrl(m.recording_path || firstClip.path), preload: "metadata", controls: false });
     video.addEventListener("click", togglePlay);
     video.addEventListener("dblclick", () => setView(view === "full" ? "normal" : "full"));
-    video.addEventListener("timeupdate", updatePlayhead);
+    video.addEventListener("timeupdate", () => { updatePlayhead(); stopAtClipEnd(); });
     video.addEventListener("loadedmetadata", () => { renderTimeline(); updatePlayhead(); });
     video.addEventListener("play", updatePlayButton);
     video.addEventListener("pause", updatePlayButton);
@@ -313,16 +406,18 @@ function renderMatchView() {
     });
     player.append(video);
     parts.push(h("div", { class: "timeline", id: "timeline" }), h("div", { class: "controls", id: "controls" }));
+    if (firstClip) parts.splice(1, 0, h("div", { class: "notice-line" }, "The full recording of this match is no longer kept; its clips play here."));
   } else {
     player.append(h("div", { class: "notice" }, "The full recording of this match is no longer kept. Its clips and timeline are still here."));
   }
   parts.push(h("div", { class: "lower", id: "lower" }));
-  view.replaceChildren(...parts);
+  box.replaceChildren(...parts);
   if (video) {
     renderControls();
     renderTimeline();
   }
   renderLower();
+  renderClipBanner();
 }
 
 // ---------- player size ----------
@@ -387,19 +482,20 @@ function renderTimeline() {
   const sel = h("div", { class: "tl-sel", hidden: true });
   track.append(progress, sel);
 
-  const pct = (t) => (total > 0 ? clamp(t / total, 0, 1) * 100 : 0) + "%";
-  // Saved clips as faint bands.
-  if (!state.playingClip) {
-    for (const c of state.details.clips) {
-      const band = h("div", { class: "tl-clip" });
-      band.style.left = pct(c.start);
-      band.style.width = (total > 0 ? clamp((c.end - c.start) / total, 0, 1) * 100 : 0) + "%";
-      track.append(band);
-    }
+  const [lo, hi] = domain();
+  const pct = (t) => (total > 0 ? clamp((t - lo) / total, 0, 1) * 100 : 0) + "%";
+  // Saved clips as bands; the one being watched stands out.
+  for (const c of state.details.clips) {
+    if (c.end < lo || c.start > hi) continue;
+    const active = state.activeClip && state.activeClip.id === c.id;
+    const band = h("div", { class: "tl-clip" + (active ? " active" : "") });
+    band.style.left = pct(Math.max(c.start, lo));
+    band.style.width = (total > 0 ? clamp((Math.min(c.end, hi) - Math.max(c.start, lo)) / total, 0, 1) * 100 : 0) + "%";
+    track.append(band);
   }
 
-  const markers = state.playingClip ? [] : visibleEvents(state.details.events, state.eventFilter).map((e) => {
-    const mk = h("div", { class: "tl-marker " + eventKind(e) + (e.type === "multikill" || e.type === "baron" ? " big" : "") });
+  const markers = visibleEvents(state.details.events).filter((e) => e.rec_time >= lo - 0.5 && e.rec_time <= hi + 0.5).map((e) => {
+    const mk = eventBadge(e, "tl-marker");
     mk.style.left = pct(e.rec_time);
     mk.addEventListener("mouseenter", () => { const r = mk.getBoundingClientRect(); showTip(`${clock(e.rec_time)}  ${e.detail}`, r.left + r.width / 2, r.top); });
     mk.addEventListener("mouseleave", hideTip);
@@ -416,11 +512,11 @@ function renderTimeline() {
   // Click or drag on the track to scrub.
   const timeAt = (clientX) => {
     const r = track.getBoundingClientRect();
-    return clamp((clientX - r.left) / r.width, 0, 1) * duration();
+    return lo + clamp((clientX - r.left) / r.width, 0, 1) * duration();
   };
   track.addEventListener("pointerdown", (e) => {
     track.setPointerCapture(e.pointerId);
-    const move = (ev) => { if (video) video.currentTime = timeAt(ev.clientX); };
+    const move = (ev) => seek(timeAt(ev.clientX), false);
     move(e);
     const up = () => { track.removeEventListener("pointermove", move); track.removeEventListener("pointerup", up); };
     track.addEventListener("pointermove", move);
@@ -436,7 +532,7 @@ function renderTimeline() {
         const t = timeAt(ev.clientX);
         if (edge === "start") state.sel.start = clamp(t, 0, state.sel.end - 1);
         else state.sel.end = clamp(t, state.sel.start + 1, duration());
-        if (video) video.currentTime = edge === "start" ? state.sel.start : state.sel.end;
+        seek(edge === "start" ? state.sel.start : state.sel.end, false);
         renderSelection();
       };
       const up = () => { handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", up); };
@@ -450,18 +546,19 @@ function renderTimeline() {
 
 function updatePlayhead() {
   if (!video) return;
-  const total = isFinite(video.duration) && video.duration > 0 ? video.duration : duration();
+  const [lo, hi] = domain();
+  const total = hi - lo;
   const label = $("time-label");
-  if (label) label.textContent = `${clock(video.currentTime)} / ${clock(total)}`;
+  if (label) label.textContent = `${clock(now())} / ${clock(state.clipFile ? hi : total)}`;
   if (!tl) return;
-  const p = (total > 0 ? clamp(video.currentTime / total, 0, 1) * 100 : 0) + "%";
+  const p = (total > 0 ? clamp((now() - lo) / total, 0, 1) * 100 : 0) + "%";
   tl.playhead.style.left = p;
   tl.progress.style.width = p;
 }
 
 function setSel(edge) {
-  if (!video || state.playingClip) return;
-  const t = video.currentTime;
+  if (!video || state.clipFile) return;
+  const t = now();
   const total = duration();
   if (!state.sel) {
     state.sel = edge === "start" ? { start: t, end: Math.min(total, t + state.padBefore + state.padAfter) } : { start: Math.max(0, t - state.padBefore - state.padAfter), end: t };
@@ -478,7 +575,7 @@ function setSel(edge) {
 function renderSelection() {
   const s = state.sel;
   const total = duration();
-  const valid = !!s && !state.playingClip && s.end - s.start >= 1;
+  const valid = !!s && !state.clipFile && s.end - s.start >= 1;
   const save = $("save-clip");
   if (save) save.disabled = !valid;
   const clear = $("clear-sel");
@@ -486,7 +583,7 @@ function renderSelection() {
   const label = $("sel-label");
   if (label) label.textContent = s ? `${clock(s.start)} – ${clock(s.end)}  (${Math.round(s.end - s.start)} s)` : "";
   if (!tl) return;
-  const show = !!s && !state.playingClip && total > 0;
+  const show = !!s && !state.clipFile && total > 0;
   tl.sel.hidden = tl.hStart.hidden = tl.hEnd.hidden = !show;
   if (show) {
     const a = clamp(s.start / total, 0, 1) * 100, b = clamp(s.end / total, 0, 1) * 100;
@@ -499,8 +596,8 @@ function renderSelection() {
 
 /** Select the stretch around an event, ready to save as a clip. */
 function selectAround(e) {
-  if (!video) return;
-  if (state.playingClip) backToMatch();
+  if (!video || state.clipFile) return;
+  clearClip();
   const total = duration();
   state.sel = { start: Math.max(0, e.rec_time - state.padBefore), end: Math.min(total || Infinity, e.rec_time + state.padAfter) };
   const title = $("clip-title");
@@ -532,32 +629,73 @@ async function saveClip() {
   }
 }
 
-// ---------- playing a clip inside the match view ----------
+// ---------- watching a clip in the main viewer ----------
 
+/** Watch a clip: on the full recording, jump to its range and play it there,
+ *  keeping the whole timeline; without a recording, play the clip's file. */
 function playClip(clip) {
-  if (!video) { openClipPlayer(clip); return; }
-  state.playingClip = clip;
-  video.src = fileUrl(clip.path);
-  video.play().catch(() => {});
-  $("clip-banner").replaceChildren(h("div", { class: "clip-banner" },
-    h("span", {}, "Playing clip: ", h("b", {}, clip.title || "Clip")),
-    h("span", { class: "spacer" }),
-    h("button", { onclick: () => backToMatch(clip.start, false) }, "Back to full match")));
+  if (!video) return;
+  const fromFile = !state.details.match.recording_path;
+  const switching = fromFile && (!state.activeClip || state.activeClip.id !== clip.id);
+  state.activeClip = clip;
+  state.clipFile = fromFile;
+  if (switching) {
+    video.src = fileUrl(clip.path);
+    video.addEventListener("loadedmetadata", function go() {
+      video.removeEventListener("loadedmetadata", go);
+      renderTimeline();
+      video.play().catch(() => {});
+    });
+  } else {
+    seek(clip.start, true);
+  }
+  renderClipBanner();
   renderTimeline();
-  renderSelection();
+  renderLower();
 }
 
-function backToMatch(t, play) {
-  if (!video || !state.details) return;
-  state.playingClip = null;
-  $("clip-banner").replaceChildren();
-  video.src = fileUrl(state.details.match.recording_path);
-  const go = () => {
-    video.removeEventListener("loadedmetadata", go);
-    if (typeof t === "number") video.currentTime = clamp(t, 0, Math.max(0, video.duration - 0.05));
-    if (play) video.play().catch(() => {});
-  };
-  video.addEventListener("loadedmetadata", go);
+function clearClip() {
+  if (state.clipFile) return; // without the full recording the clip is all there is
+  state.activeClip = null;
+  renderClipBanner();
+  renderTimeline();
+  renderLower();
+}
+
+/** Pause at the end of the clip being watched (on the full recording). */
+function stopAtClipEnd() {
+  const c = state.activeClip;
+  if (!c || state.clipFile || video.paused) return;
+  const t = now();
+  if (t >= c.end) {
+    video.pause();
+  } else if (t < c.start - 2) {
+    clearClip(); // moved away from the clip
+  }
+}
+
+function renderClipBanner() {
+  const box = $("clip-banner");
+  if (!box) return;
+  const c = state.activeClip;
+  if (!c) { box.replaceChildren(); return; }
+  const fav = h("button", { class: "ghost star" + (c.favorite ? " on" : ""), title: c.favorite ? "Remove from favorites" : "Add to favorites",
+    onclick: () => toggleFavorite(c, refreshAfterClipChange) }, c.favorite ? "★" : "☆");
+  box.replaceChildren(h("div", { class: "clip-banner" },
+    fav,
+    h("span", {}, "Clip: ", h("b", {}, c.title || "Clip"), h("span", { class: "sub" }, `  ${clock(c.start)} – ${clock(c.end)}`)),
+    h("span", { class: "spacer" }),
+    h("button", { onclick: () => playClip(c) }, "Replay clip"),
+    !state.clipFile && h("button", { class: "ghost", onclick: clearClip }, "Back to full match")));
+}
+
+async function toggleFavorite(c, after) {
+  try {
+    await invoke("set_favorite", { id: c.id, favorite: !c.favorite });
+    c.favorite = !c.favorite;
+    if (state.activeClip && state.activeClip.id === c.id) state.activeClip.favorite = c.favorite;
+    await after();
+  } catch (e) { fail(e); }
 }
 
 // ---------- events, clips and players under the player ----------
@@ -568,24 +706,33 @@ function renderLower() {
   if (!box || !d) return;
   const canSeek = !!video;
 
-  // Events
-  const filter = h("div", { class: "seg" }, ...[["key", "Key moments"], ["mine", "Mine"], ["all", "Everything"]].map(([id, label]) =>
-    h("button", { class: state.eventFilter === id ? "active" : "", onclick: () => { state.eventFilter = id; renderLower(); renderTimeline(); } }, label)));
-  const events = visibleEvents(d.events, state.eventFilter);
+  // Events, with a filter chip per category (and how many there are)
+  const counts = {};
+  for (const e of d.events) if (!hiddenTypes.includes(e.type)) counts[category(e)] = (counts[category(e)] || 0) + 1;
+  const filter = h("div", { class: "chips" }, ...FILTERS.map(([id, label]) =>
+    h("button", { class: "chip " + (state.filters.has(id) ? "on" : ""), "data-filter": id, onclick: () => {
+      if (state.filters.has(id)) state.filters.delete(id); else state.filters.add(id);
+      saveFilters(); renderLower(); renderTimeline();
+    } }, label, h("span", { class: "n" }, String(counts[id] || 0)))));
+  const [lo, hi] = domain();
+  const reachable = (e) => canSeek && (!state.clipFile || (e.rec_time >= lo - 0.5 && e.rec_time <= hi));
+  const events = visibleEvents(d.events);
   const eventRows = events.length ? events.map((e) =>
-    h("div", { class: "row" + (canSeek ? " click" : ""), onclick: canSeek ? () => seek(e.rec_time - 5, true) : null },
+    h("div", { class: "row" + (reachable(e) ? " click" : " dim"), onclick: reachable(e) ? () => { clearClip(); seek(e.rec_time - 5, true); } : null },
       h("span", { class: "t" }, clock(e.rec_time)),
-      h("span", { class: "pip " + eventKind(e) }),
+      eventBadge(e),
       h("span", { class: "grow" }, e.detail),
-      canSeek && h("span", { class: "acts" }, h("button", { class: "ghost", title: "Select this moment as a clip", onclick: (ev) => { ev.stopPropagation(); selectAround(e); } }, "Clip"))))
-    : [h("div", { class: "empty" }, "Nothing to show for this filter.")];
+      canSeek && !state.clipFile && h("span", { class: "acts" }, h("button", { class: "ghost", title: "Select this moment as a clip", onclick: (ev) => { ev.stopPropagation(); selectAround(e); } }, "Clip"))))
+    : [h("div", { class: "empty" }, "Nothing to show. Turn on more categories above.")];
   const eventsCard = h("div", { class: "card" },
-    h("header", {}, h("h3", {}, "Timeline"), h("div", { class: "right" }, filter)),
+    h("header", { class: "wrap" }, h("h3", {}, "Timeline"), h("div", { class: "right" }, filter)),
     h("div", { class: "body" }, ...eventRows));
 
   // Clips
   const clipRows = d.clips.length ? d.clips.map((c) =>
-    h("div", { class: "row click", onclick: () => playClip(c) },
+    h("div", { class: "row click" + (state.activeClip && state.activeClip.id === c.id ? " selected" : ""), onclick: () => playClip(c) },
+      h("button", { class: "ghost star" + (c.favorite ? " on" : ""), title: c.favorite ? "Remove from favorites" : "Add to favorites",
+        onclick: (ev) => { ev.stopPropagation(); toggleFavorite(c, refreshAfterClipChange); } }, c.favorite ? "★" : "☆"),
       h("span", { class: "t" }, clock(c.start)),
       h("span", { class: "grow" }, c.title || "Clip"),
       h("span", { class: "sub" }, Math.round(c.end - c.start) + " s"),
@@ -633,7 +780,7 @@ function clipActions(c, after) {
     h("button", { class: "ghost danger", title: "Delete this clip", onclick: stop(async () => {
       if (await confirmBox("Delete this clip?", `"${c.title || "Clip"}" and its file will be deleted. This cannot be undone.`, "Delete clip")) {
         try {
-          if (state.playingClip && state.playingClip.id === c.id) backToMatch();
+          if (state.activeClip && state.activeClip.id === c.id) { state.clipFile = false; state.activeClip = null; }
           await invoke("delete_clip", { id: c.id });
           await after();
         } catch (e) { fail(e); }
@@ -705,14 +852,22 @@ for (const b of $("clip-filter").children) {
 
 function renderClips() {
   const grid = $("clip-grid");
-  const clips = allClips.filter((c) => state.clipFilter === "all" || (state.clipFilter === "auto") === !!c.auto);
+  const clips = allClips
+    .filter((c) => !state.clipsOnlyFavorites || c.favorite)
+    .filter((c) => state.clipFilter === "all" || (state.clipFilter === "auto") === !!c.auto);
   if (!clips.length) {
-    grid.replaceChildren(h("div", { class: "empty" }, allClips.length ? "No clips match this filter." : "No clips yet. They appear here after a match, or when you save one from a recording."));
+    const msg = state.clipsOnlyFavorites
+      ? "No favorites yet. Star a clip (☆) to keep it here."
+      : allClips.length ? "No clips match this filter." : "No clips yet. They appear here after a match, or when you save one from a recording.";
+    grid.replaceChildren(h("div", { class: "empty" }, msg));
     return;
   }
   grid.replaceChildren(...clips.map((c) => {
     const thumb = h("div", { class: "thumb" + (c.thumbnail_path ? "" : " none") }, h("span", { class: "badge" }, Math.round(c.end - c.start) + " s"));
     if (c.thumbnail_path) thumb.style.backgroundImage = `url("${fileUrl(c.thumbnail_path)}")`;
+    const star = h("button", { class: "ghost star card-star" + (c.favorite ? " on" : ""), title: c.favorite ? "Remove from favorites" : "Add to favorites",
+      onclick: (ev) => { ev.stopPropagation(); toggleFavorite(c, async () => renderClips()); } }, c.favorite ? "★" : "☆");
+    thumb.append(star);
     return h("div", { class: "clip-card", onclick: () => openClipPlayer(c) },
       thumb,
       h("div", { class: "meta" },
@@ -724,6 +879,17 @@ function renderClips() {
 }
 
 /** Large player for a single clip, with its actions. */
+/** Go to the clip's match and watch the clip there. */
+async function openInMatch(c) {
+  showTab("matches");
+  await selectMatch(c.match_id);
+  const clip = state.details && state.details.clips.find((x) => x.id === c.id);
+  if (clip && video) {
+    if (video.readyState >= 1) playClip(clip);
+    else video.addEventListener("loadedmetadata", function go() { video.removeEventListener("loadedmetadata", go); playClip(clip); });
+  }
+}
+
 function openClipPlayer(c) {
   const v = h("video", { src: fileUrl(c.path), controls: true, autoplay: true });
   const after = async () => { closeModal(); await loadClips(); };
@@ -732,6 +898,7 @@ function openClipPlayer(c) {
   openModal(true, v,
     h("div", { style: "display:flex;align-items:center;gap:10px;padding:0 4px" },
       h("div", { class: "grow", style: "flex:1;min-width:0" }, h("div", { class: "name", style: "font-weight:600" }, c.title || "Clip"), h("div", { class: "sub" }, dateText(c.created_at))),
+      c.match_id !== null && h("button", { title: "Watch it on the match's timeline", onclick: async () => { closeModal(); await openInMatch(c); } }, "Open in match"),
       acts,
       h("button", { onclick: closeModal }, "Close")));
 }
@@ -832,7 +999,7 @@ $("settings-form").addEventListener("submit", async (e) => {
 
 window.addEventListener("focus", () => {
   if (state.tab === "matches") loadMatches().catch(fail);
-  if (state.tab === "clips") loadClips().catch(fail);
+  if (state.tab === "clips" || state.tab === "favorites") loadClips().catch(fail);
 });
 
 (async () => {
