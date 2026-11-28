@@ -12,8 +12,34 @@ pub enum Message {
     Gold(Gold),
     /// Which panels are visible. With both off the overlay window is hidden.
     Show { ranks: bool, gold: bool },
-    /// Panel placement: top-left corners as fractions of the screen, and a size factor.
-    Config { ranks_pos: (f32, f32), gold_pos: (f32, f32), scale: f32 },
+    /// Panel placement: top-left corners as fractions of the screen, a size
+    /// factor, and where the scoreboard's rows are for the gold numbers.
+    Config {
+        ranks_pos: (f32, f32),
+        gold_pos: (f32, f32),
+        scale: f32,
+        #[serde(default)]
+        scoreboard: Scoreboard,
+    },
+}
+
+/// Where the gold numbers go on League's Tab scoreboard, as fractions of the
+/// screen: the horizontal centre between the two teams, the vertical centre
+/// of the first (top lane) row, the distance between rows, and where the
+/// team total goes.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Scoreboard {
+    pub x: f32,
+    pub first_row: f32,
+    pub row_step: f32,
+    pub total_y: f32,
+}
+
+impl Default for Scoreboard {
+    fn default() -> Self {
+        Scoreboard { x: 0.5, first_row: 0.315, row_step: 0.066, total_y: 0.26 }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -54,6 +80,8 @@ pub struct GoldLane {
     pub enemy_champion: String,
     /// Ally minus enemy item gold.
     pub diff: i64,
+    /// Scoreboard row, 0 (top lane) to 4 (support).
+    pub row: u32,
 }
 
 impl Message {
@@ -88,11 +116,11 @@ mod tests {
                 }],
             },
             Message::Gold(Gold {
-                lanes: vec![GoldLane { position: "MIDDLE".into(), ally_champion: "Ahri".into(), enemy_champion: "Zed".into(), diff: -350 }],
+                lanes: vec![GoldLane { position: "MIDDLE".into(), ally_champion: "Ahri".into(), enemy_champion: "Zed".into(), diff: -350, row: 2 }],
                 team_diff: 783,
             }),
             Message::Show { ranks: true, gold: false },
-            Message::Config { ranks_pos: (0.3, 0.2), gold_pos: (0.01, 0.3), scale: 1.25 },
+            Message::Config { ranks_pos: (0.3, 0.2), gold_pos: (0.01, 0.3), scale: 1.25, scoreboard: Scoreboard::default() },
         ];
         for m in messages {
             let line = m.to_line();

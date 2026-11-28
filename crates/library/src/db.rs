@@ -452,7 +452,11 @@ impl Library {
             self.conn.query_row("SELECT value FROM settings WHERE key = 'app'", [], |r| r.get(0)).optional()?;
         match json {
             // Unknown or missing fields fall back to defaults instead of failing.
-            Some(j) => Ok(serde_json::from_str(&j).unwrap_or_default()),
+            Some(j) => {
+                let mut s: AppSettings = serde_json::from_str(&j).unwrap_or_default();
+                s.fix_hotkey_clashes();
+                Ok(s)
+            }
             None => Ok(AppSettings::default()),
         }
     }

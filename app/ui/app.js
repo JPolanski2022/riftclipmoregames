@@ -743,6 +743,18 @@ function renderSettings(info) {
         h("option", { value: v, selected: s.replay.size_pct === v }, l)))),
       field("Full screen / corner hotkey", "Only taken while a replay is showing.", h("input", { type: "text", id: "s-replay-full", value: s.hotkeys.replay_fullscreen })),
       field("Close replay hotkey", null, h("input", { type: "text", id: "s-replay-close", value: s.hotkeys.replay_close }))),
+    card("In-game overlay",
+      field("Rank panel", "Everyone's rank and wins, on the loading screen and while the key below is held.", check("s-ov-ranks", s.overlay.ranks_enabled)),
+      field("Hold to show ranks", null, h("input", { type: "text", id: "s-ov-ranks-key", value: s.hotkeys.show_ranks }), true),
+      field("Gold difference on the scoreboard", "While you hold Tab: item gold difference between each pair of lane opponents, and the team total.", check("s-ov-gold", s.overlay.gold_enabled)),
+      field("Gold numbers: across (%)", "Horizontal centre between the two teams.", num("s-sb-x", +(s.overlay.scoreboard.x * 100).toFixed(1), 0, 100, 0.1), true),
+      field("Gold numbers: first row (%)", "Height of the top-lane row, from the top of the screen.", num("s-sb-first", +(s.overlay.scoreboard.first_row * 100).toFixed(1), 0, 100, 0.1), true),
+      field("Gold numbers: row spacing (%)", null, num("s-sb-step", +(s.overlay.scoreboard.row_step * 100).toFixed(2), 0, 30, 0.01), true),
+      field("Gold numbers: team total (%)", "Height of the team total.", num("s-sb-total", +(s.overlay.scoreboard.total_y * 100).toFixed(1), 0, 100, 0.1), true),
+      field("Panel size", null, h("select", { id: "s-ov-scale" }, ...[[0.85, "Small"], [1, "Normal"], [1.25, "Large"], [1.5, "Extra large"]].map(([v, l]) =>
+        h("option", { value: v, selected: Math.abs(s.overlay.scale - v) < 0.01 }, l)))),
+      field("Background method", "Only change this if the panels appear on a black screen instead of over the game.", h("select", { id: "s-ov-transparency" },
+        ...[["colorkey", "Method A (default)"], ["alpha", "Method B"], ["none", "Method C"]].map(([v, l]) => h("option", { value: v, selected: s.overlay.transparency === v }, l))))),
     card("Storage",
       field("Recordings folder", info.data_folder, h("button", { type: "button", id: "s-folder", onclick: () => invoke("open_data_folder").catch(fail) }, "Open folder")),
       field("Delete full recordings after (days)", "0 keeps them forever. Clips are never deleted automatically.", num("s-days", s.retention_days, 0, 3650)),
@@ -766,6 +778,9 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.max_recordings_gb = Math.round(n("s-gb"));
   s.hotkeys = { ...s.hotkeys, mark: $("s-mark").value.trim() || "F9",
     replay_fullscreen: $("s-replay-full").value.trim() || "F10", replay_close: $("s-replay-close").value.trim() || "F11" };
+  s.hotkeys.show_ranks = $("s-ov-ranks-key").value.trim() || "F7";
+  s.overlay = { ...s.overlay, ranks_enabled: $("s-ov-ranks").checked, gold_enabled: $("s-ov-gold").checked, scale: n("s-ov-scale"), transparency: $("s-ov-transparency").value,
+    scoreboard: { x: n("s-sb-x") / 100, first_row: n("s-sb-first") / 100, row_step: n("s-sb-step") / 100, total_y: n("s-sb-total") / 100 } };
   s.replay = { ...s.replay, enabled: $("s-replay").checked, length_secs: n("s-replay-len"), corner: $("s-replay-corner").value, size_pct: n("s-replay-size") };
   s.ffmpeg_path = $("s-ffmpeg").value.trim() || null;
   try {

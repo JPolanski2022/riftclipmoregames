@@ -60,6 +60,7 @@ pub fn gold_message(report: &GoldReport) -> Gold {
                 ally_champion: l.ally_champion.clone(),
                 enemy_champion: l.enemy_champion.clone(),
                 diff: l.diff,
+                row: league::gold::POSITIONS.iter().position(|p| *p == l.position).unwrap_or(0) as u32,
             })
             .collect(),
         team_diff: report.diff,
@@ -86,7 +87,13 @@ impl OverlayState {
     }
 
     fn config_message(&self) -> Message {
-        Message::Config { ranks_pos: self.cfg.ranks_pos, gold_pos: self.cfg.gold_pos, scale: self.cfg.scale }
+        let sb = self.cfg.scoreboard;
+        Message::Config {
+            ranks_pos: self.cfg.ranks_pos,
+            gold_pos: self.cfg.gold_pos,
+            scale: self.cfg.scale,
+            scoreboard: proto::Scoreboard { x: sb.x, first_row: sb.first_row, row_step: sb.row_step, total_y: sb.total_y },
+        }
     }
 
     fn want(&self, now: f64) -> (bool, bool) {

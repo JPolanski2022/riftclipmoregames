@@ -16,7 +16,7 @@ comes from Riot's local APIs.
 | Tray app | `app/src-tauri` | Recording and playback confirmed on Windows |
 | Library window (player, timeline, clip cutting, clips, settings) | `app/ui` | Tested in a browser against a stand-in backend; **not yet run inside the app on Windows** |
 | Instant death replay | `crates/engine/src/replay.rs`, `app/src-tauri/src/replay_window.rs`, `app/ui/replay.html` | Cutting tested against a growing file; page tested in a browser; **window over the game not yet tried on Windows** |
-| In-game overlay (rank and gold panels) | `crates/overlay` | **Parked.** Windows Smart App Control blocked the overlay program; it is left out of the default build |
+| In-game overlay (ranks; gold difference on the Tab scoreboard) | `crates/overlay` | Renders on a Linux test display; **not yet run on Windows**. Needs Smart App Control off |
 
 ## Requirements (Windows PC)
 
@@ -47,6 +47,27 @@ Everything is stored in `Videos\Riftclip`. If something misbehaves, `riftclip.lo
 - **Keys:** Space plays and pauses, Left/Right skip 5 seconds (with Shift: 1 second).
 - **Clips:** every clip, automatic or saved by you; click one to play it, rename, delete or show its file.
 - **Settings:** recording quality, which moments become automatic clips and their padding, how long full recordings are kept, and the mark hotkey (F9 by default).
+
+## In-game overlay
+
+Needs **Smart App Control off** (Windows Security > App & browser control >
+Smart App Control settings); it blocks the overlay program because it is not
+signed. The game must be in **Borderless** mode.
+
+- **Ranks:** on the loading screen and for 10 seconds into the game, then while **F7** is held.
+- **Gold difference:** while **Tab** is held (the scoreboard), between each pair of lane
+  opponents, plus the team total. Green means your side has more item gold.
+- Settings > In-game overlay turns each part on or off, sets the ranks key and panel size,
+  and moves the gold numbers if they do not line up with the scoreboard.
+
+To check the panels without the app:
+
+```
+target\release\riftclip-overlay.exe --demo
+target\release\riftclip-overlay.exe --demo-gold
+```
+
+Close a demo with `taskkill /IM riftclip-overlay.exe /F`.
 
 ## Instant replay
 

@@ -56,18 +56,35 @@ fn ranks_panel(ui: &mut egui::Ui, rows: &[RankRow]) {
     });
 }
 
-fn gold_panel(ui: &mut egui::Ui, gold: &Gold) {
-    heading(ui, "ITEM GOLD");
-    egui::Grid::new("gold_lanes").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
-        for lane in &gold.lanes {
-            ui.label(RichText::new(lane_label(&lane.position)).size(14.0).color(NEUTRAL));
-            ui.label(RichText::new(gold_diff(lane.diff)).size(14.0).strong().color(diff_color(lane.diff)));
-            ui.end_row();
-        }
-        ui.label(RichText::new("Team").size(14.0).color(DIM));
-        ui.label(RichText::new(gold_diff(gold.team_diff)).size(15.0).strong().color(diff_color(gold.team_diff)));
-        ui.end_row();
+/// One small number centred at `at`.
+fn gold_tag(ctx: &egui::Context, id: &str, at: egui::Pos2, label: Option<&str>, diff: i64) {
+    egui::Area::new(egui::Id::unique(id)).fixed_pos(at).pivot(egui::Align2::CENTER_CENTER).interactable(false).show(ctx, |ui| {
+        egui::Frame::new()
+            .fill(Color32::from_rgba_unmultiplied(8, 10, 14, 235))
+            .stroke(egui::Stroke::new(1.0, diff_color(diff).gamma_multiply(0.6)))
+            .corner_radius(4.0)
+            .inner_margin(egui::Margin::symmetric(7, 2))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if let Some(l) = label {
+                        ui.label(RichText::new(l).size(12.0).color(DIM));
+                    }
+                    ui.label(RichText::new(gold_diff(diff)).size(14.0).strong().color(diff_color(diff)));
+                });
+            });
     });
+}
+
+/// Gold differences between each pair of lane opponents on the Tab
+/// scoreboard, plus the team total above the rows.
+fn gold_on_scoreboard(ctx: &egui::Context, state: &State, screen: egui::Rect) {
+    let sb = state.scoreboard;
+    let point = |fy: f32| egui::pos2(screen.width() * sb.x.clamp(0.0, 1.0), screen.height() * fy.clamp(0.0, 1.0));
+    for lane in &state.gold.lanes {
+        let id = format!("gold-row-{}", lane.row);
+        gold_tag(ctx, &id, point(sb.first_row + sb.row_step * lane.row as f32), None, lane.diff);
+    }
+    gold_tag(ctx, "gold-team", point(sb.total_y), Some("Team"), state.gold.team_diff);
 }
 
 pub fn draw(ctx: &egui::Context, state: &State) {
@@ -79,10 +96,8 @@ pub fn draw(ctx: &egui::Context, state: &State) {
             panel_frame().show(ui, |ui| ranks_panel(ui, &state.rows));
         });
     }
-    if state.show_gold {
-        egui::Area::new(egui::Id::unique("gold")).fixed_pos(at(state.gold_pos)).interactable(false).show(ctx, |ui| {
-            panel_frame().show(ui, |ui| gold_panel(ui, &state.gold));
-        });
+    if state.gold_visible() {
+        gold_on_scoreboard(ctx, state, screen);
     }
 }
 
@@ -100,7 +115,7 @@ pub fn demo_messages() -> Vec<Message> {
         games,
         wins: (games as f32 * wr / 100.0) as u32,
     };
-    let lane = |pos: &str, diff: i64| GoldLane { position: pos.into(), diff, ..Default::default() };
+    let lane = |pos: &str, row: u32, diff: i64| GoldLane { position: pos.into(), diff, row, ..Default::default() };
     vec![
         Message::Ranks {
             rows: vec![
@@ -117,7 +132,7 @@ pub fn demo_messages() -> Vec<Message> {
             ],
         },
         Message::Gold(Gold {
-            lanes: vec![lane("TOP", 333), lane("JUNGLE", -350), lane("MIDDLE", 1250), lane("BOTTOM", -450), lane("UTILITY", 0)],
+            lanes: vec![lane("TOP", 0, 333), lane("JUNGLE", 1, -350), lane("MIDDLE", 2, 1250), lane("BOTTOM", 3, -450), lane("UTILITY", 4, 0)],
             team_diff: 783,
         }),
         Message::Show { ranks: true, gold: true },

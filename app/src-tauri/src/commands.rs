@@ -109,6 +109,12 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, settings: AppSettin
     if pads.iter().any(|p| !p.is_finite() || !(0.0..=120.0).contains(p)) {
         return Err("Clip padding must be between 0 and 120 seconds.".into());
     }
+    if let Some(key) = settings.duplicate_hotkey() {
+        return Err(format!("The hotkey {key} is used for two things. Give each one its own key."));
+    }
+    if !(0.5..=3.0).contains(&settings.overlay.scale) {
+        return Err("Overlay size must be between 50% and 300%.".into());
+    }
     if !(engine::replay::MIN_LENGTH_SECS..=engine::replay::MAX_LENGTH_SECS).contains(&settings.replay.length_secs) {
         return Err("Replay length must be between 3 and 30 seconds.".into());
     }

@@ -23,9 +23,9 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
-/// The in-game overlay is parked: Windows' Smart App Control blocked the
-/// separate overlay program on the target PC. Flip this to bring it back.
-const OVERLAY_ENABLED: bool = false;
+/// The in-game overlay (ranks and gold) runs as a separate program. It needs
+/// Smart App Control off on Windows 11, which blocks unsigned programs.
+const OVERLAY_ENABLED: bool = true;
 
 /// What the app is doing, for the tray and the library window.
 #[derive(Clone, Default, serde::Serialize)]
@@ -51,7 +51,6 @@ pub struct AppState {
 enum Hotkey {
     Mark,
     Ranks,
-    Gold,
     ReplayFullscreen,
     ReplayClose,
 }
@@ -149,7 +148,8 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                             replay_window::prepare(&app);
                         }
                         if OVERLAY_ENABLED && overlay.is_none() {
-                            match OverlayProcess::spawn(&base_dir.join("overlay.log")) {
+                            let transparency = current_settings(&app.state::<AppState>()).overlay.transparency;
+                            match OverlayProcess::spawn(&base_dir.join("overlay.log"), &transparency) {
                                 Ok(p) => {
                                     log(&base_dir, "overlay started");
                                     overlay = Some(p)
@@ -248,8 +248,8 @@ pub fn register_hotkeys(app: &AppHandle, state: &AppState) -> Result<(), String>
     let settings = current_settings(state);
     let mut wanted = vec![(settings.hotkeys.mark, Hotkey::Mark)];
     if OVERLAY_ENABLED {
+        // Gold has no hotkey: it shows while Tab (the scoreboard) is held.
         wanted.push((settings.hotkeys.show_ranks, Hotkey::Ranks));
-        wanted.push((settings.hotkeys.toggle_gold, Hotkey::Gold));
     }
     // The replay keys are only taken while a replay is showing, so the game
     // gets them the rest of the time.
@@ -299,7 +299,6 @@ fn main() {
                     let pressed = event.state() == ShortcutState::Pressed;
                     match action {
                         Some(Hotkey::Mark) if pressed => state.send(Command::Mark),
-                        Some(Hotkey::Gold) if pressed => state.send(Command::ToggleGold),
                         Some(Hotkey::Ranks) => state.send(Command::HoldRanks(pressed)),
                         // Done on another thread: these re-register hotkeys, which
                         // must not happen inside the hotkey callback itself.

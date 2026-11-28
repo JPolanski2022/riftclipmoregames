@@ -43,6 +43,27 @@ pub struct OverlaySettings {
     pub ranks_pos: (f32, f32),
     pub gold_pos: (f32, f32),
     pub scale: f32,
+    /// How the overlay makes its background see-through: "colorkey",
+    /// "alpha" or "none". Only worth changing if the panels show on black.
+    pub transparency: String,
+    /// Where the gold numbers sit on the Tab scoreboard.
+    pub scoreboard: ScoreboardLayout,
+}
+
+/// Fractions of the screen; see `proto::Scoreboard`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScoreboardLayout {
+    pub x: f32,
+    pub first_row: f32,
+    pub row_step: f32,
+    pub total_y: f32,
+}
+
+impl Default for ScoreboardLayout {
+    fn default() -> Self {
+        ScoreboardLayout { x: 0.5, first_row: 0.315, row_step: 0.066, total_y: 0.26 }
+    }
 }
 
 impl Default for OverlaySettings {
@@ -53,6 +74,8 @@ impl Default for OverlaySettings {
             ranks_pos: (0.35, 0.2),
             gold_pos: (0.01, 0.3),
             scale: 1.0,
+            transparency: "colorkey".into(),
+            scoreboard: ScoreboardLayout::default(),
         }
     }
 }
@@ -73,8 +96,8 @@ impl Default for Hotkeys {
     fn default() -> Self {
         Hotkeys {
             mark: "F9".into(),
-            show_ranks: "F10".into(),
-            toggle_gold: "F11".into(),
+            show_ranks: "F7".into(),
+            toggle_gold: "F8".into(),
             replay_fullscreen: "F10".into(),
             replay_close: "F11".into(),
         }
@@ -137,5 +160,53 @@ impl Default for AppSettings {
             overlay: OverlaySettings::default(),
             replay: ReplaySettings::default(),
         }
+    }
+}
+
+impl AppSettings {
+    /// Repair hotkey clashes left by older versions, where the overlay used
+    /// F10/F11 before the instant replay took them.
+    pub fn fix_hotkey_clashes(&mut self) {
+        let defaults = Hotkeys::default();
+        let h = &mut self.hotkeys;
+        let replay = [h.replay_fullscreen.to_lowercase(), h.replay_close.to_lowercase()];
+        if replay.contains(&h.show_ranks.to_lowercase()) || h.show_ranks.eq_ignore_ascii_case(&h.mark) {
+            h.show_ranks = defaults.show_ranks;
+        }
+        // The gold key is no longer used (gold shows while Tab is held), so
+        // it can never clash.
+        let _ = defaults.toggle_gold;
+    }
+
+    /// The first hotkey used for two things, if any.
+    pub fn duplicate_hotkey(&self) -> Option<String> {
+        let h = &self.hotkeys;
+        let keys = [&h.mark, &h.show_ranks, &h.replay_fullscreen, &h.replay_close];
+        for (i, a) in keys.iter().enumerate() {
+            if keys[i + 1..].iter().any(|b| b.trim().eq_ignore_ascii_case(a.trim())) {
+                return Some(a.to_string());
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_overlay_keys_move_off_the_replay_keys() {
+        let mut s = AppSettings::default();
+        assert_eq!(s.duplicate_hotkey(), None);
+        s.hotkeys.show_ranks = "F10".into();
+        assert_eq!(s.duplicate_hotkey(), Some("F10".into()));
+        s.fix_hotkey_clashes();
+        assert_eq!(s.hotkeys.show_ranks, "F7");
+        assert_eq!(s.duplicate_hotkey(), None);
+        // Keys the user chose that clash with nothing are left alone.
+        s.hotkeys.show_ranks = "Alt+R".into();
+        s.fix_hotkey_clashes();
+        assert_eq!(s.hotkeys.show_ranks, "Alt+R");
     }
 }

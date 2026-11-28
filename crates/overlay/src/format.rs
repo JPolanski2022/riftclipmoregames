@@ -30,17 +30,6 @@ pub fn diff_color(diff: i64) -> Color32 {
     }
 }
 
-pub fn lane_label(position: &str) -> &'static str {
-    match position {
-        "TOP" => "Top",
-        "JUNGLE" => "Jungle",
-        "MIDDLE" => "Mid",
-        "BOTTOM" => "Bot",
-        "UTILITY" => "Support",
-        _ => "",
-    }
-}
-
 pub fn tier_color(tier: &str) -> Color32 {
     match tier {
         "IRON" => Color32::from_rgb(130, 120, 118),
@@ -94,8 +83,6 @@ mod tests {
         assert_eq!(diff_color(5), GOOD);
         assert_eq!(diff_color(-5), BAD);
         assert_eq!(diff_color(0), NEUTRAL);
-        assert_eq!(lane_label("UTILITY"), "Support");
-        assert_eq!(lane_label("NONE"), "");
         assert_eq!(tier_color(""), DIM);
         assert_ne!(tier_color("GOLD"), DIM);
         assert_eq!(win_rate(Some(59.6), 50, 30), "60% (50)");

@@ -4,6 +4,40 @@
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+/// How the see-through background is made. Which one works can depend on
+/// the PC, so it is selectable with `--transparency`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Transparency {
+    /// Pure black is treated as see-through (hard edges; most dependable).
+    ColorKey,
+    /// The window is fully opaque as a layer and relies on per-pixel alpha.
+    Alpha,
+    /// Leave it entirely to the windowing library.
+    Untouched,
+}
+
+impl Transparency {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "colorkey" => Some(Transparency::ColorKey),
+            "alpha" => Some(Transparency::Alpha),
+            "none" => Some(Transparency::Untouched),
+            _ => None,
+        }
+    }
+}
+
+static MODE: std::sync::OnceLock<Transparency> = std::sync::OnceLock::new();
+
+pub fn set_mode(mode: Transparency) {
+    let _ = MODE.set(mode);
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn mode() -> Transparency {
+    *MODE.get().unwrap_or(&Transparency::ColorKey)
+}
+
 /// The overlay's native window handle (0 if unavailable).
 #[derive(Clone, Copy)]
 pub struct Window(isize);
@@ -26,7 +60,7 @@ impl Window {
         use windows::Win32::Foundation::{COLORREF, HWND};
         use windows::Win32::UI::WindowsAndMessaging::{
             GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowLongPtrW, GWL_EXSTYLE,
-            LWA_ALPHA, WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+            LWA_ALPHA, LWA_COLORKEY, WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
         };
         if self.0 == 0 {
             return;
@@ -38,9 +72,18 @@ impl Window {
             // transparent styles itself).
             let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize);
-            // A layered window draws nothing until its opacity has been set.
+            // Click-through makes the window layered; a layered window draws
+            // nothing until its transparency has been set.
             if GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED.0 as isize != 0 {
-                let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
+                match mode() {
+                    Transparency::ColorKey => {
+                        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_COLORKEY);
+                    }
+                    Transparency::Alpha => {
+                        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
+                    }
+                    Transparency::Untouched => {}
+                }
             }
             let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
         }
@@ -105,4 +148,25 @@ impl Window {
     pub fn set_visible(&self, visible: bool) {
         crate::log(&format!("window visibility set to {visible} (no-op on this platform)"));
     }
+}
+
+/// Whether Tab is held while League is the active window. Only reads the
+/// key state; the key still reaches the game.
+#[cfg(windows)]
+pub fn scoreboard_key_held() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_TAB};
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW};
+    unsafe {
+        if (GetAsyncKeyState(VK_TAB.0 as i32) as u16 & 0x8000) == 0 {
+            return false;
+        }
+        let mut title = [0u16; 64];
+        let n = GetWindowTextW(GetForegroundWindow(), &mut title).max(0) as usize;
+        String::from_utf16_lossy(&title[..n]).starts_with("League of Legends (TM) Client")
+    }
+}
+
+#[cfg(not(windows))]
+pub fn scoreboard_key_held() -> bool {
+    false
 }

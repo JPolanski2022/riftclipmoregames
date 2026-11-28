@@ -6,7 +6,10 @@
 //! lines on standard input (see the `proto` crate) and exits when that closes.
 //!
 //!   riftclip-overlay          normal mode, driven by the app
-//!   riftclip-overlay --demo   show both panels with sample data
+//!   riftclip-overlay --demo        show the rank panel with sample data
+//!   riftclip-overlay --demo-gold   show sample gold numbers where the scoreboard rows are
+//!   --transparency colorkey|alpha|none   how the see-through background is made
+//!   --log FILE                           write a diagnostic log
 
 mod format;
 mod panels;
@@ -38,11 +41,16 @@ pub struct State {
     pub ranks_pos: (f32, f32),
     pub gold_pos: (f32, f32),
     pub scale: f32,
+    pub scoreboard: proto::Scoreboard,
+    /// Tab is held while League is the active window (the scoreboard is up).
+    pub tab_held: bool,
+    /// Demo mode: gold numbers show without Tab.
+    pub demo: bool,
 }
 
 impl State {
     fn new() -> Self {
-        State { ranks_pos: (0.35, 0.2), gold_pos: (0.01, 0.3), scale: 1.0, ..Default::default() }
+        State { ranks_pos: (0.35, 0.2), gold_pos: (0.01, 0.3), scale: 1.0, scoreboard: proto::Scoreboard::default(), ..Default::default() }
     }
 
     fn apply(&mut self, msg: Message) {
@@ -53,16 +61,22 @@ impl State {
                 self.show_ranks = ranks;
                 self.show_gold = gold;
             }
-            Message::Config { ranks_pos, gold_pos, scale } => {
+            Message::Config { ranks_pos, gold_pos, scale, scoreboard } => {
                 self.ranks_pos = ranks_pos;
                 self.gold_pos = gold_pos;
+                self.scoreboard = scoreboard;
                 self.scale = scale.clamp(0.5, 3.0);
             }
         }
     }
 
+    /// Gold numbers are drawn only while the scoreboard is up.
+    pub fn gold_visible(&self) -> bool {
+        self.show_gold && (self.tab_held || self.demo)
+    }
+
     fn anything_visible(&self) -> bool {
-        self.show_ranks || self.show_gold
+        self.show_ranks || self.gold_visible()
     }
 }
 
@@ -93,7 +107,7 @@ impl eframe::App for Overlay {
         }
         let state = self.state.lock().unwrap();
         self.frames += 1;
-        let shown = (state.show_ranks, state.show_gold);
+        let shown = (state.show_ranks, state.gold_visible());
         if self.frames <= 3 || shown != self.last_shown {
             self.last_shown = shown;
             log(&format!(
@@ -119,19 +133,32 @@ impl eframe::App for Overlay {
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().collect();
-    let demo = args.iter().any(|a| a == "--demo");
+    // --demo shows the rank panel; --demo-gold shows the scoreboard gold
+    // numbers (always, so they can be lined up with the real scoreboard).
+    let demo_gold = args.iter().any(|a| a == "--demo-gold");
+    let demo = demo_gold || args.iter().any(|a| a == "--demo");
     if let Some(path) = args.iter().position(|a| a == "--log").and_then(|i| args.get(i + 1)) {
         if let Ok(file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
             let _ = LOG.set(Mutex::new(file));
         }
     }
-    log(&format!("overlay starting (demo: {demo})"));
+    let transparency = args
+        .iter()
+        .position(|a| a == "--transparency")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|m| platform::Transparency::parse(m))
+        .unwrap_or(platform::Transparency::ColorKey);
+    platform::set_mode(transparency);
+    log(&format!("overlay starting (demo: {demo}, transparency: {transparency:?})"));
     let state = Arc::new(Mutex::new(State::new()));
     if demo {
         let mut s = state.lock().unwrap();
+        s.demo = true;
         for m in panels::demo_messages() {
             s.apply(m);
         }
+        s.show_ranks = !demo_gold;
+        s.show_gold = demo_gold;
         println!("Showing demo panels. Press Ctrl+C in this window to close the overlay.");
     }
 
@@ -160,6 +187,26 @@ fn main() -> eframe::Result {
             log(&format!("window created, native handle found: {}", window.is_valid()));
             window.make_overlay();
             log(&format!("window after setup: {}", window.describe()));
+            // Watch the scoreboard key: the game keeps it (nothing is claimed),
+            // the overlay only reads whether it is held.
+            {
+                let (ctx, state) = (cc.egui_ctx.clone(), thread_state.clone());
+                std::thread::spawn(move || loop {
+                    let held = platform::scoreboard_key_held();
+                    let changed = {
+                        let mut s = state.lock().unwrap();
+                        let changed = s.tab_held != held;
+                        s.tab_held = held;
+                        changed.then(|| s.anything_visible())
+                    };
+                    if let Some(visible) = changed {
+                        window.set_visible(visible);
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(visible));
+                        ctx.request_repaint();
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(30));
+                });
+            }
             if !demo {
                 let ctx = cc.egui_ctx.clone();
                 std::thread::spawn(move || {
