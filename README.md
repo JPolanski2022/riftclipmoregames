@@ -42,6 +42,14 @@ Everything is stored in `Videos\Riftclip`. If something misbehaves, `riftclip.lo
 
 ## Using the library window
 
+The match page opens on a large player with the result, KDA, CS per minute and gold lead over it
+(they fade while the video plays). Below it: performance tiles compared with your earlier games,
+the gold lead over the game (click it to jump there), Highlights (the match's clips) and Moments
+(each with the gold lead at that time and how it swung over the next 15 seconds). Players and
+op.gg links are on the Players tab at the top right of the player. The gold lead is recorded for
+matches played from this version on, in games with opponents.
+
+
 - **Matches:** pick a match on the left. Click a marker or a timeline row to jump to 5 seconds before that moment.
 - **Timeline filters:** the chips above the moment list (Kills, Deaths, Assists, Objectives, Marks, Others) choose which
   markers show, each with its own icon. Your choice is remembered.

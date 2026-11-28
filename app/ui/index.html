@@ -7,37 +7,40 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="topbar">
-  <div class="brand"><span class="logo"></span>Riftclip</div>
+<aside class="nav">
+  <div class="logo"><i id="logo-mark"></i>Riftclip</div>
   <nav class="tabs" id="tabs">
-    <button data-tab="matches" class="active">Matches</button>
-    <button data-tab="clips">Clips</button>
-    <button data-tab="favorites">★ Favorites</button>
-    <button data-tab="settings">Settings</button>
+    <button data-tab="matches" class="active"><span class="ti" data-icon="film"></span>Matches<span class="ct" id="count-matches"></span></button>
+    <button data-tab="clips"><span class="ti" data-icon="grid"></span>Clips<span class="ct" id="count-clips"></span></button>
+    <button data-tab="favorites"><span class="ti" data-icon="star"></span>Favorites<span class="ct" id="count-favorites"></span></button>
+    <button data-tab="settings"><span class="ti" data-icon="cog"></span>Settings</button>
   </nav>
-  <div class="spacer"></div>
+  <h5>Recent</h5>
+  <div class="recent" id="match-list"></div>
   <div class="status" id="status"><span class="dot"></span><span id="status-text">Starting …</span></div>
-</header>
+</aside>
 
-<main id="view-matches" class="view matches">
-  <aside class="match-list" id="match-list"></aside>
-  <section class="match-view" id="match-view"></section>
-</main>
+<main class="content">
+  <section id="view-matches" class="view">
+    <div id="match-view"></div>
+  </section>
 
-<main id="view-clips" class="view clips" hidden>
-  <div class="clips-head">
-    <h2>All clips</h2>
-    <div class="seg" id="clip-filter">
-      <button data-filter="all" class="active">All</button>
-      <button data-filter="auto">Automatic</button>
-      <button data-filter="manual">Saved by me</button>
+  <section id="view-clips" class="view pad" hidden>
+    <div class="page-head">
+      <h1 id="clips-title">All clips</h1>
+      <div class="seg" id="clip-filter">
+        <button data-filter="all" class="active">All</button>
+        <button data-filter="auto">Automatic</button>
+        <button data-filter="manual">Saved by me</button>
+      </div>
     </div>
-  </div>
-  <div class="clip-grid" id="clip-grid"></div>
-</main>
+    <div class="cards" id="clip-grid"></div>
+  </section>
 
-<main id="view-settings" class="view settings" hidden>
-  <form id="settings-form" autocomplete="off"></form>
+  <section id="view-settings" class="view pad" hidden>
+    <div class="page-head"><h1>Settings</h1></div>
+    <form id="settings-form" autocomplete="off"></form>
+  </section>
 </main>
 
 <div class="modal" id="modal" hidden><div class="modal-box" id="modal-box"></div></div>
