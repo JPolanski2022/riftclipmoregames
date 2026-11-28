@@ -84,12 +84,13 @@ pub struct Engine {
     /// Ranks and queue from the League client for the current (or upcoming) match.
     ranks: Vec<RankedPlayer>,
     queue: String,
+    region: String,
 }
 
 impl Engine {
     pub fn new(lib: Library, backend: Box<dyn RecorderBackend>, base_dir: PathBuf) -> library::Result<Self> {
         let settings = lib.settings()?;
-        Ok(Engine { lib, backend, base_dir, settings, session: None, await_exit: false, ranks: Vec::new(), queue: String::new() })
+        Ok(Engine { lib, backend, base_dir, settings, session: None, await_exit: false, ranks: Vec::new(), queue: String::new(), region: String::new() })
     }
 
     pub fn library(&self) -> &Library {
@@ -124,14 +125,23 @@ impl Engine {
     /// Hand over what the League client reported for this game: ranks and the
     /// queue name. May arrive before or during the match; it is stored with
     /// the match and forgotten when the match ends.
-    pub fn set_client_info(&mut self, ranks: Vec<RankedPlayer>, queue: String) -> library::Result<()> {
+    pub fn set_client_info(&mut self, ranks: Vec<RankedPlayer>, queue: String, region: String) -> library::Result<()> {
         self.ranks = ranks;
         self.queue = queue;
+        self.region = region;
         if let Some(s) = &self.session {
             self.lib.set_players(s.match_id, &player_rows(&s.last_data, &self.ranks))?;
-            if !self.queue.is_empty() {
-                self.lib.set_match_queue(s.match_id, &self.queue)?;
-            }
+            self.store_client_info(s.match_id)?;
+        }
+        Ok(())
+    }
+
+    fn store_client_info(&self, match_id: i64) -> library::Result<()> {
+        if !self.queue.is_empty() {
+            self.lib.set_match_queue(match_id, &self.queue)?;
+        }
+        if !self.region.is_empty() {
+            self.lib.set_match_region(match_id, &self.region)?;
         }
         Ok(())
     }
@@ -215,9 +225,7 @@ impl Engine {
             recording_path: raw_path.as_deref().map(path_string),
         })?;
         self.lib.set_players(match_id, &player_rows(data, &self.ranks))?;
-        if !self.queue.is_empty() {
-            self.lib.set_match_queue(match_id, &self.queue)?;
-        }
+        self.store_client_info(match_id)?;
 
         notices.push(Notice::MatchStarted { match_id, champion, recording: raw_path.is_some() });
         self.session = Some(Session {
@@ -308,6 +316,7 @@ impl Engine {
         self.lib.finish_match(s.match_id, duration, s.result)?;
         self.ranks.clear();
         self.queue.clear();
+        self.region.clear();
         Ok(PostJob {
             match_id: s.match_id,
             started_at: s.started_at,
@@ -338,8 +347,16 @@ fn player_rows(data: &AllGameData, ranks: &[RankedPlayer]) -> Vec<PlayerRow> {
                 .or_else(|| ranks.iter().find(|r| !r.champion.is_empty() && r.champion == p.champion_name && r.team == p.team))
                 .map(|r| r.rank.clone())
                 .unwrap_or_default();
+            let riot_id = if p.riot_id.contains('#') {
+                p.riot_id.clone()
+            } else if !p.riot_id_game_name.is_empty() && !p.riot_id_tag_line.is_empty() {
+                format!("{}#{}", p.riot_id_game_name, p.riot_id_tag_line)
+            } else {
+                ranks.iter().find(|r| names.matches(&r.name)).map(|r| r.riot_id.clone()).unwrap_or_default()
+            };
             PlayerRow {
                 team: p.team.clone(),
+                riot_id,
                 is_me: [&p.riot_id_game_name, &p.summoner_name, &p.riot_id].into_iter().any(|n| me.matches(n)),
                 name: p.display_name().to_string(),
                 champion: p.champion_name.clone(),

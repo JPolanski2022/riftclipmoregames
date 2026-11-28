@@ -232,6 +232,7 @@ async function selectMatch(id) {
   state.playingClip = null;
   state.sel = null;
   state.details = await invoke("match_details", { id });
+  state.links = await invoke("opgg_links", { matchId: id }).catch(() => null);
   renderMatchList();
   renderMatchView();
 }
@@ -241,6 +242,7 @@ async function refreshDetails() {
   if (state.selectedId === null) return;
   const before = state.details;
   state.details = await invoke("match_details", { id: state.selectedId });
+  state.links = await invoke("opgg_links", { matchId: state.selectedId }).catch(() => null);
   const sameVideo = before && before.match.recording_path === state.details.match.recording_path;
   if (sameVideo && video) {
     renderLower();
@@ -575,15 +577,25 @@ function renderLower() {
   let playersCard = null;
   if (d.players.length) {
     const myTeam = (d.players.find((p) => p.is_me) || d.players[0]).team;
+    // Keep each player's op.gg link with them through the reordering.
+    const links = (state.links && state.links.players) || [];
+    d.players.forEach((p, i) => { p.opgg = links[i] || null; });
     const ordered = [...d.players.filter((p) => p.team === myTeam), ...d.players.filter((p) => p.team !== myTeam)];
     const firstEnemy = ordered.findIndex((p) => p.team !== myTeam);
     const rows = ordered.map((p, i) => h("tr", { class: (i === firstEnemy && i > 0 ? "sep" : "") },
       h("td", { class: p.is_me ? "me" : "" }, p.champion || "?"),
-      h("td", { class: "sub" }, p.name),
+      h("td", { class: "sub" }, p.opgg
+        ? h("a", { href: "#", class: "opgg", title: "Open on op.gg", onclick: (e) => { e.preventDefault(); invoke("open_opgg", { url: p.opgg }).catch(fail); } }, p.name)
+        : p.name),
       h("td", {}, rankText(p) || "—"),
       h("td", { class: "num" }, `${p.kills} / ${p.deaths} / ${p.assists}`),
       h("td", { class: "num" }, p.cs + " CS")));
-    playersCard = h("div", { class: "card" }, h("header", {}, h("h3", {}, "Players")), h("div", { class: "body" }, h("table", { class: "players" }, ...rows)));
+    const team = (url, label) => url && h("button", { class: "ghost", title: "Open the team on op.gg", onclick: () => invoke("open_opgg", { url }).catch(fail) }, label);
+    playersCard = h("div", { class: "card" },
+      h("header", {}, h("h3", {}, "Players"), h("div", { class: "right" },
+        team(state.links && state.links.allies, "Your team on op.gg"),
+        team(state.links && state.links.enemies, "Enemy team on op.gg"))),
+      h("div", { class: "body" }, h("table", { class: "players" }, ...rows)));
   }
 
   box.replaceChildren(eventsCard, h("div", { style: "display:flex;flex-direction:column;gap:14px;min-width:0" }, clipsCard, playersCard));

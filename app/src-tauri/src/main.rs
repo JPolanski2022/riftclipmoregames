@@ -55,6 +55,17 @@ enum Hotkey {
     ReplayClose,
 }
 
+impl Hotkey {
+    fn name(&self) -> &'static str {
+        match self {
+            Hotkey::Mark => "mark",
+            Hotkey::Ranks => "ranks",
+            Hotkey::ReplayFullscreen => "replay full screen / replay again",
+            Hotkey::ReplayClose => "replay close",
+        }
+    }
+}
+
 impl AppState {
     pub fn send(&self, command: Command) {
         let _ = self.commands.lock().unwrap().send(command);
@@ -139,6 +150,7 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                             st.recording = false;
                             st.since = None;
                         }
+                        let _ = register_hotkeys(&app, &app.state::<AppState>());
                         if finishing == 0 {
                             set_status("Idle");
                         }
@@ -183,6 +195,7 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                 }
                 set_status(&if recording { format!("Recording — {champion}") } else { format!("In game (not recording) — {champion}") });
                 log(&base_dir, &format!("match started as {champion}, recording: {recording}"));
+                let _ = register_hotkeys(&app, &app.state::<AppState>());
             }
             Update::RecordingFailed(e) => log(&base_dir, &format!("recording could not start: {e}")),
             Update::Event { rec_time, detail, involvement } => {
@@ -253,7 +266,10 @@ pub fn register_hotkeys(app: &AppHandle, state: &AppState) -> Result<(), String>
     }
     // The replay keys are only taken while a replay is showing, so the game
     // gets them the rest of the time.
-    if state.replay.lock().unwrap().showing {
+    // The replay keys are taken during a match (F10 can show the last replay
+    // again) and while a replay is showing; the rest of the time they are free.
+    let in_match = state.status.lock().unwrap().match_id.is_some();
+    if in_match || state.replay.lock().unwrap().showing {
         wanted.push((settings.hotkeys.replay_fullscreen, Hotkey::ReplayFullscreen));
         wanted.push((settings.hotkeys.replay_close, Hotkey::ReplayClose));
     }
@@ -272,6 +288,8 @@ pub fn register_hotkeys(app: &AppHandle, state: &AppState) -> Result<(), String>
             problem.get_or_insert(message);
         }
     }
+    let names: Vec<String> = registered.iter().map(|(s, a): &(Shortcut, Hotkey)| format!("{} = {}", s.into_string(), a.name())).collect();
+    log(&state.base_dir, &format!("hotkeys active: {}", if names.is_empty() { "none".to_string() } else { names.join(", ") }));
     *state.hotkeys.lock().unwrap() = registered;
     problem.map_or(Ok(()), Err)
 }
@@ -297,14 +315,20 @@ fn main() {
                     let state = app.state::<AppState>();
                     let action = state.hotkeys.lock().unwrap().iter().find(|(s, _)| s == shortcut).map(|(_, a)| *a);
                     let pressed = event.state() == ShortcutState::Pressed;
+                    log(&state.base_dir, &format!(
+                        "hotkey {} {} ({})",
+                        shortcut.into_string(),
+                        if pressed { "pressed" } else { "released" },
+                        action.as_ref().map_or("not ours", Hotkey::name)
+                    ));
                     match action {
                         Some(Hotkey::Mark) if pressed => state.send(Command::Mark),
                         Some(Hotkey::Ranks) => state.send(Command::HoldRanks(pressed)),
                         // Done on another thread: these re-register hotkeys, which
                         // must not happen inside the hotkey callback itself.
                         Some(Hotkey::ReplayFullscreen) if pressed => {
-                            let (app, settings) = (app.clone(), current_settings(&state).replay);
-                            std::thread::spawn(move || replay_window::toggle_fullscreen(&app, &settings));
+                            let (app, settings) = (app.clone(), current_settings(&state));
+                            std::thread::spawn(move || replay_window::fullscreen_or_replay_last(&app, &settings));
                         }
                         Some(Hotkey::ReplayClose) if pressed => {
                             let app = app.clone();
@@ -335,15 +359,18 @@ fn main() {
             commands::replay_pending,
             commands::replay_finished,
             commands::replay_log,
+            commands::opgg_links,
+            commands::open_opgg,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
             let status = MenuItem::with_id(app, "status", "Starting …", false, None::<&str>)?;
             let open = MenuItem::with_id(app, "open", "Open library", true, None::<&str>)?;
             let folder = MenuItem::with_id(app, "folder", "Open recordings folder", true, None::<&str>)?;
+            let opgg = MenuItem::with_id(app, "opgg-enemies", "Enemy team on op.gg", true, None::<&str>)?;
             let test = MenuItem::with_id(app, "test-replay", "Test instant replay", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&status, &PredefinedMenuItem::separator(app)?, &open, &folder, &test, &quit])?;
+            let menu = Menu::with_items(app, &[&status, &PredefinedMenuItem::separator(app)?, &open, &opgg, &folder, &test, &quit])?;
 
             let mut tray = TrayIconBuilder::with_id("main").tooltip("Riftclip").menu(&menu).show_menu_on_left_click(true);
             if let Some(icon) = app.default_window_icon() {
@@ -355,6 +382,10 @@ fn main() {
                 match event.id().as_ref() {
                     "open" => open_library(app),
                     "folder" => commands::reveal(&state.base_dir),
+                    "opgg-enemies" => {
+                        let app = app.clone();
+                        std::thread::spawn(move || commands::open_enemies_on_opgg(&app));
+                    }
                     "test-replay" => {
                         let app = app.clone();
                         std::thread::spawn(move || commands::test_replay(&app));

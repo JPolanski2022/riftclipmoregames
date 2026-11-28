@@ -22,6 +22,8 @@ pub struct ClientPlayer {
 pub struct RankedPlayer {
     /// "ORDER" or "CHAOS".
     pub team: String,
+    /// Full Riot ID ("Name#TAG"), or empty if unknown.
+    pub riot_id: String,
     pub is_me: bool,
     pub name: String,
     pub champion: String,
@@ -60,8 +62,16 @@ pub fn join(
                         let full = format!("{}#{}", c.game_name, c.tag_line);
                         names.matches(&c.game_name) || names.matches(&full)
                     });
+                    let riot_id = if p.riot_id.contains('#') {
+                        p.riot_id.clone()
+                    } else if !p.riot_id_game_name.is_empty() && !p.riot_id_tag_line.is_empty() {
+                        format!("{}#{}", p.riot_id_game_name, p.riot_id_tag_line)
+                    } else {
+                        found.filter(|c| !c.tag_line.is_empty()).map(|c| format!("{}#{}", c.game_name, c.tag_line)).unwrap_or_default()
+                    };
                     RankedPlayer {
                         team: p.team.clone(),
+                        riot_id,
                         is_me: [&p.riot_id_game_name, &p.summoner_name, &p.riot_id].into_iter().any(|n| me.matches(n)),
                         name: p.display_name().to_string(),
                         champion: p.champion_name.clone(),
@@ -75,6 +85,7 @@ pub fn join(
             .iter()
             .map(|c| RankedPlayer {
                 team: team_name(c.team).to_string(),
+                riot_id: if c.game_name.is_empty() || c.tag_line.is_empty() { String::new() } else { format!("{}#{}", c.game_name, c.tag_line) },
                 is_me: !my_puuid.is_empty() && c.puuid == my_puuid,
                 name: c.game_name.clone(),
                 champion: champions.get(c.champion_id).unwrap_or("").to_string(),
@@ -114,6 +125,8 @@ mod tests {
         assert_eq!((rows[0].team.as_str(), rows[0].is_me, rows[0].champion.as_str()), ("ORDER", true, "Ahri"));
         assert_eq!((rows[1].team.as_str(), rows[1].is_me, rows[1].champion.as_str()), ("CHAOS", false, "Zed"));
         assert_eq!(rows[1].rank.label(), "Platinum IV 3 LP");
+        assert_eq!(rows[1].riot_id, "MidFoe#KR1");
+        assert_eq!(rows[2].riot_id, ""); // hidden player
         assert_eq!((rows[2].name.as_str(), rows[2].champion.as_str()), ("", "")); // hidden player, unknown champion
         assert_eq!(my_team(&rows), "ORDER");
         // Without knowing who I am nobody is flagged.
@@ -128,6 +141,7 @@ mod tests {
         let me = rows.iter().find(|r| r.is_me).unwrap();
         assert_eq!((me.champion.as_str(), me.position.as_str()), ("Ahri", "MIDDLE"));
         assert_eq!(me.rank.label(), "Gold II 45 LP"); // matched despite different letter case
+        assert_eq!(me.riot_id, "Mid Me#EUW");
         let zed = rows.iter().find(|r| r.champion == "Zed").unwrap();
         assert_eq!(zed.rank.tier, "PLATINUM");
         let garen = rows.iter().find(|r| r.champion == "Garen").unwrap();

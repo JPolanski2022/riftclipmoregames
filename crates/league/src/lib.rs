@@ -7,6 +7,7 @@ pub mod events;
 pub mod gold;
 pub mod lcu;
 pub mod live;
+pub mod opgg;
 pub mod ranks;
 pub mod timemap;
 

@@ -31,6 +31,8 @@ pub struct ReplayState {
     pub fullscreen: bool,
     /// The replay to play once the page has loaded (it asks for it).
     pub pending: Option<Play>,
+    /// The most recent replay of this match, to show again on request.
+    pub last: Option<std::path::PathBuf>,
 }
 
 fn window(app: &AppHandle) -> Option<WebviewWindow> {
@@ -67,6 +69,7 @@ pub fn prepare(app: &AppHandle) {
 /// Close the replay window entirely (match over).
 pub fn destroy(app: &AppHandle) {
     hide(app);
+    app.state::<AppState>().replay.lock().unwrap().last = None;
     if let Some(w) = window(app) {
         let _ = w.destroy();
     }
@@ -112,6 +115,7 @@ pub fn play(app: &AppHandle, file: &Path, settings: &ReplaySettings, fullscreen_
         r.showing = true;
         r.fullscreen = false;
         r.pending = Some(play.clone());
+        r.last = Some(file.to_path_buf());
     }
     place(app, &w, settings, false);
     let _ = app.emit_to(LABEL, "replay-play", play);
@@ -126,6 +130,23 @@ pub fn play(app: &AppHandle, file: &Path, settings: &ReplaySettings, fullscreen_
         std::thread::sleep(std::time::Duration::from_millis(1500));
         log(&app2.state::<AppState>().base_dir, &format!("replay window after 1.5 s: {}", describe(&w2)));
     });
+}
+
+/// The full-screen key: switches a showing replay between corner and full
+/// screen; with no replay showing, shows the last one of this match again.
+pub fn fullscreen_or_replay_last(app: &AppHandle, settings: &library::AppSettings) {
+    let (showing, last) = {
+        let state = app.state::<AppState>();
+        let r = state.replay.lock().unwrap();
+        (r.showing, r.last.clone())
+    };
+    if showing {
+        toggle_fullscreen(app, &settings.replay);
+    } else if let Some(path) = last.filter(|p| p.is_file()) {
+        play(app, &path, &settings.replay, &settings.hotkeys.replay_fullscreen, &settings.hotkeys.replay_close);
+    } else {
+        log(&app.state::<AppState>().base_dir, "replay key pressed, but there is no replay in this match yet");
+    }
 }
 
 /// Switch a showing replay between corner and full screen.

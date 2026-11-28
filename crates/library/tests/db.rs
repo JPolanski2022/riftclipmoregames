@@ -151,3 +151,38 @@ fn settings_roundtrip_and_persist_on_disk() {
     assert_eq!(s.hotkeys.replay_close, "F11");
     assert_eq!(lib.list_matches().unwrap().len(), 1);
 }
+
+#[test]
+fn opening_an_older_database_adds_the_new_columns() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old.db");
+    {
+        // The first released schema, without matches.region and players.riot_id.
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE matches (id INTEGER PRIMARY KEY, started_at INTEGER NOT NULL, duration REAL NOT NULL DEFAULT 0,
+                champion TEXT NOT NULL DEFAULT '', game_mode TEXT NOT NULL DEFAULT '', queue TEXT NOT NULL DEFAULT '',
+                result TEXT NOT NULL DEFAULT '', recording_path TEXT, recording_bytes INTEGER NOT NULL DEFAULT 0, thumbnail_path TEXT);
+             CREATE TABLE players (id INTEGER PRIMARY KEY, match_id INTEGER NOT NULL, team TEXT NOT NULL DEFAULT '',
+                is_me INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL DEFAULT '', champion TEXT NOT NULL DEFAULT '',
+                position TEXT NOT NULL DEFAULT '', rank_tier TEXT NOT NULL DEFAULT '', rank_division TEXT NOT NULL DEFAULT '',
+                rank_lp INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0,
+                kills INTEGER NOT NULL DEFAULT 0, deaths INTEGER NOT NULL DEFAULT 0, assists INTEGER NOT NULL DEFAULT 0,
+                cs INTEGER NOT NULL DEFAULT 0);
+             INSERT INTO matches (id, started_at, champion) VALUES (1, 100, 'Garen');
+             INSERT INTO players (match_id, name, champion) VALUES (1, 'Me', 'Garen');",
+        )
+        .unwrap();
+    }
+    let mut lib = Library::open(&path).unwrap();
+    let m = lib.get_match(1).unwrap();
+    assert_eq!((m.champion.as_str(), m.region.as_str()), ("Garen", ""));
+    assert_eq!(lib.players(1).unwrap()[0].riot_id, "");
+    lib.set_match_region(1, "NA").unwrap();
+    lib.set_players(1, &[PlayerRow { name: "Me".into(), riot_id: "Me#NA1".into(), ..Default::default() }]).unwrap();
+    drop(lib);
+    let lib = Library::open(&path).unwrap(); // opening again is harmless
+    assert_eq!(lib.get_match(1).unwrap().region, "NA");
+    assert_eq!(lib.players(1).unwrap()[0].riot_id, "Me#NA1");
+    assert_eq!(lib.list_matches().unwrap()[0].row.region, "NA");
+}

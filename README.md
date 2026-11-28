@@ -55,6 +55,8 @@ Smart App Control settings); it blocks the overlay program because it is not
 signed. The game must be in **Borderless** mode.
 
 - **Ranks:** on the loading screen and for 10 seconds into the game, then while **F7** is held.
+- **op.gg:** the overlay cannot be clicked, so the links are in the tray menu ("Enemy team on op.gg")
+  and in the library window's Players panel (each name, plus team buttons), also during a match.
 - **Gold difference:** while **Tab** is held (the scoreboard), between each pair of lane
   opponents, plus the team total. Green means your side has more item gold.
 - Settings > In-game overlay turns each part on or off, sets the ranks key and panel size,
@@ -75,8 +77,8 @@ When you die, the last 8 seconds (ending 2 seconds after the death) play muted
 in a corner window over the game, about 3 seconds after the death. It closes
 when it has played or when you respawn.
 
-- **F10** switches it between the corner and full screen; **F11** closes it.
-  These keys are only taken while a replay is showing.
+- **F10** switches it between the corner and full screen, or with no replay showing, plays the
+  last one again; **F11** closes it. These keys are only taken during a match.
 - Length, corner, size, keys and on/off are in Settings > Instant replay.
 - The game must be in **Borderless** mode; nothing can show over exclusive Fullscreen.
 

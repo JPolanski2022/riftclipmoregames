@@ -240,3 +240,63 @@ pub fn play_newest(app: &AppHandle) {
         None => crate::log(&base, "test replay requested, but there are no clips or recordings to show"),
     }
 }
+
+/// op.gg links for a match's players (in the order `match_details` lists
+/// them) and multi-search links for each team.
+#[derive(Serialize)]
+pub struct OpggLinks {
+    players: Vec<Option<String>>,
+    allies: Option<String>,
+    enemies: Option<String>,
+}
+
+fn links_for(lib: &Library, match_id: i64) -> Result<OpggLinks, String> {
+    let m = lib.get_match(match_id).map_err(|e| e.to_string())?;
+    let players = lib.players(match_id).map_err(|e| e.to_string())?;
+    let my_team = players.iter().find(|p| p.is_me).map(|p| p.team.clone()).unwrap_or_default();
+    let team_ids = |mine: bool| -> Vec<&str> {
+        players.iter().filter(|p| (p.team == my_team) == mine).map(|p| p.riot_id.as_str()).collect()
+    };
+    Ok(OpggLinks {
+        players: players.iter().map(|p| league::opgg::profile_url(&m.region, &p.riot_id)).collect(),
+        allies: league::opgg::multisearch_url(&m.region, &team_ids(true)),
+        enemies: league::opgg::multisearch_url(&m.region, &team_ids(false)),
+    })
+}
+
+#[tauri::command]
+pub fn opgg_links(state: State<AppState>, match_id: i64) -> Result<OpggLinks, String> {
+    links_for(&lib(&state)?, match_id)
+}
+
+/// Open a link in the default browser. Only op.gg links are accepted.
+#[tauri::command]
+pub fn open_opgg(url: String) -> Result<(), String> {
+    if !url.starts_with("https://www.op.gg/") {
+        return Err("Only op.gg links can be opened.".into());
+    }
+    open_url(&url);
+    Ok(())
+}
+
+fn open_url(url: &str) {
+    #[cfg(windows)]
+    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+    #[cfg(not(windows))]
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+}
+
+/// Tray menu: the enemy team of the current match (or the latest one) on op.gg.
+pub fn open_enemies_on_opgg(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let Ok(lib) = lib(&state) else { return };
+    let current = state.status.lock().unwrap().match_id;
+    let match_id = current.or_else(|| lib.list_matches().ok().and_then(|m| m.first().map(|m| m.row.id)));
+    match match_id.map(|id| links_for(&lib, id)) {
+        Some(Ok(OpggLinks { enemies: Some(url), .. })) => {
+            crate::log(&state.base_dir, &format!("opening op.gg: {url}"));
+            open_url(&url);
+        }
+        _ => crate::log(&state.base_dir, "op.gg: no enemy players with a Riot ID in the current or latest match"),
+    }
+}

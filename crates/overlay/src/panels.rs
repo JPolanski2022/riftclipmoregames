@@ -93,7 +93,11 @@ pub fn draw(ctx: &egui::Context, state: &State) {
 
     if state.show_ranks && !state.rows.is_empty() {
         egui::Area::new(egui::Id::unique("ranks")).fixed_pos(at(state.ranks_pos)).interactable(false).show(ctx, |ui| {
-            panel_frame().show(ui, |ui| ranks_panel(ui, &state.rows));
+            panel_frame().show(ui, |ui| {
+                ranks_panel(ui, &state.rows);
+                ui.add_space(6.0);
+                ui.label(RichText::new("op.gg: Riftclip tray menu, or Players in the library").size(11.5).color(DIM));
+            });
         });
     }
     if state.gold_visible() {

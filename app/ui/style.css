@@ -154,3 +154,6 @@ table.players .num { text-align: right; font-variant-numeric: tabular-nums; colo
 .tip { position: fixed; z-index: 70; background: #000; border: 1px solid var(--line-2); border-radius: 5px; padding: 4px 8px; font-size: 12.5px; pointer-events: none; white-space: nowrap; }
 
 @media (max-width: 1050px) { .lower { grid-template-columns: 1fr; } .matches { grid-template-columns: 270px 1fr; } }
+
+a.opgg { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--faint); }
+a.opgg:hover { color: var(--accent); border-bottom-color: var(--accent); }

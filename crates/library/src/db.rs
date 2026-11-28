@@ -89,6 +89,8 @@ pub struct MatchRow {
     pub recording_path: Option<String>,
     pub recording_bytes: i64,
     pub thumbnail_path: Option<String>,
+    /// The League client's region (e.g. "NA"), for op.gg links; empty if unknown.
+    pub region: String,
 }
 
 /// A match plus the numbers the match list shows.
@@ -105,6 +107,8 @@ pub struct MatchSummary {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct PlayerRow {
     pub team: String,
+    /// Full Riot ID ("Name#TAG"), or empty if unknown.
+    pub riot_id: String,
     pub is_me: bool,
     pub name: String,
     pub champion: String,
@@ -168,12 +172,25 @@ pub struct ClipRow {
     pub created_at: i64,
 }
 
+/// Add a column to an existing table if it is not there yet.
+fn add_column(conn: &Connection, table: &str, column: &str, decl: &str) -> rusqlite::Result<()> {
+    let exists = conn
+        .prepare(&format!("PRAGMA table_info({table})"))?
+        .query_map([], |r| r.get::<_, String>(1))?
+        .filter_map(|c| c.ok())
+        .any(|c| c == column);
+    if !exists {
+        conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl}"))?;
+    }
+    Ok(())
+}
+
 pub struct Library {
     conn: Connection,
 }
 
 const MATCH_COLS: &str =
-    "m.id, m.started_at, m.duration, m.champion, m.game_mode, m.queue, m.result, m.recording_path, m.recording_bytes, m.thumbnail_path";
+    "m.id, m.started_at, m.duration, m.champion, m.game_mode, m.queue, m.result, m.recording_path, m.recording_bytes, m.thumbnail_path, m.region";
 
 fn match_row(r: &Row) -> rusqlite::Result<MatchRow> {
     Ok(MatchRow {
@@ -187,6 +204,7 @@ fn match_row(r: &Row) -> rusqlite::Result<MatchRow> {
         recording_path: r.get(7)?,
         recording_bytes: r.get(8)?,
         thumbnail_path: r.get(9)?,
+        region: r.get(10)?,
     })
 }
 
@@ -218,6 +236,9 @@ impl Library {
     fn init(conn: Connection) -> Result<Self> {
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
         conn.execute_batch(SCHEMA)?;
+        // Columns added after the first release.
+        add_column(&conn, "matches", "region", "TEXT NOT NULL DEFAULT ''")?;
+        add_column(&conn, "players", "riot_id", "TEXT NOT NULL DEFAULT ''")?;
         Ok(Library { conn })
     }
 
@@ -251,6 +272,10 @@ impl Library {
         )?)
     }
 
+    pub fn set_match_region(&self, id: i64, region: &str) -> Result<()> {
+        self.changed(self.conn.execute("UPDATE matches SET region = ?2 WHERE id = ?1", params![id, region])?)
+    }
+
     pub fn set_match_thumbnail(&self, id: i64, path: &str) -> Result<()> {
         self.changed(self.conn.execute("UPDATE matches SET thumbnail_path = ?2 WHERE id = ?1", params![id, path])?)
     }
@@ -276,10 +301,10 @@ impl Library {
         let rows = stmt.query_map([], |r| {
             Ok(MatchSummary {
                 row: match_row(r)?,
-                kills: r.get(10)?,
-                deaths: r.get(11)?,
-                assists: r.get(12)?,
-                clip_count: r.get(13)?,
+                kills: r.get(11)?,
+                deaths: r.get(12)?,
+                assists: r.get(13)?,
+                clip_count: r.get(14)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -310,11 +335,11 @@ impl Library {
         for p in players {
             tx.execute(
                 "INSERT INTO players (match_id, team, is_me, name, champion, position, rank_tier, rank_division,
-                                      rank_lp, wins, losses, kills, deaths, assists, cs)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                                      rank_lp, wins, losses, kills, deaths, assists, cs, riot_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
                 params![
                     match_id, p.team, p.is_me, p.name, p.champion, p.position, p.rank_tier, p.rank_division,
-                    p.rank_lp, p.wins, p.losses, p.kills, p.deaths, p.assists, p.cs
+                    p.rank_lp, p.wins, p.losses, p.kills, p.deaths, p.assists, p.cs, p.riot_id
                 ],
             )?;
         }
@@ -325,7 +350,7 @@ impl Library {
     pub fn players(&self, match_id: i64) -> Result<Vec<PlayerRow>> {
         let mut stmt = self.conn.prepare(
             "SELECT team, is_me, name, champion, position, rank_tier, rank_division, rank_lp, wins, losses,
-                    kills, deaths, assists, cs
+                    kills, deaths, assists, cs, riot_id
              FROM players WHERE match_id = ?1 ORDER BY id",
         )?;
         let rows = stmt.query_map([match_id], |r| {
@@ -344,6 +369,7 @@ impl Library {
                 deaths: r.get(11)?,
                 assists: r.get(12)?,
                 cs: r.get(13)?,
+                riot_id: r.get(14)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

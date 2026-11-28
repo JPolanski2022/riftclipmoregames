@@ -154,6 +154,13 @@ impl LcuClient {
         Ok((session, players))
     }
 
+    /// The client's region, e.g. "NA" (for op.gg links).
+    pub fn region(&self) -> Result<String> {
+        let v = self.get("/riotclient/region-locale")?;
+        let pick = |k: &str| v.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+        Ok(pick("webRegion").or_else(|| pick("region")).unwrap_or_default())
+    }
+
     pub fn end_of_game_stats(&self) -> Result<Value> {
         self.get("/lol-end-of-game/v1/eog-stats-block")
     }

@@ -215,6 +215,7 @@ mod tests {
     fn players() -> Vec<RankedPlayer> {
         let p = |team: &str, me: bool, name: &str, tier: &str| RankedPlayer {
             team: team.into(),
+            riot_id: String::new(),
             is_me: me,
             name: name.into(),
             champion: String::new(),

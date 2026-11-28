@@ -60,7 +60,7 @@ pub enum Update {
 
 enum Internal {
     Static(Box<StaticData>),
-    Client { players: Vec<ClientPlayer>, my_puuid: String, queue: String },
+    Client { players: Vec<ClientPlayer>, my_puuid: String, queue: String, region: String },
     Post(Result<PostReport, String>),
     Replay(Result<(PathBuf, f64), String>),
 }
@@ -102,7 +102,8 @@ fn fetch_client_info(tx: Sender<Internal>) {
                             session.queue_description
                         };
                         let my_puuid = client.my_puuid().unwrap_or_default();
-                        let _ = tx.send(Internal::Client { players, my_puuid, queue });
+                        let region = client.region().unwrap_or_default();
+                        let _ = tx.send(Internal::Client { players, my_puuid, queue, region });
                         return;
                     }
                 }
@@ -168,6 +169,7 @@ impl Runner {
         let mut client_players: Vec<ClientPlayer> = Vec::new();
         let mut my_puuid = String::new();
         let mut queue = String::new();
+        let mut region = String::new();
         let mut client_requested = false;
         let mut match_over = false; // match finished but the game is still open
         let mut game_running = false;
@@ -234,13 +236,14 @@ impl Runner {
                         on_update(Update::Info(format!("Loaded game data for patch {}", data.version)));
                         statics = *data;
                     }
-                    Internal::Client { players, my_puuid: me, queue: q } => {
+                    Internal::Client { players, my_puuid: me, queue: q, region: r } => {
                         client_players = players;
                         my_puuid = me;
                         queue = q;
+                        region = r;
                         let rows = ranks::join(&client_players, self.engine.live(), &statics.champions, &my_puuid);
                         overlay_out!(overlay.set_ranks(&rows, now()));
-                        if let Err(e) = self.engine.set_client_info(rows, queue.clone()) {
+                        if let Err(e) = self.engine.set_client_info(rows, queue.clone(), region.clone()) {
                             on_update(Update::Error(format!("could not store ranks: {e}")));
                         }
                     }
@@ -358,7 +361,7 @@ impl Runner {
                     // Now that the game reports champions and positions, rebuild the table.
                     let rows = ranks::join(&client_players, self.engine.live(), &statics.champions, &my_puuid);
                     overlay_out!(overlay.set_ranks(&rows, now()));
-                    if let Err(e) = self.engine.set_client_info(rows, queue.clone()) {
+                    if let Err(e) = self.engine.set_client_info(rows, queue.clone(), region.clone()) {
                         on_update(Update::Error(format!("could not store ranks: {e}")));
                     }
                 }
