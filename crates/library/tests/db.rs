@@ -117,7 +117,8 @@ fn recordings_list_and_retention_plan() {
     for id in [a, b, c] {
         lib.set_recording(id, Some("x.mp4"), 5 << 30).unwrap();
     }
-    let plan = library::retention::plan(&lib.recordings().unwrap(), 30 * day, 14, 5 << 30);
+    let policy = library::retention::Policy { keep_recent: 0, max_age_days: 14, max_total_bytes: 5 << 30 };
+    let plan = library::retention::plan(&lib.recordings().unwrap(), 30 * day, &policy);
     assert_eq!(plan, vec![a, b]); // a by age, b by size cap
     for id in plan {
         lib.set_recording(id, None, 0).unwrap();

@@ -184,6 +184,12 @@ impl Runner {
         let mut replay_started = false;
         let mut live_error: Option<String> = None;
         replay::clean(&self.base_dir, None);
+        // Apply the recording limits once at start, e.g. after they were changed.
+        match crate::manage::apply_retention(self.engine.library(), &self.engine.settings().retention_policy(), now_unix(), None) {
+            Ok(0) => {}
+            Ok(n) => on_update(Update::Info(format!("deleted {n} old full recording(s); their clips are kept"))),
+            Err(e) => on_update(Update::Error(format!("could not delete old recordings: {e}"))),
+        }
 
         // Champion names and item prices; the app works without them.
         {

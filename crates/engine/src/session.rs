@@ -325,8 +325,7 @@ impl Engine {
             duration,
             base_dir: self.base_dir.clone(),
             rules: self.settings.auto_clips.clone(),
-            retention_days: self.settings.retention_days,
-            max_recordings_gb: self.settings.max_recordings_gb,
+            retention: self.settings.retention_policy(),
             now_unix,
             stop_error,
         })

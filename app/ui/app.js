@@ -793,8 +793,9 @@ function renderSettings(info) {
         ...[["colorkey", "Method A (default)"], ["alpha", "Method B"], ["none", "Method C"]].map(([v, l]) => h("option", { value: v, selected: s.overlay.transparency === v }, l))))),
     card("Storage",
       field("Recordings folder", info.data_folder, h("button", { type: "button", id: "s-folder", onclick: () => invoke("open_data_folder").catch(fail) }, "Open folder")),
-      field("Delete full recordings after (days)", "0 keeps them forever. Clips are never deleted automatically.", num("s-days", s.retention_days, 0, 3650)),
-      field("Keep at most (GB) of full recordings", "0 means no limit. The oldest go first.", num("s-gb", s.max_recordings_gb, 0, 100000))),
+      field("Keep full recordings of the last … matches", "Older full recordings are deleted; their clips, timeline and players stay. 0 keeps every recording.", num("s-keep", s.keep_recent_recordings, 0, 1000)),
+      field("Also delete full recordings after (days)", "0 turns this off.", num("s-days", s.retention_days, 0, 3650)),
+      field("Also keep at most (GB) of full recordings", "0 means no limit. The oldest go first.", num("s-gb", s.max_recordings_gb, 0, 100000))),
     card("Hotkey and tools",
       field("Mark a moment while playing", "Adds a marker to the timeline. Examples: F9, Ctrl+F8, Alt+M.", h("input", { type: "text", id: "s-mark", value: s.hotkeys.mark })),
       field("ffmpeg location", info.ffmpeg_found ? "ffmpeg was found. Leave empty to find it automatically." : "ffmpeg was NOT found: recordings cannot be finalized or cut. Install it or enter the path to ffmpeg.exe.",
@@ -810,6 +811,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.fps = n("s-fps");
   s.bitrate_kbps = Math.round(n("s-bitrate") * 1000);
   s.auto_clips = { ...s.auto_clips, enabled: $("s-auto").checked, kills: $("s-kills").checked, deaths: $("s-deaths").checked, assists: $("s-assists").checked, objectives: $("s-objectives").checked, pad_before: n("s-before"), pad_after: n("s-after") };
+  s.keep_recent_recordings = Math.round(n("s-keep"));
   s.retention_days = Math.round(n("s-days"));
   s.max_recordings_gb = Math.round(n("s-gb"));
   s.hotkeys = { ...s.hotkeys, mark: $("s-mark").value.trim() || "F9",

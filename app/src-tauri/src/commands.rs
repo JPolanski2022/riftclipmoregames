@@ -122,8 +122,16 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, settings: AppSettin
     if !(engine::replay::MIN_LENGTH_SECS..=engine::replay::MAX_LENGTH_SECS).contains(&settings.replay.length_secs) {
         return Err("Replay length must be between 3 and 30 seconds.".into());
     }
-    lib(&state)?.save_settings(&settings).map_err(|e| e.to_string())?;
+    let lib = lib(&state)?;
+    lib.save_settings(&settings).map_err(|e| e.to_string())?;
     state.send(Command::ReloadSettings);
+    // Apply new recording limits now, never touching a match being recorded.
+    let recording = state.status.lock().unwrap().match_id;
+    match manage::apply_retention(&lib, &settings.retention_policy(), now_unix(), recording) {
+        Ok(n) if n > 0 => crate::log(&state.base_dir, &format!("deleted {n} old full recording(s) after a settings change")),
+        Err(e) => crate::log(&state.base_dir, &format!("could not delete old recordings: {e}")),
+        _ => {}
+    }
     Ok(crate::register_hotkeys(&app, &state).err())
 }
 

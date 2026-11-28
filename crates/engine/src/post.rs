@@ -16,8 +16,7 @@ pub struct PostJob {
     pub duration: f64,
     pub base_dir: PathBuf,
     pub rules: AutoClipRules,
-    pub retention_days: u32,
-    pub max_recordings_gb: u32,
+    pub retention: library::retention::Policy,
     pub now_unix: i64,
     /// Set when the recorder reported a problem closing the file.
     pub stop_error: Option<String>,
@@ -98,18 +97,9 @@ impl PostJob {
             lib.set_recording(self.match_id, None, 0)?;
         }
 
-        // 4. Retention: old or over-quota full recordings go; clips stay.
-        let cap = self.max_recordings_gb as u64 * (1 << 30);
-        for id in library::retention::plan(&lib.recordings()?, self.now_unix, self.retention_days, cap) {
-            if id == self.match_id {
-                continue; // never delete the match that just finished
-            }
-            if let Some(path) = lib.get_match(id)?.recording_path {
-                let _ = std::fs::remove_file(&path);
-            }
-            lib.set_recording(id, None, 0)?;
-            report.recordings_deleted += 1;
-        }
+        // 4. Retention: only the most recent full recordings stay; clips stay.
+        report.recordings_deleted = crate::manage::apply_retention(lib, &self.retention, self.now_unix, Some(self.match_id))
+            .map_err(|e| library::Error::Ffmpeg(format!("cleanup: {e}")))?;
         Ok(report)
     }
 }

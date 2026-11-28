@@ -138,6 +138,9 @@ pub struct AppSettings {
     pub auto_clips: AutoClipRules,
     /// Delete full recordings older than this many days (0 = never).
     pub retention_days: u32,
+    /// Keep full recordings of only this many most recent matches (0 = all).
+    /// Clips are always kept.
+    pub keep_recent_recordings: u32,
     /// Delete the oldest full recordings above this total size (0 = no cap).
     pub max_recordings_gb: u32,
     pub hotkeys: Hotkeys,
@@ -155,6 +158,7 @@ impl Default for AppSettings {
             fps: 60,
             auto_clips: AutoClipRules::default(),
             retention_days: 14,
+            keep_recent_recordings: 3,
             max_recordings_gb: 100,
             hotkeys: Hotkeys::default(),
             overlay: OverlaySettings::default(),
@@ -164,6 +168,15 @@ impl Default for AppSettings {
 }
 
 impl AppSettings {
+    /// The rules for deleting old full recordings.
+    pub fn retention_policy(&self) -> crate::retention::Policy {
+        crate::retention::Policy {
+            keep_recent: self.keep_recent_recordings,
+            max_age_days: self.retention_days,
+            max_total_bytes: self.max_recordings_gb as u64 * (1 << 30),
+        }
+    }
+
     /// Repair hotkey clashes left by older versions, where the overlay used
     /// F10/F11 before the instant replay took them.
     pub fn fix_hotkey_clashes(&mut self) {

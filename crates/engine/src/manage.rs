@@ -102,3 +102,19 @@ pub fn delete_match(lib: &Library, match_id: i64) -> Result<(), String> {
     }
     lib.delete_match(match_id).map_err(|e| e.to_string())
 }
+
+/// Delete full recordings the policy no longer keeps. Matches keep their
+/// timeline and clips. `protect` (the match being recorded or just finished)
+/// is never touched. Returns how many recordings were deleted.
+pub fn apply_retention(lib: &Library, policy: &library::retention::Policy, now_unix: i64, protect: Option<i64>) -> Result<usize, String> {
+    let recordings = lib.recordings().map_err(|e| e.to_string())?;
+    let mut deleted = 0;
+    for id in library::retention::plan(&recordings, now_unix, policy) {
+        if Some(id) == protect {
+            continue;
+        }
+        delete_recording(lib, id)?;
+        deleted += 1;
+    }
+    Ok(deleted)
+}

@@ -298,3 +298,51 @@ fn retention_removes_old_recordings_but_not_the_new_one() {
     assert_eq!(engine.library().get_match(old).unwrap().recording_path, None);
     assert!(report.recording.unwrap().is_file());
 }
+
+#[test]
+fn only_the_three_most_recent_recordings_are_kept_and_clips_stay() {
+    if !have_ffmpeg() {
+        eprintln!("skipping: ffmpeg/ffprobe not installed");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let template = dir.path().join("template.mp4");
+    make_raw(&template, 4);
+    let fake = Fake { template: Some(template), ..Default::default() };
+    // Default settings: keep the last 3 recordings.
+    let mut engine = engine_with(&fake, &dir.path().join("lib"), &AppSettings::default());
+
+    // Four earlier matches, each with a recording and a clip on disk.
+    let mut old = Vec::new();
+    for i in 0..4i64 {
+        let rec = dir.path().join(format!("old{i}.mp4"));
+        let clip = dir.path().join(format!("old{i}-clip.mp4"));
+        std::fs::write(&rec, b"recording").unwrap();
+        std::fs::write(&clip, b"clip").unwrap();
+        let lib = engine.library();
+        let id = lib.insert_match(&library::NewMatch { started_at: NOW - (10 - i) * 3600, ..Default::default() }).unwrap();
+        lib.set_recording(id, Some(rec.to_str().unwrap()), 9).unwrap();
+        lib.insert_clip(&library::NewClip {
+            match_id: Some(id), start: 0.0, end: 1.0, path: clip.to_string_lossy().into(), thumbnail_path: None,
+            title: "c".into(), auto: true, created_at: 0,
+        })
+        .unwrap();
+        old.push((id, rec, clip));
+    }
+
+    engine.tick(true, Some(&game_at(1.0)), NOW);
+    fake.clock.set(4.0);
+    let job = finished(engine.tick(false, None, NOW + 4)).unwrap();
+    let report = job.run(engine.library_mut(), &Ffmpeg::locate(None)).unwrap();
+
+    // The new match plus the two newest old ones keep their recordings.
+    assert_eq!(report.recordings_deleted, 2);
+    for (i, (id, rec, clip)) in old.iter().enumerate() {
+        let kept = i >= 2;
+        assert_eq!(rec.exists(), kept, "old match {i} recording");
+        assert_eq!(engine.library().get_match(*id).unwrap().recording_path.is_some(), kept);
+        assert!(clip.exists(), "clips are never deleted");
+    }
+    assert!(report.recording.unwrap().is_file());
+    assert_eq!(engine.library().clips(None).unwrap().len(), 4);
+}
