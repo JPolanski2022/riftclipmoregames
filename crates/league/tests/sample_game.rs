@@ -128,14 +128,29 @@ fn gold_per_lane_and_total() {
 }
 
 #[test]
-fn gold_without_positions_has_totals_only() {
+fn gold_pairs_scoreboard_rows_even_without_roles() {
     let mut data = sample();
     for p in &mut data.all_players {
         p.position.clear();
     }
     let r = gold_report(&data, Option::None).unwrap();
-    assert!(r.lanes.is_empty());
+    let rows: Vec<(u32, &str, &str, i64)> =
+        r.lanes.iter().map(|l| (l.row, l.ally_champion.as_str(), l.enemy_champion.as_str(), l.diff)).collect();
+    assert_eq!(
+        rows,
+        vec![(0, "Garen", "Darius", 333), (1, "Vi", "Lee Sin", -350), (2, "Ahri", "Zed", 1250), (3, "Jinx", "Caitlyn", -450), (4, "Lulu", "Thresh", 0)]
+    );
     assert_eq!(r.diff, 783);
+}
+
+#[test]
+fn gold_with_no_opponents_has_only_the_total() {
+    // Practice Tool: just me, nobody on the other team.
+    let mut data = sample();
+    data.all_players.retain(|p| p.team == "ORDER");
+    let r = gold_report(&data, Option::None).unwrap();
+    assert!(r.lanes.is_empty());
+    assert_eq!(r.diff, 16333);
 }
 
 #[test]

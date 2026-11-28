@@ -54,6 +54,9 @@ pub fn item_gold(player: &Player, prices: Option<&PriceTable>) -> u32 {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LaneGold {
+    /// Scoreboard row: the players' place in their team's list, from 0.
+    pub row: u32,
+    /// The ally's role ("TOP" …), or empty when the game does not report roles.
     pub position: String,
     pub ally_champion: String,
     pub ally_gold: u32,
@@ -65,7 +68,7 @@ pub struct LaneGold {
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
 pub struct GoldReport {
-    /// One row per lane, top to support. Empty when the mode has no positions (ARAM etc.).
+    /// One entry per scoreboard row, comparing the two players on that row.
     pub lanes: Vec<LaneGold>,
     pub ally_total: u32,
     pub enemy_total: u32,
@@ -84,22 +87,26 @@ pub fn gold_report(data: &AllGameData, prices: Option<&PriceTable>) -> Option<Go
     let ally_total: u32 = allies.iter().map(|p| item_gold(p, prices)).sum();
     let enemy_total: u32 = enemies.iter().map(|p| item_gold(p, prices)).sum();
 
-    let mut lanes = Vec::new();
-    for pos in POSITIONS {
-        let ally = allies.iter().find(|p| p.position == pos);
-        let enemy = enemies.iter().find(|p| p.position == pos);
-        if let (Some(a), Some(e)) = (ally, enemy) {
+    // The scoreboard lists each team in the order the game reports them, so
+    // the n-th ally sits on the same row as the n-th enemy. Pair them that
+    // way: it works whether or not the game reports roles (it often does not).
+    let lanes = allies
+        .iter()
+        .zip(enemies.iter())
+        .enumerate()
+        .map(|(row, (a, e))| {
             let (ag, eg) = (item_gold(a, prices), item_gold(e, prices));
-            lanes.push(LaneGold {
-                position: pos.to_string(),
+            LaneGold {
+                row: row as u32,
+                position: a.position.clone(),
                 ally_champion: a.champion_name.clone(),
                 ally_gold: ag,
                 enemy_champion: e.champion_name.clone(),
                 enemy_gold: eg,
                 diff: ag as i64 - eg as i64,
-            });
-        }
-    }
+            }
+        })
+        .collect();
 
     Some(GoldReport { lanes, ally_total, enemy_total, diff: ally_total as i64 - enemy_total as i64 })
 }

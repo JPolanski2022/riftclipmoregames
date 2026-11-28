@@ -60,7 +60,7 @@ pub fn gold_message(report: &GoldReport) -> Gold {
                 ally_champion: l.ally_champion.clone(),
                 enemy_champion: l.enemy_champion.clone(),
                 diff: l.diff,
-                row: league::gold::POSITIONS.iter().position(|p| *p == l.position).unwrap_or(0) as u32,
+                row: l.row,
             })
             .collect(),
         team_diff: report.diff,
