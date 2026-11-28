@@ -62,7 +62,17 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 .mv-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .mv-head h2 { font-size: 19px; }
 .mv-head .actions { margin-left: auto; display: flex; gap: 6px; }
-.player { background: #000; border-radius: var(--radius); overflow: hidden; position: relative; aspect-ratio: 16 / 9; max-height: 58vh; align-self: center; width: 100%; max-width: calc(58vh * 16 / 9); border: 1px solid var(--line); }
+/* flex: none keeps the column from squashing the player when the panels below make it scroll */
+.player { flex: none; background: #000; border-radius: var(--radius); overflow: hidden; position: relative; aspect-ratio: 16 / 9; align-self: center; width: 100%; max-width: calc(62vh * 16 / 9); border: 1px solid var(--line); }
+.timeline, .controls, #clip-banner { flex: none; }
+
+/* Large view: the player and timeline fill the window; full screen also hides the top bar. */
+body.large .match-list, body.large .lower, body.large .mv-head { display: none; }
+body.large .matches { grid-template-columns: 1fr; }
+body.large .match-view { padding: 10px 16px 12px; overflow: hidden; }
+body.large .player { max-width: calc((100vh - 195px) * 16 / 9); }
+body.full .topbar { display: none; }
+body.full .player { max-width: calc((100vh - 130px) * 16 / 9); border: 0; }
 .player video { width: 100%; height: 100%; display: block; background: #000; }
 .player .notice { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); text-align: center; padding: 20px; }
 .clip-banner { display: flex; align-items: center; gap: 10px; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 6px; padding: 6px 10px; }

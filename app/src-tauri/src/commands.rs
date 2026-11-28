@@ -304,3 +304,10 @@ pub fn open_enemies_on_opgg(app: &AppHandle) {
         _ => crate::log(&state.base_dir, "op.gg: no enemy players with a Riot ID in the current or latest match"),
     }
 }
+
+/// Full screen for the library window (the large player view).
+#[tauri::command]
+pub fn set_fullscreen(app: AppHandle, fullscreen: bool) -> Result<(), String> {
+    let window = app.get_webview_window("library").ok_or("The library window is not open.")?;
+    window.set_fullscreen(fullscreen).map_err(|e| e.to_string())
+}

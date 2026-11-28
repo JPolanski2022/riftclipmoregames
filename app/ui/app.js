@@ -149,6 +149,7 @@ let tl = null;         // timeline element refs
 // ---------- tabs ----------
 
 function showTab(tab) {
+  if (view !== "normal") setView("normal");
   state.tab = tab;
   for (const b of $("tabs").children) b.classList.toggle("active", b.dataset.tab === tab);
   for (const t of ["matches", "clips", "settings"]) $("view-" + t).hidden = t !== tab;
@@ -300,6 +301,7 @@ function renderMatchView() {
   } else if (m.recording_path) {
     video = h("video", { src: fileUrl(m.recording_path), preload: "metadata", controls: false });
     video.addEventListener("click", togglePlay);
+    video.addEventListener("dblclick", () => setView(view === "full" ? "normal" : "full"));
     video.addEventListener("timeupdate", updatePlayhead);
     video.addEventListener("loadedmetadata", () => { renderTimeline(); updatePlayhead(); });
     video.addEventListener("play", updatePlayButton);
@@ -323,6 +325,23 @@ function renderMatchView() {
   renderLower();
 }
 
+// ---------- player size ----------
+
+let view = "normal"; // "normal", "large" or "full"
+
+/** Switch between the normal layout, a large player, and full screen. */
+function setView(next) {
+  const wasFull = view === "full";
+  view = next;
+  document.body.classList.toggle("large", next !== "normal");
+  document.body.classList.toggle("full", next === "full");
+  if (wasFull !== (next === "full")) invoke("set_fullscreen", { fullscreen: next === "full" }).catch(() => {});
+  const large = $("large-btn"), full = $("full-btn");
+  if (large) large.textContent = next === "large" ? "Smaller" : "Larger";
+  if (full) full.textContent = next === "full" ? "Exit full screen" : "Full screen";
+  // The timeline is laid out in percentages, so it follows the new width by itself.
+}
+
 function togglePlay() {
   if (!video) return;
   if (video.paused) video.play().catch(() => {}); else video.pause();
@@ -343,6 +362,8 @@ function renderControls() {
   speed.addEventListener("change", () => { video.playbackRate = Number(speed.value); });
   box.replaceChildren(
     h("button", { id: "play-btn", onclick: togglePlay }, "Play"),
+    h("button", { id: "large-btn", class: "ghost", onclick: () => setView(view === "large" ? "normal" : "large"), title: "Larger player (L)" }, view === "large" ? "Smaller" : "Larger"),
+    h("button", { id: "full-btn", class: "ghost", onclick: () => setView(view === "full" ? "normal" : "full"), title: "Full screen (F, Esc to leave)" }, view === "full" ? "Exit full screen" : "Full screen"),
     h("span", { class: "time", id: "time-label" }, "00:00 / 00:00"),
     volume, speed,
     h("span", { class: "gap" }),
@@ -654,12 +675,15 @@ async function deleteMatch() {
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !$("modal").hidden) { closeModal(); return; }
+  if (e.key === "Escape" && view !== "normal") { setView("normal"); return; }
   if (state.tab !== "matches" || !video || !$("modal").hidden) return;
   if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
   const k = e.key.toLowerCase();
   if (k === " ") { e.preventDefault(); togglePlay(); }
   else if (k === "arrowleft") { e.preventDefault(); video.currentTime = Math.max(0, video.currentTime - (e.shiftKey ? 1 : 5)); }
   else if (k === "arrowright") { e.preventDefault(); video.currentTime = Math.min(video.duration || 0, video.currentTime + (e.shiftKey ? 1 : 5)); }
+  else if (k === "f") setView(view === "full" ? "normal" : "full");
+  else if (k === "l") setView(view === "large" ? "normal" : "large");
   else if (k === "i") setSel("start");
   else if (k === "o") setSel("end");
 });

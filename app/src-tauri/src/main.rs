@@ -372,6 +372,7 @@ fn main() {
             commands::replay_log,
             commands::opgg_links,
             commands::open_opgg,
+            commands::set_fullscreen,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
