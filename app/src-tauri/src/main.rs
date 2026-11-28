@@ -21,7 +21,7 @@ use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use engine::hotkey::{self, KeySpec};
 
 /// The in-game overlay (ranks and gold) runs as a separate program. It needs
 /// Smart App Control off on Windows 11, which blocks unsigned programs.
@@ -44,7 +44,7 @@ pub struct AppState {
     pub status: Mutex<StatusInfo>,
     pub replay: Mutex<replay_window::ReplayState>,
     commands: Mutex<Sender<Command>>,
-    hotkeys: Mutex<Vec<(Shortcut, Hotkey)>>,
+    hotkeys: Mutex<Vec<(String, KeySpec, Hotkey)>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -257,41 +257,82 @@ pub fn current_settings(state: &AppState) -> library::AppSettings {
 
 /// (Re)register the global hotkeys from the saved settings. Returns a
 /// plain-language message if one could not be registered.
-pub fn register_hotkeys(app: &AppHandle, state: &AppState) -> Result<(), String> {
+pub fn register_hotkeys(_app: &AppHandle, state: &AppState) -> Result<(), String> {
     let settings = current_settings(state);
     let mut wanted = vec![(settings.hotkeys.mark, Hotkey::Mark)];
     if OVERLAY_ENABLED {
         // Gold has no hotkey: it shows while Tab (the scoreboard) is held.
         wanted.push((settings.hotkeys.show_ranks, Hotkey::Ranks));
     }
-    // The replay keys are only taken while a replay is showing, so the game
-    // gets them the rest of the time.
-    // The replay keys are taken during a match (F10 can show the last replay
-    // again) and while a replay is showing; the rest of the time they are free.
+    // The replay keys act during a match (F10 can show the last replay
+    // again) and while a replay is showing.
     let in_match = state.status.lock().unwrap().match_id.is_some();
     if in_match || state.replay.lock().unwrap().showing {
         wanted.push((settings.hotkeys.replay_fullscreen, Hotkey::ReplayFullscreen));
         wanted.push((settings.hotkeys.replay_close, Hotkey::ReplayClose));
     }
-    let _ = app.global_shortcut().unregister_all();
-    let mut registered = Vec::new();
+    let mut active = Vec::new();
     let mut problem = None;
     for (text, action) in wanted {
-        let result = match text.parse::<Shortcut>() {
-            Ok(shortcut) => app.global_shortcut().register(shortcut).map(|()| registered.push((shortcut, action))).map_err(|e| {
-                format!("The hotkey {text} could not be registered (another program may be using it): {e}")
-            }),
-            Err(e) => Err(format!("'{text}' is not a valid hotkey: {e}")),
-        };
-        if let Err(message) = result {
-            log(&state.base_dir, &message);
-            problem.get_or_insert(message);
+        match hotkey::parse(&text) {
+            Ok(spec) => active.push((text, spec, action)),
+            Err(message) => {
+                log(&state.base_dir, &message);
+                problem.get_or_insert(message);
+            }
         }
     }
-    let names: Vec<String> = registered.iter().map(|(s, a): &(Shortcut, Hotkey)| format!("{} = {}", s.into_string(), a.name())).collect();
+    let names: Vec<String> = active.iter().map(|(t, _, a)| format!("{t} = {}", a.name())).collect();
     log(&state.base_dir, &format!("hotkeys active: {}", if names.is_empty() { "none".to_string() } else { names.join(", ") }));
-    *state.hotkeys.lock().unwrap() = registered;
+    *state.hotkeys.lock().unwrap() = active;
     problem.map_or(Ok(()), Err)
+}
+
+/// Act on a hotkey going down (`pressed`) or up.
+fn on_hotkey(app: &AppHandle, text: &str, action: Hotkey, pressed: bool) {
+    let state = app.state::<AppState>();
+    log(&state.base_dir, &format!("hotkey {text} {} ({})", if pressed { "pressed" } else { "released" }, action.name()));
+    match action {
+        Hotkey::Mark if pressed => state.send(Command::Mark),
+        Hotkey::Ranks => state.send(Command::HoldRanks(pressed)),
+        Hotkey::ReplayFullscreen if pressed => replay_window::fullscreen_or_replay_last(app, &current_settings(&state)),
+        Hotkey::ReplayClose if pressed => replay_window::hide(app),
+        _ => {}
+    }
+}
+
+/// Watch the hotkeys by reading the keyboard state 40 times a second.
+/// System-wide registered hotkeys are not delivered while League (which runs
+/// with administrator rights) has focus; reading the key state still works,
+/// and the keys keep reaching the game.
+fn watch_hotkeys(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut held: std::collections::HashSet<(String, KeySpec)> = Default::default();
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            let keys = app.state::<AppState>().hotkeys.lock().unwrap().clone();
+            for (text, spec, action) in keys {
+                let down = hotkey::is_held(&spec, key_down);
+                let id = (text.clone(), spec);
+                if down && held.insert(id.clone()) {
+                    on_hotkey(&app, &text, action, true);
+                } else if !down && held.remove(&id) {
+                    on_hotkey(&app, &text, action, false);
+                }
+            }
+        }
+    });
+}
+
+#[cfg(windows)]
+fn key_down(vk: u16) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    unsafe { (GetAsyncKeyState(vk as i32) as u16 & 0x8000) != 0 }
+}
+
+#[cfg(not(windows))]
+fn key_down(_vk: u16) -> bool {
+    false
 }
 
 fn main() {
@@ -309,36 +350,6 @@ fn main() {
     let app = tauri::Builder::default()
         // A second launch just brings up the library window of the first.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| open_library(app)))
-        .plugin(
-            tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, shortcut, event| {
-                    let state = app.state::<AppState>();
-                    let action = state.hotkeys.lock().unwrap().iter().find(|(s, _)| s == shortcut).map(|(_, a)| *a);
-                    let pressed = event.state() == ShortcutState::Pressed;
-                    log(&state.base_dir, &format!(
-                        "hotkey {} {} ({})",
-                        shortcut.into_string(),
-                        if pressed { "pressed" } else { "released" },
-                        action.as_ref().map_or("not ours", Hotkey::name)
-                    ));
-                    match action {
-                        Some(Hotkey::Mark) if pressed => state.send(Command::Mark),
-                        Some(Hotkey::Ranks) => state.send(Command::HoldRanks(pressed)),
-                        // Done on another thread: these re-register hotkeys, which
-                        // must not happen inside the hotkey callback itself.
-                        Some(Hotkey::ReplayFullscreen) if pressed => {
-                            let (app, settings) = (app.clone(), current_settings(&state));
-                            std::thread::spawn(move || replay_window::fullscreen_or_replay_last(&app, &settings));
-                        }
-                        Some(Hotkey::ReplayClose) if pressed => {
-                            let app = app.clone();
-                            std::thread::spawn(move || replay_window::hide(&app));
-                        }
-                        _ => {}
-                    }
-                })
-                .build(),
-        )
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             commands::list_matches,
@@ -403,6 +414,7 @@ fn main() {
             // Let the library window load recordings, clips and thumbnails.
             let _ = app.asset_protocol_scope().allow_directory(&base_dir, true);
             let _ = register_hotkeys(&handle, &app.state::<AppState>());
+            watch_hotkeys(handle.clone());
             runner_thread(handle, base_dir.clone(), rx, status);
             Ok(())
         })

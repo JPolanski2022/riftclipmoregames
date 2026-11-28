@@ -78,7 +78,8 @@ in a corner window over the game, about 3 seconds after the death. It closes
 when it has played or when you respawn.
 
 - **F10** switches it between the corner and full screen, or with no replay showing, plays the
-  last one again; **F11** closes it. These keys are only taken during a match.
+  last one again; **F11** closes it. Riftclip reads these keys without taking them, so the game
+  still receives them.
 - Length, corner, size, keys and on/off are in Settings > Instant replay.
 - The game must be in **Borderless** mode; nothing can show over exclusive Fullscreen.
 

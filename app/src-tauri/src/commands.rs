@@ -109,6 +109,10 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, settings: AppSettin
     if pads.iter().any(|p| !p.is_finite() || !(0.0..=120.0).contains(p)) {
         return Err("Clip padding must be between 0 and 120 seconds.".into());
     }
+    let h = &settings.hotkeys;
+    for key in [&h.mark, &h.show_ranks, &h.replay_fullscreen, &h.replay_close] {
+        engine::hotkey::parse(key)?;
+    }
     if let Some(key) = settings.duplicate_hotkey() {
         return Err(format!("The hotkey {key} is used for two things. Give each one its own key."));
     }
