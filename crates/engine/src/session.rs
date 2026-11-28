@@ -67,6 +67,8 @@ struct Session {
     result: &'static str,
     /// Recording time at which the game reported it was over.
     game_end_at: Option<f64>,
+    /// Recording time of the last stored gold sample.
+    last_gold_at: Option<f64>,
 }
 
 /// How long to keep recording after the game reports its end (nexus explosion).
@@ -151,6 +153,23 @@ impl Engine {
     pub fn recording_file(&self) -> Option<(PathBuf, f64)> {
         let s = self.session.as_ref()?;
         Some((s.raw_path.clone()?, s.recording.elapsed()))
+    }
+
+    /// Store the gold lead for the chart, at most every few seconds. Games
+    /// without opponents (Practice Tool) have no lead to store.
+    pub fn record_gold(&mut self, report: &league::GoldReport) {
+        const EVERY_SECS: f64 = 5.0;
+        let Some(s) = self.session.as_mut() else { return };
+        if report.enemy_total == 0 && report.lanes.is_empty() {
+            return;
+        }
+        let now = s.recording.elapsed();
+        if s.last_gold_at.is_some_and(|t| now - t < EVERY_SECS) {
+            return;
+        }
+        if self.lib.insert_gold_sample(s.match_id, now, s.last_data.game_data.game_time, report.diff).is_ok() {
+            s.last_gold_at = Some(now);
+        }
     }
 
     /// The most recent game state, for the overlay.
@@ -239,6 +258,7 @@ impl Engine {
             last_data: data.clone(),
             result: "",
             game_end_at: None,
+            last_gold_at: None,
         });
         Ok(())
     }

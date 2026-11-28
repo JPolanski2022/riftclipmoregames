@@ -63,6 +63,13 @@ CREATE TABLE IF NOT EXISTS clips (
     auto       INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS gold_samples (
+    match_id  INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    rec_time  REAL    NOT NULL,   -- seconds into the recording
+    game_time REAL    NOT NULL,
+    diff      INTEGER NOT NULL    -- my team's item gold minus the enemy team's
+);
+CREATE INDEX IF NOT EXISTS gold_samples_match ON gold_samples(match_id, rec_time);
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -510,6 +517,34 @@ impl Library {
         let clip = self.get_clip(id)?;
         self.conn.execute("DELETE FROM clips WHERE id = ?1", [id])?;
         Ok(clip)
+    }
+
+    // ---- gold lead over the game
+
+    pub fn insert_gold_sample(&self, match_id: i64, rec_time: f64, game_time: f64, diff: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO gold_samples (match_id, rec_time, game_time, diff) VALUES (?1, ?2, ?3, ?4)",
+            params![match_id, rec_time, game_time, diff],
+        )?;
+        Ok(())
+    }
+
+    /// `(rec_time, game_time, diff)` in time order.
+    pub fn gold_samples(&self, match_id: i64) -> Result<Vec<(f64, f64, i64)>> {
+        let mut stmt = self.conn.prepare("SELECT rec_time, game_time, diff FROM gold_samples WHERE match_id = ?1 ORDER BY rec_time")?;
+        let rows = stmt.query_map([match_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Ids of the matches played before `match_id`, newest first.
+    pub fn earlier_match_ids(&self, match_id: i64, limit: u32) -> Result<Vec<i64>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT m.id FROM matches m, matches cur WHERE cur.id = ?1
+               AND (m.started_at < cur.started_at OR (m.started_at = cur.started_at AND m.id < cur.id))
+             ORDER BY m.started_at DESC, m.id DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![match_id, limit], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     // ---- settings

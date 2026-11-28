@@ -324,3 +324,9 @@ pub fn set_fullscreen(app: AppHandle, fullscreen: bool) -> Result<(), String> {
     let window = app.get_webview_window("library").ok_or("The library window is not open.")?;
     window.set_fullscreen(fullscreen).map_err(|e| e.to_string())
 }
+
+/// Performance numbers for a match and the matches before it.
+#[tauri::command]
+pub fn match_stats(state: State<AppState>, match_id: i64) -> Result<library::stats::StatsReport, String> {
+    library::stats::report(&lib(&state)?, match_id, 20).map_err(|e| e.to_string())
+}

@@ -211,3 +211,45 @@ fn raw_unit_names_from_older_versions_are_tidied_on_open() {
     assert_eq!(ev[1].detail, "Turret destroyed by allied minions");
     assert_eq!(lib.clips(None).unwrap()[0].title, "Enemy turret killed Garen");
 }
+
+#[test]
+fn match_stats_and_history() {
+    let mut lib = Library::open_in_memory().unwrap();
+    let player = |team: &str, me: bool, k: i64, d: i64, a: i64, cs: i64| PlayerRow {
+        team: team.into(), is_me: me, name: "p".into(), kills: k, deaths: d, assists: a, cs, ..Default::default()
+    };
+    // An earlier match, then the one we look at.
+    let old = lib.insert_match(&new_match(100)).unwrap();
+    lib.finish_match(old, 1200.0, "loss").unwrap();
+    lib.set_players(old, &[player("ORDER", true, 2, 5, 3, 150), player("ORDER", false, 3, 1, 1, 100)]).unwrap();
+    let id = lib.insert_match(&new_match(200)).unwrap();
+    lib.finish_match(id, 900.0, "win").unwrap();
+    lib.set_players(id, &[
+        player("ORDER", true, 13, 4, 6, 164), player("ORDER", false, 7, 2, 9, 120), player("CHAOS", false, 9, 8, 2, 140),
+    ]).unwrap();
+    for (t, g, d) in [(10.0, 70.0, 0), (310.0, 370.0, 900), (610.0, 670.0, 3100), (890.0, 1200.0, 2400)] {
+        lib.insert_gold_sample(id, t, g, d).unwrap();
+    }
+
+    let r = library::stats::report(&lib, id, 20).unwrap();
+    let s = &r.stats;
+    assert_eq!((s.kills, s.deaths, s.assists, s.cs), (13, 4, 6, 164));
+    assert!((s.kda_ratio - 4.75).abs() < 1e-9);
+    assert!((s.game_minutes - 20.0).abs() < 1e-9, "game clock wins over recording length");
+    assert!((s.cs_per_min.unwrap() - 8.2).abs() < 1e-9);
+    assert!((s.kill_share.unwrap() - 0.95).abs() < 1e-9); // 19 of 20 team kills
+    assert_eq!((s.gold_final, s.gold_peak, s.gold_low), (Some(2400), Some(3100), Some(0)));
+    assert_eq!(s.gold.len(), 4);
+    assert_eq!(r.history.len(), 1);
+    assert_eq!(r.history[0].match_id, old);
+    assert_eq!(r.history[0].deaths, 5);
+    assert!((r.history[0].kda_ratio - 1.0).abs() < 1e-9);
+    assert!((r.history[0].cs_per_min.unwrap() - 7.5).abs() < 1e-9); // 150 CS over a 20-minute recording
+
+    // The earlier match has no history of its own and no gold samples.
+    let r = library::stats::report(&lib, old, 20).unwrap();
+    assert!(r.history.is_empty() && r.stats.gold.is_empty() && r.stats.gold_final.is_none());
+    // Deleting a match removes its samples.
+    lib.delete_match(id).unwrap();
+    assert!(lib.gold_samples(id).unwrap().is_empty());
+}

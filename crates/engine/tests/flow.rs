@@ -169,6 +169,8 @@ fn full_match_records_marks_events_and_cuts_clips() {
     );
     assert_eq!(job.stem, "2026-11-11_18-30-05_Ahri");
 
+    // Gold samples are only stored while a match is tracked; none here since
+    // the test never fed gold reports.
     // Still on the end-of-game screen: must not start a second match.
     assert!(engine.tick(true, Some(&game_at(40.0)), NOW + 41).is_empty());
     assert_eq!(fake.starts.get(), 1);
@@ -345,4 +347,27 @@ fn only_the_three_most_recent_recordings_are_kept_and_clips_stay() {
     }
     assert!(report.recording.unwrap().is_file());
     assert_eq!(engine.library().clips(None).unwrap().len(), 4);
+}
+
+#[test]
+fn gold_lead_is_sampled_every_few_seconds() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Fake::default();
+    let mut engine = engine_with(&fake, dir.path(), &AppSettings::default());
+    engine.tick(true, Some(&game_at(1.0)), NOW);
+    let report = league::gold_report(&game_at(1.0), None).unwrap();
+    for t in 0..=12 {
+        fake.clock.set(t as f64);
+        engine.record_gold(&report);
+    }
+    let id = match engine.status() { Status::InGame { match_id, .. } => match_id, _ => panic!("in game") };
+    let times: Vec<f64> = engine.library().gold_samples(id).unwrap().iter().map(|s| s.0).collect();
+    assert_eq!(times, vec![0.0, 5.0, 10.0]);
+    assert_eq!(engine.library().gold_samples(id).unwrap()[0].2, 783);
+    // No opponents (Practice Tool): nothing stored.
+    let mut solo = game_at(1.0);
+    solo.all_players.retain(|p| p.team == "ORDER");
+    fake.clock.set(30.0);
+    engine.record_gold(&league::gold_report(&solo, None).unwrap());
+    assert_eq!(engine.library().gold_samples(id).unwrap().len(), 3);
 }

@@ -6,6 +6,7 @@ pub mod db;
 pub mod ffmpeg;
 pub mod retention;
 pub mod settings;
+pub mod stats;
 
 pub use autoclip::{plan_clips, ClipPlan};
 pub use db::{ClipRow, EventRow, Library, MatchRow, MatchSummary, NewClip, NewEvent, NewMatch, PlayerRow};
