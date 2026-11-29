@@ -76,6 +76,8 @@ struct Session {
     /// Game clock when this part began; earlier events were already handled
     /// (or happened while the game was closed) and are not announced again.
     resumed_at_game_time: Option<f64>,
+    /// Added to the game's event ids in a rejoined part (they may start over).
+    id_shift: i64,
 }
 
 impl Session {
@@ -291,7 +293,7 @@ impl Engine {
             }
         }
 
-        let (match_id, started_at, offset) = match &rejoined {
+        let (match_id, started_at, offset, id_shift) = match &rejoined {
             Some(prev) => {
                 self.lib.reopen_match(prev.id)?;
                 self.lib.insert_event(
@@ -305,7 +307,7 @@ impl Engine {
                         detail: "Game rejoined (the time it was closed is skipped)".into(),
                     },
                 )?;
-                (prev.id, prev.started_at, prev.duration)
+                (prev.id, prev.started_at, prev.duration, self.lib.rejoin_count(prev.id)? * library::PART_ID_STEP)
             }
             None => {
                 let id = self.lib.insert_match(&NewMatch {
@@ -314,7 +316,7 @@ impl Engine {
                     game_mode: data.game_data.game_mode.clone(),
                     recording_path: raw_path.as_deref().map(path_string),
                 })?;
-                (id, now_unix, 0.0)
+                (id, now_unix, 0.0, 0)
             }
         };
         self.lib.set_players(match_id, &player_rows(data, &self.ranks))?;
@@ -335,6 +337,7 @@ impl Engine {
             last_gold_at: None,
             offset,
             resumed_at_game_time: rejoined.is_some().then_some(data.game_data.game_time),
+            id_shift,
         });
         Ok(())
     }
@@ -348,9 +351,12 @@ impl Engine {
             // Events from before the recording began (joining late) clamp to
             // its start: 0, or where a rejoined game's new part begins.
             let rec_time = s.timemap.to_recording(event.game_time).unwrap_or(now).min(now).max(s.offset);
-            // A rejoined game sends every earlier event again: stored ones are
-            // ignored by the database, and none of them is announced.
+            // A rejoined game may send earlier events again: ones already
+            // stored are skipped, and none of them is announced.
             let earlier = s.resumed_at_game_time.is_some_and(|t| event.game_time < t - 1.0);
+            if earlier && lib.has_event_like(s.match_id, &event.detail, event.game_time)? {
+                continue;
+            }
             if event.ty == EventType::GameEnd {
                 s.game_end_at = Some(now);
                 s.result = match raw.result.as_str() {
@@ -362,7 +368,7 @@ impl Engine {
             lib.insert_event(
                 s.match_id,
                 &NewEvent {
-                    game_event_id: Some(event.id as i64),
+                    game_event_id: Some(event.id as i64 + s.id_shift),
                     ty: event.ty,
                     involvement: event.involvement,
                     rec_time,

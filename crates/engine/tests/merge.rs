@@ -78,8 +78,8 @@ fn a_split_match_is_joined_and_others_are_left_alone() {
     let c = add(&mut lib, 5000, 5.0, "loss", &rec_c, 0);
 
     let ffmpeg = Ffmpeg::new("ffmpeg");
-    assert_eq!(merge_split_matches(&mut lib, &ffmpeg).unwrap(), 1);
-    assert_eq!(merge_split_matches(&mut lib, &ffmpeg).unwrap(), 0, "only once");
+    assert_eq!(merge_split_matches(&mut lib, &ffmpeg).unwrap().merged, 1);
+    assert_eq!(merge_split_matches(&mut lib, &ffmpeg).unwrap().merged, 0, "only once");
 
     let ids: Vec<i64> = lib.list_matches().unwrap().iter().map(|m| m.row.id).collect();
     assert_eq!(ids, vec![c, a]);
@@ -101,4 +101,58 @@ fn a_split_match_is_joined_and_others_are_left_alone() {
     assert_eq!(lib.gold_samples(a).unwrap().iter().map(|g| g.0).collect::<Vec<_>>(), vec![12.0]);
     assert_eq!(lib.players(a).unwrap().iter().find(|p| p.is_me).unwrap().kills, 2, "final scoreboard");
     assert_eq!(lib.get_match(c).unwrap().duration, 5.0);
+}
+
+/// After a reconnect the game may number its moments from scratch and not
+/// send the earlier ones again: the second part is still recognised by its
+/// game clock, and its moments are all kept.
+#[test]
+fn a_split_match_with_renumbered_moments_is_joined() {
+    if !Command::new("ffmpeg").arg("-version").output().is_ok_and(|o| o.status.success()) {
+        eprintln!("ffmpeg not found; skipped");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let (rec_a, rec_b) = (d.join("a.mp4"), d.join("b.mp4"));
+    video(&rec_a, 8);
+    video(&rec_b, 6);
+    let mut lib = Library::open(&d.join("db.sqlite")).unwrap();
+    let add = |lib: &mut Library, started: i64, dur: f64, result: &str, rec: &Path| {
+        let id = lib.insert_match(&NewMatch { started_at: started, champion: "Diana".into(), game_mode: "CLASSIC".into(), recording_path: Some(rec.to_string_lossy().into()) }).unwrap();
+        lib.finish_match(id, dur, result).unwrap();
+        lib.set_players(id, &players(0)).unwrap();
+        id
+    };
+    let a = add(&mut lib, 1000, 8.0, "", &rec_a);
+    lib.insert_event(a, &event(1, 3.0, 300.0, "Diana killed Zed")).unwrap();
+    let b = add(&mut lib, 1300, 6.0, "win", &rec_b);
+    lib.insert_event(b, &event(1, 2.0, 590.0, "Diana killed Garen")).unwrap(); // same id, different moment
+    lib.insert_gold_sample(b, 1.0, 589.0, 300).unwrap();
+
+    let r = merge_split_matches(&mut lib, &Ffmpeg::new("ffmpeg")).unwrap();
+    assert_eq!(r.merged, 1, "{:?}", r.skipped);
+    let kills: Vec<(f64, String)> = lib.events(a).unwrap().into_iter().filter(|e| e.game_event_id.is_some()).map(|e| (e.rec_time, e.detail)).collect();
+    assert_eq!(kills, vec![(3.0, "Diana killed Zed".to_string()), (10.0, "Diana killed Garen".to_string())]);
+}
+
+/// Two separate games on the same champion are not joined, and the log says why.
+#[test]
+fn separate_games_are_not_joined() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let (rec_a, rec_b) = (d.join("a.mp4"), d.join("b.mp4"));
+    std::fs::write(&rec_a, b"x").unwrap();
+    std::fs::write(&rec_b, b"x").unwrap();
+    let mut lib = Library::open(&d.join("db.sqlite")).unwrap();
+    for (started, rec, gt) in [(1000, &rec_a, 300.0), (1300, &rec_b, 20.0)] {
+        let id = lib.insert_match(&NewMatch { started_at: started, champion: "Diana".into(), game_mode: "CLASSIC".into(), recording_path: Some(rec.to_string_lossy().into()) }).unwrap();
+        lib.finish_match(id, 8.0, "").unwrap();
+        lib.set_players(id, &players(0)).unwrap();
+        lib.insert_event(id, &event(1, 3.0, gt, "Diana killed Zed")).unwrap();
+    }
+    let r = merge_split_matches(&mut lib, &Ffmpeg::new("ffmpeg")).unwrap();
+    assert_eq!(r.merged, 0);
+    assert!(r.skipped[0].contains("did not start mid-game"), "{:?}", r.skipped);
+    assert_eq!(lib.list_matches().unwrap().len(), 2);
 }

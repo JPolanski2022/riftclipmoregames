@@ -195,6 +195,10 @@ fn add_column(conn: &Connection, table: &str, column: &str, decl: &str) -> rusql
     Ok(!exists)
 }
 
+/// Moments of a later part of a rejoined match get their game ids shifted by
+/// a multiple of this, so they never clash with an earlier part's.
+pub const PART_ID_STEP: i64 = 1_000_000;
+
 pub struct Library {
     conn: Connection,
 }
@@ -353,6 +357,25 @@ impl Library {
         )?)
     }
 
+    /// Is this moment already stored for the match (same description at the
+    /// same game clock)?
+    pub fn has_event_like(&self, match_id: i64, detail: &str, game_time: f64) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM events WHERE match_id = ?1 AND detail = ?2 AND ABS(game_time - ?3) < 0.01)",
+            params![match_id, detail, game_time],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// How many times the game was rejoined (markers stored), for id shifts.
+    pub fn rejoin_count(&self, match_id: i64) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM events WHERE match_id = ?1 AND type = 'manual' AND detail LIKE 'Game rejoined%'",
+            [match_id],
+            |r| r.get(0),
+        )?)
+    }
+
     /// A match is being recorded again (the game was rejoined): its
     /// after-match work has to run again.
     pub fn reopen_match(&self, id: i64) -> Result<()> {
@@ -369,12 +392,20 @@ impl Library {
         let second = self.get_match(b)?;
         let first = self.get_match(a)?;
         let tx = self.conn.transaction()?;
+        // The same moment: same description at the same game clock (the
+        // game's own ids may start over after a reconnect).
         tx.execute(
-            "DELETE FROM events WHERE match_id = ?2 AND game_event_id IS NOT NULL
-               AND game_event_id IN (SELECT game_event_id FROM events WHERE match_id = ?1 AND game_event_id IS NOT NULL)",
+            "DELETE FROM events WHERE match_id = ?2 AND game_event_id IS NOT NULL AND EXISTS (
+               SELECT 1 FROM events x WHERE x.match_id = ?1 AND x.detail = events.detail AND ABS(x.game_time - events.game_time) < 0.01)",
             params![a, b],
         )?;
-        tx.execute("UPDATE events SET match_id = ?1, rec_time = rec_time + ?3 WHERE match_id = ?2", params![a, b, offset])?;
+        // Keep the rest apart from the first part's ids.
+        tx.execute(
+            "UPDATE events SET match_id = ?1, rec_time = rec_time + ?3,
+               game_event_id = CASE WHEN game_event_id IS NULL THEN NULL ELSE game_event_id + ?4 END
+             WHERE match_id = ?2",
+            params![a, b, offset, PART_ID_STEP],
+        )?;
         tx.execute(
             "INSERT INTO events (match_id, game_event_id, type, involvement, rec_time, game_time, detail)
              VALUES (?1, NULL, 'manual', 'none', ?2, 0, 'Game rejoined (the time it was closed is skipped)')",

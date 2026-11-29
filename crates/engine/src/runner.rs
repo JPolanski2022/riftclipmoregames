@@ -285,9 +285,17 @@ impl Runner {
                     let _ = tx.send(Internal::Resumed(result));
                 }
                 match crate::merge::merge_split_matches(&mut lib, &ffmpeg) {
-                    Ok(0) => {}
-                    Ok(n) => { let _ = tx.send(Internal::Info(format!("joined {n} match(es) that a game crash had split in two"))); }
-                    Err(e) => { let _ = tx.send(Internal::Info(format!("could not join split matches: {e}"))); }
+                    Ok(r) => {
+                        if r.merged > 0 {
+                            let _ = tx.send(Internal::Info(format!("joined {} match(es) that a game crash had split in two", r.merged)));
+                        }
+                        for why in r.skipped {
+                            let _ = tx.send(Internal::Info(why));
+                        }
+                    }
+                    Err(e) => {
+                        let _ = tx.send(Internal::Info(format!("could not join split matches: {e}")));
+                    }
                 }
                 let _ = crate::post::upgrade_posters(&mut lib, &ffmpeg);
             });
