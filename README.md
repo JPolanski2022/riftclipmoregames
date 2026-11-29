@@ -69,7 +69,7 @@ When a champ select starts, Riftclip opens its library window on the **Champ sel
 
 - **Your pick** with links to its **op.gg build** for your role and its **onetricks.gg** page.
 - **Both teams:** champion (dimmed while only hovered), role, Riot ID linked to op.gg, and solo rank. **Your team on op.gg** / **Enemy team on op.gg** open a multisearch.
-- **Enemy picks** each get a **Matchup** link (op.gg counters page for your champion against theirs). The enemy in your lane is marked **Lane opponent**.
+- **Enemy picks** each get an **op.gg matchup** link (counters page for your champion against theirs) and an **onetricks matchup** link (your champion's build against theirs, in your role, e.g. `onetricks.gg/champions/builds/Viktor?matchup=Jinx&role=bot`). The enemy in your lane is marked **Lane opponent**.
 - **Hidden names:** when Riot hides players' names (usually allies and enemies in ranked solo/duo), Riftclip shows "Hidden by Riot" and never tries to look them up. Picks still appear.
 
 To check what the League client reports, run `cargo run -p league --example lcu_probe` during a champ select and paste the output.

@@ -88,7 +88,15 @@ pub fn build_view(cs: &ChampSelect, champs: &ChampionNames, ranks: &HashMap<Stri
             name: id,
             matchup: if ally { None } else { opgg::matchup_url(&my_dd, dd, &my_position) },
             build: opgg::build_url(dd, &s.position),
-            onetricks: opgg::onetricks_url(dd),
+            // Allies: their champion in their role. Enemies: my champion,
+            // in my role, against this one.
+            onetricks: if ally {
+                opgg::onetricks_url(dd, None, &s.position)
+            } else if dd.is_empty() {
+                None
+            } else {
+                opgg::onetricks_url(&my_dd, Some(dd), &my_position)
+            },
             lane_opponent,
         }
     };
@@ -101,7 +109,7 @@ pub fn build_view(cs: &ChampSelect, champs: &ChampionNames, ranks: &HashMap<Stri
     ChampSelectView {
         phase: cs.phase.clone(),
         my_build: opgg::build_url(&my_dd, &my_position),
-        my_onetricks: opgg::onetricks_url(&my_dd),
+        my_onetricks: opgg::onetricks_url(&my_dd, None, &my_position),
         my_champion: my_name,
         my_position,
         allies_opgg: multi(&allies, true),
@@ -159,6 +167,9 @@ mod tests {
         let zed = &v.enemies[0];
         assert!(zed.hidden && zed.opgg.is_none() && zed.lane_opponent);
         assert_eq!(zed.matchup.as_deref(), Some("https://op.gg/lol/champions/ahri/counters/mid?target_champion=zed"));
+        assert_eq!(zed.onetricks.as_deref(), Some("https://www.onetricks.gg/champions/builds/Ahri?matchup=Zed&role=mid"));
+        assert_eq!(v.my_onetricks.as_deref(), Some("https://www.onetricks.gg/champions/builds/Ahri?role=mid"));
+        assert_eq!(v.allies[0].onetricks.as_deref(), Some("https://www.onetricks.gg/champions/builds/MonkeyKing?role=jungle"));
         assert!(!v.enemies[1].lane_opponent);
         assert_eq!(v.enemies_opgg, None);
         assert!(v.allies.iter().all(|s| s.matchup.is_none()));

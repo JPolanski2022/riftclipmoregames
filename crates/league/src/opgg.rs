@@ -102,11 +102,28 @@ pub fn matchup_url(champion: &str, opponent: &str, position: &str) -> Option<Str
     Some(format!("https://op.gg/lol/champions/{}/{path}?target_champion={}", encode(&c), encode(&o)))
 }
 
-/// onetricks.gg page for a champion (Data Dragon id). The site could not be
-/// checked from the build machine; the pattern may need adjusting.
-pub fn onetricks_url(champion: &str) -> Option<String> {
-    let c = champion.trim().to_ascii_lowercase();
-    (!c.is_empty()).then(|| format!("https://www.onetricks.gg/champions/builds/{}", encode(&c)))
+/// Role names onetricks.gg uses in its `role` parameter.
+fn onetricks_role(position: &str) -> Option<&'static str> {
+    role(position).map(|r| if r == "adc" { "bot" } else { r })
+}
+
+/// onetricks.gg build page for a champion (Data Dragon id, e.g. "Viktor"),
+/// optionally against another champion, in a role:
+/// `https://www.onetricks.gg/champions/builds/Viktor?matchup=Jinx&role=bot`.
+pub fn onetricks_url(champion: &str, matchup: Option<&str>, position: &str) -> Option<String> {
+    let c = champion.trim();
+    if c.is_empty() {
+        return None;
+    }
+    let mut params = Vec::new();
+    if let Some(m) = matchup.map(str::trim).filter(|m| !m.is_empty()) {
+        params.push(format!("matchup={}", encode(m)));
+    }
+    if let Some(r) = onetricks_role(position) {
+        params.push(format!("role={r}"));
+    }
+    let query = if params.is_empty() { String::new() } else { format!("?{}", params.join("&")) };
+    Some(format!("https://www.onetricks.gg/champions/builds/{}{query}", encode(c)))
 }
 
 #[cfg(test)]
@@ -133,7 +150,11 @@ mod tests {
         assert_eq!(matchup_url("Ahri", "Zed", "middle").unwrap(), "https://op.gg/lol/champions/ahri/counters/mid?target_champion=zed");
         assert_eq!(matchup_url("LeeSin", "Kindred", "").unwrap(), "https://op.gg/lol/champions/leesin/counters?target_champion=kindred");
         assert_eq!(matchup_url("", "Zed", "mid"), None);
-        assert_eq!(onetricks_url("Kaisa").unwrap(), "https://www.onetricks.gg/champions/builds/kaisa");
+        assert_eq!(onetricks_url("Viktor", Some("Jinx"), "bottom").unwrap(), "https://www.onetricks.gg/champions/builds/Viktor?matchup=Jinx&role=bot");
+        assert_eq!(onetricks_url("Kaisa", None, "").unwrap(), "https://www.onetricks.gg/champions/builds/Kaisa");
+        assert_eq!(onetricks_url("Ahri", Some("Zed"), "middle").unwrap(), "https://www.onetricks.gg/champions/builds/Ahri?matchup=Zed&role=mid");
+        assert_eq!(onetricks_url("Thresh", Some(""), "utility").unwrap(), "https://www.onetricks.gg/champions/builds/Thresh?role=support");
+        assert_eq!(onetricks_url("", Some("Zed"), "top"), None);
         assert!(build_url("Ahri", "").unwrap().starts_with("https://op.gg/"));
     }
 

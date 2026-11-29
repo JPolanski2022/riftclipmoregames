@@ -1256,8 +1256,8 @@ function seatRow(seat, enemy) {
       seat.rank && seat.wins ? h("div", { class: "sub num" }, seat.losses ? `${seat.wins}W ${seat.losses}L` : `${seat.wins} wins`) : null),
     h("div", { class: "links" },
       seat.lane_opponent ? h("span", { class: "pill up" }, "Lane opponent") : null,
-      enemy ? linkButton(seat.matchup, "Matchup") : linkButton(seat.build, "Build"),
-      linkButton(seat.onetricks, "onetricks")));
+      enemy ? linkButton(seat.matchup, "op.gg matchup") : linkButton(seat.build, "Build"),
+      linkButton(seat.onetricks, enemy ? "onetricks matchup" : "onetricks")));
 }
 
 function renderChampSelect() {
