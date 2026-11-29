@@ -5,6 +5,7 @@
 //! in the tray, owns the hotkeys and the overlay process, and opens the
 //! library window on demand. No window (and no webview) exists until asked for.
 
+mod autostart;
 mod commands;
 mod overlay_proc;
 mod replay_window;
@@ -88,9 +89,22 @@ fn cached_emblems(base_dir: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Largest a log file grows before it is moved aside (one older file is kept).
+const LOG_LIMIT: u64 = 5 * 1024 * 1024;
+
+/// If `path` has grown past the limit, move it to `<name>.old.log`
+/// (replacing an older one) so writing starts a fresh file.
+pub fn rotate_log(path: &Path) {
+    if std::fs::metadata(path).is_ok_and(|m| m.len() > LOG_LIMIT) {
+        let _ = std::fs::rename(path, path.with_extension("old.log"));
+    }
+}
+
 /// Appends a line to `riftclip.log` in the data folder (the app has no console).
 fn log(base_dir: &Path, line: &str) {
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(base_dir.join("riftclip.log")) {
+    let path = base_dir.join("riftclip.log");
+    rotate_log(&path);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
         let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let _ = writeln!(f, "[{secs}] {line}");
     }
@@ -195,6 +209,7 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                         }
                         if OVERLAY_ENABLED && overlay.is_none() && !overlay_stale {
                             let transparency = current_settings(&app.state::<AppState>()).overlay.transparency;
+                            rotate_log(&base_dir.join("overlay.log"));
                             match OverlayProcess::spawn(&base_dir.join("overlay.log"), &transparency) {
                                 Ok(mut p) => {
                                     log(&base_dir, "overlay started");
@@ -399,8 +414,16 @@ fn main() {
     };
 
     let app = tauri::Builder::default()
-        // A second launch just brings up the library window of the first.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| open_library(app)))
+        // A second launch just brings up the library window of the first;
+        // `riftclip-app --quit` (used by the install script) quits it, after
+        // finishing any recording, like Quit in the tray menu.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if args.iter().any(|a| a == "--quit") {
+                app.state::<AppState>().send(Command::Quit);
+            } else {
+                open_library(app)
+            }
+        }))
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             commands::list_matches,
@@ -468,6 +491,16 @@ fn main() {
                 }
             })
             .build(app)?;
+
+            // Asked to quit a running copy, but none was running.
+            if std::env::args().any(|a| a == "--quit") {
+                std::process::exit(0);
+            }
+            // Start with Windows (or not), pointing at this copy of the program.
+            let start_with_windows = Library::open(&db_path(&base_dir)).and_then(|l| l.settings()).map(|s| s.start_with_windows).unwrap_or(true);
+            if let Err(e) = autostart::apply(start_with_windows) {
+                log(&base_dir, &e);
+            }
 
             // Let the library window load recordings, clips and thumbnails.
             let _ = app.asset_protocol_scope().allow_directory(&base_dir, true);

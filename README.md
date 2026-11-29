@@ -25,23 +25,27 @@ comes from Riot's local APIs.
 - `ffmpeg.exe` on PATH: `winget install Gyan.FFmpeg`, then open a new terminal
 - The WebView2 runtime (already present on Windows 11)
 
-## Build and run
+## Install and update
 
-Quit Riftclip from its tray icon first if it is running (Windows cannot replace a running program).
-Build with `cargo build --release` (not `cargo run -p riftclip-app`): the in-game overlay is a
-separate program, `riftclip-overlay.exe`, that only a full build updates. If it is out of date the
-app says so in its status and in `riftclip.log`, and runs without it.
+From the repository (after `git pull` to update):
 
 ```
-git pull
-cargo build --release
-target\release\riftclip-app.exe
+powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-A green-triangle icon appears in the system tray (it may be under the ^ arrow). Matches are
-recorded automatically; "Open library" in the tray menu opens the library window.
+It quits a running Riftclip (finishing any recording first; it refuses while a game is running),
+builds everything, copies the programs to `%LOCALAPPDATA%\Programs\Riftclip`, adds a Start menu
+shortcut and starts it. Riftclip then starts by itself when you sign in to Windows (Settings >
+Recording turns this off). A green-triangle icon appears in the system tray (it may be under the ^
+arrow). Matches are recorded automatically; "Open library" in the tray menu opens the library window.
 
-Everything is stored in `Videos\Riftclip`. If something misbehaves, `riftclip.log` in that folder says what happened.
+To run a build without installing: quit Riftclip from its tray icon, then `cargo build --release`
+and `target\release\riftclip-app.exe`. Use a full build, not `cargo run -p riftclip-app`: the in-game
+overlay is a separate program, `riftclip-overlay.exe`, that only a full build updates. If it is out
+of date the app says so in its status and in `riftclip.log`, and runs without it.
+
+Everything is stored in `Videos\Riftclip`. If something misbehaves, `riftclip.log` in that folder
+says what happened (it is kept under 5 MB; the previous part is `riftclip.old.log`).
 
 ## Using the library window
 

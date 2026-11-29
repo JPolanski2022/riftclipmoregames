@@ -135,6 +135,8 @@ pub struct AppSettings {
     pub record_enabled: bool,
     /// Open the library on the champ select view when champ select starts.
     pub open_on_champ_select: bool,
+    /// Start Riftclip (in the tray) when the user signs in to Windows.
+    pub start_with_windows: bool,
     /// Font for headings in the library window ("inter" is the default;
     /// the others are bundled with the window).
     pub heading_font: String,
@@ -160,6 +162,7 @@ impl Default for AppSettings {
             ffmpeg_path: None,
             record_enabled: true,
             open_on_champ_select: true,
+            start_with_windows: true,
             heading_font: "inter".into(),
             bitrate_kbps: 20_000,
             fps: 60,

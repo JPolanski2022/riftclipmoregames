@@ -1511,6 +1511,7 @@ function renderSettings(info) {
   const fps = h("select", { id: "s-fps" }, h("option", { value: 60, selected: s.fps === 60 }, "60 fps"), h("option", { value: 30, selected: s.fps === 30 }, "30 fps"));
   $("settings-form").replaceChildren(h("div", { class: "settings-grid" },
     card("Recording",
+      field("Start Riftclip when I sign in to Windows", "It waits in the tray, so games are recorded without opening it.", check("s-autostart", s.start_with_windows)),
       field("Record matches automatically", "Starts when the game has loaded and stops when it ends.", check("s-record", s.record_enabled)),
       field("Frame rate", null, fps),
       field("Video quality (Mbps)", "Higher looks better and uses more disk. 20 Mbps is about 9 GB per hour.", num("s-bitrate", s.bitrate_kbps / 1000, 1, 100, 1))),
@@ -1566,6 +1567,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   const s = structuredClone(state.settings); // keeps fields this screen does not show
   const n = (id) => Number($(id).value);
   s.record_enabled = $("s-record").checked;
+  s.start_with_windows = $("s-autostart").checked;
   s.open_on_champ_select = $("s-cs-open").checked;
   s.heading_font = $("s-font").value;
   s.fps = n("s-fps");

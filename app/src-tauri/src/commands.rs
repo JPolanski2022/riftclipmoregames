@@ -133,6 +133,9 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, settings: AppSettin
     let lib = lib(&state)?;
     lib.save_settings(&settings).map_err(|e| e.to_string())?;
     state.send(Command::ReloadSettings);
+    if let Err(e) = crate::autostart::apply(settings.start_with_windows) {
+        crate::log(&state.base_dir, &e);
+    }
     // Apply new recording limits now, never touching a match being recorded.
     let recording = state.status.lock().unwrap().match_id;
     match manage::apply_retention(&lib, &settings.retention_policy(), now_unix(), recording) {
