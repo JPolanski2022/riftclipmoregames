@@ -334,6 +334,31 @@ impl Library {
         self.changed(self.conn.execute("UPDATE matches SET thumbnail_path = ?2 WHERE id = ?1", params![id, path])?)
     }
 
+    /// The most recently started match.
+    pub fn latest_match(&self) -> Result<Option<MatchRow>> {
+        Ok(self
+            .conn
+            .query_row(&format!("SELECT {MATCH_COLS} FROM matches m ORDER BY m.started_at DESC, m.id DESC LIMIT 1"), [], match_row)
+            .optional()?)
+    }
+
+    /// The furthest game clock seen for a match (from its moments and gold
+    /// samples), or 0.
+    pub fn last_game_time(&self, match_id: i64) -> Result<f64> {
+        Ok(self.conn.query_row(
+            "SELECT MAX(COALESCE((SELECT MAX(game_time) FROM events WHERE match_id = ?1), 0),
+                        COALESCE((SELECT MAX(game_time) FROM gold_samples WHERE match_id = ?1), 0))",
+            [match_id],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// A match is being recorded again (the game was rejoined): its
+    /// after-match work has to run again.
+    pub fn reopen_match(&self, id: i64) -> Result<()> {
+        self.changed(self.conn.execute("UPDATE matches SET post_done = 0 WHERE id = ?1", [id])?)
+    }
+
     /// The after-match work for this match is complete.
     pub fn set_post_done(&self, id: i64) -> Result<()> {
         self.changed(self.conn.execute("UPDATE matches SET post_done = 1 WHERE id = ?1", [id])?)

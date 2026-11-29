@@ -2,7 +2,7 @@ use crate::naming::{matches_dir, path_string, timestamp};
 use crate::post::PostJob;
 use league::ranks::RankedPlayer;
 use league::{classify, AllGameData, EventTracker, EventType, GameEvent, Involvement, Roster, TimeMap};
-use library::{AppSettings, Library, NewEvent, NewMatch, PlayerRow};
+use library::{AppSettings, Library, MatchRow, NewEvent, NewMatch, PlayerRow};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -69,7 +69,24 @@ struct Session {
     game_end_at: Option<f64>,
     /// Recording time of the last stored gold sample.
     last_gold_at: Option<f64>,
+    /// When the game was rejoined after it closed (e.g. a crash), the same
+    /// match continues: this is the length of what was already recorded,
+    /// added to every time of this part.
+    offset: f64,
+    /// Game clock when this part began; earlier events were already handled
+    /// (or happened while the game was closed) and are not announced again.
+    resumed_at_game_time: Option<f64>,
 }
+
+impl Session {
+    /// Seconds into the match's recording (all parts).
+    fn now(&self) -> f64 {
+        self.offset + self.recording.elapsed()
+    }
+}
+
+/// A game rejoined within this long of the previous part ending continues it.
+const REJOIN_WINDOW_SECS: i64 = 30 * 60;
 
 /// How long to keep recording after the game reports its end (nexus explosion).
 const END_GRACE_SECS: f64 = 8.0;
@@ -119,7 +136,7 @@ impl Engine {
             Some(s) => Status::InGame {
                 match_id: s.match_id,
                 recording: s.raw_path.is_some(),
-                elapsed: s.recording.elapsed(),
+                elapsed: s.now(),
             },
         }
     }
@@ -148,11 +165,17 @@ impl Engine {
         Ok(())
     }
 
-    /// The file being recorded and how far into it the recording is, while a
-    /// match is being recorded.
+    /// The file being recorded and how far into that file the recording is,
+    /// while a match is being recorded.
     pub fn recording_file(&self) -> Option<(PathBuf, f64)> {
         let s = self.session.as_ref()?;
         Some((s.raw_path.clone()?, s.recording.elapsed()))
+    }
+
+    /// Match time at the start of the file being recorded: 0, or the length
+    /// of the earlier part when the game was rejoined.
+    pub fn recording_offset(&self) -> f64 {
+        self.session.as_ref().map_or(0.0, |s| s.offset)
     }
 
     /// Store the gold lead for the chart, at most every few seconds. Games
@@ -163,7 +186,7 @@ impl Engine {
         if report.enemy_total == 0 && report.lanes.is_empty() {
             return;
         }
-        let now = s.recording.elapsed();
+        let now = s.now();
         if s.last_gold_at.is_some_and(|t| now - t < EVERY_SECS) {
             return;
         }
@@ -201,7 +224,7 @@ impl Engine {
                     notices.push(Notice::Error(format!("could not store events: {e}")));
                 }
             }
-            let now = session.recording.elapsed();
+            let now = session.now();
             let over = !game_running
                 || !session.recording.is_running()
                 || session.game_end_at.is_some_and(|t| now >= t + END_GRACE_SECS);
@@ -216,15 +239,46 @@ impl Engine {
         notices
     }
 
+    /// The match this game continues, if it is the same game rejoined after
+    /// it closed (a crash or disconnect): the latest match never reached its
+    /// end, ended a short while ago, had the same champions, and this game's
+    /// clock is already past where that one stopped.
+    fn rejoined_match(&self, data: &AllGameData, champion: &str, now_unix: i64) -> Option<MatchRow> {
+        let prev = self.lib.latest_match().ok()??;
+        if !prev.result.is_empty() || prev.champion != champion || prev.game_mode != data.game_data.game_mode {
+            return None;
+        }
+        let ended = prev.started_at + prev.duration.round() as i64;
+        if now_unix < ended - 60 || now_unix - ended > REJOIN_WINDOW_SECS {
+            return None;
+        }
+        let game_time = data.game_data.game_time;
+        if game_time < 60.0 || game_time + 5.0 < self.lib.last_game_time(prev.id).ok()? {
+            return None;
+        }
+        let mut before: Vec<String> = self.lib.players(prev.id).ok()?.into_iter().map(|p| p.champion).collect();
+        let mut now: Vec<String> = data.all_players.iter().map(|p| p.champion_name.clone()).collect();
+        before.sort();
+        now.sort();
+        (before == now).then_some(prev)
+    }
+
     fn begin(&mut self, data: &AllGameData, now_unix: i64, notices: &mut Vec<Notice>) -> library::Result<()> {
         let champion = data.me().map(|p| p.champion_name.clone()).unwrap_or_default();
-        let stem = format!("{}_{}", timestamp(now_unix), crate::naming::slug(&champion));
+        let rejoined = self.rejoined_match(data, &champion, now_unix);
+        // A rejoined match keeps its name; the new part gets its own raw file.
+        let stem = rejoined
+            .as_ref()
+            .and_then(|m| m.recording_path.as_deref())
+            .and_then(|p| Path::new(p).file_name().map(|n| n.to_string_lossy().trim_end_matches(".mp4").trim_end_matches(".rec").to_string()))
+            .unwrap_or_else(|| format!("{}_{}", timestamp(now_unix), crate::naming::slug(&champion)));
+        let file_stem = if rejoined.is_some() { format!("{stem}_part_{}", timestamp(now_unix)) } else { stem.clone() };
 
         let mut raw_path = None;
         let mut recording: Box<dyn ActiveRecording> = Box::new(NoRecording(Instant::now()));
         if self.settings.record_enabled {
             let dir = matches_dir(&self.base_dir);
-            let path = dir.join(format!("{stem}.rec.mp4"));
+            let path = dir.join(format!("{file_stem}.rec.mp4"));
             let started = std::fs::create_dir_all(&dir)
                 .map_err(|e| format!("create {}: {e}", dir.display()))
                 .and_then(|_| self.backend.start(&path, &self.settings));
@@ -237,19 +291,39 @@ impl Engine {
             }
         }
 
-        let match_id = self.lib.insert_match(&NewMatch {
-            started_at: now_unix,
-            champion: champion.clone(),
-            game_mode: data.game_data.game_mode.clone(),
-            recording_path: raw_path.as_deref().map(path_string),
-        })?;
+        let (match_id, started_at, offset) = match &rejoined {
+            Some(prev) => {
+                self.lib.reopen_match(prev.id)?;
+                self.lib.insert_event(
+                    prev.id,
+                    &NewEvent {
+                        game_event_id: None,
+                        ty: EventType::Manual,
+                        involvement: Involvement::None,
+                        rec_time: prev.duration,
+                        game_time: data.game_data.game_time,
+                        detail: "Game rejoined (the time it was closed is skipped)".into(),
+                    },
+                )?;
+                (prev.id, prev.started_at, prev.duration)
+            }
+            None => {
+                let id = self.lib.insert_match(&NewMatch {
+                    started_at: now_unix,
+                    champion: champion.clone(),
+                    game_mode: data.game_data.game_mode.clone(),
+                    recording_path: raw_path.as_deref().map(path_string),
+                })?;
+                (id, now_unix, 0.0)
+            }
+        };
         self.lib.set_players(match_id, &player_rows(data, &self.ranks))?;
         self.store_client_info(match_id)?;
 
         notices.push(Notice::MatchStarted { match_id, champion, recording: raw_path.is_some() });
         self.session = Some(Session {
             match_id,
-            started_at: now_unix,
+            started_at,
             stem,
             recording,
             raw_path,
@@ -259,18 +333,24 @@ impl Engine {
             result: "",
             game_end_at: None,
             last_gold_at: None,
+            offset,
+            resumed_at_game_time: rejoined.is_some().then_some(data.game_data.game_time),
         });
         Ok(())
     }
 
     fn ingest(lib: &Library, s: &mut Session, data: &AllGameData, notices: &mut Vec<Notice>) -> library::Result<()> {
-        let now = s.recording.elapsed();
+        let now = s.now();
         s.timemap.observe(now, data.game_data.game_time);
         let roster = Roster::from_game(data);
         for raw in s.tracker.take_new(&data.events.events) {
             let Some(event) = classify(raw, &roster) else { continue };
-            // Events from before the recording began (joining late) clamp to 0.
-            let rec_time = s.timemap.to_recording(event.game_time).unwrap_or(now).min(now);
+            // Events from before the recording began (joining late) clamp to
+            // its start: 0, or where a rejoined game's new part begins.
+            let rec_time = s.timemap.to_recording(event.game_time).unwrap_or(now).min(now).max(s.offset);
+            // A rejoined game sends every earlier event again: stored ones are
+            // ignored by the database, and none of them is announced.
+            let earlier = s.resumed_at_game_time.is_some_and(|t| event.game_time < t - 1.0);
             if event.ty == EventType::GameEnd {
                 s.game_end_at = Some(now);
                 s.result = match raw.result.as_str() {
@@ -290,7 +370,9 @@ impl Engine {
                     detail: event.detail.clone(),
                 },
             )?;
-            notices.push(Notice::Event { rec_time, event });
+            if !earlier {
+                notices.push(Notice::Event { rec_time, event });
+            }
         }
         s.last_data = data.clone();
         Ok(())
@@ -300,7 +382,7 @@ impl Engine {
     /// or `None` when no match is being tracked.
     pub fn mark(&mut self) -> Option<f64> {
         let s = self.session.as_ref()?;
-        let rec_time = s.recording.elapsed();
+        let rec_time = s.now();
         let game_time = s.last_data.game_data.game_time;
         self.lib
             .insert_event(
@@ -327,10 +409,11 @@ impl Engine {
     fn finish(&mut self, now_unix: i64) -> library::Result<PostJob> {
         let s = self.session.take().expect("finish is only called with a session");
         let fallback = s.recording.elapsed();
-        let (duration, stop_error) = match s.recording.stop() {
+        let (part, stop_error) = match s.recording.stop() {
             Ok(d) => (d, None),
             Err(e) => (fallback, Some(e)),
         };
+        let duration = s.offset + part;
         // Final scoreboard as last seen.
         self.lib.set_players(s.match_id, &player_rows(&s.last_data, &self.ranks))?;
         self.lib.finish_match(s.match_id, duration, s.result)?;
@@ -348,6 +431,7 @@ impl Engine {
             retention: self.settings.retention_policy(),
             now_unix,
             stop_error,
+            part_start: s.offset,
         })
     }
 }

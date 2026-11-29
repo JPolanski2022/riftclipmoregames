@@ -428,7 +428,8 @@ impl Runner {
                                 if let Some((recording, now)) = self.engine.recording_file() {
                                     replay_started = true;
                                     replays += 1;
-                                    self.replay(recording, now, rec_time, replays, &tx);
+                                    // The file starts at the recording offset when a game was rejoined.
+                                    self.replay(recording, now, rec_time - self.engine.recording_offset(), replays, &tx);
                                 }
                             }
                             on_update(Update::Event { rec_time, detail: event.detail, involvement: event.involvement })

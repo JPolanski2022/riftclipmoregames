@@ -42,6 +42,27 @@ pub fn cut_args(src: &Path, start: f64, end: f64, dst: &Path) -> Vec<OsString> {
     ]
 }
 
+/// Arguments to join recordings end to end without re-encoding. `list` is a
+/// concat list file naming the parts (see [`concat_list`]).
+pub fn concat_args(list: &Path, dst: &Path) -> Vec<OsString> {
+    vec![
+        "-y".into(), "-v".into(), "error".into(),
+        "-f".into(), "concat".into(), "-safe".into(), "0".into(),
+        "-i".into(), list.into(),
+        "-c".into(), "copy".into(),
+        "-movflags".into(), "+faststart".into(),
+        dst.into(),
+    ]
+}
+
+/// Contents of an ffmpeg concat list for `parts`.
+pub fn concat_list(parts: &[&Path]) -> String {
+    parts
+        .iter()
+        .map(|p| format!("file '{}'\n", p.to_string_lossy().replace('\\', "/").replace('\'', "'\\''")))
+        .collect()
+}
+
 /// Arguments to save one frame at `at` seconds as a small JPEG (clip cards).
 pub fn thumbnail_args(src: &Path, at: f64, dst: &Path) -> Vec<OsString> {
     vec![
@@ -148,6 +169,15 @@ impl Ffmpeg {
 
     pub fn remux(&self, src: &Path, dst: &Path) -> Result<()> {
         self.run(remux_args(src, dst))
+    }
+
+    /// Join `parts` end to end into `dst`.
+    pub fn concat(&self, parts: &[&Path], dst: &Path) -> Result<()> {
+        let list = dst.with_extension("parts.txt");
+        std::fs::write(&list, concat_list(parts)).map_err(|e| Error::Ffmpeg(format!("could not write {}: {e}", list.display())))?;
+        let result = self.run(concat_args(&list, dst));
+        let _ = std::fs::remove_file(&list);
+        result
     }
 
     pub fn cut(&self, src: &Path, start: f64, end: f64, dst: &Path) -> Result<()> {

@@ -17,6 +17,8 @@ struct Fake {
     window_open: Rc<Cell<bool>>,
     fail: bool,
     starts: Rc<Cell<u32>>,
+    /// Used instead of `template` for the next recordings, in order.
+    next_templates: Rc<std::cell::RefCell<Vec<PathBuf>>>,
 }
 
 struct FakeRec(Fake);
@@ -26,7 +28,8 @@ impl RecorderBackend for Fake {
         if self.fail {
             return Err("no hardware encoder".into());
         }
-        if let Some(t) = &self.template {
+        let next = { let mut q = self.next_templates.borrow_mut(); (!q.is_empty()).then(|| q.remove(0)) };
+        if let Some(t) = next.as_ref().or(self.template.as_ref()) {
             std::fs::copy(t, output).map_err(|e| e.to_string())?;
         }
         self.starts.set(self.starts.get() + 1);
@@ -371,3 +374,112 @@ fn gold_lead_is_sampled_every_few_seconds() {
     engine.record_gold(&league::gold_report(&solo, None).unwrap());
     assert_eq!(engine.library().gold_samples(id).unwrap().len(), 3);
 }
+
+/// The game closes halfway (a crash) and is rejoined: one match, one joined
+/// recording, earlier events not announced again, clips from both parts.
+#[test]
+fn rejoined_game_continues_the_same_match() {
+    if !have_ffmpeg() {
+        eprintln!("skipping: ffmpeg/ffprobe not installed");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (t1, t2) = (dir.path().join("part1.mp4"), dir.path().join("part2.mp4"));
+    make_raw(&t1, 14);
+    make_raw(&t2, 24);
+    let fake = Fake { next_templates: Rc::new(std::cell::RefCell::new(vec![t1, t2])), ..Default::default() };
+    let settings = AppSettings { auto_clips: AutoClipRules { pad_before: 4.0, pad_after: 3.0, ..Default::default() }, ..Default::default() };
+    let base = dir.path().join("lib");
+    let mut engine = engine_with(&fake, &base, &settings);
+    let ffmpeg = Ffmpeg::locate(None);
+
+    // Part 1: game time = recording time + 4; the game closes at recording time 14.
+    let mut job1 = None;
+    for t in 0..=14 {
+        fake.clock.set(t as f64);
+        if t == 14 {
+            fake.window_open.set(false);
+        }
+        if let Some(j) = finished(engine.tick(true, Some(&game_at(t as f64 + 4.0)), NOW + t)) {
+            job1 = Some(j);
+        }
+    }
+    let job1 = job1.expect("the first part ended when the game closed");
+    assert_eq!(job1.part_start, 0.0);
+    engine.tick(false, None, NOW + 15); // game process gone
+    job1.run(engine.library_mut(), &ffmpeg).unwrap();
+    let first_id = engine.library().list_matches().unwrap()[0].row.id;
+
+    // Part 2: rejoined two minutes later; the game clock is at 64 s and keeps going.
+    let later = |gt: f64| {
+        let mut d = game_at(gt);
+        let mut script = game_at(24.0).events.events; // everything before the crash and a little after
+        script.push(RawEvent { killer_name: "Mid Me".into(), victim_name: "MidFoe".into(), ..ev(6, "ChampionKill", 70.0) });
+        script.push(RawEvent { result: "Win".into(), ..ev(7, "GameEnd", 80.0) });
+        d.events.events = script.into_iter().filter(|e| e.event_time <= gt).collect();
+        d.game_data.game_time = gt;
+        d
+    };
+    let rejoin = NOW + 135;
+    let mut announced = Vec::new();
+    let mut job2 = None;
+    for t in 0..=30 {
+        fake.clock.set(t as f64);
+        let notices = engine.tick(true, Some(&later(64.0 + t as f64)), rejoin + t);
+        for n in &notices {
+            match n {
+                Notice::MatchStarted { match_id, .. } => assert_eq!(*match_id, first_id, "same match"),
+                Notice::Event { rec_time, event } => announced.push((event.ty, *rec_time)),
+                _ => {}
+            }
+        }
+        if let Some(j) = finished(notices) {
+            job2 = Some(j);
+            break;
+        }
+    }
+    let job2 = job2.expect("the rejoined part finished");
+    // Only what happened after rejoining is announced (no replays of old deaths).
+    assert_eq!(announced, vec![(EventType::ChampionKill, 20.0), (EventType::GameEnd, 30.0)]);
+    assert_eq!(job2.part_start, 14.0);
+    assert_eq!(job2.stem, "2026-11-11_18-30-05_Ahri");
+    assert_eq!(job2.duration, 14.0 + 24.0);
+    let report = job2.run(engine.library_mut(), &ffmpeg).unwrap();
+    assert_eq!(report.warnings, Vec::<String>::new());
+
+    let lib = engine.library();
+    let matches = lib.list_matches().unwrap();
+    assert_eq!(matches.len(), 1, "one match, not two");
+    let m = &matches[0].row;
+    assert_eq!((m.result.as_str(), m.duration), ("win", 38.0));
+    let rec = PathBuf::from(m.recording_path.as_ref().unwrap());
+    assert_eq!(rec, base.join("matches").join("2026-11-11_18-30-05_Ahri.mp4"));
+    let len = duration(&rec);
+    assert!((len - 38.0).abs() < 0.6, "joined recording is {len} s");
+    let leftovers: Vec<_> = std::fs::read_dir(base.join("matches")).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(leftovers.len(), 1, "part files removed: {leftovers:?}");
+    let rejoined: Vec<f64> = lib.events(m.id).unwrap().iter().filter(|e| e.ty == EventType::Manual).map(|e| e.rec_time).collect();
+    assert_eq!(rejoined, vec![14.0], "a marker where the game was rejoined");
+    let kills: Vec<f64> = lib.events(m.id).unwrap().iter().filter(|e| e.ty == EventType::ChampionKill && e.involvement == Involvement::Killer).map(|e| e.rec_time).collect();
+    assert_eq!(kills, vec![6.0, 8.0, 20.0]);
+    let clips: Vec<(f64, f64)> = lib.clips(Some(m.id)).unwrap().iter().map(|c| (c.start, c.end)).collect();
+    // Part 1's double kill, and part 2's kill; the death while the game was
+    // closed is shown at the rejoin point but not clipped.
+    assert_eq!(clips, vec![(2.0, 11.0), (16.0, 23.0)]);
+}
+
+/// A new game right after a crash (different champions, clock from 0) is a new match.
+#[test]
+fn a_new_game_after_a_crash_is_a_new_match() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Fake::default();
+    let mut engine = engine_with(&fake, &dir.path().join("lib"), &AppSettings { record_enabled: false, ..Default::default() });
+    for t in 0..=10 {
+        fake.clock.set(t as f64);
+        engine.tick(t < 10, Some(&game_at(t as f64 + 4.0)), NOW + t);
+    }
+    // Same champions but the clock starts again: a new game.
+    engine.tick(true, Some(&game_at(5.0)), NOW + 120);
+    assert_eq!(engine.library().list_matches().unwrap().len(), 2);
+}
+

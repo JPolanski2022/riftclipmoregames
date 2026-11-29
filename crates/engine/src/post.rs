@@ -20,6 +20,10 @@ pub struct PostJob {
     pub now_unix: i64,
     /// Set when the recorder reported a problem closing the file.
     pub stop_error: Option<String>,
+    /// Where `raw_path` starts in the match: 0, or for a game rejoined after
+    /// it closed, the length already recorded. A later part is joined onto
+    /// the match's recording, and only its own moments are clipped.
+    pub part_start: f64,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -41,15 +45,38 @@ impl PostJob {
         if let Some(raw) = self.raw_path.as_ref().filter(|p| p.is_file()) {
             // 1. Fragmented -> normal MP4 so players can seek instantly.
             let final_path = matches_dir(&self.base_dir).join(format!("{}.mp4", self.stem));
-            let recording = match ffmpeg.remux(raw, &final_path) {
-                Ok(()) => {
-                    let _ = std::fs::remove_file(raw);
-                    final_path
+            let earlier = if self.part_start > 0.0 {
+                lib.get_match(self.match_id)?.recording_path.map(PathBuf::from).filter(|p| p.is_file())
+            } else {
+                None
+            };
+            let recording = if let Some(first) = earlier {
+                // Rejoined match: the earlier part, then this one.
+                let joined = matches_dir(&self.base_dir).join(format!("{}.joined.mp4", self.stem));
+                match ffmpeg.concat(&[&first, raw], &joined) {
+                    Ok(()) => {
+                        let _ = std::fs::remove_file(&first);
+                        let _ = std::fs::remove_file(raw);
+                        std::fs::rename(&joined, &final_path)?;
+                        final_path
+                    }
+                    Err(e) => {
+                        let _ = std::fs::remove_file(&joined);
+                        report.warnings.push(format!("could not join the parts of the rejoined match ({e}); the later part is kept as {}", raw.display()));
+                        first
+                    }
                 }
-                Err(e) => {
-                    let _ = std::fs::remove_file(&final_path);
-                    report.warnings.push(format!("could not finalize the recording, keeping the raw file: {e}"));
-                    raw.clone()
+            } else {
+                match ffmpeg.remux(raw, &final_path) {
+                    Ok(()) => {
+                        let _ = std::fs::remove_file(raw);
+                        final_path
+                    }
+                    Err(e) => {
+                        let _ = std::fs::remove_file(&final_path);
+                        report.warnings.push(format!("could not finalize the recording, keeping the raw file: {e}"));
+                        raw.clone()
+                    }
                 }
             };
             let bytes = std::fs::metadata(&recording).map(|m| m.len()).unwrap_or(0);
@@ -66,7 +93,7 @@ impl PostJob {
 
             // 3. Automatic clips.
             let where_ = ClipTarget { match_id: self.match_id, recording: &recording, base_dir: &self.base_dir, stem: &self.stem };
-            cut_auto_clips(lib, ffmpeg, &where_, &self.rules, self.duration, self.now_unix, &mut report)?;
+            cut_auto_clips(lib, ffmpeg, &where_, &self.rules, self.duration, self.part_start, self.now_unix, &mut report)?;
             report.recording = Some(recording);
         } else if self.raw_path.is_some() {
             report.warnings.push("the recording file is missing".into());
@@ -91,9 +118,13 @@ struct ClipTarget<'a> {
 
 /// Cut the automatic clips planned from the match's moments. A clip that
 /// already exists (same start and end) is not cut again, so this can resume
-/// after an interruption.
-fn cut_auto_clips(lib: &mut Library, ffmpeg: &Ffmpeg, t: &ClipTarget, rules: &AutoClipRules, duration: f64, now_unix: i64, report: &mut PostReport) -> library::Result<()> {
-    let plans = plan_clips(&lib.events(t.match_id)?, rules, duration);
+/// after an interruption. With `from` > 0 only moments after that time count
+/// (the rejoined part of a match; moments from while the game was closed sit
+/// exactly at `from` and are left out).
+#[allow(clippy::too_many_arguments)]
+fn cut_auto_clips(lib: &mut Library, ffmpeg: &Ffmpeg, t: &ClipTarget, rules: &AutoClipRules, duration: f64, from: f64, now_unix: i64, report: &mut PostReport) -> library::Result<()> {
+    let events: Vec<_> = lib.events(t.match_id)?.into_iter().filter(|e| from <= 0.0 || e.rec_time > from).collect();
+    let plans = plan_clips(&events, rules, duration);
     if plans.is_empty() {
         return Ok(());
     }
@@ -180,7 +211,7 @@ pub fn resume(lib: &mut Library, ffmpeg: &Ffmpeg, match_id: i64, base_dir: &std:
     }
 
     let target = ClipTarget { match_id, recording: &recording, base_dir, stem: &stem };
-    cut_auto_clips(lib, ffmpeg, &target, rules, duration, now_unix, &mut report)?;
+    cut_auto_clips(lib, ffmpeg, &target, rules, duration, 0.0, now_unix, &mut report)?;
     lib.set_post_done(match_id)?;
     report.recording = Some(recording);
     Ok(report)
