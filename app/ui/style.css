@@ -102,7 +102,7 @@ table.players .me .champ { box-shadow: 0 0 0 2px var(--up); }
 .av .live { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 50%; background: var(--down); border: 2px solid var(--nav); }
 .wl .who { min-width: 0; }
 .wl .who b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wl .who span { color: var(--faint); font-size: 11.5px; }
+.wl .who span { display: block; color: var(--faint); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wl .r { margin-left: auto; text-align: right; font-size: 12px; }
 .status { margin-top: 10px; display: flex; align-items: center; gap: 8px; padding: 10px; border-radius: 10px; background: var(--s1); font-size: 12.5px; color: var(--dim); }
 .status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--up); box-shadow: 0 0 8px var(--up); flex: none; }
@@ -348,3 +348,16 @@ body.large .shade, body.large .hero-info, body.large .hero-acts { display: none;
 .emblem { width: 30px; height: 24px; flex: none; background: center 48% / 560% no-repeat; }
 .seat .rank .rank-cell { justify-content: flex-end; }
 .seat .rank .emblem { width: 34px; height: 28px; }
+
+/* Recent list: day headers, and account sections when there is more than one account */
+.recent .day { display: flex; justify-content: space-between; align-items: baseline; margin: 10px 10px 3px; font-size: 11px; font-weight: 600; color: var(--dim); }
+.recent .day:first-child { margin-top: 2px; }
+.recent .day .num { color: var(--faint); font-size: 10.5px; }
+.recent .acct { display: flex; align-items: center; gap: 6px; width: 100%; background: transparent; padding: 7px 8px; margin-top: 8px; border-radius: 8px; color: var(--text); font-size: 12.5px; font-weight: 650; text-align: left; }
+.recent .acct:first-child { margin-top: 0; }
+.recent .acct:hover:not(:disabled) { background: var(--s1); }
+.recent .acct .chev { color: var(--dim); width: 10px; transition: transform .15s; display: inline-block; }
+.recent .acct.open .chev { transform: rotate(90deg); }
+.recent .acct .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent .acct .nm i { font-style: normal; color: var(--faint); font-weight: 500; }
+.recent .acct .ct { margin-left: auto; color: var(--faint); font-size: 10.5px; font-weight: 500; }

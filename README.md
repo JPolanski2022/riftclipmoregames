@@ -28,6 +28,9 @@ comes from Riot's local APIs.
 ## Build and run
 
 Quit Riftclip from its tray icon first if it is running (Windows cannot replace a running program).
+Build with `cargo build --release` (not `cargo run -p riftclip-app`): the in-game overlay is a
+separate program, `riftclip-overlay.exe`, that only a full build updates. If it is out of date the
+app says so in its status and in `riftclip.log`, and runs without it.
 
 ```
 git pull

@@ -10,6 +10,7 @@
 //!   riftclip-overlay --demo-gold   show sample gold numbers where the scoreboard rows are
 //!   --transparency colorkey|alpha|none   how the see-through background is made
 //!   --log FILE                           write a diagnostic log
+//!   --protocol                           print the message version and exit
 //!   --emblems FOLDER                     ranked emblems (emblem-<tier>.png) for the demo
 
 mod emblem;
@@ -170,6 +171,10 @@ fn emblem_files(dir: &std::path::Path) -> Vec<(String, String)> {
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--protocol") {
+        println!("{}", proto::PROTOCOL);
+        return Ok(());
+    }
     // --demo shows the rank panel; --demo-gold shows the scoreboard gold
     // numbers (always, so they can be lined up with the real scoreboard).
     let demo_gold = args.iter().any(|a| a == "--demo-gold");

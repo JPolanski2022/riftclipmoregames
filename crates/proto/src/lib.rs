@@ -3,6 +3,11 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Raised whenever the messages change, so the app can tell when
+/// `riftclip-overlay` was built from older code (`riftclip-overlay --protocol`
+/// prints it).
+pub const PROTOCOL: u32 = 2;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Message {

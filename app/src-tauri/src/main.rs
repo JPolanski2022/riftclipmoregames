@@ -164,6 +164,10 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
         set_status("Idle");
 
         let mut overlay: Option<OverlayProcess> = None;
+
+        // Set when the overlay program is out of date; not retried until restart.
+
+        let mut overlay_stale = false;
         let mut in_match = false;
         let mut finishing = 0u32;
         runner.run(rx, &mut |update| match update {
@@ -189,7 +193,7 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                         if phase == Phase::InGame && current_settings(&app.state::<AppState>()).replay.enabled {
                             replay_window::prepare(&app);
                         }
-                        if OVERLAY_ENABLED && overlay.is_none() {
+                        if OVERLAY_ENABLED && overlay.is_none() && !overlay_stale {
                             let transparency = current_settings(&app.state::<AppState>()).overlay.transparency;
                             match OverlayProcess::spawn(&base_dir.join("overlay.log"), &transparency) {
                                 Ok(mut p) => {
@@ -197,11 +201,14 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                                     p.send(&proto::Message::Emblems { files: cached_emblems(&base_dir) });
                                     overlay = Some(p)
                                 }
-                                Err(e) => log(&base_dir, &format!("overlay could not start: {e}")),
+                                Err(e) => {
+                                    overlay_stale = e.contains("out of date");
+                                    log(&base_dir, &format!("overlay could not start: {e}"));
+                                }
                             }
                         }
                         if phase == Phase::Loading {
-                            set_status("Game loading");
+                            set_status(if overlay_stale { "Game loading · overlay out of date: run cargo build --release" } else { "Game loading" });
                         }
                     }
                 }

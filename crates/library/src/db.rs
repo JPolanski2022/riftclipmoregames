@@ -109,6 +109,9 @@ pub struct MatchSummary {
     pub deaths: i64,
     pub assists: i64,
     pub clip_count: i64,
+    /// The account that played: my Riot ID ("Name#TAG"), or my name in the
+    /// game when the Riot ID is unknown; empty without player information.
+    pub account: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -459,7 +462,9 @@ impl Library {
                 (SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'killer'),
                 (SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'victim'),
                 (SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'assist'),
-                (SELECT COUNT(*) FROM clips c WHERE c.match_id = m.id)
+                (SELECT COUNT(*) FROM clips c WHERE c.match_id = m.id),
+                (SELECT CASE WHEN p.riot_id <> '' THEN p.riot_id ELSE p.name END FROM players p
+                   WHERE p.match_id = m.id AND p.is_me = 1 LIMIT 1)
              FROM matches m ORDER BY m.started_at DESC, m.id DESC"
         );
         let mut stmt = self.conn.prepare(&sql)?;
@@ -470,6 +475,7 @@ impl Library {
                 deaths: r.get(12)?,
                 assists: r.get(13)?,
                 clip_count: r.get(14)?,
+                account: r.get::<_, Option<String>>(15)?.unwrap_or_default(),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

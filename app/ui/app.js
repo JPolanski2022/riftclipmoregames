@@ -392,6 +392,55 @@ async function loadMatches() {
   }
 }
 
+/** Which account a match was played on: the Riot ID's name part (older
+ * matches may only have the in-game name), case-insensitive. */
+const accountKey = (m) => (m.account || "").split("#")[0].trim().toLowerCase();
+
+/** "Today", "Yesterday", a weekday within the last week, else a date. */
+function dayLabel(unix) {
+  const d = new Date(unix * 1000), today = new Date();
+  const days = Math.round((new Date(today.toDateString()) - new Date(d.toDateString())) / 86400000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days > 1 && days < 7) return d.toLocaleDateString([], { weekday: "long" });
+  return d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+}
+
+function matchRow(m) {
+  const live = state.status.match_id === m.id;
+  const av = h("span", { class: "av" }, champIcon(m.champion, "big"), live && h("span", { class: "live" }));
+  const win = m.result === "win", loss = m.result === "loss";
+  const time = new Date(m.started_at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return h("div", { class: "wl" + (m.id === state.selectedId ? " selected" : ""), onclick: () => { if (state.tab !== "matches") showTab("matches"); selectMatch(m.id).catch(fail); } },
+    av,
+    h("div", { class: "who" }, h("b", {}, m.champion || "Unknown"), h("span", {}, live ? "Playing now" : [time, m.queue].filter(Boolean).join(" · "))),
+    h("div", { class: "r num" },
+      h("div", {}, `${m.kills}/${m.deaths}/${m.assists}`),
+      h("div", { class: win ? "up" : loss ? "down" : "dim" }, win ? "▲ W" : loss ? "▼ L" : "–")));
+}
+
+/** Matches under day headers, each with that day's wins and losses. */
+function byDay(matches) {
+  const out = [];
+  let day = null, head = null, w = 0, l = 0;
+  const close = () => { if (head) head.lastChild.textContent = w || l ? `${w}W ${l}L` : ""; };
+  for (const m of matches) {
+    const label = dayLabel(m.started_at);
+    if (label !== day) {
+      close();
+      day = label; w = 0; l = 0;
+      head = h("div", { class: "day" }, h("span", {}, label), h("span", { class: "num" }));
+      out.push(head);
+    }
+    if (m.result === "win") w++; else if (m.result === "loss") l++;
+    out.push(matchRow(m));
+  }
+  close();
+  return out;
+}
+
+const collapsedAccounts = new Set(loadPref("collapsedAccounts", []));
+
 function renderMatchList() {
   const list = $("match-list");
   wantIcons(state.matches.map((m) => m.champion));
@@ -399,17 +448,35 @@ function renderMatchList() {
     list.replaceChildren(h("div", { class: "empty", style: "padding:14px;font-size:12.5px" }, "Matches appear here after you play with Riftclip running."));
     return;
   }
-  list.replaceChildren(...state.matches.map((m) => {
-    const live = state.status.match_id === m.id;
-    const av = h("span", { class: "av" }, champIcon(m.champion, "big"), live && h("span", { class: "live" }));
-    const win = m.result === "win", loss = m.result === "loss";
-    return h("div", { class: "wl" + (m.id === state.selectedId ? " selected" : ""), onclick: () => { if (state.tab !== "matches") showTab("matches"); selectMatch(m.id).catch(fail); } },
-      av,
-      h("div", { class: "who" }, h("b", {}, m.champion || "Unknown"), h("span", {}, live ? "Playing now" : shortDate(m.started_at))),
-      h("div", { class: "r num" },
-        h("div", {}, `${m.kills}/${m.deaths}/${m.assists}`),
-        h("div", { class: win ? "up" : loss ? "down" : "dim" }, win ? "▲ W" : loss ? "▼ L" : "–")));
-  }));
+  // Accounts in order of their latest match; matches without player
+  // information go with the account of the match before them.
+  const groups = new Map();
+  for (const m of state.matches) {
+    const key = accountKey(m);
+    if (!groups.has(key)) groups.set(key, { name: "", matches: [] });
+    const g = groups.get(key);
+    if (!g.name || (!g.name.includes("#") && (m.account || "").includes("#"))) g.name = m.account || "";
+    g.matches.push(m);
+  }
+  const named = [...groups.keys()].filter(Boolean);
+  if (named.length <= 1) {
+    list.replaceChildren(...byDay(state.matches));
+    return;
+  }
+  const parts = [];
+  for (const [key, g] of groups) {
+    const open = !collapsedAccounts.has(key);
+    const [name, tag] = (g.name || "Unknown account").split("#");
+    const w = g.matches.filter((m) => m.result === "win").length, l = g.matches.filter((m) => m.result === "loss").length;
+    parts.push(h("button", { class: "acct" + (open ? " open" : ""), "aria-expanded": String(open), title: g.name, onclick: () => {
+      if (open) collapsedAccounts.add(key); else collapsedAccounts.delete(key);
+      savePref("collapsedAccounts", [...collapsedAccounts]);
+      renderMatchList();
+    } }, h("span", { class: "chev" }, "›"), h("span", { class: "nm" }, name, tag ? h("i", {}, "#" + tag) : null),
+      h("span", { class: "ct num" }, `${w}W ${l}L`)));
+    if (open) parts.push(...byDay(g.matches));
+  }
+  list.replaceChildren(...parts);
 }
 
 async function loadDetails(id) {
