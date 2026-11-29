@@ -72,7 +72,7 @@ fn main() {
         }
         Update::PostFinished(Err(e)) => println!("Could not finish the match files: {e}"),
         Update::Replay { path, .. } => println!("Instant replay ready: {}", path.display()),
-        Update::Respawned | Update::NoLiveRecording => {}
+        Update::Respawned => {}
         Update::ChampSelect(Some(v)) => println!("Champ select ({}): {} as {}", v.phase, v.my_champion, v.my_position),
         Update::ChampSelect(None) => {}
         Update::Info(s) => println!("{s}"),

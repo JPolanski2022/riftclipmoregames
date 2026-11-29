@@ -701,7 +701,9 @@ function renderHeroInfo() {
   const stat = (value, label, cls) => h("div", {}, h("span", { class: "v num " + (cls || "") }, value), h("small", {}, label));
   const clipCount = state.details.clips.length;
   box.replaceChildren(
-    h("div", { class: "kicker" + (m.result === "loss" ? " loss" : "") }, [result, m.queue || m.game_mode].filter(Boolean).join(" · ")),
+    h("div", { class: "kicker" },
+      result && h("span", { class: m.result === "win" ? "up" : m.result === "loss" ? "down" : "" }, result),
+      result && (m.queue || m.game_mode) ? " · " : "", m.queue || m.game_mode || ""),
     h("h1", {}, m.champion || "Match"),
     h("div", { class: "meta" }, ...[shortDate(m.started_at), clock(m.duration), `${clipCount} clip${clipCount === 1 ? "" : "s"}`]
       .flatMap((t, i) => (i ? [h("span", {}, "·"), h("span", {}, t)] : [h("span", {}, t)]))),
@@ -1542,14 +1544,13 @@ function renderSettings(info) {
       field("Rank panel", "Everyone's rank and wins, on the loading screen and while the key below is held.", check("s-ov-ranks", s.overlay.ranks_enabled)),
       field("Hold to show ranks", null, h("input", { type: "text", id: "s-ov-ranks-key", value: s.hotkeys.show_ranks }), true),
       field("Gold difference on the scoreboard", "While you hold Tab: item gold difference between each pair of lane opponents, and the team total.", check("s-ov-gold", s.overlay.gold_enabled)),
-      field("Gold numbers: across (%)", "Horizontal centre between the two teams.", num("s-sb-x", +(s.overlay.scoreboard.x * 100).toFixed(1), 0, 100, 0.1), true),
-      field("Gold numbers: first row (%)", "Height of the top-lane row, from the top of the screen.", num("s-sb-first", +(s.overlay.scoreboard.first_row * 100).toFixed(1), 0, 100, 0.1), true),
-      field("Gold numbers: row spacing (%)", null, num("s-sb-step", +(s.overlay.scoreboard.row_step * 100).toFixed(2), 0, 30, 0.01), true),
-      field("Gold numbers: team total (%)", "Height of the team total.", num("s-sb-total", +(s.overlay.scoreboard.total_y * 100).toFixed(1), 0, 100, 0.1), true),
       field("Panel size", null, h("select", { id: "s-ov-scale" }, ...[[0.85, "Small"], [1, "Normal"], [1.25, "Large"], [1.5, "Extra large"]].map(([v, l]) =>
         h("option", { value: v, selected: Math.abs(s.overlay.scale - v) < 0.01 }, l)))),
-      field("Background method", "Only change this if the panels appear on a black screen instead of over the game.", h("select", { id: "s-ov-transparency" },
-        ...[["colorkey", "Method A (default)"], ["alpha", "Method B"], ["none", "Method C"]].map(([v, l]) => h("option", { value: v, selected: s.overlay.transparency === v }, l))))),
+      h("details", { class: "more" }, h("summary", {}, "Gold number positions"),
+        field("Across (%)", "Horizontal centre between the two teams.", num("s-sb-x", +(s.overlay.scoreboard.x * 100).toFixed(1), 0, 100, 0.1)),
+        field("First row (%)", "Height of the top-lane row, from the top of the screen.", num("s-sb-first", +(s.overlay.scoreboard.first_row * 100).toFixed(1), 0, 100, 0.1)),
+        field("Row spacing (%)", null, num("s-sb-step", +(s.overlay.scoreboard.row_step * 100).toFixed(2), 0, 30, 0.01)),
+        field("Team total (%)", "Height of the team total.", num("s-sb-total", +(s.overlay.scoreboard.total_y * 100).toFixed(1), 0, 100, 0.1)))),
     card("Storage",
       field("Recordings folder", info.data_folder, h("button", { type: "button", id: "s-folder", onclick: () => invoke("open_data_folder").catch(fail) }, "Open folder")),
       field("Keep full recordings of the last … matches", "Older full recordings are deleted; their clips, moments and players stay. 0 keeps every recording.", num("s-keep", s.keep_recent_recordings, 0, 1000)),
@@ -1579,7 +1580,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.hotkeys = { ...s.hotkeys, mark: $("s-mark").value.trim() || "F9",
     replay_fullscreen: $("s-replay-full").value.trim() || "F10", replay_close: $("s-replay-close").value.trim() || "F11" };
   s.hotkeys.show_ranks = $("s-ov-ranks-key").value.trim() || "F7";
-  s.overlay = { ...s.overlay, ranks_enabled: $("s-ov-ranks").checked, gold_enabled: $("s-ov-gold").checked, scale: n("s-ov-scale"), transparency: $("s-ov-transparency").value,
+  s.overlay = { ...s.overlay, ranks_enabled: $("s-ov-ranks").checked, gold_enabled: $("s-ov-gold").checked, scale: n("s-ov-scale"),
     scoreboard: { x: n("s-sb-x") / 100, first_row: n("s-sb-first") / 100, row_step: n("s-sb-step") / 100, total_y: n("s-sb-total") / 100 } };
   s.replay = { ...s.replay, enabled: $("s-replay").checked, length_secs: n("s-replay-len"), corner: $("s-replay-corner").value, size_pct: n("s-replay-size") };
   s.ffmpeg_path = $("s-ffmpeg").value.trim() || null;

@@ -302,10 +302,6 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                     show_tab(&app, "champselect");
                 }
             }
-            Update::NoLiveRecording => {
-                let app = app.clone();
-                std::thread::spawn(move || commands::play_newest(&app));
-            }
             Update::Info(s) => log(&base_dir, &s),
             Update::Error(e) => log(&base_dir, &format!("error: {e}")),
         });
@@ -460,9 +456,8 @@ fn main() {
             let open = MenuItem::with_id(app, "open", "Open library", true, None::<&str>)?;
             let folder = MenuItem::with_id(app, "folder", "Open recordings folder", true, None::<&str>)?;
             let opgg = MenuItem::with_id(app, "opgg-enemies", "Enemy team on op.gg", true, None::<&str>)?;
-            let test = MenuItem::with_id(app, "test-replay", "Test instant replay", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&status, &PredefinedMenuItem::separator(app)?, &open, &opgg, &folder, &test, &quit])?;
+            let menu = Menu::with_items(app, &[&status, &PredefinedMenuItem::separator(app)?, &open, &opgg, &folder, &quit])?;
 
             let mut tray = TrayIconBuilder::with_id("main").tooltip("Riftclip").menu(&menu).show_menu_on_left_click(true);
             if let Some(icon) = app.default_window_icon() {
@@ -477,10 +472,6 @@ fn main() {
                     "opgg-enemies" => {
                         let app = app.clone();
                         std::thread::spawn(move || commands::open_enemies_on_opgg(&app));
-                    }
-                    "test-replay" => {
-                        let app = app.clone();
-                        std::thread::spawn(move || commands::test_replay(&app));
                     }
                     "quit" => {
                         // The runner finishes any recording, then exits the app.

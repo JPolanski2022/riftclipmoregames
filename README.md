@@ -7,16 +7,9 @@ comes from Riot's local APIs.
 
 ## Status
 
-| Part | Where | State |
-|---|---|---|
-| League data (live API, events, gold, ranks, client parsing) | `crates/league` | Unit-tested; client endpoints confirmed against a real client |
-| Clip library (SQLite, auto-clips, retention, ffmpeg) | `crates/library` | Unit-tested; ffmpeg operations tested for real |
-| Recorder | `crates/recorder` | Confirmed working on Windows (1440p60, game-only audio) |
-| Match engine, runner, command-line tool | `crates/engine` | Tested with a fake recorder and real ffmpeg; recording confirmed on Windows |
-| Tray app | `app/src-tauri` | Recording and playback confirmed on Windows |
-| Library window (player, timeline, clip cutting, clips, settings) | `app/ui` | Tested in a browser against a stand-in backend; **not yet run inside the app on Windows** |
-| Instant death replay | `crates/engine/src/replay.rs`, `app/src-tauri/src/replay_window.rs`, `app/ui/replay.html` | Cutting tested against a growing file; page tested in a browser; **window over the game not yet tried on Windows** |
-| In-game overlay (ranks; gold difference on the Tab scoreboard) | `crates/overlay` | Renders on a Linux test display; **not yet run on Windows**. Needs Smart App Control off |
+Personal-use and in daily use on Windows 11: recording (1440p60, game audio only), the library
+window, automatic clips, champ select, the in-game rank and gold overlay and instant death replays
+all work. The in-game overlay and replay need the game in Borderless mode and Smart App Control off.
 
 ## Requirements (Windows PC)
 
@@ -116,34 +109,11 @@ when it has played or when you respawn.
 - Length, corner, size, keys and on/off are in Settings > Instant replay.
 - The game must be in **Borderless** mode; nothing can show over exclusive Fullscreen.
 
-## Instant-replay feasibility test
-
-Checks whether an in-game "replay of your death" can be cut from the recording
-while it is still being written. Quit the Riftclip tray app first, start a
-Practice Tool game in **Borderless** mode, then run:
-
-```
-cargo run -p recorder --release --example replay_probe
-```
-
-Play normally for the 90 seconds it runs. It prints a line every few seconds and
-a summary at the end; paste everything from "Summary" down. The replays it cut
-are in the `replay-probe` folder.
-
 ## Command-line tool (same engine, no tray or window)
 
 ```
 cargo run -p engine --release --bin riftclip-cli
 ```
-
-## Capture spike (milestone 1, done)
-
-```
-cargo run -p recorder --release --example spike -- --seconds 120 --out spike.mp4
-```
-
-Options: `--process NAME`, `--out PATH`, `--seconds N`, `--fps N`,
-`--bitrate KBPS`, `--no-audio`. Without `--seconds` it records until Enter.
 
 ## Tests
 
