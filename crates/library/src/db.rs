@@ -182,7 +182,8 @@ pub struct ClipRow {
 }
 
 /// Add a column to an existing table if it is not there yet.
-fn add_column(conn: &Connection, table: &str, column: &str, decl: &str) -> rusqlite::Result<()> {
+/// Add a column if it is missing; true when it was added.
+fn add_column(conn: &Connection, table: &str, column: &str, decl: &str) -> rusqlite::Result<bool> {
     let exists = conn
         .prepare(&format!("PRAGMA table_info({table})"))?
         .query_map([], |r| r.get::<_, String>(1))?
@@ -191,7 +192,7 @@ fn add_column(conn: &Connection, table: &str, column: &str, decl: &str) -> rusql
     if !exists {
         conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl}"))?;
     }
-    Ok(())
+    Ok(!exists)
 }
 
 pub struct Library {
@@ -250,6 +251,15 @@ impl Library {
         add_column(&conn, "matches", "region", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "players", "riot_id", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "favorite", "INTEGER NOT NULL DEFAULT 0")?;
+        // Whether the after-match work (finalize, picture, automatic clips)
+        // completed. Matches from before this column whose recording is kept
+        // but that have no automatic clips are finished once more.
+        if add_column(&conn, "matches", "post_done", "INTEGER NOT NULL DEFAULT 1")? {
+            conn.execute_batch(
+                "UPDATE matches SET post_done = 0 WHERE recording_path IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM clips c WHERE c.match_id = matches.id AND c.auto = 1)",
+            )?;
+        }
         let lib = Library { conn };
         lib.tidy_unit_names()?;
         Ok(lib)
@@ -290,7 +300,7 @@ impl Library {
 
     pub fn insert_match(&self, m: &NewMatch) -> Result<i64> {
         self.conn.execute(
-            "INSERT INTO matches (started_at, champion, game_mode, recording_path) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT INTO matches (started_at, champion, game_mode, recording_path, post_done) VALUES (?1, ?2, ?3, ?4, 0)",
             params![m.started_at, m.champion, m.game_mode, m.recording_path],
         )?;
         Ok(self.conn.last_insert_rowid())
@@ -322,6 +332,19 @@ impl Library {
 
     pub fn set_match_thumbnail(&self, id: i64, path: &str) -> Result<()> {
         self.changed(self.conn.execute("UPDATE matches SET thumbnail_path = ?2 WHERE id = ?1", params![id, path])?)
+    }
+
+    /// The after-match work for this match is complete.
+    pub fn set_post_done(&self, id: i64) -> Result<()> {
+        self.changed(self.conn.execute("UPDATE matches SET post_done = 1 WHERE id = ?1", [id])?)
+    }
+
+    /// Matches whose after-match work never completed (e.g. the app was
+    /// closed while it ran), oldest first.
+    pub fn unfinished_matches(&self) -> Result<Vec<i64>> {
+        let mut st = self.conn.prepare("SELECT id FROM matches WHERE post_done = 0 ORDER BY started_at, id")?;
+        let ids = st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
+        Ok(ids)
     }
 
     pub fn get_match(&self, id: i64) -> Result<MatchRow> {

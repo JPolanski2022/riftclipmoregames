@@ -64,6 +64,8 @@ enum Internal {
     Static(Box<StaticData>),
     Client { players: Vec<ClientPlayer>, my_puuid: String, queue: String, region: String },
     Post(Result<PostReport, String>),
+    /// A match whose after-match work was interrupted, finished at start.
+    Resumed(Result<PostReport, String>),
     Replay(Result<(PathBuf, f64), String>),
     ChampSelect(Option<crate::champselect::ChampSelectView>),
 }
@@ -265,13 +267,23 @@ impl Runner {
             Err(e) => on_update(Update::Error(format!("could not delete old recordings: {e}"))),
         }
 
-        // Older versions made small match pictures; replace them once, quietly.
+        // Finish matches whose after-match work was interrupted (the app was
+        // closed while it ran), then replace small pictures from older
+        // versions. Listed now, before any new match can start.
         {
-            let (db, ffmpeg) = (self.db_path.clone(), self.ffmpeg.clone());
+            let unfinished = self.engine.library().unfinished_matches().unwrap_or_default();
+            if !unfinished.is_empty() {
+                on_update(Update::Info(format!("finishing {} match(es) that were interrupted", unfinished.len())));
+            }
+            let (db, ffmpeg, tx) = (self.db_path.clone(), self.ffmpeg.clone(), tx.clone());
+            let (base, rules) = (self.base_dir.clone(), self.engine.settings().auto_clips.clone());
             std::thread::spawn(move || {
-                if let Ok(mut lib) = Library::open(&db) {
-                    let _ = crate::post::upgrade_posters(&mut lib, &ffmpeg);
+                let Ok(mut lib) = Library::open(&db) else { return };
+                for id in unfinished {
+                    let result = crate::post::resume(&mut lib, &ffmpeg, id, &base, &rules, now_unix()).map_err(|e| e.to_string());
+                    let _ = tx.send(Internal::Resumed(result));
                 }
+                let _ = crate::post::upgrade_posters(&mut lib, &ffmpeg);
             });
         }
 
@@ -345,6 +357,7 @@ impl Runner {
                         pending_posts = pending_posts.saturating_sub(1);
                         on_update(Update::PostFinished(result));
                     }
+                    Internal::Resumed(result) => on_update(Update::PostFinished(result)),
                     Internal::Replay(Ok((path, length))) => {
                         // A replay that finishes cutting after the match ended is dropped.
                         if overlay.phase() == Phase::InGame {

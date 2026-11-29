@@ -65,43 +65,125 @@ impl PostJob {
             }
 
             // 3. Automatic clips.
-            let plans = plan_clips(&lib.events(self.match_id)?, &self.rules, self.duration);
-            if !plans.is_empty() {
-                let dir = clips_dir(&self.base_dir, &self.stem);
-                std::fs::create_dir_all(&dir)?;
-                for (i, plan) in plans.iter().enumerate() {
-                    let name = format!("{:02}_{}", i + 1, slug(&plan.title));
-                    let clip = dir.join(format!("{name}.mp4"));
-                    if let Err(e) = ffmpeg.cut(&recording, plan.start, plan.end, &clip) {
-                        report.warnings.push(format!("could not cut clip '{}': {e}", plan.title));
-                        continue;
-                    }
-                    let clip_thumb = dir.join(format!("{name}.jpg"));
-                    let thumb_ok = ffmpeg.thumbnail(&clip, (plan.end - plan.start) * 0.5, &clip_thumb).is_ok();
-                    lib.insert_clip(&NewClip {
-                        match_id: Some(self.match_id),
-                        start: plan.start,
-                        end: plan.end,
-                        path: path_string(&clip),
-                        thumbnail_path: thumb_ok.then(|| path_string(&clip_thumb)),
-                        title: plan.title.clone(),
-                        auto: true,
-                        created_at: self.now_unix,
-                    })?;
-                    report.clips.push(clip);
-                }
-            }
+            let where_ = ClipTarget { match_id: self.match_id, recording: &recording, base_dir: &self.base_dir, stem: &self.stem };
+            cut_auto_clips(lib, ffmpeg, &where_, &self.rules, self.duration, self.now_unix, &mut report)?;
             report.recording = Some(recording);
         } else if self.raw_path.is_some() {
             report.warnings.push("the recording file is missing".into());
             lib.set_recording(self.match_id, None, 0)?;
         }
 
+        lib.set_post_done(self.match_id)?;
+
         // 4. Retention: only the most recent full recordings stay; clips stay.
         report.recordings_deleted = crate::manage::apply_retention(lib, &self.retention, self.now_unix, Some(self.match_id))
             .map_err(|e| library::Error::Ffmpeg(format!("cleanup: {e}")))?;
         Ok(report)
     }
+}
+
+struct ClipTarget<'a> {
+    match_id: i64,
+    recording: &'a std::path::Path,
+    base_dir: &'a std::path::Path,
+    stem: &'a str,
+}
+
+/// Cut the automatic clips planned from the match's moments. A clip that
+/// already exists (same start and end) is not cut again, so this can resume
+/// after an interruption.
+fn cut_auto_clips(lib: &mut Library, ffmpeg: &Ffmpeg, t: &ClipTarget, rules: &AutoClipRules, duration: f64, now_unix: i64, report: &mut PostReport) -> library::Result<()> {
+    let plans = plan_clips(&lib.events(t.match_id)?, rules, duration);
+    if plans.is_empty() {
+        return Ok(());
+    }
+    let existing: Vec<(f64, f64)> = lib.clips(Some(t.match_id))?.iter().filter(|c| c.auto).map(|c| (c.start, c.end)).collect();
+    let dir = clips_dir(t.base_dir, t.stem);
+    std::fs::create_dir_all(&dir)?;
+    for (i, plan) in plans.iter().enumerate() {
+        if existing.iter().any(|&(s, e)| (s - plan.start).abs() < 0.01 && (e - plan.end).abs() < 0.01) {
+            continue;
+        }
+        let name = format!("{:02}_{}", i + 1, slug(&plan.title));
+        let clip = dir.join(format!("{name}.mp4"));
+        if let Err(e) = ffmpeg.cut(t.recording, plan.start, plan.end, &clip) {
+            report.warnings.push(format!("could not cut clip '{}': {e}", plan.title));
+            continue;
+        }
+        let clip_thumb = dir.join(format!("{name}.jpg"));
+        let thumb_ok = ffmpeg.thumbnail(&clip, (plan.end - plan.start) * 0.5, &clip_thumb).is_ok();
+        lib.insert_clip(&NewClip {
+            match_id: Some(t.match_id),
+            start: plan.start,
+            end: plan.end,
+            path: path_string(&clip),
+            thumbnail_path: thumb_ok.then(|| path_string(&clip_thumb)),
+            title: plan.title.clone(),
+            auto: true,
+            created_at: now_unix,
+        })?;
+        report.clips.push(clip);
+    }
+    Ok(())
+}
+
+/// Finish a match whose after-match work was interrupted (the app was closed
+/// or stopped while it ran, or during the match): make the recording
+/// seekable, take its picture and cut the automatic clips that are missing.
+pub fn resume(lib: &mut Library, ffmpeg: &Ffmpeg, match_id: i64, base_dir: &std::path::Path, rules: &AutoClipRules, now_unix: i64) -> library::Result<PostReport> {
+    let mut report = PostReport::default();
+    let m = lib.get_match(match_id)?;
+    let Some(mut recording) = m.recording_path.as_deref().map(PathBuf::from).filter(|p| p.is_file()) else {
+        if m.recording_path.is_some() {
+            lib.set_recording(match_id, None, 0)?;
+        }
+        lib.set_post_done(match_id)?;
+        return Ok(report);
+    };
+    let file_name = recording.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let raw = file_name.ends_with(".rec.mp4");
+    let stem = file_name.trim_end_matches(".mp4").trim_end_matches(".rec").to_string();
+
+    if raw {
+        let final_path = matches_dir(base_dir).join(format!("{stem}.mp4"));
+        std::fs::create_dir_all(matches_dir(base_dir))?;
+        match ffmpeg.remux(&recording, &final_path) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(&recording);
+                let bytes = std::fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
+                lib.set_recording(match_id, Some(&path_string(&final_path)), bytes)?;
+                recording = final_path;
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&final_path);
+                report.warnings.push(format!("could not finalize the recording, keeping the raw file: {e}"));
+            }
+        }
+    }
+
+    // The length is only stored when the match ended normally; otherwise
+    // cover every moment recorded.
+    let events = lib.events(match_id)?;
+    let duration = if m.duration > 0.0 {
+        m.duration
+    } else {
+        events.iter().map(|e| e.rec_time).fold(0.0, f64::max) + rules.pad_after.max(0.0) + 5.0
+    };
+
+    if m.thumbnail_path.as_deref().is_none_or(|t| !std::path::Path::new(t).is_file()) {
+        let thumbs = thumbs_dir(base_dir);
+        std::fs::create_dir_all(&thumbs)?;
+        let thumb = thumbs.join(format!("{stem}.jpg"));
+        if ffmpeg.poster(&recording, poster_time(duration), &thumb).is_ok() {
+            lib.set_match_thumbnail(match_id, &path_string(&thumb))?;
+        }
+    }
+
+    let target = ClipTarget { match_id, recording: &recording, base_dir, stem: &stem };
+    cut_auto_clips(lib, ffmpeg, &target, rules, duration, now_unix, &mut report)?;
+    lib.set_post_done(match_id)?;
+    report.recording = Some(recording);
+    Ok(report)
 }
 
 /// When the match picture is taken: halfway, but no later than two minutes in.
