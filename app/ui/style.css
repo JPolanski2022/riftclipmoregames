@@ -147,7 +147,7 @@ table.players .me .champ { box-shadow: 0 0 0 2px var(--up); }
 .hbtns button { padding: 11px 18px; border-radius: 10px; }
 .hero-acts { position: absolute; right: 22px; bottom: 14px; display: flex; gap: 6px; transition: opacity .35s; }
 .hero-acts button { background: rgba(9,11,16,.6); backdrop-filter: blur(8px); color: #c9cfdb; font-size: 12.5px; padding: 6px 10px; }
-#clip-banner { position: absolute; left: 16px; top: 14px; z-index: 3; }
+#clip-banner { position: absolute; right: 16px; top: 14px; z-index: 3; }
 .clip-pill { display: flex; align-items: center; gap: 8px; background: rgba(9,11,16,.78); backdrop-filter: blur(10px); border-radius: 12px; padding: 6px 8px 6px 12px; box-shadow: inset 0 0 0 1px rgba(245,185,74,.55); }
 .clip-pill b { font-weight: 650; }
 .clip-pill button { padding: 5px 10px; font-size: 12.5px; }
@@ -159,7 +159,14 @@ table.players .me .champ { box-shadow: 0 0 0 2px var(--up); }
 .tl-track { position: absolute; left: 0; right: 0; top: 34px; height: 6px; border-radius: 6px; background: var(--s3); cursor: pointer; }
 .tl-progress { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px; background: var(--up); pointer-events: none; }
 .tl-clip { position: absolute; top: -2px; bottom: -2px; border-radius: 4px; background: rgba(255,255,255,.09); pointer-events: none; }
+/* Without the full recording: only the clips can be played; the time between them is skipped. */
+.tl-track.gaps { background: repeating-linear-gradient(135deg, rgba(255,255,255,.04) 0 4px, transparent 4px 8px); box-shadow: inset 0 0 0 1px var(--line); }
+.tl-track.gaps .tl-clip { background: rgba(255,255,255,.3); top: -3px; bottom: -3px; min-width: 6px; }
+.tl-track.gaps .tl-progress { display: none; }
+.tl-marker.off { opacity: .3; cursor: default; filter: grayscale(1); }
+.tl-marker.off:hover { transform: none; }
 .tl-clip.active { background: rgba(245,185,74,.28); box-shadow: inset 0 0 0 1px var(--gold); top: -5px; bottom: -5px; }
+.tl-track.gaps .tl-clip.active { background: rgba(245,185,74,.34); box-shadow: inset 0 0 0 1px var(--gold); top: -5px; bottom: -5px; }
 .tl-sel { position: absolute; top: -6px; bottom: -6px; border-radius: 4px; background: rgba(0,211,149,.18); box-shadow: inset 0 0 0 1px var(--up); pointer-events: none; }
 .tl-handle { position: absolute; top: 24px; width: 12px; height: 26px; margin-left: -6px; background: var(--up); border-radius: 4px; cursor: ew-resize; z-index: 3; }
 .tl-playhead { position: absolute; top: 28px; width: 15px; height: 15px; margin-left: -7.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 4px rgba(0,211,149,.3); pointer-events: none; z-index: 2; }

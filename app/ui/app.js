@@ -426,27 +426,96 @@ async function refreshDetails() {
 //
 // Everything on the timeline is in match time (seconds into the full
 // recording). Normally the player shows the full recording, so a clip is just
-// a highlighted range. When the full recording has been deleted, a clip plays
-// from its own file and the timeline covers only that clip.
+// a highlighted range. When the full recording has been deleted, the timeline
+// still covers the whole match, but only the clips can be played: each plays
+// from its own file, one after another, and the gaps between them are skipped.
 
 function domain() {
-  if (state.clipFile && state.activeClip) {
-    const c = state.activeClip;
-    const len = video && isFinite(video.duration) && video.duration > 0 ? video.duration : c.end - c.start;
-    return [Math.max(0, c.end - len), c.end];
+  if (state.clipFile) {
+    const lastEnd = Math.max(0, ...state.details.clips.map((c) => c.end));
+    return [0, Math.max(state.details.match.duration || 0, lastEnd)];
   }
   const len = video && isFinite(video.duration) && video.duration > 0 ? video.duration : state.details ? state.details.match.duration : 0;
   return [0, len];
 }
 function duration() { const [a, b] = domain(); return b - a; }
-function now() { return video ? domain()[0] + video.currentTime : 0; }
 
-function seek(t, play) {
+/** Match time at the start of the clip file now loaded (cuts land on a keyframe a little early). */
+function clipBase() {
+  const c = state.activeClip;
+  if (!c) return 0;
+  const len = video && isFinite(video.duration) && video.duration > 0 ? video.duration : c.end - c.start;
+  return Math.max(0, c.end - len);
+}
+function now() {
+  if (!video) return 0;
+  return state.clipFile ? clipBase() + video.currentTime : video.currentTime;
+}
+
+/** Clips in time order. */
+function clipsInOrder() { return [...state.details.clips].sort((a, b) => a.start - b.start || a.end - b.end); }
+/** The clip that shows match time `t`, preferring the one playing now. */
+function clipAt(t) {
+  const a = state.activeClip;
+  if (a && t >= a.start - 0.5 && t <= a.end) return a;
+  return clipsInOrder().find((c) => t >= c.start - 0.5 && t <= c.end) || null;
+}
+
+/** Can match time `t` be shown? Always with the full recording; only inside a clip without it. */
+function playable(t) { return !!video && (!state.clipFile || !!clipAt(t)); }
+
+function seek(t, play, clip) {
   if (!video) return;
+  if (state.clipFile) {
+    const c = clip || clipAt(t) || clipsInOrder().find((x) => x.start > t);
+    if (!c) return;
+    const at = Math.max(t, c.start);
+    if (state.activeClip && state.activeClip.id === c.id) {
+      video.currentTime = clamp(at - clipBase(), 0, Math.max(0, video.duration - 0.05));
+      if (play) video.play().catch(() => {});
+    } else {
+      loadClipFile(c, at, play);
+    }
+    return;
+  }
   const [a, b] = domain();
-  if (state.clipFile && (t < a - 0.5 || t > b)) return;
   video.currentTime = clamp(t - a, 0, Math.max(0, b - a - 0.05));
   if (play) video.play().catch(() => {});
+}
+
+/** Jump to a few seconds before a moment (without the full recording, not before its clip starts). */
+function seekToEvent(e) {
+  if (!playable(e.rec_time)) return;
+  clearClipIfFull();
+  seek(e.rec_time - 5, true, state.clipFile ? clipAt(e.rec_time) : null);
+}
+
+/** Without the full recording: switch the player to clip `c`, at match time `at`. */
+function loadClipFile(c, at, play) {
+  state.activeClip = c;
+  const wasPlaying = !video.paused;
+  video.src = fileUrl(c.path);
+  video.addEventListener("loadedmetadata", function go() {
+    video.removeEventListener("loadedmetadata", go);
+    video.currentTime = clamp(at - clipBase(), 0, Math.max(0, video.duration - 0.05));
+    if (play || wasPlaying) video.play().catch(() => {});
+    updatePlayhead();
+  });
+  renderClipBanner();
+  renderTimeline();
+  markActiveCard();
+}
+
+/** Without the full recording: when a clip ends, the next one starts. */
+function playNextClip() {
+  if (!state.clipFile || !state.activeClip) return;
+  const cur = state.activeClip;
+  const next = clipsInOrder().find((c) => c.id !== cur.id && (c.start > cur.start || (c.start === cur.start && c.end > cur.end)));
+  if (next) loadClipFile(next, next.start, true);
+}
+
+function markActiveCard() {
+  document.querySelectorAll("#below .cc[data-clip]").forEach((el) => el.classList.toggle("on", !!state.activeClip && Number(el.dataset.clip) === state.activeClip.id));
 }
 
 // ================================================================ match view
@@ -493,12 +562,13 @@ function renderMatchView() {
     video.addEventListener("timeupdate", () => { updatePlayhead(); stopAtClipEnd(); });
     video.addEventListener("loadedmetadata", () => { renderTimeline(); updatePlayhead(); });
     video.addEventListener("play", updatePlaying);
+    video.addEventListener("ended", playNextClip);
     video.addEventListener("pause", updatePlaying);
     video.addEventListener("error", () => {
       if (!player.querySelector(".notice")) player.append(h("div", { class: "notice" }, "This video could not be loaded. The file may have been moved or deleted."));
     });
     player.append(video);
-    if (firstClip) parts.push(h("div", { class: "notice-line" }, "The full recording of this match is no longer kept; its clips play here."));
+    if (firstClip) parts.push(h("div", { class: "notice-line" }, "The full recording of this match is no longer kept. Its clips play here in order; the time between them is skipped."));
     parts.push(h("div", { class: "scrub" },
       h("div", { class: "timeline", id: "timeline" }),
       h("div", { class: "transport", id: "transport" }),
@@ -540,7 +610,7 @@ function renderHeroInfo() {
       s && s.cs_per_min !== null && s.cs_per_min !== undefined && stat(s.cs_per_min.toFixed(1), "CS / min"),
       gold !== null && stat(signed(gold), "Gold lead", sideClass(gold))),
     video && h("div", { class: "hbtns" },
-      h("button", { class: "white", id: "hero-play", onclick: () => { clearClipIfFull(); video.play().catch(() => {}); } }, icon("play"), state.clipFile ? "Play clip" : "Play match"),
+      h("button", { class: "white", id: "hero-play", onclick: () => { clearClipIfFull(); video.play().catch(() => {}); } }, icon("play"), state.clipFile ? "Play clips" : "Play match"),
       !state.clipFile && h("button", { class: "primary", id: "make-clip", onclick: startEditing }, icon("scissors"), "Make a clip"),
       h("button", { class: "glass", title: "Full screen (F)", onclick: () => setView("full") }, icon("full"))));
 }
@@ -608,7 +678,7 @@ function renderTimeline() {
   const box = $("timeline");
   if (!box || !state.details) return;
   const total = duration();
-  const track = h("div", { class: "tl-track" });
+  const track = h("div", { class: "tl-track" + (state.clipFile ? " gaps" : "") });
   const progress = h("div", { class: "tl-progress" });
   const sel = h("div", { class: "tl-sel", hidden: true });
   track.append(progress, sel);
@@ -625,11 +695,12 @@ function renderTimeline() {
   }
 
   const markers = visibleEvents(state.details.events).filter((e) => e.rec_time >= lo - 0.5 && e.rec_time <= hi + 0.5).map((e) => {
-    const mk = eventBadge(e, "tl-marker");
+    const mk = eventBadge(e, "tl-marker" + (playable(e.rec_time) ? "" : " off"));
     mk.style.left = pct(e.rec_time);
-    mk.addEventListener("mouseenter", () => { const r = mk.getBoundingClientRect(); showTip(`${clock(e.rec_time)}  ${e.detail}`, r.left + r.width / 2, r.top); });
+    const note = playable(e.rec_time) ? "" : "  (not in a clip)";
+    mk.addEventListener("mouseenter", () => { const r = mk.getBoundingClientRect(); showTip(`${clock(e.rec_time)}  ${e.detail}${note}`, r.left + r.width / 2, r.top); });
     mk.addEventListener("mouseleave", hideTip);
-    mk.addEventListener("click", (ev) => { ev.stopPropagation(); clearClipIfFull(); seek(e.rec_time - 5, true); });
+    mk.addEventListener("click", (ev) => { ev.stopPropagation(); seekToEvent(e); });
     return mk;
   });
 
@@ -644,6 +715,7 @@ function renderTimeline() {
     return lo + clamp((clientX - r.left) / r.width, 0, 1) * duration();
   };
   track.addEventListener("pointerdown", (e) => {
+    if (state.clipFile) { seek(timeAt(e.clientX), false); return; } // jumps to the clip there, or the next one
     track.setPointerCapture(e.pointerId);
     const move = (ev) => seek(timeAt(ev.clientX), false);
     move(e);
@@ -677,7 +749,7 @@ function updatePlayhead() {
   const [lo, hi] = domain();
   const total = hi - lo;
   const label = $("time-label");
-  if (label) label.replaceChildren(h("b", {}, clock(now())), ` / ${clock(state.clipFile ? hi : total)}`);
+  if (label) label.replaceChildren(h("b", {}, clock(now())), ` / ${clock(total)}`);
   const cursor = $("chart-cursor");
   if (cursor && state.details) {
     const len = state.details.match.duration || total;
@@ -815,17 +887,11 @@ async function saveClip() {
 function playClip(clip) {
   if (!video) return;
   const fromFile = !state.details.match.recording_path;
-  const switching = fromFile && (!state.activeClip || state.activeClip.id !== clip.id);
-  state.activeClip = clip;
   state.clipFile = fromFile;
-  if (switching) {
-    video.src = fileUrl(clip.path);
-    video.addEventListener("loadedmetadata", function go() {
-      video.removeEventListener("loadedmetadata", go);
-      renderTimeline();
-      video.play().catch(() => {});
-    });
+  if (fromFile) {
+    loadClipFile(clip, clip.start, true);
   } else {
+    state.activeClip = clip;
     seek(clip.start, true);
   }
   renderClipBanner();
@@ -987,7 +1053,7 @@ function goldChart() {
     <polyline points="${line}" fill="none" stroke="#ff5b6e" stroke-width="2" clip-path="url(#be)" vector-effect="non-scaling-stroke"/>
     <line id="chart-cursor" x1="0" x2="0" y1="0" y2="${H}" stroke="rgba(255,255,255,.55)" vector-effect="non-scaling-stroke"/></svg>`;
   box.addEventListener("click", (e) => {
-    if (!video || state.clipFile) return;
+    if (!video) return;
     const r = box.getBoundingClientRect();
     clearClipIfFull();
     seek(clamp((e.clientX - r.left) / r.width, 0, 1) * len, true);
@@ -1037,7 +1103,7 @@ function clipCard(c, o) {
     h("span", { class: "len num" }, Math.round(c.end - c.start) + " s"));
   if (c.thumbnail_path) th.style.backgroundImage = `url("${fileUrl(c.thumbnail_path)}")`;
   const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
-  return h("div", { class: "cc" + (o.active ? " on" : ""), onclick: o.open },
+  return h("div", { class: "cc" + (o.active ? " on" : ""), "data-clip": c.id, onclick: o.open },
     th,
     h("div", { class: "m" }, h("div", { class: "nm" }, c.title || "Clip"), h("div", { class: "d num" }, o.sub)),
     h("div", { class: "acts" },
@@ -1060,15 +1126,14 @@ function clipCard(c, o) {
 function moments() {
   const d = state.details;
   const canSeek = !!video;
-  const [lo, hi] = domain();
-  const reachable = (e) => canSeek && (!state.clipFile || (e.rec_time >= lo - 0.5 && e.rec_time <= hi));
+  const reachable = (e) => canSeek && playable(e.rec_time);
   const hasGold = state.stats && state.stats.stats.gold.length > 1;
   const events = visibleEvents(d.events);
   const rows = events.map((e) => {
     const lead = hasGold ? leadAt(e.rec_time) : null;
     const before = hasGold ? leadAt(e.rec_time - 5) : null, after = hasGold ? leadAt(e.rec_time + 15) : null;
     const swing = before !== null && after !== null ? after - before : null;
-    return h("div", { class: "tx" + (reachable(e) ? " click" : " dim"), onclick: reachable(e) ? () => { clearClipIfFull(); seek(e.rec_time - 5, true); $("match-view").parentElement.scrollTo({ top: 0, behavior: "smooth" }); } : null },
+    return h("div", { class: "tx" + (reachable(e) ? " click" : " dim"), onclick: reachable(e) ? () => { seekToEvent(e); $("match-view").parentElement.scrollTo({ top: 0, behavior: "smooth" }); } : null },
       h("span", { class: "t num" }, clock(e.rec_time)),
       eventBadge(e),
       h("div", { style: "min-width:0" }, h("div", { class: "nm" }, e.detail), h("div", { class: "sub" }, CATEGORY_NAMES[category(e)])),
