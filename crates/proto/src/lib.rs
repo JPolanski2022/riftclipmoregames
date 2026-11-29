@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 pub enum Message {
     /// Replace the rank panel's rows.
     Ranks { rows: Vec<RankRow> },
+    /// Ranked emblem images: (tier as in `RankRow::tier`, PNG file path).
+    Emblems { files: Vec<(String, String)> },
     /// Replace the gold panel's contents.
     Gold(Gold),
     /// Which panels are visible. With both off the overlay window is hidden.

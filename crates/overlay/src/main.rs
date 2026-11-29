@@ -10,7 +10,9 @@
 //!   riftclip-overlay --demo-gold   show sample gold numbers where the scoreboard rows are
 //!   --transparency colorkey|alpha|none   how the see-through background is made
 //!   --log FILE                           write a diagnostic log
+//!   --emblems FOLDER                     ranked emblems (emblem-<tier>.png) for the demo
 
+mod emblem;
 mod format;
 mod panels;
 mod platform;
@@ -46,6 +48,9 @@ pub struct State {
     pub tab_held: bool,
     /// Demo mode: gold numbers show without Tab.
     pub demo: bool,
+    /// Ranked emblem files by tier, and whether they changed since loaded.
+    pub emblem_files: Vec<(String, String)>,
+    pub emblems_changed: bool,
 }
 
 impl State {
@@ -56,6 +61,10 @@ impl State {
     fn apply(&mut self, msg: Message) {
         match msg {
             Message::Ranks { rows } => self.rows = rows,
+            Message::Emblems { files } => {
+                self.emblem_files = files;
+                self.emblems_changed = true;
+            }
             Message::Gold(gold) => self.gold = gold,
             Message::Show { ranks, gold } => {
                 self.show_ranks = ranks;
@@ -86,6 +95,8 @@ struct Overlay {
     frames: u64,
     last_shown: (bool, bool),
     window: platform::Window,
+    /// Ranked emblems by tier, loaded on the drawing thread.
+    emblems: std::collections::HashMap<String, egui::TextureHandle>,
 }
 
 impl eframe::App for Overlay {
@@ -105,7 +116,19 @@ impl eframe::App for Overlay {
                 log(&format!("monitor size {size:?}, window resized to cover it"));
             }
         }
-        let state = self.state.lock().unwrap();
+        let mut state = self.state.lock().unwrap();
+        if std::mem::take(&mut state.emblems_changed) {
+            for (tier, path) in &state.emblem_files {
+                match emblem::load(std::path::Path::new(path)) {
+                    Some(img) => {
+                        let tex = ctx.load_texture(format!("emblem-{tier}"), img, egui::TextureOptions::LINEAR);
+                        self.emblems.insert(tier.clone(), tex);
+                    }
+                    None => log(&format!("could not load the emblem {path}")),
+                }
+            }
+            log(&format!("{} ranked emblems loaded", self.emblems.len()));
+        }
         self.frames += 1;
         let shown = (state.show_ranks, state.gold_visible());
         if self.frames <= 3 || shown != self.last_shown {
@@ -127,8 +150,22 @@ impl eframe::App for Overlay {
         if (ctx.zoom_factor() - state.scale).abs() > 0.001 {
             ctx.set_zoom_factor(state.scale);
         }
-        panels::draw(ctx, &state);
+        panels::draw(ctx, &state, &self.emblems);
     }
+}
+
+/// `emblem-<tier>.png` files in a folder, as (TIER, path).
+fn emblem_files(dir: &std::path::Path) -> Vec<(String, String)> {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let tier = name.strip_prefix("emblem-")?.strip_suffix(".png")?.to_ascii_uppercase();
+            Some((tier, e.path().to_string_lossy().into_owned()))
+        })
+        .collect()
 }
 
 fn main() -> eframe::Result {
@@ -156,6 +193,9 @@ fn main() -> eframe::Result {
         s.demo = true;
         for m in panels::demo_messages() {
             s.apply(m);
+        }
+        if let Some(dir) = args.iter().position(|a| a == "--emblems").and_then(|i| args.get(i + 1)) {
+            s.apply(Message::Emblems { files: emblem_files(std::path::Path::new(dir)) });
         }
         s.show_ranks = !demo_gold;
         s.show_gold = demo_gold;
@@ -218,6 +258,7 @@ fn main() -> eframe::Result {
                         };
                         match &msg {
                             Message::Ranks { rows } => log(&format!("received ranks: {} rows", rows.len())),
+                            Message::Emblems { files } => log(&format!("received {} emblem files", files.len())),
                             Message::Gold(g) => log(&format!("received gold: {} lanes, team {}", g.lanes.len(), g.team_diff)),
                             Message::Show { ranks, gold } => log(&format!("received show: ranks {ranks}, gold {gold}")),
                             Message::Config { .. } => log("received config"),
@@ -240,7 +281,7 @@ fn main() -> eframe::Result {
                     std::process::exit(0);
                 });
             }
-            Ok(Box::new(Overlay { state, placed: false, frames: 0, last_shown: (false, false), window }))
+            Ok(Box::new(Overlay { state, placed: false, frames: 0, last_shown: (false, false), window, emblems: Default::default() }))
         }),
     )
 }

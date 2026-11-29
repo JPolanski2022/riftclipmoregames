@@ -76,6 +76,18 @@ impl AppState {
     }
 }
 
+const RANK_TIERS: [&str; 10] = ["IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND", "MASTER", "GRANDMASTER", "CHALLENGER"];
+
+/// Ranked emblems already downloaded, as (tier, file) for the overlay.
+fn cached_emblems(base_dir: &Path) -> Vec<(String, String)> {
+    RANK_TIERS
+        .iter()
+        .map(|t| (t.to_string(), base_dir.join("ranks").join(format!("emblem-{}.png", t.to_ascii_lowercase()))))
+        .filter(|(_, p)| p.is_file())
+        .map(|(t, p)| (t, p.to_string_lossy().into_owned()))
+        .collect()
+}
+
 /// Appends a line to `riftclip.log` in the data folder (the app has no console).
 fn log(base_dir: &Path, line: &str) {
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(base_dir.join("riftclip.log")) {
@@ -180,8 +192,9 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                         if OVERLAY_ENABLED && overlay.is_none() {
                             let transparency = current_settings(&app.state::<AppState>()).overlay.transparency;
                             match OverlayProcess::spawn(&base_dir.join("overlay.log"), &transparency) {
-                                Ok(p) => {
+                                Ok(mut p) => {
                                     log(&base_dir, "overlay started");
+                                    p.send(&proto::Message::Emblems { files: cached_emblems(&base_dir) });
                                     overlay = Some(p)
                                 }
                                 Err(e) => log(&base_dir, &format!("overlay could not start: {e}")),
@@ -407,6 +420,7 @@ fn main() {
             commands::set_fullscreen,
             commands::match_stats,
             commands::champion_icons,
+            commands::rank_icons,
             commands::get_champ_select,
             commands::take_start_tab,
         ])
@@ -452,6 +466,15 @@ fn main() {
             let _ = app.asset_protocol_scope().allow_directory(&base_dir, true);
             let _ = register_hotkeys(&handle, &app.state::<AppState>());
             watch_hotkeys(handle.clone());
+            // Ranked emblems for the rank panel, fetched once in the background.
+            {
+                let dir = base_dir.join("ranks");
+                std::thread::spawn(move || {
+                    for tier in RANK_TIERS {
+                        let _ = league::ddragon::rank_emblem(&dir, tier);
+                    }
+                });
+            }
             runner_thread(handle, base_dir.clone(), rx, status);
             Ok(())
         })

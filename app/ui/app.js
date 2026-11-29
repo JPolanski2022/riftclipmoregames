@@ -249,6 +249,39 @@ function champIcon(name, cls) {
   return el;
 }
 
+// ================================================================ rank emblems
+
+const rankIcons = new Map(); // tier ("GOLD") -> image URL, or null when there is none
+
+function wantRanks(tiers) {
+  const missing = [...new Set(tiers.filter((t) => t && !rankIcons.has(t)))];
+  if (!missing.length) return;
+  for (const t of missing) rankIcons.set(t, null);
+  invoke("rank_icons", { tiers: missing }).then((found) => {
+    let any = false;
+    for (const [tier, path] of Object.entries(found || {})) { rankIcons.set(tier, fileUrl(path)); any = true; }
+    if (any) {
+      if (state.tab === "champselect") renderChampSelect();
+      const pc = $("players-card");
+      if (pc) pc.replaceWith(playersCard());
+    }
+  }).catch(() => {});
+}
+
+/** The client's ranked emblem for a tier, or nothing until it has loaded. */
+function rankEmblem(tier) {
+  const url = rankIcons.get(tier);
+  if (!url) return null;
+  const el = h("span", { class: "emblem", title: tier[0] + tier.slice(1).toLowerCase() });
+  el.style.backgroundImage = `url("${url}")`;
+  return el;
+}
+
+/** Emblem and rank text together. */
+function rankCell(tier, text) {
+  return h("span", { class: "rank-cell" }, rankEmblem(tier), h("span", { class: "tier", "data-tier": tier }, text));
+}
+
 // ================================================================ state
 
 function loadPref(key, fallback) {
@@ -1151,6 +1184,7 @@ function moments() {
 function playersCard() {
   const d = state.details;
   wantIcons(d.players.map((p) => p.champion));
+  wantRanks(d.players.map((p) => p.rank_tier));
   if (!d.players.length) return h("div", { class: "card", id: "players-card" }, h("h3", {}, "Players"), h("div", { class: "empty" }, "No player information for this match."));
   const myTeam = (d.players.find((p) => p.is_me) || d.players[0]).team;
   const links = (state.links && state.links.players) || [];
@@ -1162,7 +1196,7 @@ function playersCard() {
     h("td", {}, p.opgg
       ? h("a", { href: "#", class: "opgg", title: "Open on op.gg", onclick: (e) => { e.preventDefault(); invoke("open_opgg", { url: p.opgg }).catch(fail); } }, p.name)
       : p.name),
-    h("td", {}, rankText(p) || h("span", { class: "dim" }, "—")),
+    h("td", {}, p.rank_tier ? rankCell(p.rank_tier, rankText(p)) : h("span", { class: "dim" }, "—")),
     h("td", { class: "numc" }, `${p.kills}/${p.deaths}/${p.assists}`),
     h("td", { class: "numc" }, String(p.cs))));
   const team = (url, label) => url && h("button", { class: "ghost", onclick: () => invoke("open_opgg", { url }).catch(fail) }, label);
@@ -1317,7 +1351,7 @@ function seatRow(seat, enemy) {
     h("div", { class: "who" },
       h("div", { class: "champ-name" }, seat.champion || (enemy ? "Not picked yet" : "Picking …"), !seat.locked && seat.champion ? h("span", { class: "dim" }, " · hovering") : null),
       h("div", { class: "sub" }, [pos, seat.is_me ? "You" : null].filter(Boolean).join(" · "), pos || seat.is_me ? " · " : "", who)),
-    h("div", { class: "rank" }, seat.rank ? h("span", { class: "tier", "data-tier": seat.tier }, seat.rank) : h("span", { class: "dim" }, seat.hidden ? "" : "Unranked"),
+    h("div", { class: "rank" }, seat.rank ? rankCell(seat.tier, seat.rank) : h("span", { class: "dim" }, seat.hidden ? "" : "Unranked"),
       seat.rank && seat.wins ? h("div", { class: "sub num" }, seat.losses ? `${seat.wins}W ${seat.losses}L` : `${seat.wins} wins`) : null),
     h("div", { class: "links" },
       seat.lane_opponent ? h("span", { class: "pill up" }, "Lane opponent") : null,
@@ -1338,6 +1372,7 @@ function renderChampSelect() {
     return;
   }
   wantIcons([...cs.allies, ...cs.enemies].map((s) => s.champion));
+  wantRanks([...cs.allies, ...cs.enemies].map((s) => s.tier));
   const phase = { PLANNING: "Declaring picks", BAN_PICK: "Bans and picks", FINALIZATION: "Final moments" }[cs.phase] || cs.phase;
   const mine = h("div", { class: "card cs-mine" },
     champIcon(cs.my_champion, "xl"),

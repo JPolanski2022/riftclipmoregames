@@ -153,6 +153,37 @@ mod fetch {
         Some(path)
     }
 
+    /// The League client's ranked emblem for a tier ("GOLD", "Emerald", ...),
+    /// as `dir/emblem-<tier>.png`, downloaded from Community Dragon (a mirror
+    /// of the client's images) the first time it is needed. `None` for an
+    /// unknown tier or without a connection and cache.
+    pub fn rank_emblem(dir: &Path, tier: &str) -> Option<PathBuf> {
+        const TIERS: [&str; 10] = ["iron", "bronze", "silver", "gold", "platinum", "emerald", "diamond", "master", "grandmaster", "challenger"];
+        let tier = tier.trim().to_ascii_lowercase();
+        if !TIERS.contains(&tier.as_str()) {
+            return None;
+        }
+        let path = dir.join(format!("emblem-{tier}.png"));
+        if path.is_file() {
+            return Some(path);
+        }
+        let url = format!("https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-{tier}.png");
+        let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(15)).build().ok()?;
+        let resp = client.get(url).send().ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let bytes = resp.bytes().ok()?;
+        if !bytes.starts_with(b"\x89PNG") {
+            return None;
+        }
+        std::fs::create_dir_all(dir).ok()?;
+        let tmp = path.with_extension("part");
+        std::fs::write(&tmp, &bytes).ok()?;
+        std::fs::rename(&tmp, &path).ok()?;
+        Some(path)
+    }
+
     /// Load static data for the current patch, downloading it into `cache`
     /// if needed. Offline, the newest cached patch is used. `None` when there
     /// is neither a connection nor a cache.
@@ -168,7 +199,7 @@ mod fetch {
 }
 
 #[cfg(feature = "client")]
-pub use fetch::{champion_icon, load};
+pub use fetch::{champion_icon, load, rank_emblem};
 
 #[cfg(test)]
 mod tests {

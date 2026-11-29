@@ -342,3 +342,9 @@ body.large .shade, body.large .hero-info, body.large .hero-acts { display: none;
 .tier[data-tier=IRON] { color: #9a8f8c; } .tier[data-tier=BRONZE] { color: #c08a66; } .tier[data-tier=SILVER] { color: #b7c3cf; }
 .tier[data-tier=GOLD] { color: #e6b955; } .tier[data-tier=PLATINUM] { color: #4fc7c0; } .tier[data-tier=EMERALD] { color: #3fcf85; }
 .tier[data-tier=DIAMOND] { color: #8aa6ff; } .tier[data-tier=MASTER] { color: #c27cf0; } .tier[data-tier=GRANDMASTER] { color: #f06e6e; } .tier[data-tier=CHALLENGER] { color: #7fdcff; }
+
+/* ranked emblems (the client's images have a lot of empty space around them) */
+.rank-cell { display: inline-flex; align-items: center; gap: 8px; }
+.emblem { width: 30px; height: 24px; flex: none; background: center 48% / 560% no-repeat; }
+.seat .rank .rank-cell { justify-content: flex-end; }
+.seat .rank .emblem { width: 34px; height: 28px; }

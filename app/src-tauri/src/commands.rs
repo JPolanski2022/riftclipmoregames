@@ -355,6 +355,17 @@ pub fn champion_icons(state: State<AppState>, names: Vec<String>) -> std::collec
     out
 }
 
+/// Ranked emblem image files by tier (as given), for the tiers that have one.
+#[tauri::command]
+pub fn rank_icons(state: State<AppState>, tiers: Vec<String>) -> std::collections::HashMap<String, String> {
+    let dir = state.base_dir.join("ranks");
+    tiers
+        .into_iter()
+        .take(16)
+        .filter_map(|t| league::ddragon::rank_emblem(&dir, &t).map(|p| (t, p.to_string_lossy().into_owned())))
+        .collect()
+}
+
 /// The current champ select, or nothing when not in one.
 #[tauri::command]
 pub fn get_champ_select(state: State<AppState>) -> Option<engine::champselect::ChampSelectView> {

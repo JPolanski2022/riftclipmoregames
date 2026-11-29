@@ -18,7 +18,24 @@ fn heading(ui: &mut egui::Ui, text: &str) {
     ui.add_space(4.0);
 }
 
-fn rank_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[&RankRow]) {
+pub type Emblems = std::collections::HashMap<String, egui::TextureHandle>;
+
+/// The tier's emblem, about as tall as a line of text (nothing until loaded).
+fn emblem(ui: &mut egui::Ui, emblems: &Emblems, tier: &str) {
+    const H: f32 = 20.0;
+    match emblems.get(tier) {
+        Some(tex) => {
+            let [w, h] = tex.size();
+            let width = H * w as f32 / h.max(1) as f32;
+            ui.add(egui::Image::new((tex.id(), egui::vec2(width, H))));
+        }
+        None => {
+            ui.add_space(0.0);
+        }
+    }
+}
+
+fn rank_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[&RankRow], emblems: &Emblems) {
     ui.vertical(|ui| {
         heading(ui, title);
         egui::Grid::new(id).num_columns(3).spacing([14.0, 5.0]).show(ui, |ui| {
@@ -36,7 +53,11 @@ fn rank_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[&RankRow]) {
                 }
                 ui.label(who_text);
                 let rank = if row.rank.is_empty() { "—" } else { row.rank.as_str() };
-                ui.label(RichText::new(rank).size(14.0).color(tier_color(&row.tier)));
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    emblem(ui, emblems, &row.tier);
+                    ui.label(RichText::new(rank).size(14.0).color(tier_color(&row.tier)));
+                });
                 ui.label(RichText::new(win_rate(row.win_rate, row.games, row.wins)).size(13.0).color(win_rate_color(row.win_rate)));
                 ui.end_row();
             }
@@ -44,14 +65,14 @@ fn rank_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[&RankRow]) {
     });
 }
 
-fn ranks_panel(ui: &mut egui::Ui, rows: &[RankRow]) {
+fn ranks_panel(ui: &mut egui::Ui, rows: &[RankRow], emblems: &Emblems) {
     let allies: Vec<&RankRow> = rows.iter().filter(|r| r.ally).collect();
     let enemies: Vec<&RankRow> = rows.iter().filter(|r| !r.ally).collect();
     ui.horizontal_top(|ui| {
-        rank_table(ui, "ranks_allies", "YOUR TEAM", &allies);
+        rank_table(ui, "ranks_allies", "YOUR TEAM", &allies, emblems);
         if !enemies.is_empty() {
             ui.add_space(22.0);
-            rank_table(ui, "ranks_enemies", "ENEMY TEAM", &enemies);
+            rank_table(ui, "ranks_enemies", "ENEMY TEAM", &enemies, emblems);
         }
     });
 }
@@ -87,14 +108,14 @@ fn gold_on_scoreboard(ctx: &egui::Context, state: &State, screen: egui::Rect) {
     gold_tag(ctx, "gold-team", point(sb.total_y), Some("Team"), state.gold.team_diff);
 }
 
-pub fn draw(ctx: &egui::Context, state: &State) {
+pub fn draw(ctx: &egui::Context, state: &State, emblems: &Emblems) {
     let screen = ctx.viewport_rect();
     let at = |frac: (f32, f32)| egui::pos2(screen.width() * frac.0.clamp(0.0, 0.95), screen.height() * frac.1.clamp(0.0, 0.95));
 
     if state.show_ranks && !state.rows.is_empty() {
         egui::Area::new(egui::Id::unique("ranks")).fixed_pos(at(state.ranks_pos)).interactable(false).show(ctx, |ui| {
             panel_frame().show(ui, |ui| {
-                ranks_panel(ui, &state.rows);
+                ranks_panel(ui, &state.rows, emblems);
                 ui.add_space(6.0);
                 ui.label(RichText::new("op.gg: Riftclip tray menu, or Players in the library").size(11.5).color(DIM));
             });
