@@ -487,7 +487,10 @@ function renderMatchView() {
   } else if (m.recording_path || firstClip) {
     if (firstClip) { state.activeClip = firstClip; state.clipFile = true; }
     video = h("video", { src: fileUrl(m.recording_path || firstClip.path), preload: "metadata", controls: false });
+    // The thumbnail is small; it only covers the wait for the first frame,
+    // which is sharp, so drop it as soon as that frame is ready.
     if (m.thumbnail_path) video.poster = fileUrl(m.thumbnail_path);
+    video.addEventListener("loadeddata", () => video.removeAttribute("poster"), { once: true });
     video.addEventListener("click", togglePlay);
     video.addEventListener("dblclick", () => setView(view === "full" ? "normal" : "full"));
     video.addEventListener("timeupdate", () => { updatePlayhead(); stopAtClipEnd(); });
