@@ -66,6 +66,7 @@ enum Internal {
     Post(Result<PostReport, String>),
     /// A match whose after-match work was interrupted, finished at start.
     Resumed(Result<PostReport, String>),
+    Info(String),
     Replay(Result<(PathBuf, f64), String>),
     ChampSelect(Option<crate::champselect::ChampSelectView>),
 }
@@ -283,6 +284,11 @@ impl Runner {
                     let result = crate::post::resume(&mut lib, &ffmpeg, id, &base, &rules, now_unix()).map_err(|e| e.to_string());
                     let _ = tx.send(Internal::Resumed(result));
                 }
+                match crate::merge::merge_split_matches(&mut lib, &ffmpeg) {
+                    Ok(0) => {}
+                    Ok(n) => { let _ = tx.send(Internal::Info(format!("joined {n} match(es) that a game crash had split in two"))); }
+                    Err(e) => { let _ = tx.send(Internal::Info(format!("could not join split matches: {e}"))); }
+                }
                 let _ = crate::post::upgrade_posters(&mut lib, &ffmpeg);
             });
         }
@@ -358,6 +364,7 @@ impl Runner {
                         on_update(Update::PostFinished(result));
                     }
                     Internal::Resumed(result) => on_update(Update::PostFinished(result)),
+                    Internal::Info(text) => on_update(Update::Info(text)),
                     Internal::Replay(Ok((path, length))) => {
                         // A replay that finishes cutting after the match ended is dropped.
                         if overlay.phase() == Phase::InGame {

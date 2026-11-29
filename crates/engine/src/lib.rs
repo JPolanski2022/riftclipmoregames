@@ -7,6 +7,7 @@
 
 pub mod hotkey;
 pub mod manage;
+pub mod merge;
 pub mod champselect;
 mod naming;
 pub mod overlay;

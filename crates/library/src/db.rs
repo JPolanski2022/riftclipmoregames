@@ -359,6 +359,48 @@ impl Library {
         self.changed(self.conn.execute("UPDATE matches SET post_done = 0 WHERE id = ?1", [id])?)
     }
 
+    /// Fold match `b` into match `a`: `b` is the rest of the same game
+    /// (rejoined after a crash), recorded separately and starting `offset`
+    /// seconds into `a`'s recording once the two are joined. Moments the game
+    /// sent twice are kept once; `b`'s moments, gold samples and clips move
+    /// to `a` shifted by `offset`; the scoreboard and result come from `b`.
+    /// `recording` is the joined file. `b` is deleted.
+    pub fn merge_matches(&mut self, a: i64, b: i64, offset: f64, recording: &str, bytes: u64) -> Result<()> {
+        let second = self.get_match(b)?;
+        let first = self.get_match(a)?;
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "DELETE FROM events WHERE match_id = ?2 AND game_event_id IS NOT NULL
+               AND game_event_id IN (SELECT game_event_id FROM events WHERE match_id = ?1 AND game_event_id IS NOT NULL)",
+            params![a, b],
+        )?;
+        tx.execute("UPDATE events SET match_id = ?1, rec_time = rec_time + ?3 WHERE match_id = ?2", params![a, b, offset])?;
+        tx.execute(
+            "INSERT INTO events (match_id, game_event_id, type, involvement, rec_time, game_time, detail)
+             VALUES (?1, NULL, 'manual', 'none', ?2, 0, 'Game rejoined (the time it was closed is skipped)')",
+            params![a, offset],
+        )?;
+        tx.execute("UPDATE gold_samples SET match_id = ?1, rec_time = rec_time + ?3 WHERE match_id = ?2", params![a, b, offset])?;
+        tx.execute("UPDATE clips SET match_id = ?1, start_time = start_time + ?3, end_time = end_time + ?3 WHERE match_id = ?2", params![a, b, offset])?;
+        tx.execute("DELETE FROM players WHERE match_id = ?1", [a])?;
+        tx.execute("UPDATE players SET match_id = ?1 WHERE match_id = ?2", params![a, b])?;
+        tx.execute(
+            "UPDATE matches SET duration = ?2, result = ?3, queue = ?4, region = ?5, recording_path = ?6, recording_bytes = ?7, post_done = 1 WHERE id = ?1",
+            params![
+                a,
+                offset + second.duration,
+                second.result,
+                if first.queue.is_empty() { &second.queue } else { &first.queue },
+                if first.region.is_empty() { &second.region } else { &first.region },
+                recording,
+                bytes as i64
+            ],
+        )?;
+        tx.execute("DELETE FROM matches WHERE id = ?1", [b])?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// The after-match work for this match is complete.
     pub fn set_post_done(&self, id: i64) -> Result<()> {
         self.changed(self.conn.execute("UPDATE matches SET post_done = 1 WHERE id = ?1", [id])?)
