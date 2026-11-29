@@ -42,7 +42,7 @@ pub fn cut_args(src: &Path, start: f64, end: f64, dst: &Path) -> Vec<OsString> {
     ]
 }
 
-/// Arguments to save one frame at `at` seconds as a small JPEG.
+/// Arguments to save one frame at `at` seconds as a small JPEG (clip cards).
 pub fn thumbnail_args(src: &Path, at: f64, dst: &Path) -> Vec<OsString> {
     vec![
         "-y".into(), "-v".into(), "error".into(),
@@ -53,6 +53,46 @@ pub fn thumbnail_args(src: &Path, at: f64, dst: &Path) -> Vec<OsString> {
         "-q:v".into(), "4".into(),
         dst.into(),
     ]
+}
+
+/// Arguments to save one frame at `at` seconds as a full-resolution JPEG
+/// (the match picture shown in the player before it plays).
+pub fn poster_args(src: &Path, at: f64, dst: &Path) -> Vec<OsString> {
+    vec![
+        "-y".into(), "-v".into(), "error".into(),
+        "-ss".into(), secs(at),
+        "-i".into(), src.into(),
+        "-frames:v".into(), "1".into(),
+        "-q:v".into(), "2".into(),
+        dst.into(),
+    ]
+}
+
+/// Width of a JPEG image in pixels, read from its frame header.
+pub fn jpeg_width(path: &Path) -> Option<u32> {
+    let data = std::fs::read(path).ok()?;
+    if data.get(..2)? != [0xFF, 0xD8] {
+        return None;
+    }
+    let mut i = 2;
+    while i + 4 <= data.len() {
+        if data[i] != 0xFF {
+            return None;
+        }
+        let marker = data[i + 1];
+        if marker == 0xFF {
+            i += 1;
+            continue;
+        }
+        let len = u16::from_be_bytes([data[i + 2], data[i + 3]]) as usize;
+        // Start-of-frame markers (C0..CF except C4, C8, CC) hold the size.
+        if (0xC0..=0xCF).contains(&marker) && ![0xC4, 0xC8, 0xCC].contains(&marker) {
+            let w = data.get(i + 7..i + 9)?;
+            return Some(u16::from_be_bytes([w[0], w[1]]) as u32);
+        }
+        i += 2 + len;
+    }
+    None
 }
 
 impl Ffmpeg {
@@ -119,5 +159,41 @@ impl Ffmpeg {
 
     pub fn thumbnail(&self, src: &Path, at: f64, dst: &Path) -> Result<()> {
         self.run(thumbnail_args(src, at, dst))
+    }
+
+    /// Full-resolution frame, written beside `dst` first so a failure leaves
+    /// any existing picture in place.
+    pub fn poster(&self, src: &Path, at: f64, dst: &Path) -> Result<()> {
+        let tmp = dst.with_extension("tmp.jpg");
+        self.run(poster_args(src, at, &tmp))?;
+        std::fs::rename(&tmp, dst).map_err(|e| Error::Ffmpeg(format!("could not save {}: {e}", dst.display())))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_jpeg_width() {
+        let dir = std::env::temp_dir().join(format!("riftclip-jpeg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // SOI, an APP0 segment, then a baseline frame header 2560 x 1440.
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x4A, 0x46];
+        jpeg.extend([0xFF, 0xC0, 0x00, 0x11, 0x08, 0x05, 0xA0, 0x0A, 0x00, 0x03]);
+        let path = dir.join("a.jpg");
+        std::fs::write(&path, &jpeg).unwrap();
+        assert_eq!(jpeg_width(&path), Some(2560));
+        std::fs::write(&path, b"not a jpeg").unwrap();
+        assert_eq!(jpeg_width(&path), None);
+        assert_eq!(jpeg_width(&dir.join("missing.jpg")), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn poster_keeps_full_resolution() {
+        let args: Vec<String> = poster_args(Path::new("in.mp4"), 120.0, Path::new("out.jpg")).iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert!(!args.iter().any(|a| a.starts_with("scale=")));
+        assert!(args.windows(2).any(|w| w == ["-ss", "120.000"]));
     }
 }

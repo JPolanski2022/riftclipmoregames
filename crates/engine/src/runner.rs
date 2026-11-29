@@ -265,6 +265,16 @@ impl Runner {
             Err(e) => on_update(Update::Error(format!("could not delete old recordings: {e}"))),
         }
 
+        // Older versions made small match pictures; replace them once, quietly.
+        {
+            let (db, ffmpeg) = (self.db_path.clone(), self.ffmpeg.clone());
+            std::thread::spawn(move || {
+                if let Ok(mut lib) = Library::open(&db) {
+                    let _ = crate::post::upgrade_posters(&mut lib, &ffmpeg);
+                }
+            });
+        }
+
         // Champ select, followed on its own thread while the League client is open.
         let stop_watchers = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         watch_champ_select(tx.clone(), self.base_dir.join("ddragon"), stop_watchers.clone());

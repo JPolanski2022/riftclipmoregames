@@ -10,7 +10,7 @@ pub mod manage;
 pub mod champselect;
 mod naming;
 pub mod overlay;
-mod post;
+pub mod post;
 mod session;
 
 pub mod real;

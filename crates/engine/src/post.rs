@@ -55,11 +55,11 @@ impl PostJob {
             let bytes = std::fs::metadata(&recording).map(|m| m.len()).unwrap_or(0);
             lib.set_recording(self.match_id, Some(&path_string(&recording)), bytes)?;
 
-            // 2. Thumbnail for the match list.
+            // 2. Full-resolution picture for the player (mid-game frame).
             let thumbs = thumbs_dir(&self.base_dir);
             std::fs::create_dir_all(&thumbs)?;
             let thumb = thumbs.join(format!("{}.jpg", self.stem));
-            match ffmpeg.thumbnail(&recording, (self.duration * 0.5).min(120.0), &thumb) {
+            match ffmpeg.poster(&recording, poster_time(self.duration), &thumb) {
                 Ok(()) => lib.set_match_thumbnail(self.match_id, &path_string(&thumb))?,
                 Err(e) => report.warnings.push(format!("no thumbnail: {e}")),
             }
@@ -102,4 +102,31 @@ impl PostJob {
             .map_err(|e| library::Error::Ffmpeg(format!("cleanup: {e}")))?;
         Ok(report)
     }
+}
+
+/// When the match picture is taken: halfway, but no later than two minutes in.
+pub fn poster_time(duration: f64) -> f64 {
+    (duration * 0.5).min(120.0)
+}
+
+/// Match pictures narrower than this were made by older versions as small
+/// thumbnails; they are replaced with full-resolution ones.
+const POSTER_MIN_WIDTH: u32 = 1000;
+
+/// Replace old small match pictures with full-resolution ones, for matches
+/// whose recording is still kept. Returns how many were replaced.
+pub fn upgrade_posters(lib: &mut Library, ffmpeg: &Ffmpeg) -> library::Result<usize> {
+    let mut done = 0;
+    for m in lib.list_matches()? {
+        let row = &m.row;
+        let (Some(rec), Some(thumb)) = (row.recording_path.as_deref(), row.thumbnail_path.as_deref()) else { continue };
+        let (rec, thumb) = (std::path::Path::new(rec), std::path::Path::new(thumb));
+        if !rec.exists() || library::ffmpeg::jpeg_width(thumb).is_none_or(|w| w >= POSTER_MIN_WIDTH) {
+            continue;
+        }
+        if ffmpeg.poster(rec, poster_time(row.duration), thumb).is_ok() {
+            done += 1;
+        }
+    }
+    Ok(done)
 }
