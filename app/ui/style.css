@@ -262,3 +262,32 @@ body.large .shade, body.large .hero-info, body.large .mtabs, body.large .hero-ac
   .hstats .v { font-size: 24px; }
   .tx { grid-template-columns: 52px 30px 1fr 96px 80px 50px; }
 }
+
+/* ---------- champ select ---------- */
+.live-dot { color: var(--down) !important; font-weight: 700; font-family: Inter, sans-serif !important; font-size: 10.5px !important; letter-spacing: .08em; }
+#view-champselect .page-head .pill { font-size: 12.5px; }
+.cs-empty p { margin: 6px 4px 10px; max-width: 640px; }
+.cs-mine { display: flex; align-items: center; gap: 18px; padding: 18px 20px; margin-bottom: 16px; background: linear-gradient(100deg, rgba(0,211,149,.10), var(--s1) 45%); }
+.cs-mine h2 { font-size: 28px; font-weight: 800; letter-spacing: -.02em; margin-top: 4px; }
+.cs-mine .links { margin-left: auto; display: flex; gap: 8px; }
+.champ.xl { width: 64px; height: 64px; font-size: 22px; background-size: 112%; box-shadow: 0 0 0 2px var(--up); }
+.champ.cs { width: 40px; height: 40px; font-size: 15px; background-size: 112%; }
+.champ.hover { opacity: .55; filter: grayscale(.4); }
+.cs-teams { align-items: start; }
+.cs-team.enemy > h3 { color: var(--down); }
+.cs-team > h3 { color: var(--up); }
+.seat { display: grid; grid-template-columns: 40px 1fr auto; grid-template-areas: "pic who rank" "pic links links"; column-gap: 12px; row-gap: 6px; align-items: center; padding: 10px 6px; border-top: 1px solid var(--line); }
+.seat > .champ { grid-area: pic; }
+.seat .who { grid-area: who; min-width: 0; }
+.seat .champ-name { font-weight: 650; }
+.seat .sub { color: var(--dim); font-size: 12.5px; }
+.seat .rank { grid-area: rank; text-align: right; font-size: 13px; }
+.seat .rank .tier { font-weight: 600; }
+.seat .links { grid-area: links; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.seat .links button { padding: 3px 8px; font-size: 12px; }
+.seat.me { background: linear-gradient(90deg, rgba(0,211,149,.08), transparent 60%); border-radius: 8px; }
+.seat.lane { background: linear-gradient(90deg, rgba(255,91,110,.10), transparent 60%); border-radius: 8px; }
+.cs-note { margin: 14px 2px 0; font-size: 12.5px; }
+.tier[data-tier=IRON] { color: #9a8f8c; } .tier[data-tier=BRONZE] { color: #c08a66; } .tier[data-tier=SILVER] { color: #b7c3cf; }
+.tier[data-tier=GOLD] { color: #e6b955; } .tier[data-tier=PLATINUM] { color: #4fc7c0; } .tier[data-tier=EMERALD] { color: #3fcf85; }
+.tier[data-tier=DIAMOND] { color: #8aa6ff; } .tier[data-tier=MASTER] { color: #c27cf0; } .tier[data-tier=GRANDMASTER] { color: #f06e6e; } .tier[data-tier=CHALLENGER] { color: #7fdcff; }

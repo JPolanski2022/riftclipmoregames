@@ -14,6 +14,7 @@ library = { path = "../library", default-features = false }
 recorder = { path = "../recorder" }
 proto = { path = "../proto" }
 serde.workspace = true
+serde_json.workspace = true
 ctrlc = "3"
 
 [dev-dependencies]

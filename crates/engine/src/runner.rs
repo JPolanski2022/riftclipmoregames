@@ -52,6 +52,8 @@ pub enum Update {
     Replay { path: PathBuf, length: f64 },
     /// I am alive again; a replay still showing should close.
     Respawned,
+    /// Champ select started, changed (`Some`) or ended (`None`).
+    ChampSelect(Option<crate::champselect::ChampSelectView>),
     /// A test replay was asked for but no match is being recorded.
     NoLiveRecording,
     Info(String),
@@ -63,6 +65,7 @@ enum Internal {
     Client { players: Vec<ClientPlayer>, my_puuid: String, queue: String, region: String },
     Post(Result<PostReport, String>),
     Replay(Result<(PathBuf, f64), String>),
+    ChampSelect(Option<crate::champselect::ChampSelectView>),
 }
 
 pub struct Runner {
@@ -112,6 +115,77 @@ fn fetch_client_info(tx: Sender<Internal>) {
                 return; // game closed while we were waiting
             }
             std::thread::sleep(Duration::from_secs(3));
+        }
+    });
+}
+
+/// Follow champ select: every 1.5 s while in one (every 3 s otherwise),
+/// read the session, look up names and ranks the client reveals (once per
+/// player), and report the view when it changes.
+fn watch_champ_select(tx: Sender<Internal>, cache: PathBuf, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    use crate::champselect::{build_view, KnownNames};
+    use std::collections::HashMap;
+    std::thread::spawn(move || {
+        let mut watcher = ProcessWatcher::new();
+        let mut champs: Option<league::ddragon::ChampionNames> = None;
+        let mut ranks: HashMap<String, league::lcu::Rank> = HashMap::new();
+        let mut names = KnownNames::new();
+        let mut region = String::new();
+        let mut last: Option<crate::champselect::ChampSelectView> = None;
+        let mut active = false;
+        while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+            let in_select = (|| {
+                let creds = watcher.client_credentials()?;
+                let client = LcuClient::new(&creds);
+                if client.gameflow_phase().ok()?.as_str() != "ChampSelect" {
+                    return None;
+                }
+                let cs = client.champ_select().ok()?;
+                if champs.is_none() {
+                    champs = league::ddragon::load(&cache).map(|d| d.champions);
+                }
+                if region.is_empty() {
+                    region = client.region().unwrap_or_default();
+                }
+                for seat in cs.my_team.iter().chain(cs.their_team.iter()) {
+                    if seat.hidden || seat.puuid.is_empty() {
+                        continue;
+                    }
+                    if !ranks.contains_key(&seat.puuid) {
+                        if let Ok(rank) = client.solo_rank(&seat.puuid) {
+                            ranks.insert(seat.puuid.clone(), rank);
+                        }
+                    }
+                    if seat.game_name.is_empty() && !names.contains_key(&seat.puuid) {
+                        if let Ok(Some(id)) = client.riot_id(&seat.puuid) {
+                            names.insert(seat.puuid.clone(), id);
+                        }
+                    }
+                }
+                Some(build_view(&cs, champs.as_ref().unwrap_or(&Default::default()), &ranks, &names, &region))
+            })();
+            match in_select {
+                Some(view) => {
+                    active = true;
+                    if last.as_ref() != Some(&view) {
+                        last = Some(view.clone());
+                        if tx.send(Internal::ChampSelect(Some(view))).is_err() {
+                            return;
+                        }
+                    }
+                }
+                None if active => {
+                    active = false;
+                    last = None;
+                    ranks.clear();
+                    names.clear();
+                    if tx.send(Internal::ChampSelect(None)).is_err() {
+                        return;
+                    }
+                }
+                None => {}
+            }
+            std::thread::sleep(Duration::from_millis(if active { 1500 } else { 3000 }));
         }
     });
 }
@@ -191,6 +265,10 @@ impl Runner {
             Err(e) => on_update(Update::Error(format!("could not delete old recordings: {e}"))),
         }
 
+        // Champ select, followed on its own thread while the League client is open.
+        let stop_watchers = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        watch_champ_select(tx.clone(), self.base_dir.join("ddragon"), stop_watchers.clone());
+
         // Champion names and item prices; the app works without them.
         {
             let (tx, cache) = (tx.clone(), self.base_dir.join("ddragon"));
@@ -264,6 +342,7 @@ impl Runner {
                         }
                     }
                     Internal::Replay(Err(e)) => on_update(Update::Error(format!("instant replay failed: {e}"))),
+                    Internal::ChampSelect(view) => on_update(Update::ChampSelect(view)),
                 }
             }
 
@@ -403,6 +482,7 @@ impl Runner {
             overlay_out!(overlay.tick(now()));
         }
 
+        stop_watchers.store(true, std::sync::atomic::Ordering::Relaxed);
         // ---- shutdown: finish the current match and wait for file work
         if let Some(job) = self.engine.stop(now_unix()) {
             on_update(Update::PostStarted { duration: job.duration });

@@ -63,6 +63,17 @@ matches played from this version on, in games with opponents.
 - **Settings:** recording quality, which moments become automatic clips and their padding, how many full recordings are kept, and the hotkeys.
 - **Storage:** full recordings of only the **3 most recent matches** are kept (changeable in Settings). Clips are never deleted, and older matches keep their timeline and players.
 
+## Champ select
+
+When a champ select starts, Riftclip opens its library window on the **Champ select** page (turn this off in Settings). The page shows:
+
+- **Your pick** with links to its **op.gg build** for your role and its **onetricks.gg** page.
+- **Both teams:** champion (dimmed while only hovered), role, Riot ID linked to op.gg, and solo rank. **Your team on op.gg** / **Enemy team on op.gg** open a multisearch.
+- **Enemy picks** each get a **Matchup** link (op.gg counters page for your champion against theirs). The enemy in your lane is marked **Lane opponent**.
+- **Hidden names:** when Riot hides players' names (usually allies and enemies in ranked solo/duo), Riftclip shows "Hidden by Riot" and never tries to look them up. Picks still appear.
+
+To check what the League client reports, run `cargo run -p league --example lcu_probe` during a champ select and paste the output.
+
 ## In-game overlay
 
 Needs **Smart App Control off** (Windows Security > App & browser control >

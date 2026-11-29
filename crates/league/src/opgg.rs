@@ -65,6 +65,50 @@ pub fn multisearch_url(region: &str, riot_ids: &[&str]) -> Option<String> {
     Some(format!("https://www.op.gg/multisearch/{}?summoners={}", region_code(region), encode(&ids.join(","))))
 }
 
+/// op.gg's role name for a position as the League client or game reports it.
+pub fn role(position: &str) -> Option<&'static str> {
+    match position.trim().to_ascii_lowercase().as_str() {
+        "top" => Some("top"),
+        "jungle" => Some("jungle"),
+        "middle" | "mid" => Some("mid"),
+        "bottom" | "bot" | "adc" => Some("adc"),
+        "utility" | "support" => Some("support"),
+        _ => None,
+    }
+}
+
+/// op.gg page for a champion's build, by Data Dragon id ("MonkeyKing").
+pub fn build_url(champion: &str, position: &str) -> Option<String> {
+    let c = champion.trim().to_ascii_lowercase();
+    if c.is_empty() {
+        return None;
+    }
+    Some(match role(position) {
+        Some(r) => format!("https://op.gg/lol/champions/{}/build/{r}", encode(&c)),
+        None => format!("https://op.gg/lol/champions/{}/build", encode(&c)),
+    })
+}
+
+/// op.gg page for one champion against another (Data Dragon ids).
+pub fn matchup_url(champion: &str, opponent: &str, position: &str) -> Option<String> {
+    let (c, o) = (champion.trim().to_ascii_lowercase(), opponent.trim().to_ascii_lowercase());
+    if c.is_empty() || o.is_empty() {
+        return None;
+    }
+    let path = match role(position) {
+        Some(r) => format!("counters/{r}"),
+        None => "counters".into(),
+    };
+    Some(format!("https://op.gg/lol/champions/{}/{path}?target_champion={}", encode(&c), encode(&o)))
+}
+
+/// onetricks.gg page for a champion (Data Dragon id). The site could not be
+/// checked from the build machine; the pattern may need adjusting.
+pub fn onetricks_url(champion: &str) -> Option<String> {
+    let c = champion.trim().to_ascii_lowercase();
+    (!c.is_empty()).then(|| format!("https://www.onetricks.gg/champions/builds/{}", encode(&c)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -76,6 +120,21 @@ mod tests {
         assert_eq!(region_code("LA1"), "lan");
         assert_eq!(region_code("oc1"), "oce");
         assert_eq!(region_code(""), "na");
+    }
+
+    #[test]
+    fn champion_pages() {
+        assert_eq!(role("MIDDLE"), Some("mid"));
+        assert_eq!(role("utility"), Some("support"));
+        assert_eq!(role("BOTTOM"), Some("adc"));
+        assert_eq!(role(""), None);
+        assert_eq!(build_url("MonkeyKing", "TOP").unwrap(), "https://op.gg/lol/champions/monkeyking/build/top");
+        assert_eq!(build_url("Ahri", "").unwrap(), "https://op.gg/lol/champions/ahri/build");
+        assert_eq!(matchup_url("Ahri", "Zed", "middle").unwrap(), "https://op.gg/lol/champions/ahri/counters/mid?target_champion=zed");
+        assert_eq!(matchup_url("LeeSin", "Kindred", "").unwrap(), "https://op.gg/lol/champions/leesin/counters?target_champion=kindred");
+        assert_eq!(matchup_url("", "Zed", "mid"), None);
+        assert_eq!(onetricks_url("Kaisa").unwrap(), "https://www.onetricks.gg/champions/builds/kaisa");
+        assert!(build_url("Ahri", "").unwrap().starts_with("https://op.gg/"));
     }
 
     #[test]

@@ -286,11 +286,14 @@ pub fn opgg_links(state: State<AppState>, match_id: i64) -> Result<OpggLinks, St
     links_for(&lib(&state)?, match_id)
 }
 
-/// Open a link in the default browser. Only op.gg links are accepted.
+/// Sites the window may open links to.
+const LINK_SITES: [&str; 3] = ["https://www.op.gg/", "https://op.gg/", "https://www.onetricks.gg/"];
+
+/// Open a link in the default browser. Only op.gg and onetricks.gg links are accepted.
 #[tauri::command]
 pub fn open_opgg(url: String) -> Result<(), String> {
-    if !url.starts_with("https://www.op.gg/") {
-        return Err("Only op.gg links can be opened.".into());
+    if !LINK_SITES.iter().any(|site| url.starts_with(site)) || url.chars().any(|c| c.is_whitespace() || c == '"') {
+        return Err("Only op.gg and onetricks.gg links can be opened.".into());
     }
     open_url(&url);
     Ok(())
@@ -347,4 +350,16 @@ pub fn champion_icons(state: State<AppState>, names: Vec<String>) -> std::collec
         }
     }
     out
+}
+
+/// The current champ select, or nothing when not in one.
+#[tauri::command]
+pub fn get_champ_select(state: State<AppState>) -> Option<engine::champselect::ChampSelectView> {
+    state.champ_select.lock().unwrap().clone()
+}
+
+/// The tab the window was opened for (champ select), once.
+#[tauri::command]
+pub fn take_start_tab(state: State<AppState>) -> Option<String> {
+    state.start_tab.lock().unwrap().take()
 }

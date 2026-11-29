@@ -3,29 +3,38 @@
 use crate::gold::PriceTable;
 use std::collections::HashMap;
 
-/// Champion id -> display name.
+/// Champion id -> display name, and -> Data Dragon id (used in image and
+/// web page names: "MonkeyKing" for Wukong).
 #[derive(Debug, Clone, Default)]
-pub struct ChampionNames(HashMap<i64, String>);
+pub struct ChampionNames(HashMap<i64, String>, HashMap<i64, String>);
 
 impl ChampionNames {
     /// Parse `…/cdn/<patch>/data/en_US/champion.json`.
     pub fn from_json(json: &str) -> serde_json::Result<Self> {
         let v: serde_json::Value = serde_json::from_str(json)?;
-        let mut map = HashMap::new();
+        let (mut names, mut ids) = (HashMap::new(), HashMap::new());
         if let Some(data) = v.get("data").and_then(|d| d.as_object()) {
             for champ in data.values() {
-                let id = champ.get("key").and_then(|k| k.as_str()).and_then(|k| k.parse::<i64>().ok());
+                let key = champ.get("key").and_then(|k| k.as_str()).and_then(|k| k.parse::<i64>().ok());
                 let name = champ.get("name").and_then(|n| n.as_str());
-                if let (Some(id), Some(name)) = (id, name) {
-                    map.insert(id, name.to_string());
+                if let (Some(key), Some(name)) = (key, name) {
+                    names.insert(key, name.to_string());
+                    if let Some(id) = champ.get("id").and_then(|i| i.as_str()) {
+                        ids.insert(key, id.to_string());
+                    }
                 }
             }
         }
-        Ok(ChampionNames(map))
+        Ok(ChampionNames(names, ids))
     }
 
     pub fn get(&self, id: i64) -> Option<&str> {
         self.0.get(&id).map(String::as_str)
+    }
+
+    /// Data Dragon id ("MonkeyKing") for a champion id.
+    pub fn dd_id(&self, id: i64) -> Option<&str> {
+        self.1.get(&id).map(String::as_str)
     }
 
     pub fn len(&self) -> usize {
@@ -174,6 +183,7 @@ mod tests {
         let names = ChampionNames::from_json(json).unwrap();
         assert_eq!(names.len(), 2);
         assert_eq!(names.get(62), Some("Wukong"));
+        assert_eq!(names.dd_id(62), Some("MonkeyKing"));
         assert_eq!(names.get(1), None);
     }
 

@@ -1262,6 +1262,7 @@ dependencies = [
  "proto",
  "recorder",
  "serde",
+ "serde_json",
  "tempfile",
 ]
 

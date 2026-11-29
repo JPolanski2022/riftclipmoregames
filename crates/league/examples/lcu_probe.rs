@@ -36,6 +36,16 @@ fn main() {
     let client = LcuClient::new(&creds);
 
     show(&client, "/lol-gameflow/v1/gameflow-phase", 200);
+    // During champ select: who is visible, picks and positions.
+    if let Some(cs) = show(&client, "/lol-champ-select/v1/session", 300) {
+        for key in ["myTeam", "theirTeam"] {
+            println!("\n== champ select {key}");
+            for seat in cs.get(key).and_then(|l| l.as_array()).into_iter().flatten() {
+                let text: String = seat.to_string().chars().take(600).collect();
+                println!("  {text}");
+            }
+        }
+    }
     let me = show(&client, "/lol-summoner/v1/current-summoner", 400);
     let session = show(&client, "/lol-gameflow/v1/session", 300);
 

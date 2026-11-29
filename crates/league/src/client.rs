@@ -161,6 +161,11 @@ impl LcuClient {
         Ok(pick("webRegion").or_else(|| pick("region")).unwrap_or_default())
     }
 
+    /// The current champ select, if the client is in one.
+    pub fn champ_select(&self) -> Result<lcu::ChampSelect> {
+        Ok(lcu::parse_champ_select(&self.get("/lol-champ-select/v1/session")?))
+    }
+
     pub fn end_of_game_stats(&self) -> Result<Value> {
         self.get("/lol-end-of-game/v1/eog-stats-block")
     }

@@ -133,6 +133,8 @@ pub struct AppSettings {
     /// Path to `ffmpeg.exe`. `None` means "next to the app, else on PATH".
     pub ffmpeg_path: Option<PathBuf>,
     pub record_enabled: bool,
+    /// Open the library on the champ select view when champ select starts.
+    pub open_on_champ_select: bool,
     pub bitrate_kbps: u32,
     pub fps: u32,
     pub auto_clips: AutoClipRules,
@@ -154,6 +156,7 @@ impl Default for AppSettings {
             recordings_dir: None,
             ffmpeg_path: None,
             record_enabled: true,
+            open_on_champ_select: true,
             bitrate_kbps: 20_000,
             fps: 60,
             auto_clips: AutoClipRules::default(),

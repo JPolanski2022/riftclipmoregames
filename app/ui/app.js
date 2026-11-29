@@ -125,6 +125,8 @@ const ICONS = {
   cog: "M12 8.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM10.3 2h3.4l.5 2.6 1.6.9 2.5-.9 1.7 2.9-2 1.8v1.8l2 1.8-1.7 2.9-2.5-.9-1.6.9-.5 2.6h-3.4l-.5-2.6-1.6-.9-2.5.9-1.7-2.9 2-1.8v-1.8l-2-1.8 1.7-2.9 2.5.9 1.6-.9z",
   full: "M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z",
   larger: "M3 5h18v14H3zm2 2v10h14V7z",
+  users: "M9 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zm8 1.5a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM2 20c0-3.3 3.1-6 7-6s7 2.7 7 6zm15.5-6c2.8.2 4.5 2.3 4.5 6h-4.3c0-2.3-.7-4.4-2.2-5.9z",
+  link: "M14 3h7v7h-2V6.4l-8.3 8.3-1.4-1.4L17.6 5H14zM5 5h6v2H7v10h10v-4h2v6H5z",
   scissors: "M6 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm0 12a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm2.2-6.3L20 18v2h-2l-9.3-8.3zM20 4v2l-6.3 5.6-1.4-1.3L18 4z",
 };
 
@@ -231,6 +233,7 @@ function wantIcons(names) {
     for (const [name, path] of Object.entries(found || {})) { champIcons.set(name, fileUrl(path)); any = true; }
     if (any) {
       renderMatchList();
+      if (state.tab === "champselect") renderChampSelect();
       if (state.matchTab === "players") renderBelow();
     }
   }).catch(() => {});
@@ -279,7 +282,8 @@ function showTab(tab) {
   state.tab = tab;
   for (const b of $("tabs").children) b.classList.toggle("active", b.dataset.tab === tab);
   const shown = tab === "favorites" ? "clips" : tab;
-  for (const t of ["matches", "clips", "settings"]) $("view-" + t).hidden = t !== shown;
+  for (const t of ["matches", "champselect", "clips", "settings"]) $("view-" + t).hidden = t !== shown;
+  if (tab === "champselect") renderChampSelect();
   state.clipsOnlyFavorites = tab === "favorites";
   $("clips-title").textContent = tab === "favorites" ? "Favorites" : "All clips";
   if (tab !== "matches" && video) video.pause();
@@ -1203,6 +1207,83 @@ function openClipPlayer(c) {
       h("button", { onclick: closeModal }, "Close")));
 }
 
+// ================================================================ champ select
+
+const POSITION_NAMES = { top: "Top", jungle: "Jungle", middle: "Mid", bottom: "Bot", utility: "Support" };
+let champSelect = null;
+
+async function pollChampSelect() {
+  try {
+    const next = await invoke("get_champ_select");
+    const changed = JSON.stringify(next) !== JSON.stringify(champSelect);
+    champSelect = next;
+    $("cs-live").hidden = !champSelect;
+    if (changed && state.tab === "champselect") renderChampSelect();
+  } catch (_) { /* shutting down */ }
+}
+setInterval(() => { if (!document.hidden) pollChampSelect(); }, 1500);
+
+function linkButton(url, label, cls) {
+  return url && h("button", { class: cls || "ghost", onclick: () => invoke("open_opgg", { url }).catch(fail) }, icon("link"), label);
+}
+
+function seatRow(seat, enemy) {
+  const pos = POSITION_NAMES[seat.position] || "";
+  const who = seat.hidden
+    ? h("span", { class: "dim" }, "Hidden by Riot")
+    : seat.opgg
+      ? h("a", { href: "#", class: "opgg", onclick: (e) => { e.preventDefault(); invoke("open_opgg", { url: seat.opgg }).catch(fail); } }, seat.name)
+      : h("span", { class: "dim" }, seat.name || "—");
+  const portrait = champIcon(seat.champion, "cs");
+  if (!seat.locked) portrait.classList.add("hover");
+  return h("div", { class: "seat" + (seat.is_me ? " me" : "") + (seat.lane_opponent ? " lane" : "") },
+    portrait,
+    h("div", { class: "who" },
+      h("div", { class: "champ-name" }, seat.champion || (enemy ? "Not picked yet" : "Picking …"), !seat.locked && seat.champion ? h("span", { class: "dim" }, " · hovering") : null),
+      h("div", { class: "sub" }, [pos, seat.is_me ? "You" : null].filter(Boolean).join(" · "), pos || seat.is_me ? " · " : "", who)),
+    h("div", { class: "rank" }, seat.rank ? h("span", { class: "tier", "data-tier": seat.tier }, seat.rank) : h("span", { class: "dim" }, seat.hidden ? "" : "Unranked"),
+      seat.rank && seat.wins ? h("div", { class: "sub num" }, seat.losses ? `${seat.wins}W ${seat.losses}L` : `${seat.wins} wins`) : null),
+    h("div", { class: "links" },
+      seat.lane_opponent ? h("span", { class: "pill up" }, "Lane opponent") : null,
+      enemy ? linkButton(seat.matchup, "Matchup") : linkButton(seat.build, "Build"),
+      linkButton(seat.onetricks, "onetricks")));
+}
+
+function renderChampSelect() {
+  const box = $("champselect");
+  const cs = champSelect;
+  if (!cs) {
+    box.replaceChildren(
+      h("div", { class: "page-head" }, h("h1", {}, "Champ select")),
+      h("div", { class: "card cs-empty" },
+        h("p", {}, "Not in champ select right now."),
+        h("p", { class: "dim" }, "When a champ select starts, this page fills in with both teams' picks, the ranks and op.gg profiles of every player the League client shows, and build and matchup links for your champion against each enemy pick."),
+        h("p", { class: "dim" }, "Riftclip can open on this page automatically when champ select starts (Settings > Champ select).")));
+    return;
+  }
+  wantIcons([...cs.allies, ...cs.enemies].map((s) => s.champion));
+  const phase = { PLANNING: "Declaring picks", BAN_PICK: "Bans and picks", FINALIZATION: "Final moments" }[cs.phase] || cs.phase;
+  const mine = h("div", { class: "card cs-mine" },
+    champIcon(cs.my_champion, "xl"),
+    h("div", { class: "who" },
+      h("div", { class: "kicker" }, [POSITION_NAMES[cs.my_position], "Your pick"].filter(Boolean).join(" · ")),
+      h("h2", {}, cs.my_champion || "Pick a champion")),
+    h("div", { class: "links" },
+      linkButton(cs.my_build, "Build on op.gg", "primary"),
+      linkButton(cs.my_onetricks, "onetricks.gg")));
+  const team = (title, seats, enemy, multi) => h("div", { class: "card cs-team" + (enemy ? " enemy" : "") },
+    h("h3", {}, title, h("span", { class: "r" }, linkButton(multi, enemy ? "Enemy team on op.gg" : "Your team on op.gg"))),
+    ...seats.map((s) => seatRow(s, enemy)));
+  const anyHidden = [...cs.allies, ...cs.enemies].some((s) => s.hidden);
+  box.replaceChildren(
+    h("div", { class: "page-head" }, h("h1", {}, "Champ select"), h("span", { class: "pill up" }, phase)),
+    mine,
+    h("div", { class: "row2 cs-teams" },
+      team("Your team", cs.allies, false, cs.allies_opgg),
+      team("Enemy team", cs.enemies, true, cs.enemies_opgg)),
+    anyHidden ? h("p", { class: "dim cs-note" }, "Riot hides some players' names in this champ select, so their profiles can't be shown. Enemy picks still appear as they're made, with matchup links.") : null);
+}
+
 // ================================================================ settings
 
 async function loadSettings() {
@@ -1228,6 +1309,8 @@ function renderSettings(info) {
       field("Record matches automatically", "Starts when the game has loaded and stops when it ends.", check("s-record", s.record_enabled)),
       field("Frame rate", null, fps),
       field("Video quality (Mbps)", "Higher looks better and uses more disk. 20 Mbps is about 9 GB per hour.", num("s-bitrate", s.bitrate_kbps / 1000, 1, 100, 1))),
+    card("Champ select",
+      field("Open Riftclip on the champ select page when champ select starts", "Shows both teams, ranks and op.gg profiles the client reveals, and build and matchup links.", check("s-cs-open", s.open_on_champ_select))),
     card("Automatic clips",
       field("Make clips automatically after each match", null, check("s-auto", a.enabled)),
       field("My kills", "Multikills become one clip.", check("s-kills", a.kills), true),
@@ -1274,6 +1357,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   const s = structuredClone(state.settings); // keeps fields this screen does not show
   const n = (id) => Number($(id).value);
   s.record_enabled = $("s-record").checked;
+  s.open_on_champ_select = $("s-cs-open").checked;
   s.fps = n("s-fps");
   s.bitrate_kbps = Math.round(n("s-bitrate") * 1000);
   s.auto_clips = { ...s.auto_clips, enabled: $("s-auto").checked, kills: $("s-kills").checked, deaths: $("s-deaths").checked, assists: $("s-assists").checked, objectives: $("s-objectives").checked, pad_before: n("s-before"), pad_after: n("s-after") };
@@ -1309,4 +1393,11 @@ window.addEventListener("focus", () => {
   } catch (_) { /* defaults are fine */ }
   await pollStatus();
   await loadMatches().catch(fail);
+  await pollChampSelect();
+  // Opened for champ select, or switched to it while open.
+  try {
+    const tab = await invoke("take_start_tab");
+    if (tab) showTab(tab);
+  } catch (_) { /* fine */ }
+  if (tauri.event) tauri.event.listen("show-tab", (e) => showTab(e.payload)).catch(() => {});
 })();

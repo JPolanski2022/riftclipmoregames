@@ -182,6 +182,69 @@ pub fn parse_gameflow_session(v: &Value) -> GameflowSession {
     }
 }
 
+/// One seat in champ select.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ChampSelectSeat {
+    pub cell_id: i64,
+    /// Locked-in champion, or the one being hovered/intended; 0 if none.
+    pub champion_id: i64,
+    pub locked: bool,
+    /// "top", "jungle", "middle", "bottom", "utility", or empty.
+    pub position: String,
+    pub puuid: String,
+    pub game_name: String,
+    pub tag_line: String,
+    /// The client hides this player's identity (ranked champ select).
+    pub hidden: bool,
+}
+
+/// The parts of `/lol-champ-select/v1/session` this app uses.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ChampSelect {
+    /// "PLANNING", "BAN_PICK", "FINALIZATION", …
+    pub phase: String,
+    pub local_cell: i64,
+    pub my_team: Vec<ChampSelectSeat>,
+    pub their_team: Vec<ChampSelectSeat>,
+}
+
+impl ChampSelect {
+    pub fn me(&self) -> Option<&ChampSelectSeat> {
+        self.my_team.iter().find(|s| s.cell_id == self.local_cell)
+    }
+}
+
+fn seat(v: &Value) -> ChampSelectSeat {
+    let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let n = |k: &str| v.get(k).and_then(Value::as_i64).unwrap_or(0);
+    let champion = n("championId");
+    let visibility = s("nameVisibilityType").to_ascii_uppercase();
+    let puuid = s("puuid");
+    let game_name = s("gameName");
+    ChampSelectSeat {
+        cell_id: n("cellId"),
+        champion_id: if champion != 0 { champion } else { n("championPickIntent") },
+        locked: champion != 0,
+        position: s("assignedPosition").to_ascii_lowercase(),
+        // Only identities the client itself shows are used; hidden ones are
+        // never looked up.
+        hidden: visibility == "HIDDEN" || (puuid.is_empty() && game_name.is_empty()),
+        puuid,
+        game_name,
+        tag_line: s("tagLine"),
+    }
+}
+
+pub fn parse_champ_select(v: &Value) -> ChampSelect {
+    let team = |k: &str| v.get(k).and_then(Value::as_array).map(|l| l.iter().map(seat).collect()).unwrap_or_default();
+    ChampSelect {
+        phase: v.pointer("/timer/phase").and_then(Value::as_str).unwrap_or("").to_string(),
+        local_cell: v.get("localPlayerCellId").and_then(Value::as_i64).unwrap_or(-1),
+        my_team: team("myTeam"),
+        their_team: team("theirTeam"),
+    }
+}
+
 /// Riot ID from a `/lol-summoner/v2/summoners/puuid/{puuid}` response: `(gameName, tagLine)`.
 pub fn riot_id_from_summoner(v: &Value) -> Option<(String, String)> {
     let name = v.get("gameName").and_then(Value::as_str)?;
@@ -295,6 +358,30 @@ mod tests {
         // A duplicate with no evidence either way keeps its first listing.
         let tie = json!({"gameData": {"teamOne": [{"puuid": "x"}], "teamTwo": [{"puuid": "x"}]}});
         assert_eq!(parse_gameflow_session(&tie).players, vec![SessionPlayer { puuid: "x".into(), champion_id: 0, team: 1 }]);
+    }
+
+    #[test]
+    fn champ_select_session() {
+        let v = json!({
+            "localPlayerCellId": 2,
+            "timer": {"phase": "BAN_PICK"},
+            "myTeam": [
+                {"cellId": 0, "championId": 0, "championPickIntent": 64, "assignedPosition": "jungle", "puuid": "", "gameName": "", "nameVisibilityType": "HIDDEN"},
+                {"cellId": 2, "championId": 103, "assignedPosition": "middle", "puuid": "me", "gameName": "Mid Me", "tagLine": "EUW", "nameVisibilityType": "VISIBLE"}
+            ],
+            "theirTeam": [
+                {"cellId": 5, "championId": 238, "assignedPosition": "", "puuid": "", "gameName": ""},
+                {"cellId": 6, "championId": 0, "puuid": "foe", "gameName": "Shown", "tagLine": "NA1"}
+            ]
+        });
+        let cs = parse_champ_select(&v);
+        assert_eq!(cs.phase, "BAN_PICK");
+        let me = cs.me().unwrap();
+        assert_eq!((me.champion_id, me.locked, me.position.as_str(), me.hidden), (103, true, "middle", false));
+        assert_eq!((cs.my_team[0].champion_id, cs.my_team[0].locked, cs.my_team[0].hidden), (64, false, true));
+        assert!(cs.their_team[0].hidden && cs.their_team[0].locked);
+        assert_eq!((cs.their_team[1].hidden, cs.their_team[1].game_name.as_str()), (false, "Shown"));
+        assert_eq!(parse_champ_select(&json!({})), ChampSelect { local_cell: -1, ..Default::default() });
     }
 
     #[test]

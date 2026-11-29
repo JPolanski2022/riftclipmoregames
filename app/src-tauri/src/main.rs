@@ -43,6 +43,10 @@ pub struct AppState {
     pub base_dir: PathBuf,
     pub status: Mutex<StatusInfo>,
     pub replay: Mutex<replay_window::ReplayState>,
+    /// The current champ select, if any, for the library window.
+    pub champ_select: Mutex<Option<engine::champselect::ChampSelectView>>,
+    /// A tab the library window should open on (taken once by the page).
+    pub start_tab: Mutex<Option<String>>,
     commands: Mutex<Sender<Command>>,
     hotkeys: Mutex<Vec<(String, KeySpec, Hotkey)>>,
 }
@@ -102,6 +106,20 @@ fn open_library(app: &AppHandle) {
         .build();
     if let Err(e) = built {
         log(&app.state::<AppState>().base_dir, &format!("could not open the library window: {e}"));
+    }
+}
+
+/// Open the library window on a tab, or switch an open window to it.
+fn show_tab(app: &AppHandle, tab: &str) {
+    use tauri::Emitter;
+    if app.get_webview_window("library").is_some() {
+        let _ = app.emit_to("library", "show-tab", tab.to_string());
+        open_library(app);
+    } else {
+        *app.state::<AppState>().start_tab.lock().unwrap() = Some(tab.to_string());
+        let app = app.clone();
+        // Window creation must not block the runner thread on the event loop.
+        std::thread::spawn(move || open_library(&app));
     }
 }
 
@@ -238,6 +256,17 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                 replay_window::play(&app, &path, &settings.replay, &settings.hotkeys.replay_fullscreen, &settings.hotkeys.replay_close);
             }
             Update::Respawned => replay_window::hide(&app),
+            Update::ChampSelect(view) => {
+                let state = app.state::<AppState>();
+                let started = view.is_some() && state.champ_select.lock().unwrap().is_none();
+                if started {
+                    log(&base_dir, "champ select started");
+                }
+                *state.champ_select.lock().unwrap() = view;
+                if started && current_settings(&state).open_on_champ_select {
+                    show_tab(&app, "champselect");
+                }
+            }
             Update::NoLiveRecording => {
                 let app = app.clone();
                 std::thread::spawn(move || commands::play_newest(&app));
@@ -343,6 +372,8 @@ fn main() {
         base_dir: base_dir.clone(),
         status: Mutex::new(StatusInfo { text: "Starting …".into(), ..Default::default() }),
         replay: Mutex::new(Default::default()),
+        champ_select: Mutex::new(None),
+        start_tab: Mutex::new(None),
         commands: Mutex::new(tx),
         hotkeys: Mutex::new(Vec::new()),
     };
@@ -376,6 +407,8 @@ fn main() {
             commands::set_fullscreen,
             commands::match_stats,
             commands::champion_icons,
+            commands::get_champ_select,
+            commands::take_start_tab,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
