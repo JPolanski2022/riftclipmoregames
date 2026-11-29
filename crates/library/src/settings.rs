@@ -135,6 +135,9 @@ pub struct AppSettings {
     pub record_enabled: bool,
     /// Open the library on the champ select view when champ select starts.
     pub open_on_champ_select: bool,
+    /// Font for headings in the library window ("inter" is the default;
+    /// the others are bundled with the window).
+    pub heading_font: String,
     pub bitrate_kbps: u32,
     pub fps: u32,
     pub auto_clips: AutoClipRules,
@@ -157,6 +160,7 @@ impl Default for AppSettings {
             ffmpeg_path: None,
             record_enabled: true,
             open_on_champ_select: true,
+            heading_font: "inter".into(),
             bitrate_kbps: 20_000,
             fps: 60,
             auto_clips: AutoClipRules::default(),

@@ -292,6 +292,8 @@ function showTab(tab) {
   const shown = tab === "favorites" ? "clips" : tab;
   for (const t of ["matches", "champselect", "clips", "settings"]) $("view-" + t).hidden = t !== shown;
   if (tab === "champselect") renderChampSelect();
+  // A font picked in Settings but not saved is only a preview.
+  if (tab !== "settings" && state.settings) applyHeadingFont(state.settings.heading_font);
   state.clipsOnlyFavorites = tab === "favorites";
   $("clips-title").textContent = tab === "favorites" ? "Favorites" : "All clips";
   if (tab !== "matches" && video) video.pause();
@@ -1295,9 +1297,36 @@ function renderChampSelect() {
 
 // ================================================================ settings
 
+/** Heading fonts offered in Settings > Appearance; their faces are in style.css. */
+const HEADING_FONTS = [
+  ["inter", "Inter (default)"],
+  ["barlow", "Barlow Semi Condensed"],
+  ["oswald", "Oswald"],
+  ["saira", "Saira Semi Condensed"],
+  ["rajdhani", "Rajdhani"],
+  ["chakra", "Chakra Petch"],
+  ["archivo", "Archivo Narrow"],
+  ["manrope", "Manrope"],
+  ["exo", "Exo 2"],
+  ["titillium", "Titillium Web"],
+  ["kanit", "Kanit"],
+  ["bricolage", "Bricolage Grotesque"],
+  ["schibsted", "Schibsted Grotesk"],
+  ["redhat", "Red Hat Display"],
+  ["plex", "IBM Plex Sans Condensed"],
+  ["fraunces", "Fraunces"],
+];
+
+function applyHeadingFont(id) {
+  const known = HEADING_FONTS.some(([f]) => f === id);
+  if (!known || id === "inter") delete document.documentElement.dataset.font;
+  else document.documentElement.dataset.font = id;
+}
+
 async function loadSettings() {
   const [settings, info] = await Promise.all([invoke("get_settings"), invoke("app_info")]);
   state.settings = settings;
+  applyHeadingFont(settings.heading_font);
   state.padBefore = settings.auto_clips.pad_before;
   state.padAfter = settings.auto_clips.pad_after;
   renderSettings(info);
@@ -1318,6 +1347,10 @@ function renderSettings(info) {
       field("Record matches automatically", "Starts when the game has loaded and stops when it ends.", check("s-record", s.record_enabled)),
       field("Frame rate", null, fps),
       field("Video quality (Mbps)", "Higher looks better and uses more disk. 20 Mbps is about 9 GB per hour.", num("s-bitrate", s.bitrate_kbps / 1000, 1, 100, 1))),
+    card("Appearance",
+      field("Heading font", "Used for the champion name, page titles and section headings. Shown right away; Save keeps it.",
+        h("select", { id: "s-font", onchange: (e) => applyHeadingFont(e.target.value) },
+          ...HEADING_FONTS.map(([v, l]) => h("option", { value: v, selected: (s.heading_font || "inter") === v }, l))))),
     card("Champ select",
       field("Open Riftclip on the champ select page when champ select starts", "Shows both teams, ranks and op.gg profiles the client reveals, and build and matchup links.", check("s-cs-open", s.open_on_champ_select))),
     card("Automatic clips",
@@ -1367,6 +1400,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   const n = (id) => Number($(id).value);
   s.record_enabled = $("s-record").checked;
   s.open_on_champ_select = $("s-cs-open").checked;
+  s.heading_font = $("s-font").value;
   s.fps = n("s-fps");
   s.bitrate_kbps = Math.round(n("s-bitrate") * 1000);
   s.auto_clips = { ...s.auto_clips, enabled: $("s-auto").checked, kills: $("s-kills").checked, deaths: $("s-deaths").checked, assists: $("s-assists").checked, objectives: $("s-objectives").checked, pad_before: n("s-before"), pad_after: n("s-after") };
@@ -1397,6 +1431,7 @@ window.addEventListener("focus", () => {
 (async () => {
   try {
     const settings = await invoke("get_settings");
+    applyHeadingFont(settings.heading_font);
     state.padBefore = settings.auto_clips.pad_before;
     state.padAfter = settings.auto_clips.pad_after;
   } catch (_) { /* defaults are fine */ }

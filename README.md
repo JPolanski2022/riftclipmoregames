@@ -60,7 +60,7 @@ matches played from this version on, in games with opponents.
 - **Bigger player:** **Larger** (key **L**) hides the side list and panels; **Full screen** (key **F**, or double-click the video) fills the screen. **Esc** returns.
 - **Keys:** Space plays and pauses, Left/Right skip 5 seconds (with Shift: 1 second).
 - **Clips:** every clip, automatic or saved by you; click one to play it, rename, delete or show its file.
-- **Settings:** recording quality, which moments become automatic clips and their padding, how many full recordings are kept, and the hotkeys.
+- **Settings:** the heading font (Inter by default, 15 others bundled under the SIL Open Font License), recording quality, which moments become automatic clips and their padding, how many full recordings are kept, and the hotkeys.
 - **Storage:** full recordings of only the **3 most recent matches** are kept (changeable in Settings). Clips are never deleted, and older matches keep their timeline and players.
 
 ## Champ select

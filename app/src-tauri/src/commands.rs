@@ -127,6 +127,9 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, settings: AppSettin
     if !(engine::replay::MIN_LENGTH_SECS..=engine::replay::MAX_LENGTH_SECS).contains(&settings.replay.length_secs) {
         return Err("Replay length must be between 3 and 30 seconds.".into());
     }
+    if settings.heading_font.is_empty() || settings.heading_font.len() > 32 || !settings.heading_font.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err("Unknown heading font.".into());
+    }
     let lib = lib(&state)?;
     lib.save_settings(&settings).map_err(|e| e.to_string())?;
     state.send(Command::ReloadSettings);
