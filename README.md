@@ -44,9 +44,9 @@ Everything is stored in `Videos\Riftclip`. If something misbehaves, `riftclip.lo
 
 The match page opens on a large player with the result, KDA, CS per minute and gold lead over it
 (they fade while the video plays). Below it: performance tiles compared with your earlier games,
-the gold lead over the game (click it to jump there), Highlights (the match's clips) and Moments
-(each with the gold lead at that time and how it swung over the next 15 seconds). Players and
-op.gg links are on the Players tab at the top right of the player. The gold lead is recorded for
+the gold lead over the game (click it to jump there), the players with ranks and op.gg links,
+Highlights (the match's clips; closed until you click it, and it remembers) and Moments (each with
+the gold lead at that time and how it swung over the next 15 seconds). The gold lead is recorded for
 matches played from this version on, in games with opponents.
 
 

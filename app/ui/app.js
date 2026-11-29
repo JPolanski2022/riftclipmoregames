@@ -234,7 +234,8 @@ function wantIcons(names) {
     if (any) {
       renderMatchList();
       if (state.tab === "champselect") renderChampSelect();
-      if (state.matchTab === "players") renderBelow();
+      const pc = $("players-card");
+      if (pc) pc.replaceWith(playersCard());
     }
   }).catch(() => {});
 }
@@ -250,6 +251,13 @@ function champIcon(name, cls) {
 
 // ================================================================ state
 
+function loadPref(key, fallback) {
+  try { const v = localStorage.getItem("riftclip." + key); return v === null ? fallback : JSON.parse(v); } catch (_) { return fallback; }
+}
+function savePref(key, value) {
+  try { localStorage.setItem("riftclip." + key, JSON.stringify(value)); } catch (_) { /* not kept */ }
+}
+
 const state = {
   tab: "matches",
   matches: [],
@@ -257,7 +265,7 @@ const state = {
   details: null,       // match_details of the selected match
   stats: null,         // match_stats of the selected match
   links: null,         // op.gg links of the selected match
-  matchTab: "overview",
+  highlightsOpen: loadPref("highlightsOpen", false),
   filters: loadFilters(),
   activeClip: null,    // the clip being watched: a highlighted range of the match
   clipFile: false,     // true when that clip plays from its own file (full recording deleted)
@@ -463,8 +471,6 @@ function renderMatchView() {
     player,
     h("div", { class: "shade" }),
     h("div", { class: "hero-info", id: "hero-info" }),
-    h("div", { class: "mtabs" }, ...[["overview", "Overview"], ["players", "Players"]].map(([id, label]) =>
-      h("button", { class: state.matchTab === id ? "active" : "", "data-mtab": id, onclick: () => { state.matchTab = id; renderBelow(); } }, label))),
     h("div", { class: "hero-acts" },
       m.recording_path && h("button", { onclick: () => invoke("show_in_folder", { path: m.recording_path }).catch(fail) }, "Show file"),
       m.recording_path && !live && h("button", { class: "danger", onclick: deleteRecording }, "Delete recording"),
@@ -509,10 +515,6 @@ function renderMatchView() {
   }
   renderClipBanner();
   renderBelow();
-}
-
-function renderMatchTabs() {
-  document.querySelectorAll(".mtabs button").forEach((b) => b.classList.toggle("active", b.dataset.mtab === state.matchTab));
 }
 
 function renderHeroInfo() {
@@ -895,8 +897,7 @@ function leadAt(t) {
 function renderBelow() {
   const box = $("below");
   if (!box || !state.details) return;
-  renderMatchTabs();
-  box.replaceChildren(...(state.matchTab === "players" ? [playersCard()] : [performanceRow(), highlights(), moments()]).filter(Boolean));
+  box.replaceChildren(...[performanceRow(), playersCard(), highlights(), moments()].filter(Boolean));
 }
 
 function sparkline(values, current, goodWhenHigher) {
@@ -1011,9 +1012,17 @@ function highlights() {
         sub: [clock(c.start), state.details.match.champion].filter(Boolean).join(" · "),
       })))
     : h("div", { class: "empty", style: "padding:20px" }, video && !state.clipFile ? "No clips yet. Press Make a clip, or Clip on a moment below." : "No clips for this match.");
-  return h("div", { style: "display:flex;flex-direction:column;gap:12px" },
-    h("div", { class: "sec" }, h("h2", {}, "Highlights"), h("small", {}, `${clips.length} clip${clips.length === 1 ? "" : "s"} from this match`)),
-    cards);
+  const box = h("div", { class: "fold" + (state.highlightsOpen ? " open" : "") });
+  const head = h("button", { class: "sec fold-head", "aria-expanded": String(state.highlightsOpen), onclick: () => {
+    state.highlightsOpen = !state.highlightsOpen;
+    savePref("highlightsOpen", state.highlightsOpen);
+    box.classList.toggle("open", state.highlightsOpen);
+    head.setAttribute("aria-expanded", String(state.highlightsOpen));
+    cards.hidden = !state.highlightsOpen;
+  } }, h("span", { class: "chev" }, "›"), h("h2", {}, "Highlights"), h("small", {}, `${clips.length} clip${clips.length === 1 ? "" : "s"} from this match`));
+  cards.hidden = !state.highlightsOpen;
+  box.append(head, cards);
+  return box;
 }
 
 /** A clip card for Highlights, Clips and Favorites. */
@@ -1075,7 +1084,7 @@ function moments() {
 function playersCard() {
   const d = state.details;
   wantIcons(d.players.map((p) => p.champion));
-  if (!d.players.length) return h("div", { class: "card" }, h("div", { class: "empty" }, "No player information for this match."));
+  if (!d.players.length) return h("div", { class: "card", id: "players-card" }, h("h3", {}, "Players"), h("div", { class: "empty" }, "No player information for this match."));
   const myTeam = (d.players.find((p) => p.is_me) || d.players[0]).team;
   const links = (state.links && state.links.players) || [];
   d.players.forEach((p, i) => { p.opgg = links[i] || null; });
@@ -1090,7 +1099,7 @@ function playersCard() {
     h("td", { class: "numc" }, `${p.kills}/${p.deaths}/${p.assists}`),
     h("td", { class: "numc" }, String(p.cs))));
   const team = (url, label) => url && h("button", { class: "ghost", onclick: () => invoke("open_opgg", { url }).catch(fail) }, label);
-  return h("div", { class: "card" },
+  return h("div", { class: "card", id: "players-card" },
     h("h3", {}, "Players", h("span", { class: "r", style: "display:flex;gap:4px" },
       team(state.links && state.links.allies, "Your team on op.gg"),
       team(state.links && state.links.enemies, "Enemy team on op.gg"))),
