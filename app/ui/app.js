@@ -543,16 +543,20 @@ function bySection(matches, keyOf, iconOf, prefix) {
     } },
       h("span", { class: "chev" }, "›"), iconOf(k), h("span", { class: "nm" }, k),
       h("span", { class: "ct num" }, `${t.n}${record} · ${t.kda.toFixed(1)} KDA`)));
-    if (open) out.push(...ms.map((m) => matchRow(m, true)));
+    if (open) {
+      const { rows, more } = firstRows(id, ms);
+      out.push(...rows.map((m) => matchRow(m, true)));
+      if (more > 0) out.push(moreRow(id, more));
+    }
   }
   return out;
 }
 
 /** The list for the chosen grouping. */
-function grouped(matches) {
+function grouped(matches, listId = "days") {
   if (groupBy === "champion") return bySection(matches, matchName, (k) => champIcon(k === "Outplayed" || k === "Unknown" ? "" : k), "champ:");
   if (groupBy === "mode") return bySection(matches, (m) => m.queue || m.game_mode || "Other", () => null, "mode:");
-  return byDay(matches);
+  return byDay(matches, listId);
 }
 
 for (const b of $("group-by").children) {
@@ -624,6 +628,8 @@ function goToDay(key) {
   const first = state.matches.find((m) => dayKey(m.started_at) === key);
   if (!first) return;
   if (groupBy !== "date") $("group-by").querySelector('[data-group="date"]').click();
+  ensureDrawn("days", state.matches, first.id);
+  ensureDrawn("acct:" + accountKey(first), state.matches.filter((m) => accountKey(m) === accountKey(first)), first.id);
   // A collapsed account section hides the day: open it.
   const acct = accountKey(first);
   if (collapsedAccounts.has(acct)) { collapsedAccounts.delete(acct); savePref("collapsedAccounts", [...collapsedAccounts]); }
@@ -639,7 +645,45 @@ $("cal-toggle").addEventListener("click", () => { cal.open = !cal.open; savePref
 $("cal-toggle").querySelector(".ti").append(icon("calendar"));
 
 /** Matches under day headers, each with that day's wins and losses. */
-function byDay(matches) {
+// ---------------------------------------------------------------- long lists in batches
+
+/** How many rows of each list are drawn (by list id); more are added near the bottom. */
+const listLimits = new Map();
+const FIRST_ROWS = 150, MORE_ROWS = 300;
+
+/** The first rows of `matches` for list `id`, ending at a day boundary, and
+ * whether there are more. */
+function firstRows(id, matches) {
+  let n = Math.min(matches.length, listLimits.get(id) || FIRST_ROWS);
+  // Finish the day, so a day is never split.
+  while (n < matches.length && n > 0 && dayKey(matches[n].started_at) === dayKey(matches[n - 1].started_at)) n++;
+  return { rows: matches.slice(0, n), more: matches.length - n };
+}
+
+/** A row at the end of a cut list: drawing more when it comes into view. */
+function moreRow(id, more) {
+  const el = h("button", { class: "more-rows", onclick: () => grow() }, `Show older (${more.toLocaleString()} more)`);
+  const grow = () => {
+    listLimits.set(id, (listLimits.get(id) || FIRST_ROWS) + MORE_ROWS);
+    renderMatchList();
+  };
+  if ("IntersectionObserver" in window) {
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { io.disconnect(); grow(); }
+    }, { root: $("match-list"), rootMargin: "300px" });
+    requestAnimationFrame(() => { if (el.isConnected) io.observe(el); });
+  }
+  return el;
+}
+
+/** Make sure match `id` is drawn in list `listId` (whose matches are `matches`). */
+function ensureDrawn(listId, matches, matchId) {
+  const i = matches.findIndex((m) => m.id === matchId);
+  if (i >= (listLimits.get(listId) || FIRST_ROWS)) listLimits.set(listId, i + 50);
+}
+
+function byDay(all, listId = "days") {
+  const { rows: matches, more } = firstRows(listId, all);
   const out = [];
   let day = null, head = null, w = 0, l = 0;
   const close = () => { if (head) head.lastChild.textContent = w || l ? `${w}W ${l}L` : ""; };
@@ -655,6 +699,7 @@ function byDay(matches) {
     out.push(matchRow(m));
   }
   close();
+  if (more > 0) out.push(moreRow(listId, more));
   return out;
 }
 
@@ -663,6 +708,12 @@ const collapsedAccounts = new Set(loadPref("collapsedAccounts", []));
 function renderMatchList() {
   renderCalendar();
   const list = $("match-list");
+  // The match on screen is always drawn, however far down it is.
+  const sel = state.matches.find((m) => m.id === state.selectedId);
+  if (sel) {
+    ensureDrawn("days", state.matches, sel.id);
+    ensureDrawn("acct:" + accountKey(sel), state.matches.filter((m) => accountKey(m) === accountKey(sel)), sel.id);
+  }
   wantIcons(state.matches.map((m) => m.champion));
   if (!state.matches.length) {
     list.replaceChildren(h("div", { class: "empty", style: "padding:14px;font-size:12.5px" }, "Matches appear here after you play with Riftclip running."));
@@ -694,7 +745,7 @@ function renderMatchList() {
       renderMatchList();
     } }, h("span", { class: "chev" }, "›"), h("span", { class: "nm" }, name, tag ? h("i", {}, "#" + tag) : null),
       h("span", { class: "ct num" }, `${w}W ${l}L`)));
-    if (open) parts.push(...grouped(g.matches));
+    if (open) parts.push(...grouped(g.matches, "acct:" + key));
   }
   list.replaceChildren(...parts);
 }

@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS clips (
     auto       INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS clips_match ON clips(match_id);
 CREATE TABLE IF NOT EXISTS gold_samples (
     match_id  INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
     rec_time  REAL    NOT NULL,   -- seconds into the recording
@@ -489,18 +490,28 @@ impl Library {
 
     /// Newest first, with my K/D/A (from events) and the number of clips.
     pub fn list_matches(&self) -> Result<Vec<MatchSummary>> {
+        // One pass over each table (grouped), not a lookup per match: with
+        // thousands of matches and moments this is many times faster.
+        // K/D/A counts my kill moments; a match without any uses the score
+        // stored for me (imports).
         let sql = format!(
             "SELECT {MATCH_COLS},
-                COALESCE(NULLIF((SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'killer'), 0),
-                         (SELECT p.kills FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND NOT EXISTS (SELECT 1 FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill')), 0),
-                COALESCE(NULLIF((SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'victim'), 0),
-                         (SELECT p.deaths FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND NOT EXISTS (SELECT 1 FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill')), 0),
-                COALESCE(NULLIF((SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'assist'), 0),
-                         (SELECT p.assists FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND NOT EXISTS (SELECT 1 FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill')), 0),
-                (SELECT COUNT(*) FROM clips c WHERE c.match_id = m.id),
-                (SELECT CASE WHEN p.riot_id <> '' THEN p.riot_id ELSE p.name END FROM players p
-                   WHERE p.match_id = m.id AND p.is_me = 1 LIMIT 1)
-             FROM matches m ORDER BY m.started_at DESC, m.id DESC"
+                CASE WHEN COALESCE(e.any_kill, 0) > 0 THEN e.k ELSE COALESCE(p.kills, 0) END,
+                CASE WHEN COALESCE(e.any_kill, 0) > 0 THEN e.d ELSE COALESCE(p.deaths, 0) END,
+                CASE WHEN COALESCE(e.any_kill, 0) > 0 THEN e.a ELSE COALESCE(p.assists, 0) END,
+                COALESCE(c.n, 0),
+                CASE WHEN p.riot_id <> '' THEN p.riot_id ELSE p.name END
+             FROM matches m
+             LEFT JOIN (SELECT match_id,
+                               SUM(type = 'champion_kill' AND involvement = 'killer') AS k,
+                               SUM(type = 'champion_kill' AND involvement = 'victim') AS d,
+                               SUM(type = 'champion_kill' AND involvement = 'assist') AS a,
+                               SUM(type = 'champion_kill') AS any_kill
+                        FROM events GROUP BY match_id) e ON e.match_id = m.id
+             LEFT JOIN (SELECT match_id, COUNT(*) AS n FROM clips GROUP BY match_id) c ON c.match_id = m.id
+             LEFT JOIN (SELECT match_id, MIN(id) AS id FROM players WHERE is_me = 1 GROUP BY match_id) me ON me.match_id = m.id
+             LEFT JOIN players p ON p.id = me.id
+             ORDER BY m.started_at DESC, m.id DESC"
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map([], |r| {
