@@ -81,7 +81,8 @@ pub struct MergeReport {
 /// appended without re-encoding) and one match.
 pub fn merge_split_matches(lib: &mut Library, ffmpeg: &Ffmpeg) -> library::Result<MergeReport> {
     let mut report = MergeReport::default();
-    let mut matches: Vec<MatchRow> = lib.list_matches()?.into_iter().map(|m| m.row).collect();
+    // Only League matches Riftclip recorded itself can be split by a rejoin.
+    let mut matches: Vec<MatchRow> = lib.list_matches()?.into_iter().map(|m| m.row).filter(|m| m.source.is_empty() && m.game == "league").collect();
     matches.sort_by_key(|m| (m.started_at, m.id));
     let mut i = 0;
     while i + 1 < matches.len() {

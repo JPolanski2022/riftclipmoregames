@@ -54,6 +54,9 @@ pub enum Update {
     OtherGame(Option<String>),
     /// Champ select started, changed (`Some`) or ended (`None`).
     ChampSelect(Option<crate::champselect::ChampSelectView>),
+    /// Insights Capture's library was read: `added` new matches or clips,
+    /// whose videos are in `folders` (let the library window play them).
+    InsightsSynced { added: usize, folders: Vec<PathBuf> },
     Info(String),
     Error(String),
 }
@@ -67,7 +70,11 @@ enum Internal {
     Info(String),
     Replay(Result<(PathBuf, f64), String>),
     ChampSelect(Option<crate::champselect::ChampSelectView>),
+    Insights(Result<crate::insights::Report, String>),
 }
+
+/// How often Insights Capture's library is read for new videos.
+const INSIGHTS_EVERY: Duration = Duration::from_secs(60);
 
 /// A token for the CS2 config file, kept in the Riftclip folder so the file
 /// CS2 read at launch stays valid across restarts.
@@ -298,6 +305,9 @@ impl Runner {
         let valorant_on = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(self.engine.settings().valorant_timeline));
         let mut cs2_cfg_checked = false;
         let cs2_token = cs2_token(&self.base_dir);
+        let mut insights_at: Option<Instant> = None; // last read of Insights' library
+        let mut insights_busy = false;
+        let mut insights_error: Option<String> = None;
         if let Some(text) = install_cs2_cfg(None, &cs2_token, false) {
             on_update(Update::Info(text));
         }
@@ -415,6 +425,24 @@ impl Runner {
                     }
                     Internal::Replay(Err(e)) => on_update(Update::Error(format!("instant replay failed: {e}"))),
                     Internal::ChampSelect(view) => on_update(Update::ChampSelect(view)),
+                    Internal::Insights(result) => {
+                        insights_busy = false;
+                        match result {
+                            Ok(r) => {
+                                insights_error = None;
+                                if r.matches + r.clips > 0 {
+                                    on_update(Update::Info(format!("added {} match(es) and {} clip(s) from Insights Capture", r.matches, r.clips)));
+                                }
+                                on_update(Update::InsightsSynced { added: r.matches + r.clips, folders: r.folders });
+                            }
+                            Err(e) => {
+                                if insights_error.as_deref() != Some(e.as_str()) {
+                                    on_update(Update::Error(e.clone()));
+                                }
+                                insights_error = Some(e);
+                            }
+                        }
+                    }
                 }
             }
 
@@ -435,7 +463,9 @@ impl Runner {
                         .filter(|g| g.enabled && !g.process.is_empty())
                         .map(|g| games::CustomGame { name: g.name.clone(), process: g.process.clone() })
                         .collect();
-                    other_running = if game_running { None } else { other_watcher.running(&custom) };
+                    // With Insights Capture as the recorder, Riftclip records only League.
+                    let insights_on = self.engine.settings().insights.enabled;
+                    other_running = if game_running || insights_on { None } else { other_watcher.running(&custom) };
                     if let Some(r) = &other_running {
                         if r.game == games::GameKind::Valorant && !valorant_followed && self.engine.settings().valorant_timeline {
                             valorant_followed = true;
@@ -538,6 +568,34 @@ impl Runner {
                         }
                         Notice::Error(e) => on_update(Update::Error(e)),
                     }
+                }
+
+                // ---- Insights Capture's library, read between matches
+                let insights = self.engine.settings().insights.clone();
+                if insights.enabled
+                    && !insights_busy
+                    && self.engine.status() == Status::Idle
+                    && insights_at.is_none_or(|t| t.elapsed() >= INSIGHTS_EVERY)
+                {
+                    insights_at = Some(Instant::now());
+                    insights_busy = true;
+                    let (db, ffmpeg, tx, base) = (self.db_path.clone(), self.ffmpeg.clone(), tx.clone(), self.base_dir.clone());
+                    std::thread::spawn(move || {
+                        let result = (|| {
+                            let source = insights.db_path.clone().or_else(library::insights::default_db).ok_or("Insights Capture's library was not found")?;
+                            if !source.is_file() {
+                                return Err(format!("Insights Capture's library was not found at {}", source.display()));
+                            }
+                            let mut lib = Library::open(&db).map_err(|e| e.to_string())?;
+                            let report = crate::insights::sync(&mut lib, &source, &insights.valorant_name)?;
+                            crate::insights::make_posters(&lib, &ffmpeg, &base, &report.need_posters);
+                            Ok(report)
+                        })();
+                        let _ = tx.send(Internal::Insights(result));
+                    });
+                }
+                if !insights.enabled {
+                    insights_at = None;
                 }
 
                 // ---- phase

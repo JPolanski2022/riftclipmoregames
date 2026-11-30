@@ -74,6 +74,11 @@ CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+-- Videos from another app (insights:<id>) the user removed from the
+-- library; they are not added again.
+CREATE TABLE IF NOT EXISTS ignored_sources (
+    source TEXT PRIMARY KEY
+);
 ";
 
 #[derive(Debug, Clone, Default)]
@@ -98,6 +103,10 @@ pub struct MatchRow {
     pub thumbnail_path: Option<String>,
     /// The League client's region (e.g. "NA"), for op.gg links; empty if unknown.
     pub region: String,
+    /// Where the match came from: empty for Riftclip's own recordings,
+    /// `insights:<video id>` for a video Insights Capture recorded (its file
+    /// belongs to Insights and is never deleted by Riftclip).
+    pub source: String,
     /// Which game: "league" (also for older rows), "r6", "cs2", "valorant" or "custom"
     /// (a user-added game; its name is in `champion`).
     pub game: String,
@@ -185,6 +194,9 @@ pub struct ClipRow {
     pub title: String,
     pub auto: bool,
     pub created_at: i64,
+    /// Empty for Riftclip's own clips; `insights:<id>` for one from Insights
+    /// Capture (its file is never deleted by Riftclip).
+    pub source: String,
 }
 
 /// Add a column to an existing table if it is not there yet.
@@ -210,7 +222,7 @@ pub struct Library {
 }
 
 const MATCH_COLS: &str =
-    "m.id, m.started_at, m.duration, m.champion, m.game_mode, m.queue, m.result, m.recording_path, m.recording_bytes, m.thumbnail_path, m.region, m.game";
+    "m.id, m.started_at, m.duration, m.champion, m.game_mode, m.queue, m.result, m.recording_path, m.recording_bytes, m.thumbnail_path, m.region, m.game, m.source";
 
 fn match_row(r: &Row) -> rusqlite::Result<MatchRow> {
     Ok(MatchRow {
@@ -226,6 +238,7 @@ fn match_row(r: &Row) -> rusqlite::Result<MatchRow> {
         thumbnail_path: r.get(9)?,
         region: r.get(10)?,
         game: r.get(11)?,
+        source: r.get(12)?,
     })
 }
 
@@ -241,10 +254,11 @@ fn clip_row(r: &Row) -> rusqlite::Result<ClipRow> {
         auto: r.get(7)?,
         created_at: r.get(8)?,
         favorite: r.get(9)?,
+        source: r.get(10)?,
     })
 }
 
-const CLIP_COLS: &str = "id, match_id, start_time, end_time, path, thumbnail_path, title, auto, created_at, favorite";
+const CLIP_COLS: &str = "id, match_id, start_time, end_time, path, thumbnail_path, title, auto, created_at, favorite, source";
 
 impl Library {
     pub fn open(path: &Path) -> Result<Self> {
@@ -261,6 +275,8 @@ impl Library {
         // Columns added after the first release.
         add_column(&conn, "matches", "region", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "matches", "game", "TEXT NOT NULL DEFAULT 'league'")?;
+        add_column(&conn, "matches", "source", "TEXT NOT NULL DEFAULT ''")?;
+        add_column(&conn, "clips", "source", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "players", "riot_id", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "favorite", "INTEGER NOT NULL DEFAULT 0")?;
         // Whether the after-match work (finalize, picture, automatic clips)
@@ -341,6 +357,35 @@ impl Library {
 
     pub fn set_match_region(&self, id: i64, region: &str) -> Result<()> {
         self.changed(self.conn.execute("UPDATE matches SET region = ?2 WHERE id = ?1", params![id, region])?)
+    }
+
+    pub fn set_match_source(&self, id: i64, source: &str) -> Result<()> {
+        self.changed(self.conn.execute("UPDATE matches SET source = ?2 WHERE id = ?1", params![id, source])?)
+    }
+
+    pub fn set_clip_source(&self, id: i64, source: &str) -> Result<()> {
+        self.changed(self.conn.execute("UPDATE clips SET source = ?2 WHERE id = ?1", params![id, source])?)
+    }
+
+    /// Every source already in the library or removed by the user.
+    pub fn known_sources(&self) -> Result<std::collections::HashSet<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT source FROM matches WHERE source <> '' UNION SELECT source FROM clips WHERE source <> ''
+             UNION SELECT source FROM ignored_sources",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The match that came from `source`, if it is in the library.
+    pub fn match_by_source(&self, source: &str) -> Result<Option<i64>> {
+        Ok(self.conn.query_row("SELECT id FROM matches WHERE source = ?1", [source], |r| r.get(0)).optional()?)
+    }
+
+    /// Do not add `source` to the library again.
+    pub fn ignore_source(&self, source: &str) -> Result<()> {
+        self.conn.execute("INSERT OR IGNORE INTO ignored_sources (source) VALUES (?1)", [source])?;
+        Ok(())
     }
 
     /// Which game a match is from (see `MatchRow::game`).
@@ -501,11 +546,14 @@ impl Library {
     pub fn list_matches(&self) -> Result<Vec<MatchSummary>> {
         let sql = format!(
             "SELECT {MATCH_COLS},
-                COALESCE(NULLIF((SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'killer'), 0),
+                COALESCE((SELECT p.kills FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND m.source <> ''),
+                         NULLIF((SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'killer'), 0),
                          (SELECT p.kills FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND NOT EXISTS (SELECT 1 FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill')), 0),
-                COALESCE(NULLIF((SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'victim'), 0),
+                COALESCE((SELECT p.deaths FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND m.source <> ''),
+                         NULLIF((SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'victim'), 0),
                          (SELECT p.deaths FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND NOT EXISTS (SELECT 1 FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill')), 0),
-                COALESCE(NULLIF((SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'assist'), 0),
+                COALESCE((SELECT p.assists FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND m.source <> ''),
+                         NULLIF((SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'assist'), 0),
                          (SELECT p.assists FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND NOT EXISTS (SELECT 1 FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill')), 0),
                 (SELECT COUNT(*) FROM clips c WHERE c.match_id = m.id),
                 (SELECT CASE WHEN p.riot_id <> '' THEN p.riot_id ELSE p.name END FROM players p
@@ -516,11 +564,11 @@ impl Library {
         let rows = stmt.query_map([], |r| {
             Ok(MatchSummary {
                 row: match_row(r)?,
-                kills: r.get(12)?,
-                deaths: r.get(13)?,
-                assists: r.get(14)?,
-                clip_count: r.get(15)?,
-                account: r.get::<_, Option<String>>(16)?.unwrap_or_default(),
+                kills: r.get(13)?,
+                deaths: r.get(14)?,
+                assists: r.get(15)?,
+                clip_count: r.get(16)?,
+                account: r.get::<_, Option<String>>(17)?.unwrap_or_default(),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -535,7 +583,7 @@ impl Library {
     pub fn recordings(&self) -> Result<Vec<Recording>> {
         let mut stmt = self
             .conn
-            .prepare("SELECT id, started_at, recording_bytes FROM matches WHERE recording_path IS NOT NULL")?;
+            .prepare("SELECT id, started_at, recording_bytes FROM matches WHERE recording_path IS NOT NULL AND source = ''")?;
         let rows = stmt.query_map([], |r| {
             Ok(Recording { match_id: r.get(0)?, started_at: r.get(1)?, bytes: r.get::<_, i64>(2)?.max(0) as u64 })
         })?;

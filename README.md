@@ -96,6 +96,24 @@ its own. The mark hotkey, automatic clips and retention work the same way.
 - **Whole-session recordings** (Siege, Valorant by default, added games) can be large: about 9 GB per hour at 20 Mbps. Use
   the mark hotkey on moments you want; only the 3 most recent full recordings are kept (Settings).
 
+## Insights Capture
+
+Riftclip can be the library for [Insights Capture](https://insights.gg): Insights records your games
+and finds the moments, and Riftclip shows its videos with those moments. Turn it on in Settings >
+Insights Capture (and turn League recording off in Insights, since Riftclip records League itself).
+
+- **What appears:** each full recording is a match; highlights and clips cut from it become its
+  clips. Highlights and clips without a recording (Insights in highlight or clip mode) are matches
+  of their own. Champion, agent or operator, K/D/A, map, mode and win/loss come from Insights' file
+  names; kills, deaths and assists come from the events Insights logged (Valorant's kill feed needs
+  your Valorant name in Settings to tell which kills are yours).
+- **Kept in sync:** Riftclip reads Insights' library (read-only) at start and every minute between
+  matches; new videos appear on their own.
+- **Insights' files are never touched:** they stay where Insights saves them, Riftclip's storage
+  limits ignore them, and removing a match or clip in Riftclip only removes it from Riftclip (it is
+  not added again). Clips you cut in Riftclip are saved in Riftclip's folder.
+- **While this is on Riftclip records only League;** the other games are Insights' to record.
+
 ## Importing from Outplayed
 
 Settings > Import from Outplayed finds every League clip Outplayed saved through Outplayed's own

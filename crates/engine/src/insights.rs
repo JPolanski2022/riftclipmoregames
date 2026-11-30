@@ -1,0 +1,390 @@
+//! Riftclip as a library for Insights Capture: Insights' videos become
+//! matches and clips here, with the moments Insights logged in them.
+//!
+//! - A full recording (or an imported video) is a match.
+//! - A highlight or clip cut from a recording that is here becomes clips
+//!   of that match. One without such a recording (Insights in highlight or
+//!   clip mode) is a match of its own: its file is the video to watch.
+//! - Files stay where Insights keeps them and are never deleted from here.
+//!   A video the user removes in Riftclip is not added again.
+
+use crate::naming::{path_string, thumbs_dir};
+use league::{EventType, Involvement};
+use library::insights::{Event, Reader, Video};
+use library::{Ffmpeg, Library, NewClip, NewEvent, NewMatch, PlayerRow};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+/// Marks matches that came from Insights (`matches.game_mode`).
+pub const MODE: &str = "INSIGHTS";
+
+fn source(uuid: &str) -> String {
+    format!("insights:{uuid}")
+}
+
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Report {
+    pub matches: usize,
+    pub clips: usize,
+    /// Folders holding the added videos (the library window must be allowed to play them).
+    pub folders: Vec<PathBuf>,
+    /// Added matches without a picture yet.
+    pub need_posters: Vec<i64>,
+}
+
+/// What a file name says about the match (Insights names files after them).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct NameInfo {
+    /// Champion, agent or operator for highlights; else empty.
+    pub pick: String,
+    /// The game, when the name starts with it.
+    pub game: String,
+    pub kda: Option<(i64, i64, i64)>,
+    /// Rounds (mine, theirs) when the name has a score.
+    pub score: Option<(i64, i64)>,
+    /// The rest: map, mode, queue ("Fortress · Bomb").
+    pub mode: String,
+    /// "win" or "loss" when the name says.
+    pub result: &'static str,
+}
+
+fn title_case(s: &str) -> String {
+    if s.chars().any(|c| c.is_lowercase()) {
+        return s.to_string();
+    }
+    s.split(' ')
+        .map(|w| {
+            let mut c = w.chars();
+            c.next().map(|f| f.to_string() + &c.as_str().to_lowercase()).unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Strip a trailing date/time ("… 10-22-2025_0-17-53-935" or "… 2026-10-30T21-05-06").
+fn strip_date(s: &str) -> String {
+    let words: Vec<&str> = s.split_whitespace().collect();
+    let is_date = |w: &&str| w.contains(['-', '_']) && w.chars().all(|c| c.is_ascii_digit() || "-_:T.".contains(c));
+    let keep = words.iter().rposition(|w| !is_date(w)).map_or(0, |i| i + 1);
+    words[..keep].join(" ")
+}
+
+/// The built-in game a name refers to, if any.
+fn known_game(name: &str) -> Option<&'static str> {
+    let n = name.to_lowercase().replace(['\'', '\u{2019}'], "");
+    if n.contains("league of legends") {
+        Some("league")
+    } else if n.contains("rainbow six") || n.contains("rainbow 6") {
+        Some("r6")
+    } else if n.contains("valorant") {
+        Some("valorant")
+    } else if n.contains("counter-strike 2") || n.contains("counter strike 2") {
+        Some("cs2")
+    } else {
+        None
+    }
+}
+
+/// Read an Insights file name:
+/// `Highlight - Kai'Sa - 7_8_6 - Ranked Solo.mp4`,
+/// `Highlight - SMOKE - 8_5_2 - FORTRESS - 5 _ 4 - BOMB.mp4`,
+/// `Clip - Jinx - League of Legends - Match 1 - 3_54pm - 16_5_6 - Win - 5v5 Draft Pick.mp4`,
+/// `League of Legends - 2026-10-30T21-05-06.mp4`,
+/// `Counter-Strike 2 10-22-2025_0-17-53-935.mp4`.
+pub fn read_name(path: &str) -> NameInfo {
+    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
+    let parts: Vec<&str> = stem.split(" - ").map(str::trim).collect();
+    let mut info = NameInfo::default();
+    let digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+    let is_kda = |p: &str| {
+        let n: Vec<&str> = p.split('_').collect();
+        n.len() == 3 && n.iter().all(|x| digits(x))
+    };
+    let score_of = |p: &str| {
+        let (a, b) = p.split_once(" _ ")?;
+        Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+    };
+    // "Match 3", "3_54pm", "12_24 AM": when it was, not what it was.
+    let is_when = |p: &str| {
+        let l = p.to_lowercase();
+        let t = l.trim_end_matches("am").trim_end_matches("pm").trim();
+        l.strip_prefix("match ").is_some_and(digits) || (t != l && t.split('_').all(digits))
+    };
+    if matches!(parts.first(), Some(&"Highlight") | Some(&"Clip")) && parts.len() >= 2 {
+        let mut others = Vec::new();
+        for p in &parts[1..] {
+            if info.game.is_empty() && known_game(p).is_some() {
+                info.game = p.to_string();
+            } else if is_kda(p) {
+                let n: Vec<i64> = p.split('_').filter_map(|x| x.parse().ok()).collect();
+                info.kda = Some((n[0], n[1], n[2]));
+            } else if let Some(s) = score_of(p) {
+                info.score = Some(s);
+            } else if matches!(p.to_lowercase().as_str(), "win" | "victory") {
+                info.result = "win";
+            } else if matches!(p.to_lowercase().as_str(), "loss" | "lose" | "defeat") {
+                info.result = "loss";
+            } else if !is_when(p) {
+                others.push(title_case(p));
+            }
+        }
+        // With a K/D/A, the first word is who I played (champion, agent, operator).
+        if info.kda.is_some() && !others.is_empty() {
+            info.pick = others.remove(0);
+        }
+        info.mode = others.join(" · ");
+    } else {
+        info.game = if parts.len() >= 2 { parts[0].to_string() } else { strip_date(parts[0]) };
+    }
+    info
+}
+
+/// Riftclip's game for an Insights video: by Overwolf's game id, else by the
+/// game named in the file. Unknown games are "custom", listed under their name.
+pub fn game_of(class: Option<i64>, name_game: &str) -> (&'static str, String) {
+    match class {
+        Some(5426) => return ("league", String::new()),
+        Some(10826) => return ("r6", String::new()),
+        Some(21640) => return ("valorant", String::new()),
+        Some(22730) | Some(7764) => return ("cs2", String::new()),
+        _ => {}
+    }
+    match known_game(name_game) {
+        Some(g) => (g, String::new()),
+        None if name_game.trim().is_empty() => ("custom", "Other game".into()),
+        None => ("custom", name_game.trim().to_string()),
+    }
+}
+
+/// Insights' events for a video, as Riftclip moments. `me` is my Valorant
+/// name (for the kill feed). Also returns the result when an event says it.
+pub fn moments(events: &[Event], me: &str, duration: f64) -> (Vec<NewEvent>, &'static str) {
+    let me = me.split('#').next().unwrap_or("").trim().to_lowercase();
+    let mut out = Vec::new();
+    let mut result = "";
+    for (i, e) in events.iter().enumerate() {
+        let (ty, involvement, detail) = match (e.feature.as_str(), e.key.as_str()) {
+            ("kill", "kill") => (EventType::ChampionKill, Involvement::Killer, "You got a kill".to_string()),
+            ("kill", "assist") | ("assist", "assist") => (EventType::ChampionKill, Involvement::Assist, "You got an assist".to_string()),
+            ("death", "death") => (EventType::ChampionKill, Involvement::Victim, "You died".to_string()),
+            ("announcer", "victory") | ("match_info", "victory") => {
+                result = "win";
+                (EventType::GameEnd, Involvement::None, "Victory".to_string())
+            }
+            ("announcer", "defeat") | ("match_info", "defeat") => {
+                result = "loss";
+                (EventType::GameEnd, Involvement::None, "Defeat".to_string())
+            }
+            ("match_info", "kill_feed") => {
+                let Some(v) = e.value.as_deref().and_then(|v| serde_json::from_str::<serde_json::Value>(v).ok()) else { continue };
+                let attacker = v["attacker"].as_str().unwrap_or("").to_string();
+                let victim = v["victim"].as_str().unwrap_or("").to_string();
+                let is = |n: &str| !me.is_empty() && n.trim().to_lowercase() == me;
+                if is(&attacker) {
+                    (EventType::ChampionKill, Involvement::Killer, format!("You killed {victim}"))
+                } else if is(&victim) {
+                    (EventType::ChampionKill, Involvement::Victim, format!("{attacker} killed you"))
+                } else {
+                    let mine = v["is_attacker_teammate"].as_bool().unwrap_or(false);
+                    (EventType::ChampionKill, if mine { Involvement::Team } else { Involvement::Enemy }, format!("{attacker} killed {victim}"))
+                }
+            }
+            _ => continue,
+        };
+        let t = if duration > 0.0 { e.timestamp.clamp(0.0, duration) } else { e.timestamp.max(0.0) };
+        out.push(NewEvent { game_event_id: Some(i as i64 + 1), ty, involvement, rec_time: t, game_time: t, detail });
+    }
+    (out, result)
+}
+
+fn kda_of(events: &[NewEvent]) -> (i64, i64, i64) {
+    let n = |inv| events.iter().filter(|e| e.ty == EventType::ChampionKill && e.involvement == inv).count() as i64;
+    (n(Involvement::Killer), n(Involvement::Victim), n(Involvement::Assist))
+}
+
+/// Add Insights' new videos to the library. `db` is Insights' database.
+pub fn sync(lib: &mut Library, db: &Path, valorant_name: &str) -> Result<Report, String> {
+    let reader = Reader::open(db).map_err(|e| format!("could not open Insights' library at {}: {e}", db.display()))?;
+    let videos = reader.videos().map_err(|e| format!("could not read Insights' library: {e}"))?;
+    let known = lib.known_sources().map_err(|e| e.to_string())?;
+    let mut report = Report::default();
+    let present = |v: &Video| Path::new(&v.path).is_file();
+
+    // Recordings (and videos with no recording to belong to) become matches.
+    let recordings: HashSet<&str> = videos.iter().filter(|v| matches!(v.kind.as_str(), "recording" | "imported")).map(|v| v.uuid.as_str()).collect();
+    let has_parent = |v: &Video| v.segments.first().is_some_and(|s| recordings.contains(s.source.as_str()));
+    for v in &videos {
+        let standalone = match v.kind.as_str() {
+            "recording" | "imported" => true,
+            "highlight" | "clip" => !has_parent(v),
+            _ => false,
+        };
+        if !standalone || known.contains(&source(&v.uuid)) || !present(v) {
+            continue;
+        }
+        let events = reader.events(&v.uuid).map_err(|e| e.to_string())?;
+        add_match(lib, v, &events, valorant_name).map_err(|e| e.to_string())?;
+        report.matches += 1;
+    }
+
+    // Highlights and clips cut from a recording that is here: clips of its match.
+    for v in &videos {
+        if !matches!(v.kind.as_str(), "highlight" | "clip") || !has_parent(v) || !present(v) {
+            continue;
+        }
+        let Some(match_id) = lib.match_by_source(&source(&v.segments[0].source)).map_err(|e| e.to_string())? else { continue };
+        for (n, seg) in v.segments.iter().enumerate() {
+            let src = format!("{}#{n}", source(&v.uuid));
+            if known.contains(&src) || seg.source != v.segments[0].source {
+                continue;
+            }
+            let id = lib
+                .insert_clip(&NewClip {
+                    match_id: Some(match_id),
+                    start: seg.start,
+                    end: seg.end,
+                    path: v.path.clone(),
+                    thumbnail_path: None,
+                    title: if v.kind == "clip" { "Insights clip".into() } else { "Highlight".into() },
+                    auto: v.kind == "highlight",
+                    created_at: v.created_at as i64,
+                })
+                .map_err(|e| e.to_string())?;
+            lib.set_clip_source(id, &src).map_err(|e| e.to_string())?;
+            report.clips += 1;
+        }
+    }
+    report.need_posters = lib
+        .list_matches()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|m| m.row.game_mode == MODE && m.row.thumbnail_path.is_none() && m.row.recording_path.is_some())
+        .map(|m| m.row.id)
+        .collect();
+    report.folders = folders_in_library(lib).map_err(|e| e.to_string())?;
+    Ok(report)
+}
+
+/// Folders holding the Insights videos in the library (the library window
+/// must be allowed to play from them).
+pub fn folders_in_library(lib: &Library) -> library::Result<Vec<PathBuf>> {
+    let mut out: HashSet<PathBuf> = HashSet::new();
+    for m in lib.list_matches()? {
+        if let (false, Some(p)) = (m.row.source.is_empty(), m.row.recording_path.as_deref()) {
+            out.extend(Path::new(p).parent().map(Path::to_path_buf));
+        }
+    }
+    for c in lib.clips(None)? {
+        if !c.source.is_empty() {
+            out.extend(Path::new(&c.path).parent().map(Path::to_path_buf));
+        }
+    }
+    let mut v: Vec<PathBuf> = out.into_iter().collect();
+    v.sort();
+    Ok(v)
+}
+
+fn add_match(lib: &mut Library, v: &Video, events: &[Event], valorant_name: &str) -> library::Result<i64> {
+    let name = read_name(&v.path);
+    let (game, custom_name) = game_of(v.game_class.or(events.first().map(|e| e.game_class)), &name.game);
+    let title = if game == "custom" { custom_name } else { name.pick.clone() };
+    // Insights stamps a highlight when the match is over; a recording when it starts.
+    let started_at = if v.kind == "highlight" { (v.created_at - v.duration).max(0.0) } else { v.created_at } as i64;
+    let id = lib.insert_match(&NewMatch { started_at, champion: title.clone(), game_mode: MODE.into(), recording_path: Some(v.path.clone()) })?;
+    let src = source(&v.uuid);
+    lib.set_match_source(id, &src)?;
+    lib.set_match_game(id, game)?;
+    let bytes = std::fs::metadata(&v.path).map(|m| m.len()).unwrap_or(0);
+    lib.set_recording(id, Some(&v.path), bytes)?;
+    let queue = match (v.kind.as_str(), name.mode.is_empty()) {
+        ("highlight", true) => "Insights highlight".to_string(),
+        ("highlight", false) => name.mode.clone(),
+        ("clip", _) => "Insights clip".to_string(),
+        (_, true) => "Insights".to_string(),
+        (_, false) => name.mode.clone(),
+    };
+    lib.set_match_queue(id, &queue)?;
+
+    let (moments, mut result) = moments(events, valorant_name, v.duration);
+    for m in &moments {
+        lib.insert_event(id, m)?;
+    }
+    if result.is_empty() {
+        result = name.result;
+    }
+    if result.is_empty() {
+        if let Some((a, b)) = name.score {
+            result = if a > b { "win" } else if a < b { "loss" } else { "" };
+        }
+    }
+    lib.finish_match(id, v.duration, result)?;
+    lib.set_post_done(id)?;
+    // My K/D/A: the file name's (whole match) when it has one; else what the moments show.
+    let (k, d, a) = name.kda.unwrap_or_else(|| kda_of(&moments));
+    lib.set_players(id, &[PlayerRow { is_me: true, name: "You".into(), champion: title, kills: k, deaths: d, assists: a, ..PlayerRow::default() }])?;
+    Ok(id)
+}
+
+/// Make the pictures for Insights matches (from their videos; Insights' own
+/// thumbnails are small). Skips any that fail.
+pub fn make_posters(lib: &Library, ffmpeg: &Ffmpeg, base_dir: &Path, ids: &[i64]) -> usize {
+    let dir = thumbs_dir(base_dir);
+    if std::fs::create_dir_all(&dir).is_err() {
+        return 0;
+    }
+    let mut done = 0;
+    for &id in ids {
+        let Ok(m) = lib.get_match(id) else { continue };
+        let Some(rec) = m.recording_path.as_deref() else { continue };
+        let thumb = dir.join(format!("insights-{}.jpg", m.source.trim_start_matches("insights:")));
+        if ffmpeg.poster(Path::new(rec), crate::post::poster_time(m.duration), &thumb).is_ok() && lib.set_match_thumbnail(id, &path_string(&thumb)).is_ok() {
+            done += 1;
+        }
+    }
+    done
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_names() {
+        let r6 = read_name(r"D:\Insights Capture Videos\Highlight - SMOKE - 8_5_2 - FORTRESS - 5 _ 4 - BOMB.mp4");
+        assert_eq!(r6, NameInfo { pick: "Smoke".into(), game: String::new(), kda: Some((8, 5, 2)), score: Some((5, 4)), mode: "Fortress · Bomb".into(), result: "" });
+        let clip = read_name(r"D:\x\Clip - Jinx - League of Legends - Match 1 - 3_54pm - 16_5_6 - Win - 5v5 Draft Pick.mp4");
+        assert_eq!((clip.pick.as_str(), clip.game.as_str(), clip.kda, clip.result, clip.mode.as_str()), ("Jinx", "League of Legends", Some((16, 5, 6)), "win", "5v5 Draft Pick"));
+        let r6clip = read_name(r"D:\x\Clip - Rainbow Six Siege - Match 5 - 10_59pm.mp4");
+        assert_eq!((r6clip.pick.as_str(), r6clip.game.as_str(), r6clip.mode.as_str()), ("", "Rainbow Six Siege", ""));
+        assert_eq!(game_of(None, "Tom Clancys Rainbow Six Siege").0, "r6");
+        assert_eq!(game_of(None, "Checkout my League of Legends gameplay recorded with Insights_gg-2025").0, "league");
+        let lol = read_name(r"D:\x\Highlight - Kai'Sa - 7_8_6 - Ranked Solo.mp4");
+        assert_eq!((lol.pick.as_str(), lol.kda, lol.mode.as_str()), ("Kai'Sa", Some((7, 8, 6)), "Ranked Solo"));
+        let plain = read_name(r"D:\x\Highlight - Rainbow 6 Siege - 12_24 AM.mp4");
+        assert_eq!((plain.pick.as_str(), plain.game.as_str(), plain.kda, plain.mode.as_str()), ("", "Rainbow 6 Siege", None, ""));
+        assert_eq!(read_name(r"D:\x\League of Legends - 2026-10-30T21-05-06.mp4").game, "League of Legends");
+        assert_eq!(read_name(r"D:\x\Insights Capture\Counter-Strike 2 10-22-2025_0-17-53-935.mp4").game, "Counter-Strike 2");
+        assert_eq!(read_name(r"D:\x\The Finals 01-23-2026_23-20-40-253.mp4").game, "The Finals");
+    }
+
+    #[test]
+    fn games() {
+        assert_eq!(game_of(Some(10826), ""), ("r6", String::new()));
+        assert_eq!(game_of(None, "Counter-Strike 2"), ("cs2", String::new()));
+        assert_eq!(game_of(Some(21940), "Starsector"), ("custom", "Starsector".into()));
+    }
+
+    #[test]
+    fn valorant_kill_feed() {
+        let ev = |t: f64, v: &str| Event { timestamp: t, occurred_at: 0.0, game_class: 21640, feature: "match_info".into(), key: "kill_feed".into(), value: Some(v.into()) };
+        let events = vec![
+            ev(5.0, r#"{"attacker":"Justin","victim":"Foe","is_attacker_teammate":true}"#),
+            ev(9.0, r#"{"attacker":"Foe","victim":"justin","is_attacker_teammate":false}"#),
+            ev(12.0, r#"{"attacker":"Mate","victim":"Foe2","is_attacker_teammate":true}"#),
+        ];
+        let (m, _) = moments(&events, "Justin#NA1", 60.0);
+        let got: Vec<(Involvement, &str)> = m.iter().map(|e| (e.involvement, e.detail.as_str())).collect();
+        assert_eq!(got, vec![(Involvement::Killer, "You killed Foe"), (Involvement::Victim, "Foe killed you"), (Involvement::Team, "Mate killed Foe2")]);
+    }
+}

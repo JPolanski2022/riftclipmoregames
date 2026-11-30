@@ -1262,6 +1262,7 @@ dependencies = [
  "library",
  "proto",
  "recorder",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",

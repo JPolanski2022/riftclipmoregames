@@ -124,6 +124,20 @@ impl Default for ReplaySettings {
     }
 }
 
+/// Riftclip as a library for Insights Capture: Insights records and detects
+/// moments; Riftclip lists its videos with their moments.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InsightsSettings {
+    /// Show Insights Capture's videos in the library. While on, Riftclip
+    /// records only League itself (Insights records the other games).
+    pub enabled: bool,
+    /// Insights' `db.sqlite3`; `None` means the usual place in AppData.
+    pub db_path: Option<PathBuf>,
+    /// My in-game name in Valorant, to tell my kills in the kill feed.
+    pub valorant_name: String,
+}
+
 /// A game the user added: recorded from when its window opens until the
 /// game closes, with manual marks.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -162,6 +176,7 @@ pub struct AppSettings {
     /// endpoints. Off: Valorant is recorded for the whole session, like
     /// Rainbow Six Siege, and Riftclip never contacts those endpoints.
     pub valorant_timeline: bool,
+    pub insights: InsightsSettings,
     pub bitrate_kbps: u32,
     pub fps: u32,
     /// Move the sound of new recordings this many ms earlier, to make up for
@@ -192,6 +207,7 @@ impl Default for AppSettings {
             heading_font: "inter".into(),
             custom_games: Vec::new(),
             valorant_timeline: false,
+            insights: InsightsSettings::default(),
             bitrate_kbps: 20_000,
             fps: 60,
             audio_shift_ms: 0.0,

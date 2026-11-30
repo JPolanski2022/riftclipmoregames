@@ -71,9 +71,14 @@ pub fn create_clip(
     lib.get_clip(id).map_err(|e| e.to_string())
 }
 
-/// Remove a clip from the library and delete its files.
+/// Remove a clip from the library and delete its files. A clip from another
+/// app (Insights) only leaves the library: its file is that app's.
 pub fn delete_clip(lib: &Library, clip_id: i64) -> Result<(), String> {
     let clip = lib.delete_clip(clip_id).map_err(|_| "That clip no longer exists.".to_string())?;
+    if !clip.source.is_empty() {
+        let _ = lib.ignore_source(&clip.source);
+        return Ok(());
+    }
     remove(&clip.path);
     if let Some(t) = &clip.thumbnail_path {
         remove(t);
@@ -85,7 +90,7 @@ pub fn delete_clip(lib: &Library, clip_id: i64) -> Result<(), String> {
 /// its clips stay.
 pub fn delete_recording(lib: &Library, match_id: i64) -> Result<(), String> {
     let m = lib.get_match(match_id).map_err(|_| "That match no longer exists.".to_string())?;
-    if let Some(p) = &m.recording_path {
+    if let Some(p) = m.recording_path.as_ref().filter(|_| m.source.is_empty()) {
         remove(p);
     }
     lib.set_recording(match_id, None, 0).map_err(|e| e.to_string())
@@ -94,7 +99,14 @@ pub fn delete_recording(lib: &Library, match_id: i64) -> Result<(), String> {
 /// Delete a match with its recording and timeline. Its clips are kept.
 pub fn delete_match(lib: &Library, match_id: i64) -> Result<(), String> {
     let m = lib.get_match(match_id).map_err(|_| "That match no longer exists.".to_string())?;
-    if let Some(p) = &m.recording_path {
+    if !m.source.is_empty() {
+        // Another app's video: removed from the library only, and not added again.
+        let _ = lib.ignore_source(&m.source);
+        for c in lib.clips(Some(match_id)).unwrap_or_default().into_iter().filter(|c| !c.source.is_empty()) {
+            let _ = lib.delete_clip(c.id);
+            let _ = lib.ignore_source(&c.source);
+        }
+    } else if let Some(p) = &m.recording_path {
         remove(p);
     }
     if let Some(p) = &m.thumbnail_path {

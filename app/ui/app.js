@@ -441,7 +441,7 @@ async function pollStatus() {
     const before = state.status;
     state.status = await invoke("get_status");
     renderStatus();
-    if (before.match_id !== state.status.match_id || before.text !== state.status.text) {
+    if (before.match_id !== state.status.match_id || before.text !== state.status.text || before.library_rev !== state.status.library_rev) {
       if (state.tab === "matches") await loadMatches();
     }
   } catch (_) { /* the app is shutting down */ }
@@ -485,7 +485,7 @@ function gameTag(m) {
 
 /** A match's title: its champion (agent, map or game for other games), or
  * what it is when that is unknown. */
-const matchName = (m) => m.champion || (m.game_mode === "OUTPLAYED" ? "Outplayed" : isLeague(m) ? "Unknown" : gameName(m));
+const matchName = (m) => m.champion || (m.game_mode === "OUTPLAYED" ? "Outplayed" : isLeague(m) && !m.source ? "Unknown" : gameName(m));
 
 /** Which account a match was played on: the Riot ID's name part (older
  * matches may only have the in-game name), case-insensitive. */
@@ -883,8 +883,8 @@ function renderMatchView() {
     h("div", { class: "hero-acts" },
       !live && (m.recording_path || d.clips.length) && h("button", { onclick: () => audioSyncDialog(m.id).catch(fail) }, "Audio sync"),
       m.recording_path && h("button", { onclick: () => invoke("show_in_folder", { path: m.recording_path }).catch(fail) }, "Show file"),
-      m.recording_path && !live && h("button", { class: "danger", onclick: deleteRecording }, "Delete recording"),
-      !live && h("button", { class: "danger", onclick: deleteMatch }, "Delete match")),
+      m.recording_path && !live && !m.source && h("button", { class: "danger", onclick: deleteRecording }, "Delete recording"),
+      !live && h("button", { class: "danger", onclick: deleteMatch }, m.source ? "Remove from library" : "Delete match")),
     h("div", { id: "clip-banner" }));
   const parts = [hero];
 
@@ -1467,7 +1467,10 @@ function clipCard(c, o) {
       }) }, "Rename"),
       h("button", { title: "Show the file in File Explorer", onclick: stop(() => invoke("show_in_folder", { path: c.path }).catch(fail)) }, "File"),
       h("button", { class: "danger", title: "Delete this clip", onclick: stop(async () => {
-        if (await confirmBox("Delete this clip?", `"${c.title || "Clip"}" and its file will be deleted. This cannot be undone.`, "Delete clip")) {
+        const ok = c.source
+          ? await confirmBox("Remove this clip from Riftclip?", "Insights Capture keeps its file; Riftclip will not show it again.", "Remove")
+          : await confirmBox("Delete this clip?", `"${c.title || "Clip"}" and its file will be deleted. This cannot be undone.`, "Delete clip");
+        if (ok) {
           try {
             if (state.activeClip && state.activeClip.id === c.id) { state.clipFile = false; state.activeClip = null; }
             await invoke("delete_clip", { id: c.id });
@@ -1553,7 +1556,10 @@ async function deleteRecording() {
 
 async function deleteMatch() {
   const m = state.details.match;
-  if (!(await confirmBox("Delete this match?", "Its recording and moments will be deleted. Clips you already have are kept in the Clips tab.", "Delete match"))) return;
+  const ok = m.source
+    ? await confirmBox("Remove this match from Riftclip?", "Insights Capture keeps the video and its clips; Riftclip will not show this match again.", "Remove")
+    : await confirmBox("Delete this match?", "Its recording and moments will be deleted. Clips you already have are kept in the Clips tab.", "Delete match");
+  if (!ok) return;
   try {
     if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
     await invoke("delete_match", { matchId: m.id });
@@ -1766,6 +1772,18 @@ async function loadSettings() {
   renderSettings(info);
 }
 
+// ---------------------------------------------------------------- Insights Capture
+
+function insightsCard(card, field, check) {
+  const i = state.settings.insights || {};
+  return card("Insights Capture",
+    h("p", { class: "dim card-note" }, "Use Riftclip as the library for Insights Capture: Insights records your games and finds the kills and deaths, and Riftclip shows its recordings, highlights and clips with those moments. Videos stay where Insights saves them; Riftclip never deletes them. While this is on, Riftclip records only League (turn League recording off in Insights)."),
+    field("Show Insights Capture's videos", "New ones appear within a minute of Insights saving them.", check("s-ins-on", !!i.enabled)),
+    field("Your Valorant name", "To tell your kills and deaths in the kill feed, e.g. Justin#NA1.", h("input", { type: "text", id: "s-ins-val", value: i.valorant_name || "", style: "width:180px" })),
+    field("Insights library file", "Leave empty for the usual place (AppData\\Roaming\\Insights Capture\\db.sqlite3).",
+      h("input", { type: "text", id: "s-ins-db", value: i.db_path || "", placeholder: "automatic", style: "width:260px" })));
+}
+
 // ---------------------------------------------------------------- other games
 
 /** Settings card listing the games the user added, with a way to add one
@@ -1773,6 +1791,7 @@ async function loadSettings() {
 function otherGamesCard(card, field) {
   state.customGames = structuredClone(state.settings.custom_games || []);
   return card("Other games",
+    state.settings.insights && state.settings.insights.enabled && h("p", { class: "card-note" }, "Insights Capture is on, so Riftclip does not record these games (Insights does). The settings below apply when it is off."),
     h("p", { class: "dim card-note" }, "Rainbow Six Siege, CS2 and Valorant are recorded automatically. Add any other game below: it is recorded from when its window opens until the game closes, as one recording. Use the mark hotkey for moments you want to find again."),
     field("Valorant: fill in kills and deaths after each match", "Off (recommended): Valorant is recorded for the whole session like Siege, and Riftclip never contacts Riot. On: each match is recorded on its own and its timeline is read from Riot's unofficial client endpoints, which Riot does not approve.", check("s-val-timeline", !!state.settings.valorant_timeline)),
     h("div", { id: "cg-list" }),
@@ -1856,6 +1875,7 @@ function renderSettings(info) {
       field("Heading font", "Used for the champion name, page titles and section headings. Shown right away; Save keeps it.",
         h("select", { id: "s-font", onchange: (e) => applyHeadingFont(e.target.value) },
           ...HEADING_FONTS.map(([v, l]) => h("option", { value: v, selected: (s.heading_font || "inter") === v }, l))))),
+    insightsCard(card, field, check),
     otherGamesCard(card, field),
     card("Champ select",
       field("Open Riftclip on the champ select page when champ select starts", "Shows both teams, ranks and op.gg profiles the client reveals, and build and matchup links.", check("s-cs-open", s.open_on_champ_select))),
@@ -1933,6 +1953,8 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.replay = { ...s.replay, enabled: $("s-replay").checked, length_secs: n("s-replay-len"), corner: $("s-replay-corner").value, size_pct: n("s-replay-size") };
   s.ffmpeg_path = $("s-ffmpeg").value.trim() || null;
   s.valorant_timeline = $("s-val-timeline").checked;
+  s.insights = { ...(s.insights || {}), enabled: $("s-ins-on").checked, valorant_name: $("s-ins-val").value.trim(),
+    db_path: $("s-ins-db").value.trim().replace(/^"|"$/g, "") || null };
   s.custom_games = state.customGames.map((g, i) => ({ ...g, name: ($(`s-cg-name-${i}`)?.value ?? g.name).trim(), enabled: $(`s-cg-on-${i}`)?.checked ?? g.enabled }));
   try {
     const warning = await invoke("save_settings", { settings: s });

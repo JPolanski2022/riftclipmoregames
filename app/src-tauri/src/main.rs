@@ -37,6 +37,9 @@ pub struct StatusInfo {
     pub recording: bool,
     /// Unix time the current match started.
     pub since: Option<i64>,
+    /// Goes up when matches were added from elsewhere (Insights Capture),
+    /// so the library window reloads its list.
+    pub library_rev: u64,
 }
 
 /// Shared with commands and hotkey handlers.
@@ -237,6 +240,14 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                         log(&base_dir, "overlay stopped responding");
                         overlay = None;
                     }
+                }
+            }
+            Update::InsightsSynced { added, folders } => {
+                for f in &folders {
+                    let _ = app.asset_protocol_scope().allow_directory(f, true);
+                }
+                if added > 0 {
+                    app.state::<AppState>().status.lock().unwrap().library_rev += 1;
                 }
             }
             Update::OtherGame(Some(game)) => {
@@ -528,6 +539,12 @@ fn main() {
             // …and the archive folder for imported clips, if it is elsewhere.
             if let Some(a) = Library::open(&db_path(&base_dir)).and_then(|l| l.settings()).ok().and_then(|s| s.archive_dir) {
                 let _ = app.asset_protocol_scope().allow_directory(&a, true);
+            }
+            // …and the folders of Insights Capture videos already in the library.
+            if let Ok(folders) = Library::open(&db_path(&base_dir)).and_then(|l| engine::insights::folders_in_library(&l)) {
+                for f in folders {
+                    let _ = app.asset_protocol_scope().allow_directory(&f, true);
+                }
             }
             let _ = register_hotkeys(&handle, &app.state::<AppState>());
             watch_hotkeys(handle.clone());

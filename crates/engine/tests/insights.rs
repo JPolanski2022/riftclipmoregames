@@ -1,0 +1,104 @@
+//! Insights Capture's library, shown in Riftclip: a synthetic Insights
+//! database with the real schema's tables.
+
+use engine::insights::{sync, MODE};
+use league::{EventType, Involvement};
+use library::Library;
+use std::path::Path;
+
+fn insights_db(dir: &Path, videos: &[(&str, &str, f64, f64, &str, Option<i64>)]) -> std::path::PathBuf {
+    let path = dir.join("db.sqlite3");
+    let c = rusqlite::Connection::open(&path).unwrap();
+    c.execute_batch(
+        r#"CREATE TABLE "video" ("uuid" uuid not null primary key, "type" varchar not null, "created_at" real not null, "duration" real not null, "file_path" varchar not null, "size" integer not null, "user_provided_name" varchar, "encode_skip_ratio" real);
+           CREATE TABLE "video_game_event" ("video_uuid" uuid not null, "timestamp" real not null, "occurred_at" real not null, "game_class_id" integer not null, "feature" text not null, "key" text not null, "value" text);
+           CREATE TABLE "video_game_info_internal" ("video_uuid" uuid not null, "id_type" text not null, "game_id" integer not null);
+           CREATE TABLE "video_clip" ("video_uuid" uuid not null, "source_video_uuid" uuid, "start_time" real not null, "end_time" real not null, "source_start_time" real, "source_end_time" real);
+           CREATE TABLE "video_recycled_at" ("video_uuid" uuid not null, "recycled_at" real);"#,
+    )
+    .unwrap();
+    for (uuid, kind, created, dur, name, game) in videos {
+        let file = dir.join(name);
+        std::fs::write(&file, b"video").unwrap();
+        c.execute("INSERT INTO video VALUES (?1, ?2, ?3, ?4, ?5, 5, NULL, NULL)", rusqlite::params![uuid, kind, created, dur, file.to_string_lossy()]).unwrap();
+        if let Some(g) = game {
+            c.execute("INSERT INTO video_game_info_internal VALUES (?1, 'overwolf_game_class_id', ?2)", rusqlite::params![uuid, g]).unwrap();
+        }
+    }
+    path
+}
+
+fn event(c: &rusqlite::Connection, video: &str, t: f64, game: i64, feature: &str, key: &str, value: Option<&str>) {
+    c.execute("INSERT INTO video_game_event VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", rusqlite::params![video, t, 1_800_000_000.0 + t, game, feature, key, value]).unwrap();
+}
+
+#[test]
+fn insights_videos_become_matches_and_clips() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = insights_db(
+        dir.path(),
+        &[
+            ("rec1", "recording", 1_800_000_000.0, 1800.0, "VALORANT - 2026-11-03T04-15-57.mp4", Some(21640)),
+            ("hl1", "highlight", 1_800_001_900.0, 40.0, "Highlight - Veto - Haven - 34_20_5 - Competitive.mp4", Some(21640)),
+            ("hl2", "highlight", 1_800_100_000.0, 58.0, "Highlight - SMOKE - 8_5_2 - FORTRESS - 5 _ 4 - BOMB.mp4", Some(10826)),
+            ("rec2", "recording", 1_800_200_000.0, 3600.0, "Starsector - 2026-11-08T18-31-17.mp4", Some(21940)),
+            ("gone", "recording", 1_800_300_000.0, 60.0, "Deleted - 2026-11-09T00-00-00.mp4", None),
+        ],
+    );
+    {
+        let c = rusqlite::Connection::open(&db).unwrap();
+        // The Valorant recording: my kill, my death, someone else's kill.
+        event(&c, "rec1", 100.0, 21640, "match_info", "kill_feed", Some(r#"{"attacker":"Justin","victim":"Foe","is_attacker_teammate":true}"#));
+        event(&c, "rec1", 200.0, 21640, "match_info", "kill_feed", Some(r#"{"attacker":"Foe","victim":"Justin","is_attacker_teammate":false}"#));
+        event(&c, "rec1", 210.0, 21640, "counters", "match_clock", Some("1"));
+        // Its highlight: two segments of the recording.
+        c.execute("INSERT INTO video_clip VALUES ('hl1', 'rec1', 0, 8, 92, 100)", []).unwrap();
+        c.execute("INSERT INTO video_clip VALUES ('hl1', 'rec1', 8, 16, 192, 200)", []).unwrap();
+        // The R6 highlight has no recording: a match of its own.
+        event(&c, "hl2", 7.0, 10826, "kill", "kill", Some("null"));
+        event(&c, "hl2", 15.0, 10826, "death", "death", Some("null"));
+        c.execute("INSERT INTO video_recycled_at VALUES ('gone', 1)", []).unwrap();
+    }
+
+    let lib_dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(&lib_dir.path().join("t.db")).unwrap();
+    let r = sync(&mut lib, &db, "Justin").unwrap();
+    assert_eq!((r.matches, r.clips), (3, 2));
+    assert_eq!(r.folders, vec![dir.path().to_path_buf()]);
+
+    let mut ms = lib.list_matches().unwrap();
+    ms.sort_by_key(|m| m.row.started_at);
+    let rows: Vec<(&str, &str, &str, &str, i64, i64, i64)> = ms
+        .iter()
+        .map(|m| (m.row.game.as_str(), m.row.champion.as_str(), m.row.queue.as_str(), m.row.result.as_str(), m.kills, m.deaths, m.assists))
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            ("valorant", "", "Insights", "", 1, 1, 0),
+            ("r6", "Smoke", "Fortress · Bomb", "win", 8, 5, 2),
+            ("custom", "Starsector", "Insights", "", 0, 0, 0),
+        ]
+    );
+    assert!(ms.iter().all(|m| m.row.game_mode == MODE && m.row.source.starts_with("insights:")));
+
+    let val = &ms[0].row;
+    let ev: Vec<(EventType, Involvement, f64)> = lib.events(val.id).unwrap().iter().map(|e| (e.ty, e.involvement, e.rec_time)).collect();
+    assert_eq!(ev, vec![(EventType::ChampionKill, Involvement::Killer, 100.0), (EventType::ChampionKill, Involvement::Victim, 200.0)]);
+    let clips: Vec<(f64, f64, bool)> = lib.clips(Some(val.id)).unwrap().iter().map(|c| (c.start, c.end, c.auto)).collect();
+    assert_eq!(clips, vec![(92.0, 100.0, true), (192.0, 200.0, true)]);
+
+    // Insights' recordings are never deleted by the retention rules.
+    assert!(lib.recordings().unwrap().is_empty());
+    // Nothing new: nothing added twice.
+    let again = sync(&mut lib, &db, "Justin").unwrap();
+    assert_eq!((again.matches, again.clips, again.folders), (0, 0, r.folders.clone()));
+
+    // Removing a match keeps Insights' file and does not bring it back.
+    let r6 = ms[1].row.clone();
+    engine::manage::delete_match(&lib, r6.id).unwrap();
+    assert!(Path::new(r6.recording_path.as_deref().unwrap()).is_file());
+    engine::manage::delete_recording(&lib, val.id).unwrap();
+    assert!(Path::new(val.recording_path.as_deref().unwrap()).is_file());
+    assert_eq!(sync(&mut lib, &db, "Justin").unwrap().matches, 0);
+}
