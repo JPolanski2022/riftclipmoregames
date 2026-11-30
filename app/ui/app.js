@@ -529,6 +529,7 @@ setInterval(renderStatus, 1000);
 // ================================================================ match list (sidebar)
 
 async function loadMatches() {
+  if (!championList) invoke("champion_names").then((l) => { if (l && l.length) { championList = l; if (groupBy === "champion") renderMatchList(); } }).catch(() => {});
   const [matches, clips] = await Promise.all([invoke("list_matches"), invoke("list_clips")]);
   state.matches = matches;
   state.allClips = clips;
@@ -639,10 +640,34 @@ function modeOf(m) {
   return mode || "Mode not known";
 }
 
+/** Every League champion's name, once loaded (for spellings and the ✎ list). */
+let championList = null;
+
+/** Champion sections, per game: who I played, in one spelling. */
+const PICK_GROUPS = ["league", "valorant", "r6", "other"];
+const PICK_HEADINGS = { league: "League of Legends · Champions", valorant: "Valorant · Agents", r6: "Rainbow Six Siege · Operators", other: "Other games" };
+const pickGroup = (m) => (isLeague(m) ? "league" : m.game === "valorant" || m.game === "r6" ? m.game : "other");
+function pickOf(m) {
+  const g = pickGroup(m);
+  if (g === "other") return gameName(m);
+  const name = (m.champion || "").trim();
+  if (!name || name === gameName(m)) return { league: "Champion not known", valorant: "Agent not known", r6: "Operator not known" }[g];
+  if (g === "league" && championList) {
+    // "FiddleSticks" and "Fiddlesticks" are one champion.
+    const plain = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const c = championList.find((x) => plain(x) === plain(name));
+    if (c) return c;
+  }
+  return g === "league" ? name : name.replace(/_/g, "/");
+}
+
 /** Games in a fixed order for the Mode list: League first. */
 const GAME_ORDER = ["league", "valorant", "r6", "cs2", "custom"];
 
-function bySection(matches, keyOf, iconOf, prefix, order) {
+/** Sections of matches. `opts.labelOf(key)` is what a section shows (the key
+ * by default); `opts.dividerOf(key)` puts a heading above each run of
+ * sections that share it (e.g. one per game). */
+function bySection(matches, keyOf, iconOf, prefix, order, opts = {}) {
   const groups = new Map();
   for (const m of matches) {
     const k = keyOf(m);
@@ -651,7 +676,12 @@ function bySection(matches, keyOf, iconOf, prefix, order) {
   }
   const selected = state.matches.find((m) => m.id === state.selectedId);
   const out = [];
+  let divider = null;
   for (const [k, ms] of [...groups].sort(order || ((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])))) {
+    if (opts.dividerOf && opts.dividerOf(k) !== divider) {
+      divider = opts.dividerOf(k);
+      out.push(h("div", { class: "grp-div" }, divider));
+    }
     const id = prefix + k;
     // Open when chosen, or when it holds the match on screen (unless closed since).
     const holdsSelected = !!selected && ms.includes(selected);
@@ -670,7 +700,7 @@ function bySection(matches, keyOf, iconOf, prefix, order) {
       savePref("openGroups", [...openGroups]);
       renderMatchList();
     } },
-      h("span", { class: "chev" }, "›"), iconOf(k), h("span", { class: "nm" }, k),
+      h("span", { class: "chev" }, "›"), iconOf(k), h("span", { class: "nm" }, opts.labelOf ? opts.labelOf(k) : k),
       h("span", { class: "ct num" }, `${t.n}${record} · ${t.kda.toFixed(1)} KDA`)));
     if (open) out.push(...ms.map((m) => matchRow(m, true)));
   }
@@ -679,12 +709,24 @@ function bySection(matches, keyOf, iconOf, prefix, order) {
 
 /** The list for the chosen grouping. */
 function grouped(matches) {
-  if (groupBy === "champion") return bySection(matches, matchName, (k) => champIcon(k === "Outplayed" || k === "Unknown" ? "" : k), "champ:");
+  if (groupBy === "champion") {
+    // One heading per game: League's champions, Valorant's agents, Siege's operators, then other games.
+    const key = (m) => `${pickGroup(m)}|${pickOf(m)}`;
+    const group = (k) => k.slice(0, k.indexOf("|"));
+    const label = (k) => k.slice(k.indexOf("|") + 1);
+    const known = (k) => !/ not known$/.test(label(k));
+    return bySection(matches, key, (k) => champIcon(group(k) === "league" && known(k) ? label(k) : known(k) ? label(k) : "?"), "champ:",
+      (a, b) => (PICK_GROUPS.indexOf(group(a[0])) - PICK_GROUPS.indexOf(group(b[0]))) || (known(b[0]) - known(a[0])) || b[1].length - a[1].length || label(a[0]).localeCompare(label(b[0])),
+      { labelOf: label, dividerOf: (k) => PICK_HEADINGS[group(k)] });
+  }
   if (groupBy === "mode") {
-    // "League · Ranked Solo/Duo", "Valorant · Competitive": games together, biggest modes first in each.
-    const key = (m) => { const mode = modeOf(m); return mode ? `${gameName(m)} · ${mode}` : gameName(m); };
-    const rank = new Map(matches.map((m) => [key(m), GAME_ORDER.indexOf(m.game || "league")]));
-    return bySection(matches, key, () => null, "mode:", (a, b) => (rank.get(a[0]) - rank.get(b[0])) || b[1].length - a[1].length || a[0].localeCompare(b[0]));
+    // One heading per game, its modes below, biggest first.
+    const key = (m) => `${m.game || "league"}|${modeOf(m) || gameName(m)}`;
+    const game = (k) => k.slice(0, k.indexOf("|"));
+    const names = new Map(matches.map((m) => [m.game || "league", gameName(m)]));
+    return bySection(matches, key, () => null, "mode:",
+      (a, b) => (GAME_ORDER.indexOf(game(a[0])) - GAME_ORDER.indexOf(game(b[0]))) || b[1].length - a[1].length || a[0].localeCompare(b[0]),
+      { labelOf: (k) => k.slice(k.indexOf("|") + 1), dividerOf: (k) => (game(k) === "custom" ? "Other games" : names.get(game(k)) || game(k)) });
   }
   if (groupBy === "game") return bySection(matches, gameName, () => null, "game:");
   return byDay(matches);
@@ -1102,7 +1144,6 @@ function editVideoKind(m) {
 /** What a match's pick is called in its game. */
 const pickLabel = (m) => (isLeague(m) ? "Champion" : m.game === "valorant" ? "Agent" : m.game === "r6" ? "Operator" : m.game === "custom" ? "Game" : "Played as");
 
-let championList = null;
 
 /** Tell Riftclip which champion (or agent, operator, game) a match is. */
 async function editMatchTitle(m) {

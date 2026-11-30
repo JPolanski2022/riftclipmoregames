@@ -92,6 +92,10 @@ body.resizing, body.resizing * { cursor: col-resize !important; }
 .tabs button.active { background: var(--s2); color: var(--text); }
 .tabs .ct { margin-left: auto; font-size: 11.5px; color: var(--faint); font-family: var(--mono); }
 .nav h5 { margin: 22px 10px 8px; font-size: 12px; color: var(--dim); font-weight: 600; }
+.grp-div { margin: 12px 10px 4px; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+.grp-div:first-child { margin-top: 2px; }
+/* The list's own layer: nothing in it draws over the controls above. */
+.recent { isolation: isolate; contain: paint; }
 .recent { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin: 0 -4px; padding: 0 4px; }
 .wl { display: flex; align-items: center; gap: 10px; padding: 7px 9px; border-radius: 10px; cursor: pointer; font-size: 13px; }
 .wl:hover { background: var(--s1); }
