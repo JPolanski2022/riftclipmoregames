@@ -79,6 +79,11 @@ fn ranks_panel(ui: &mut egui::Ui, rows: &[RankRow], emblems: &Emblems) {
 
 /// One small number centred at `at`.
 fn gold_tag(ctx: &egui::Context, id: &str, at: egui::Pos2, label: Option<&str>, diff: i64) {
+    gold_tag_par(ctx, id, at, label, diff, None);
+}
+
+/// A gold number, with my lane's par and win chance under it when given.
+fn gold_tag_par(ctx: &egui::Context, id: &str, at: egui::Pos2, label: Option<&str>, diff: i64, par: Option<&proto::LanePar>) {
     egui::Area::new(egui::Id::unique(id)).fixed_pos(at).pivot(egui::Align2::CENTER_CENTER).interactable(false).show(ctx, |ui| {
         egui::Frame::new()
             .fill(Color32::from_rgba_unmultiplied(8, 10, 14, 235))
@@ -86,11 +91,18 @@ fn gold_tag(ctx: &egui::Context, id: &str, at: egui::Pos2, label: Option<&str>, 
             .corner_radius(4.0)
             .inner_margin(egui::Margin::symmetric(7, 2))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    if let Some(l) = label {
-                        ui.label(RichText::new(l).size(12.0).color(DIM));
+                ui.vertical_centered(|ui| {
+                    ui.horizontal(|ui| {
+                        if let Some(l) = label {
+                            ui.label(RichText::new(l).size(12.0).color(DIM));
+                        }
+                        ui.label(RichText::new(gold_diff(diff)).size(14.0).strong().color(diff_color(diff)));
+                    });
+                    if let Some(p) = par {
+                        // Above par is a better than even lane.
+                        let color = if p.win_pct >= 50.0 { diff_color(1) } else { diff_color(-1) };
+                        ui.label(RichText::new(format!("par {} · {:.0}%", gold_diff(p.par), p.win_pct)).size(11.5).color(color));
                     }
-                    ui.label(RichText::new(gold_diff(diff)).size(14.0).strong().color(diff_color(diff)));
                 });
             });
     });
@@ -103,7 +115,8 @@ fn gold_on_scoreboard(ctx: &egui::Context, state: &State, screen: egui::Rect) {
     let point = |fy: f32| egui::pos2(screen.width() * sb.x.clamp(0.0, 1.0), screen.height() * fy.clamp(0.0, 1.0));
     for lane in &state.gold.lanes {
         let id = format!("gold-row-{}", lane.row);
-        gold_tag(ctx, &id, point(sb.first_row + sb.row_step * lane.row as f32), None, lane.diff);
+        let par = state.gold.par.as_ref().filter(|p| p.row == lane.row);
+        gold_tag_par(ctx, &id, point(sb.first_row + sb.row_step * lane.row as f32), None, lane.diff, par);
     }
     gold_tag(ctx, "gold-team", point(sb.total_y), Some("Team"), state.gold.team_diff);
 }
@@ -155,6 +168,7 @@ pub fn demo_messages() -> Vec<Message> {
             ],
         },
         Message::Gold(Gold {
+            par: Some(proto::LanePar { row: 2, par: 650, win_pct: 46.0 }),
             lanes: vec![lane("TOP", 0, 333), lane("JUNGLE", 1, -350), lane("MIDDLE", 2, 1250), lane("BOTTOM", 3, -450), lane("UTILITY", 4, 0)],
             team_diff: 783,
         }),

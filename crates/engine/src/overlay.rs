@@ -52,6 +52,7 @@ pub fn rank_rows(players: &[RankedPlayer]) -> Vec<RankRow> {
 
 pub fn gold_message(report: &GoldReport) -> Gold {
     Gold {
+        par: None,
         lanes: report
             .lanes
             .iter()
@@ -157,8 +158,9 @@ impl OverlayState {
         out
     }
 
-    pub fn set_gold(&mut self, report: &GoldReport, now: f64) -> Vec<Message> {
-        let gold = gold_message(report);
+    pub fn set_gold(&mut self, report: &GoldReport, par: Option<proto::LanePar>, now: f64) -> Vec<Message> {
+        let mut gold = gold_message(report);
+        gold.par = par;
         let mut out = Vec::new();
         if self.phase == Phase::InGame && self.gold.as_ref() != Some(&gold) {
             self.gold = Some(gold.clone());
@@ -261,10 +263,10 @@ mod tests {
 
         // Game starts at t=20: ranks linger, gold appears with its first data.
         assert!(o.set_phase(Phase::InGame, 20.0).is_empty());
-        let m = o.set_gold(&report(), 21.0);
+        let m = o.set_gold(&report(), None, 21.0);
         assert!(matches!(&m[0], Message::Gold(g) if g.team_diff == 783 && g.lanes.len() == 5));
         assert_eq!(m[1], show(true, true));
-        assert!(o.set_gold(&report(), 22.0).is_empty()); // unchanged gold is not resent
+        assert!(o.set_gold(&report(), None, 22.0).is_empty()); // unchanged gold is not resent
         assert!(o.tick(29.9).is_empty());
         assert_eq!(o.tick(30.0), vec![show(false, true)]); // linger over
 
@@ -298,7 +300,7 @@ mod tests {
         o.set_phase(Phase::InGame, 0.0);
         let m = o.set_ranks(&players(), 0.0);
         assert!(matches!(m[..], [Message::Ranks { .. }]));
-        assert!(matches!(o.set_gold(&report(), 0.0)[..], [Message::Gold(_)]));
+        assert!(matches!(o.set_gold(&report(), None, 0.0)[..], [Message::Gold(_)]));
         assert!(o.hold_ranks(true, 1.0).is_empty());
         assert!(o.toggle_gold(1.0).is_empty());
 

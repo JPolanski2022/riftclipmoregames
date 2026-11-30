@@ -263,6 +263,8 @@ impl Library {
         // completed. Matches from before this column whose recording is kept
         // but that have no automatic clips are finished once more.
         add_column(&conn, "matches", "audio_shift_ms", "REAL NOT NULL DEFAULT 0")?;
+        // My lead over my lane opponent (item gold), for par; NULL before this.
+        add_column(&conn, "gold_samples", "lane_diff", "INTEGER")?;
         if add_column(&conn, "matches", "post_done", "INTEGER NOT NULL DEFAULT 1")? {
             conn.execute_batch(
                 "UPDATE matches SET post_done = 0 WHERE recording_path IS NOT NULL
@@ -695,11 +697,24 @@ impl Library {
     // ---- gold lead over the game
 
     pub fn insert_gold_sample(&self, match_id: i64, rec_time: f64, game_time: f64, diff: i64) -> Result<()> {
+        self.insert_gold_sample_with_lane(match_id, rec_time, game_time, diff, None)
+    }
+
+    /// A gold sample with my lead over my lane opponent too.
+    pub fn insert_gold_sample_with_lane(&self, match_id: i64, rec_time: f64, game_time: f64, diff: i64, lane: Option<i64>) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO gold_samples (match_id, rec_time, game_time, diff) VALUES (?1, ?2, ?3, ?4)",
-            params![match_id, rec_time, game_time, diff],
+            "INSERT INTO gold_samples (match_id, rec_time, game_time, diff, lane_diff) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![match_id, rec_time, game_time, diff, lane],
         )?;
         Ok(())
+    }
+
+    /// (game time, my lane lead) for a match, oldest first; empty for
+    /// matches recorded before lane leads were kept.
+    pub fn lane_samples(&self, match_id: i64) -> Result<Vec<(f64, i64)>> {
+        let mut stmt = self.conn.prepare("SELECT game_time, lane_diff FROM gold_samples WHERE match_id = ?1 AND lane_diff IS NOT NULL ORDER BY game_time")?;
+        let rows = stmt.query_map([match_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// `(rec_time, game_time, diff)` in time order.

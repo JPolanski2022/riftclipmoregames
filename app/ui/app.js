@@ -751,14 +751,16 @@ function renderMatchList() {
 }
 
 async function loadDetails(id) {
-  const [details, stats, links] = await Promise.all([
+  const [details, stats, links, par] = await Promise.all([
     invoke("match_details", { id }),
     invoke("match_stats", { matchId: id }).catch(() => null),
     invoke("opgg_links", { matchId: id }).catch(() => null),
+    invoke("match_par", { matchId: id }).catch(() => null),
   ]);
   state.details = details;
   state.stats = stats;
   state.links = links;
+  state.par = par;
 }
 
 async function selectMatch(id) {
@@ -1353,7 +1355,7 @@ function leadAt(t) {
 function renderBelow() {
   const box = $("below");
   if (!box || !state.details) return;
-  box.replaceChildren(...[performanceRow(), playersCard(), highlights(), moments()].filter(Boolean));
+  box.replaceChildren(...[performanceRow(), parCard(), playersCard(), highlights(), moments()].filter(Boolean));
 }
 
 function sparkline(values, current, goodWhenHigher) {
@@ -1534,6 +1536,63 @@ function moments() {
   return h("div", { class: "card" },
     h("div", { class: "ledger-head" }, h("h3", {}, "Moments"), h("span", { class: "r" }, hasGold ? "gold lead at each moment · swing over the next 15 s" : "choose what shows with the filters under the timeline")),
     ...(rows.length ? rows : [h("div", { class: "empty", style: "padding:16px" }, "Nothing to show. Turn on more categories with the filters.")]));
+}
+
+// ---------------------------------------------------------------- par
+
+/** A per-minute list at `m` (from minute `first`), straight between minutes. */
+function perMinute(list, first, m) {
+  if (!list || !list.length) return 0;
+  const x = clamp(m, first, first + list.length - 1) - first, i = Math.floor(x), f = x - i;
+  return list[i] + ((list[Math.min(i + 1, list.length - 1)]) - list[i]) * f;
+}
+function parWin(p, m, lead) {
+  const worth = perMinute(p.worth, p.first_minute, m) / 1e6;
+  return 1 / (1 + Math.exp(-worth * (lead - perMinute(p.par, p.first_minute, m))));
+}
+
+/** My lane lead against my champion's par, minute by minute (Summoner Select). */
+function parCard() {
+  const p = state.par;
+  if (!p || p.reason || !p.lane.length) return null;
+  const first = p.first_minute, last = first + p.par.length - 1;
+  const lane = p.lane.filter(([m]) => m >= first - 0.5 && m <= last + 0.5);
+  const W = 400, H = 120;
+  const values = [...p.low, ...p.high, ...p.par, ...lane.map(([, d]) => d), 0];
+  const lo = Math.min(...values), hi = Math.max(...values), pad = (hi - lo) * 0.08 || 300;
+  const Y = (v) => H - ((v - (lo - pad)) / ((hi + pad) - (lo - pad))) * H;
+  const X = (m) => ((clamp(m, first, last) - first) / (last - first)) * W;
+  const line = (list) => list.map((v, i) => `${X(first + i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+  const band = [...p.high.map((v, i) => `${X(first + i).toFixed(1)},${Y(v).toFixed(1)}`), ...p.low.map((v, i) => `${X(first + i).toFixed(1)},${Y(v).toFixed(1)}`).reverse()].join(" ");
+  const mine = lane.map(([m, d]) => `${X(m).toFixed(1)},${Y(d).toFixed(1)}`).join(" ");
+  const box = h("div", { class: "chartbox par-chart" });
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="chart">
+    <polygon points="${band}" fill="rgba(255,255,255,.06)"/>
+    <line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="rgba(255,255,255,.18)" stroke-dasharray="2 4" vector-effect="non-scaling-stroke"/>
+    <polyline points="${line(p.par)}" fill="none" stroke="rgba(255,255,255,.75)" stroke-width="1.5" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>
+    <polyline points="${mine}" fill="none" stroke="#00d395" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    ${p.points.map((q) => `<line x1="${X(q.minute)}" x2="${X(q.minute)}" y1="${Y(q.lead)}" y2="${Y(q.lead) + 0.01}" stroke="${q.win_pct >= 50 ? "#00d395" : "#ff5b6e"}" stroke-width="8" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`).join("")}</svg>`;
+  box.addEventListener("mousemove", (e) => {
+    const r = box.getBoundingClientRect();
+    const m = first + clamp((e.clientX - r.left) / r.width, 0, 1) * (last - first);
+    const near = lane.reduce((a, b) => (Math.abs(b[0] - m) < Math.abs(a[0] - m) ? b : a), lane[0]);
+    const lead = near[1], par = perMinute(p.par, first, m);
+    showTip(`${clock(m * 60)}  lane ${signed(lead)} · par ${signed(par)} · ${Math.round(parWin(p, m, lead) * 100)}% win chance`, e.clientX, r.top + 6);
+  });
+  box.addEventListener("mouseleave", hideTip);
+  const chips = p.points.map((q) => h("div", { class: "par-pt" },
+    h("div", { class: "l" }, `At ${q.minute}:00`),
+    h("div", { class: "v num " + (q.lead >= q.par ? "up" : "down") }, `${q.win_pct.toFixed(0)}%`),
+    h("div", { class: "d num" }, `lane ${signed(q.lead)} · par ${signed(q.par)}`)));
+  return h("div", { class: "card" },
+    h("h3", {}, "Lane vs par", h("span", { class: "r" }, `${p.champion} ${p.role}`)),
+    chips.length ? h("div", { class: "par-pts" }, ...chips) : null,
+    box,
+    h("div", { class: "axis num" }, ...[first, (first + last) / 2, last].map((m) => h("span", {}, clock(m * 60)))),
+    h("p", { class: "dim par-note" },
+      "Par is the lane gold lead at which ", p.champion, " wins half its games (dashed line; the shaded band is where half its games stand). Percentages are the win chance for your lane lead with the rest of the team even. Lane lead here is item gold. Data: ",
+      h("a", { href: "#", onclick: (e) => { e.preventDefault(); invoke("open_opgg", { url: p.source }).catch(fail); } }, "Summoner Select"),
+      `, patch ${p.patch}, ${p.games.toLocaleString()} games.`));
 }
 
 function playersCard() {

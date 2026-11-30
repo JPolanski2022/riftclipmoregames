@@ -199,7 +199,8 @@ impl Engine {
         if s.last_gold_at.is_some_and(|t| now - t < EVERY_SECS) {
             return;
         }
-        if self.lib.insert_gold_sample(s.match_id, now, s.last_data.game_data.game_time, report.diff).is_ok() {
+        let lane = my_lane_diff(&s.last_data, report);
+        if self.lib.insert_gold_sample_with_lane(s.match_id, now, s.last_data.game_data.game_time, report.diff, lane).is_ok() {
             s.last_gold_at = Some(now);
         }
     }
@@ -449,6 +450,12 @@ impl Engine {
             audio_shift_ms: self.settings.audio_shift_ms,
         })
     }
+}
+
+/// My lead over my lane opponent, from the gold report's row with my champion.
+pub fn my_lane_diff(data: &AllGameData, report: &league::GoldReport) -> Option<i64> {
+    let me = data.me()?;
+    report.lanes.iter().find(|l| l.ally_champion == me.champion_name).map(|l| l.diff)
 }
 
 fn player_rows(data: &AllGameData, ranks: &[RankedPlayer]) -> Vec<PlayerRow> {
