@@ -69,12 +69,15 @@ matches played from this version on, in games with opponents.
 
 ## Importing from Outplayed
 
-Settings > Import from Outplayed moves your League clips out of Outplayed's folder
-(`Videos\Overwolf\Outplayed` unless you enter another) into Riftclip: one match per Outplayed game
-folder, dated, titled "Outplayed" (Outplayed's names do not say the champion), with each clip on
-its timeline at its own time. "Look for clips" only counts them; nothing moves until you press the
-Move button. Other games' clips stay where they are. If it is interrupted, run it again: clips
-already moved are not moved twice.
+Settings > Import from Outplayed finds every League clip Outplayed saved through Outplayed's own
+records (its library backups in `%APPDATA%\Overwolf\<Outplayed>\media-db-backup`), on any drive,
+plus any clips in Outplayed's usual folder (or the "Also look in" folder) its records miss. They are
+moved into one **archive folder** (setting, e.g. `E:\RiftclipArchive`; empty means the data folder's
+`clips`), a folder per game, as one match per game with Outplayed's own timing. Clips imported
+earlier move there too. "Look for clips" only counts them (and says on which drives they are, and
+how many recorded clips were not found); nothing moves until you press the Move button. Moving
+between drives copies, then deletes the original once the copy is complete. If it is interrupted,
+run it again: clips already moved are not planned again. Other games' clips stay where they are.
 
 **Champions:** "Fill in champions" (also run right after an import) reads Outplayed's own records
 (its library backups in `%APPDATA%\Overwolf\<Outplayed>\media-db-backup`) and fills in each imported

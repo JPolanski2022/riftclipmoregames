@@ -132,6 +132,9 @@ pub struct AppSettings {
     pub recordings_dir: Option<PathBuf>,
     /// Path to `ffmpeg.exe`. `None` means "next to the app, else on PATH".
     pub ffmpeg_path: Option<PathBuf>,
+    /// Where imported clips (from Outplayed) are kept. `None` means the
+    /// clips folder in the data folder.
+    pub archive_dir: Option<PathBuf>,
     pub record_enabled: bool,
     /// Open the library on the champ select view when champ select starts.
     pub open_on_champ_select: bool,
@@ -163,6 +166,7 @@ impl Default for AppSettings {
         AppSettings {
             recordings_dir: None,
             ffmpeg_path: None,
+            archive_dir: None,
             record_enabled: true,
             open_on_champ_select: true,
             start_with_windows: true,

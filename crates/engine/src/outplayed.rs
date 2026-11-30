@@ -25,6 +25,19 @@ pub struct Session {
     pub deaths: i64,
     pub assists: i64,
     pub win: Option<bool>,
+    /// When the game started, Unix seconds (0 if not recorded).
+    pub start: i64,
+}
+
+/// One clip as Outplayed recorded it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Media {
+    pub session: String,
+    /// Where Outplayed saved it (it may have been moved since).
+    pub path: String,
+    /// Seconds from the game's start.
+    pub start: f64,
+    pub end: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -42,6 +55,8 @@ pub struct Meta {
     pub sessions: HashMap<String, Session>,
     /// Clip file name (lower case) -> (session id, moments in it).
     pub clips: HashMap<String, (String, Vec<Moment>)>,
+    /// Every League clip Outplayed recorded, once each.
+    pub media: Vec<Media>,
 }
 
 impl Meta {
@@ -124,9 +139,16 @@ pub fn read_into(meta: &mut Meta, json: &str) -> serde_json::Result<()> {
             deaths: count("deathCount"),
             assists: count("assistCount"),
             win: info.get("isVictory").and_then(Value::as_bool),
+            start: num(o.get("startTime")).map_or(0, |ms| (ms / 1000.0) as i64),
         });
         for m in medias {
             let Some(name) = m.get("path").or_else(|| m.get("url")).and_then(Value::as_str).and_then(file_name) else { continue };
+            if !meta.clips.contains_key(&name) {
+                if let Some(path) = m.get("path").and_then(Value::as_str) {
+                    let start = num(m.get("startTime")).unwrap_or(0.0);
+                    meta.media.push(Media { session: id.clone(), path: path.to_string(), start, end: num(m.get("endTime")).unwrap_or(start) });
+                }
+            }
             let moments = m
                 .get("events")
                 .and_then(Value::as_array)
@@ -303,6 +325,10 @@ mod tests {
         assert_eq!(moments.len(), 2);
         assert!((moments[0].at - 12.489).abs() < 1e-6 && moments[1].kind == "death");
         assert_eq!(meta.clips["league of legends 01-06-2026 21-17-56-985_0.mp4"].1[0].label, "double_kill");
+        assert_eq!(meta.media.len(), 3);
+        assert_eq!((meta.media[0].start, meta.media[0].session.as_str()), (40.65, "2f27_1"));
+        assert!(meta.media[0].path.ends_with("21-16-14-493_0.mp4"));
+        assert_eq!(s.start, 1_767_752_121);
     }
 
     #[test]

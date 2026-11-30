@@ -1800,8 +1800,10 @@ function renderSettings(info) {
         field("Row spacing (%)", null, num("s-sb-step", +(s.overlay.scoreboard.row_step * 100).toFixed(2), 0, 30, 0.01)),
         field("Team total (%)", "Height of the team total.", num("s-sb-total", +(s.overlay.scoreboard.total_y * 100).toFixed(1), 0, 100, 0.1)))),
     card("Import from Outplayed",
-      h("p", { class: "dim card-note" }, "Moves your League clips from Outplayed into Riftclip, one match per game, so you can uninstall Outplayed. Other games' clips are left where they are."),
-      field("Outplayed folder", "Leave empty for the usual place (Videos\\Overwolf\\Outplayed).", h("input", { type: "text", id: "s-op-folder", placeholder: "Videos\\Overwolf\\Outplayed", style: "width:260px" })),
+      h("p", { class: "dim card-note" }, "Finds every League clip Outplayed saved, on any drive, through Outplayed's own records, and moves them all into one archive folder, one match per game, so you can uninstall Outplayed. Clips imported earlier are moved there too. Other games' clips are left where they are."),
+      field("Archive folder", "Where imported clips are kept, e.g. E:\\RiftclipArchive. Leave empty to keep them in Riftclip's data folder.",
+        h("input", { type: "text", id: "s-archive", value: s.archive_dir || "", placeholder: (info.data_folder || "") + "\\clips", style: "width:260px" })),
+      field("Also look in", "Optional: a folder with Outplayed clips its records may not know about (Outplayed's usual folder is always searched).", h("input", { type: "text", id: "s-op-folder", placeholder: "e.g. D:\\Old clips", style: "width:260px" })),
       h("div", { class: "import-row" }, h("button", { type: "button", id: "op-scan", onclick: () => outplayedScan().catch(fail) }, "Look for clips"), h("span", { id: "op-summary", class: "dim" })),
       field("Champions for imported matches", "Fills in the champion, K/D/A and the kills, deaths and assists on each timeline from Outplayed's own records (keep Outplayed installed until this is done). Anything Outplayed has no record of is looked up in your League match history if the client is open.",
         h("button", { type: "button", id: "op-fill", onclick: () => fillChampions().catch(fail) }, "Fill in champions")),
@@ -1826,6 +1828,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.start_with_windows = $("s-autostart").checked;
   s.open_on_champ_select = $("s-cs-open").checked;
   s.heading_font = $("s-font").value;
+  s.archive_dir = $("s-archive").value.trim().replace(/^"|"$/g, "") || null;
   s.fps = n("s-fps");
   s.bitrate_kbps = Math.round(n("s-bitrate") * 1000);
   s.auto_clips = { ...s.auto_clips, enabled: $("s-auto").checked, kills: $("s-kills").checked, deaths: $("s-deaths").checked, assists: $("s-assists").checked, objectives: $("s-objectives").checked, pad_before: n("s-before"), pad_after: n("s-after") };
@@ -1853,18 +1856,23 @@ async function outplayedScan() {
   box.textContent = "Looking …";
   let sum;
   try {
-    sum = await invoke("outplayed_scan", { folder: $("s-op-folder").value || null });
+    sum = await invoke("outplayed_scan", { folder: $("s-op-folder").value || null, archive: $("s-archive").value || null });
+    if (state.settings) state.settings.archive_dir = $("s-archive").value.trim() || state.settings.archive_dir;
   } catch (e) { box.textContent = ""; throw e; }
-  if (!sum.clips) {
-    box.textContent = `No League clips found in ${sum.folder}.`;
+  const n = (x) => x.toLocaleString();
+  const total = sum.clips + sum.relocate;
+  if (!total) {
+    box.textContent = sum.records ? "Nothing left to import: every clip in Outplayed's records is already in the archive." : "No League clips found (and no Outplayed records).";
     return;
   }
   const day = (u) => new Date(u * 1000).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
-  box.replaceChildren(
-    `${sum.clips.toLocaleString()} clips in ${sum.games.toLocaleString()} games, ${day(sum.first)} – ${day(sum.last)}, ${sum.gigabytes.toFixed(1)} GB.`,
-    sum.skipped ? ` ${sum.skipped} files could not be read and will stay.` : "",
-    " ",
-    h("button", { type: "button", class: "primary", onclick: () => outplayedImport(sum).catch(fail) }, `Move ${sum.clips.toLocaleString()} clips into Riftclip`));
+  const lines = [];
+  if (sum.clips) lines.push(`${n(sum.clips)} clips in ${n(sum.games)} games, ${day(sum.first)} – ${day(sum.last)}, ${sum.gigabytes.toFixed(1)} GB` + (sum.drives.length ? ` on ${sum.drives.join(", ")}` : "") + (sum.records ? ", found through Outplayed's records." : "."));
+  if (sum.relocate) lines.push(`${n(sum.relocate)} clips imported earlier (${sum.relocate_gigabytes.toFixed(1)} GB) will move there too.`);
+  if (sum.missing) lines.push(`${n(sum.missing)} clips in Outplayed's records were not found anywhere (deleted, or on a drive that is not connected; "Also look in" can point at them).`);
+  if (sum.skipped) lines.push(`${n(sum.skipped)} files could not be read and will stay.`);
+  box.replaceChildren(...lines.map((l) => h("div", {}, l)),
+    h("button", { type: "button", class: "primary", onclick: () => outplayedImport({ clips: total }).catch(fail) }, `Move ${n(total)} clips to ${sum.archive}`));
 }
 
 async function fillChampions() {
@@ -1914,8 +1922,8 @@ async function outplayedImport(sum) {
     const r = await invoke("outplayed_import");
     show({ done: sum.clips, total: sum.clips, game_start: 0 });
     title.firstChild.textContent = "Import finished";
-    step.textContent = `${r.clips.toLocaleString()} clips in ${r.matches.toLocaleString()} matches are now in Riftclip.` +
-      (r.failed.length ? ` Some could not be moved and were left in Outplayed's folder (see riftclip.log).` : " Outplayed's League folder can be deleted.");
+    step.textContent = `Done: ${r.clips.toLocaleString()} clips imported into ${r.matches.toLocaleString()} new matches, and everything is in the archive folder.` +
+      (r.failed.length ? ` Some could not be moved and were left where they were (see riftclip.log).` : "");
   } catch (e) {
     title.firstChild.textContent = "Import stopped";
     step.textContent = String(e && e.message ? e.message : e) + " Run it again to continue; finished clips are not moved twice.";

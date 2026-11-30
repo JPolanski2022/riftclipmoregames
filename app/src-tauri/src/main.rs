@@ -506,6 +506,10 @@ fn main() {
 
             // Let the library window load recordings, clips and thumbnails.
             let _ = app.asset_protocol_scope().allow_directory(&base_dir, true);
+            // …and the archive folder for imported clips, if it is elsewhere.
+            if let Some(a) = Library::open(&db_path(&base_dir)).and_then(|l| l.settings()).ok().and_then(|s| s.archive_dir) {
+                let _ = app.asset_protocol_scope().allow_directory(&a, true);
+            }
             let _ = register_hotkeys(&handle, &app.state::<AppState>());
             watch_hotkeys(handle.clone());
             // Ranked emblems for the rank panel, fetched once in the background.

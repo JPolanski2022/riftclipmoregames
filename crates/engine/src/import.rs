@@ -11,7 +11,7 @@
 //! say) and each clip is placed on its timeline at its own time. The files
 //! are moved into Riftclip's clips folder; other games' folders are left alone.
 
-use crate::naming::{clips_dir, path_string, timestamp};
+use crate::naming::{path_string, timestamp};
 use library::{Ffmpeg, Library, NewClip, NewMatch};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -31,10 +31,24 @@ pub struct Clip {
 
 #[derive(Debug, Clone)]
 pub struct Game {
+    /// Outplayed's folder for the game (emptied folders are removed).
     pub folder: PathBuf,
     /// Unix time the game started.
     pub start: i64,
+    /// Outplayed's id for the game, when found through its records.
+    pub session: Option<String>,
     pub clips: Vec<Clip>,
+}
+
+/// A clip already in the library, to be moved into the archive folder.
+#[derive(Debug, Clone)]
+pub struct Relocate {
+    pub clip_id: i64,
+    pub from: PathBuf,
+    pub thumb: Option<PathBuf>,
+    /// Folder name to keep in the archive (one per match).
+    pub dir: String,
+    pub bytes: u64,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -44,6 +58,10 @@ pub struct Plan {
     pub utc_offset: i64,
     /// Files that looked like clips but could not be read (left in place).
     pub skipped: usize,
+    /// Clips in Outplayed's records whose file was found nowhere.
+    pub missing: usize,
+    /// Imported clips to gather into the archive folder.
+    pub relocate: Vec<Relocate>,
 }
 
 impl Plan {
@@ -52,6 +70,21 @@ impl Plan {
     }
     pub fn bytes(&self) -> u64 {
         self.games.iter().flat_map(|g| &g.clips).map(|c| c.bytes).sum()
+    }
+    pub fn relocate_bytes(&self) -> u64 {
+        self.relocate.iter().map(|r| r.bytes).sum()
+    }
+    /// Drives (or roots) the clips to import are on, e.g. ["C:", "D:"].
+    pub fn drives(&self) -> Vec<String> {
+        let mut d: Vec<String> = self
+            .games
+            .iter()
+            .flat_map(|g| &g.clips)
+            .filter_map(|c| c.path.components().next().map(|p| p.as_os_str().to_string_lossy().trim_end_matches(['\\', '/']).to_string()))
+            .collect();
+        d.sort();
+        d.dedup();
+        d
     }
 }
 
@@ -153,13 +186,110 @@ pub fn scan(root: &Path) -> std::io::Result<Plan> {
         };
         let start = (f.game_local + to_local as f64) as i64;
         if games.last().is_none_or(|g| g.folder != f.folder) {
-            games.push(Game { folder: f.folder.clone(), start, clips: Vec::new() });
+            games.push(Game { folder: f.folder.clone(), start, session: None, clips: Vec::new() });
         }
         let at = (f.clip_local - f.game_local).max(0.0);
         games.last_mut().unwrap().clips.push(Clip { path: f.path, at, length, bytes: f.bytes });
     }
     games.retain(|g| !g.clips.is_empty());
-    Ok(Plan { games, utc_offset, skipped })
+    Ok(Plan { games, utc_offset, skipped, ..Default::default() })
+}
+
+fn lower_name(p: &Path) -> Option<String> {
+    p.file_name().map(|n| n.to_string_lossy().to_lowercase())
+}
+
+/// League clips under `root`, by file name (lower case).
+fn index_folder(root: &Path, out: &mut std::collections::HashMap<String, PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(root) else { return };
+    for e in entries.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            index_folder(&p, out);
+        } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("mp4")) {
+            if let Some(n) = lower_name(&p).filter(|n| n.starts_with("league of legends")) {
+                out.entry(n).or_insert(p);
+            }
+        }
+    }
+}
+
+/// Plan an import from Outplayed's own records: every League clip it saved,
+/// wherever it is now (its recorded path, or found by name in `folders`),
+/// grouped by game with Outplayed's timing. Clips in `folders` that the
+/// records do not mention are added by their folder (see [`scan`]). Clips
+/// already in the library are not imported again; those outside `archive`
+/// are planned to move there.
+pub fn plan_all(lib: &Library, meta: &crate::outplayed::Meta, folders: &[PathBuf], archive: &Path) -> library::Result<Plan> {
+    use std::collections::{HashMap, HashSet};
+    // Already imported, by file name.
+    let imported: Vec<(i64, i64, PathBuf, Option<PathBuf>)> = {
+        let outplayed: HashSet<i64> = lib.list_matches()?.into_iter().filter(|m| m.row.game_mode == MODE).map(|m| m.row.id).collect();
+        lib.clips(None)?
+            .into_iter()
+            .filter(|c| c.match_id.is_some_and(|m| outplayed.contains(&m)))
+            .map(|c| (c.id, c.match_id.unwrap_or(0), PathBuf::from(c.path), c.thumbnail_path.map(PathBuf::from)))
+            .collect()
+    };
+    let known: HashSet<String> = imported.iter().filter_map(|(_, _, p, _)| lower_name(p)).collect();
+
+    let mut found: HashMap<String, PathBuf> = HashMap::new();
+    for f in folders {
+        index_folder(f, &mut found);
+    }
+
+    let mut plan = Plan::default();
+    let mut games: HashMap<String, Game> = HashMap::new();
+    let mut covered: HashSet<String> = HashSet::new();
+    for m in &meta.media {
+        let Some(name) = lower_name(Path::new(&m.path.replace('\\', "/"))) else { continue };
+        covered.insert(name.clone());
+        if known.contains(&name) {
+            continue;
+        }
+        let recorded = PathBuf::from(&m.path);
+        let Some(path) = (if recorded.is_file() { Some(recorded) } else { found.get(&name).cloned() }) else {
+            plan.missing += 1;
+            continue;
+        };
+        let Some(session) = meta.sessions.get(&m.session) else { continue };
+        let bytes = std::fs::metadata(&path).map(|x| x.len()).unwrap_or(0);
+        let length = library::ffmpeg::mp4_duration(&path).unwrap_or((m.end - m.start).max(1.0));
+        let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
+        let game = games.entry(m.session.clone()).or_insert_with(|| Game { folder, start: session.start, session: Some(m.session.clone()), clips: Vec::new() });
+        game.clips.push(Clip { path, at: m.start.max(0.0), length, bytes });
+    }
+
+    // Folders' clips that the records do not mention.
+    for f in folders {
+        if let Ok(by_folder) = scan(f) {
+            plan.utc_offset = by_folder.utc_offset;
+            plan.skipped += by_folder.skipped;
+            for mut g in by_folder.games {
+                g.clips.retain(|c| lower_name(&c.path).is_some_and(|n| !covered.contains(&n) && !known.contains(&n)));
+                if !g.clips.is_empty() {
+                    plan.games.push(g);
+                }
+            }
+        }
+    }
+    let mut from_records: Vec<Game> = games.into_values().filter(|g| g.start > 0).collect();
+    for g in &mut from_records {
+        g.clips.sort_by(|a, b| a.at.total_cmp(&b.at));
+    }
+    plan.games.extend(from_records);
+    plan.games.sort_by_key(|g| g.start);
+
+    // Imported clips not yet in the archive.
+    for (clip_id, _, path, thumb) in imported {
+        if path.starts_with(archive) || !path.is_file() {
+            continue;
+        }
+        let dir = path.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Outplayed".into());
+        let bytes = std::fs::metadata(&path).map(|x| x.len()).unwrap_or(0);
+        plan.relocate.push(Relocate { clip_id, from: path, thumb, dir, bytes });
+    }
+    Ok(plan)
 }
 
 /// Progress of [`run`]: clips done of the total, and the game being done.
@@ -186,17 +316,57 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::remove_file(from)
 }
 
-/// Carry out a plan: one match per game, its clips moved into Riftclip's
-/// clips folder with small thumbnails. Safe to run again after an
-/// interruption: clips already moved are gone from Outplayed's folder, and a
-/// game's match is reused.
-pub fn run(lib: &mut Library, ffmpeg: &Ffmpeg, base: &Path, plan: &Plan, now_unix: i64, progress: &mut dyn FnMut(Progress)) -> library::Result<Report> {
+/// Move a clip and its thumbnail into `dir`, returning their new paths.
+fn move_with_thumb(from: &Path, thumb: Option<&Path>, dir: &Path) -> std::io::Result<(PathBuf, Option<PathBuf>)> {
+    std::fs::create_dir_all(dir)?;
+    let dest = dir.join(from.file_name().unwrap_or_default());
+    move_file(from, &dest)?;
+    let thumb = thumb.filter(|t| t.is_file()).and_then(|t| {
+        let d = dir.join(t.file_name()?);
+        move_file(t, &d).ok().map(|_| d)
+    });
+    Ok((dest, thumb))
+}
+
+/// Carry out a plan: one match per game, its clips moved into `archive`
+/// (a folder per game) with small thumbnails, and clips imported earlier
+/// gathered there too. Safe to run again after an interruption: moved clips
+/// are not planned again, and a game's match is reused.
+pub fn run(lib: &mut Library, ffmpeg: &Ffmpeg, archive: &Path, plan: &Plan, now_unix: i64, progress: &mut dyn FnMut(Progress)) -> library::Result<Report> {
     let mut report = Report::default();
-    let total = plan.clip_count();
+    let total = plan.clip_count() + plan.relocate.len();
     let mut done = 0;
+
+    // Matches that already hold some clip of a game, by clip file name.
+    let mut match_of_clip: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+    for c in lib.clips(None)? {
+        if let (Some(m), Some(n)) = (c.match_id, lower_name(Path::new(&c.path))) {
+            match_of_clip.insert(n, m);
+        }
+    }
+
+    for r in &plan.relocate {
+        progress(Progress { done, total, game_start: 0 });
+        done += 1;
+        match move_with_thumb(&r.from, r.thumb.as_deref(), &archive.join(&r.dir)) {
+            Ok((path, thumb)) => {
+                lib.set_clip_paths(r.clip_id, &path_string(&path), thumb.as_deref().map(path_string).as_deref())?;
+                if let Some(old) = r.from.parent() {
+                    let _ = std::fs::remove_dir(old);
+                }
+            }
+            Err(e) => report.failed.push(format!("{}: {e}", r.from.display())),
+        }
+    }
+
     for game in &plan.games {
         let end = game.clips.iter().map(|c| c.at + c.length).fold(0.0, f64::max);
-        let match_id = match lib.find_match(game.start, MODE)? {
+        let earlier = game.clips.iter().filter_map(|c| lower_name(&c.path)).find_map(|n| match_of_clip.get(&n).copied());
+        let reuse = match earlier {
+            Some(id) => Some(id),
+            None => lib.find_match(game.start, MODE)?,
+        };
+        let match_id = match reuse {
             Some(id) => id,
             None => {
                 let id = lib.insert_match(&NewMatch { started_at: game.start, champion: String::new(), game_mode: MODE.into(), recording_path: None })?;
@@ -207,7 +377,7 @@ pub fn run(lib: &mut Library, ffmpeg: &Ffmpeg, base: &Path, plan: &Plan, now_uni
                 id
             }
         };
-        let dir = clips_dir(base, &format!("{}_Outplayed", timestamp(game.start)));
+        let dir = archive.join(format!("{}_Outplayed", timestamp(game.start)));
         std::fs::create_dir_all(&dir)?;
         for (i, clip) in game.clips.iter().enumerate() {
             progress(Progress { done, total, game_start: game.start });

@@ -359,6 +359,11 @@ impl Library {
         self.changed(self.conn.execute("UPDATE matches SET result = ?2 WHERE id = ?1", params![id, result])?)
     }
 
+    /// Point a clip at its file (and thumbnail) after it was moved.
+    pub fn set_clip_paths(&self, id: i64, path: &str, thumbnail: Option<&str>) -> Result<()> {
+        self.changed(self.conn.execute("UPDATE clips SET path = ?2, thumbnail_path = ?3 WHERE id = ?1", params![id, path, thumbnail])?)
+    }
+
     /// The most recently started match.
     pub fn latest_match(&self) -> Result<Option<MatchRow>> {
         Ok(self
