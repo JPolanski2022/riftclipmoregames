@@ -59,6 +59,8 @@ matches played from this version on, in games with opponents.
 - **Cutting a clip:** press **Clip** on a timeline row, or use **Set start** / **Set end** (keys **I** / **O**) and drag the gold handles, then **Save clip**. Clips are cut on one-second boundaries.
 - **Bigger player:** **Larger** (key **L**) hides the side list and panels; **Full screen** (key **F**, or double-click the video) fills the screen. **Esc** returns.
 - **Keys:** Space plays and pauses, Left/Right skip 5 seconds (with Shift: 1 second).
+- **Grouping:** Date, Champion or Mode above the Recent list. Champion and Mode make collapsible
+  sections, biggest first, each with its games, record (where known) and overall KDA ratio.
 - **Calendar:** above the Recent list (the calendar button hides it). Days you played are marked,
   green or red by more wins or losses; click one to jump to that day's games.
 - **Clips:** every clip, automatic or saved by you; click one to play it, rename, delete or show its file.

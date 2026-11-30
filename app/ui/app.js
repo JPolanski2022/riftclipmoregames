@@ -485,17 +485,85 @@ function dayLabel(unix) {
   return d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" });
 }
 
-function matchRow(m) {
+function matchRow(m, withDate) {
   const live = state.status.match_id === m.id;
   const av = h("span", { class: "av" }, champIcon(m.champion, "big"), live && h("span", { class: "live" }));
   const win = m.result === "win", loss = m.result === "loss";
-  const time = new Date(m.started_at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  // Under day headers the time is enough; grouped otherwise, say the day too.
+  const time = withDate
+    ? new Date(m.started_at * 1000).toLocaleDateString([], { month: "short", day: "numeric", year: new Date(m.started_at * 1000).getFullYear() === new Date().getFullYear() ? undefined : "2-digit" })
+    : new Date(m.started_at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   return h("div", { class: "wl" + (m.id === state.selectedId ? " selected" : ""), onclick: () => { if (state.tab !== "matches") showTab("matches"); selectMatch(m.id).catch(fail); } },
     av,
     h("div", { class: "who" }, h("b", {}, matchName(m)), h("span", {}, live ? "Playing now" : [time, m.queue].filter(Boolean).join(" · "))),
     h("div", { class: "r num" },
       h("div", {}, `${m.kills}/${m.deaths}/${m.assists}`),
       h("div", { class: win ? "up" : loss ? "down" : "dim" }, win ? "▲ W" : loss ? "▼ L" : "–")));
+}
+
+// ---------------------------------------------------------------- grouping
+
+let groupBy = loadPref("groupBy", "date");
+const openGroups = new Set(loadPref("openGroups", []));
+
+/** Totals for a set of matches: games, wins, losses, KDA ratio. */
+function totals(matches) {
+  const t = matches.reduce((a, m) => ({ k: a.k + m.kills, d: a.d + m.deaths, a: a.a + m.assists, w: a.w + (m.result === "win"), l: a.l + (m.result === "loss") }), { k: 0, d: 0, a: 0, w: 0, l: 0 });
+  return { ...t, n: matches.length, kda: (t.k + t.a) / Math.max(1, t.d) };
+}
+
+/** Matches in collapsible sections by `keyOf`, biggest first. */
+function bySection(matches, keyOf, iconOf, prefix) {
+  const groups = new Map();
+  for (const m of matches) {
+    const k = keyOf(m);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(m);
+  }
+  const selected = state.matches.find((m) => m.id === state.selectedId);
+  const out = [];
+  for (const [k, ms] of [...groups].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))) {
+    const id = prefix + k;
+    // Open when chosen, or when it holds the match on screen (unless closed since).
+    const holdsSelected = !!selected && ms.includes(selected);
+    const open = openGroups.has(id) || (holdsSelected && state.closedSelected !== id);
+    const t = totals(ms);
+    const record = t.w || t.l ? ` · ${t.w}W ${t.l}L` : "";
+    const detail = `${t.n} game${t.n === 1 ? "" : "s"}${t.w || t.l ? `, ${t.w} won, ${t.l} lost` : ""}; ${t.k}/${t.d}/${t.a} in all (KDA ${t.kda.toFixed(2)})`;
+    out.push(h("button", { class: "grp" + (open ? " open" : ""), "aria-expanded": String(!!open), title: detail, onclick: () => {
+      if (open) {
+        openGroups.delete(id);
+        if (holdsSelected) state.closedSelected = id;
+      } else {
+        openGroups.add(id);
+        if (state.closedSelected === id) state.closedSelected = null;
+      }
+      savePref("openGroups", [...openGroups]);
+      renderMatchList();
+    } },
+      h("span", { class: "chev" }, "›"), iconOf(k), h("span", { class: "nm" }, k),
+      h("span", { class: "ct num" }, `${t.n}${record} · ${t.kda.toFixed(1)} KDA`)));
+    if (open) out.push(...ms.map((m) => matchRow(m, true)));
+  }
+  return out;
+}
+
+/** The list for the chosen grouping. */
+function grouped(matches) {
+  if (groupBy === "champion") return bySection(matches, matchName, (k) => champIcon(k === "Outplayed" || k === "Unknown" ? "" : k), "champ:");
+  if (groupBy === "mode") return bySection(matches, (m) => m.queue || m.game_mode || "Other", () => null, "mode:");
+  return byDay(matches);
+}
+
+for (const b of $("group-by").children) {
+  b.classList.toggle("active", b.dataset.group === groupBy);
+  b.addEventListener("click", () => {
+    groupBy = b.dataset.group;
+    savePref("groupBy", groupBy);
+    for (const x of $("group-by").children) x.classList.toggle("active", x === b);
+    state.closedSelected = null;
+    renderMatchList();
+  });
 }
 
 /** Local calendar day of a time, "2026-11-30". */
@@ -511,7 +579,8 @@ const cal = { open: loadPref("calendarOpen", true), month: null }; // month: Dat
 function renderCalendar() {
   const box = $("calendar");
   $("cal-toggle").classList.toggle("on", cal.open);
-  if (!cal.open || !state.matches.length) { box.replaceChildren(); return; }
+  $("cal-toggle").hidden = groupBy !== "date";
+  if (!cal.open || !state.matches.length || groupBy !== "date") { box.replaceChildren(); return; }
   // Games per day, with wins and losses.
   const days = new Map();
   for (const m of state.matches) {
@@ -554,6 +623,7 @@ function renderCalendar() {
 function goToDay(key) {
   const first = state.matches.find((m) => dayKey(m.started_at) === key);
   if (!first) return;
+  if (groupBy !== "date") $("group-by").querySelector('[data-group="date"]').click();
   // A collapsed account section hides the day: open it.
   const acct = accountKey(first);
   if (collapsedAccounts.has(acct)) { collapsedAccounts.delete(acct); savePref("collapsedAccounts", [...collapsedAccounts]); }
@@ -610,7 +680,7 @@ function renderMatchList() {
   }
   const named = [...groups.keys()].filter(Boolean);
   if (named.length <= 1) {
-    list.replaceChildren(...byDay(state.matches));
+    list.replaceChildren(...grouped(state.matches));
     return;
   }
   const parts = [];
@@ -624,7 +694,7 @@ function renderMatchList() {
       renderMatchList();
     } }, h("span", { class: "chev" }, "›"), h("span", { class: "nm" }, name, tag ? h("i", {}, "#" + tag) : null),
       h("span", { class: "ct num" }, `${w}W ${l}L`)));
-    if (open) parts.push(...byDay(g.matches));
+    if (open) parts.push(...grouped(g.matches));
   }
   list.replaceChildren(...parts);
 }
@@ -642,6 +712,7 @@ async function loadDetails(id) {
 
 async function selectMatch(id) {
   state.selectedId = id;
+  state.closedSelected = null;
   state.activeClip = null;
   state.clipFile = false;
   state.sel = null;
