@@ -234,8 +234,21 @@ pub fn sync(lib: &mut Library, db: &Path, valorant_names: &[String]) -> Result<R
     let present = |v: &Video| Path::new(&v.path).is_file();
 
     // Recordings (and videos with no recording to belong to) become matches.
-    let recordings: HashSet<&str> = videos.iter().filter(|v| matches!(v.kind.as_str(), "recording" | "imported")).map(|v| v.uuid.as_str()).collect();
-    let has_parent = |v: &Video| v.segments.first().is_some_and(|s| recordings.contains(s.source.as_str()));
+    // A highlight belongs to its recording when that recording is (or will now
+    // be) in the library: its file is still there, or it was added before.
+    let mut recordings: HashSet<String> = HashSet::new();
+    for v in videos.iter().filter(|v| matches!(v.kind.as_str(), "recording" | "imported")) {
+        let in_library = known.contains(&source(&v.uuid));
+        if (present(v) && !in_library) || in_library {
+            recordings.insert(v.uuid.clone());
+        }
+    }
+    for src in &known {
+        if let Some(uuid) = src.strip_prefix("insights:").filter(|u| !u.contains('#')) {
+            recordings.insert(uuid.to_string());
+        }
+    }
+    let has_parent = |v: &Video| v.segments.first().is_some_and(|s| recordings.contains(&s.source));
     for v in &videos {
         let standalone = match v.kind.as_str() {
             "recording" | "imported" => true,
@@ -256,6 +269,9 @@ pub fn sync(lib: &mut Library, db: &Path, valorant_names: &[String]) -> Result<R
             continue;
         }
         let Some(match_id) = lib.match_by_source(&source(&v.segments[0].source)).map_err(|e| e.to_string())? else { continue };
+        if v.kind == "highlight" {
+            describe_from_highlight(lib, match_id, v).map_err(|e| e.to_string())?;
+        }
         for (n, seg) in v.segments.iter().enumerate() {
             let src = format!("{}#{n}", source(&v.uuid));
             if known.contains(&src) || seg.source != v.segments[0].source {
@@ -277,6 +293,24 @@ pub fn sync(lib: &mut Library, db: &Path, valorant_names: &[String]) -> Result<R
             report.clips += 1;
         }
     }
+    // Full recordings deleted since (to save space): the match keeps going
+    // with its highlight video as the video to watch.
+    for m in lib.list_matches().map_err(|e| e.to_string())? {
+        let row = m.row;
+        let (Some(uuid), Some(rec)) = (row.source.strip_prefix("insights:"), row.recording_path.as_deref()) else { continue };
+        if Path::new(rec).is_file() {
+            continue;
+        }
+        let highlight = videos.iter().find(|v| v.kind == "highlight" && present(v) && v.segments.first().is_some_and(|s| s.source == uuid));
+        let own_clips = lib.clips(Some(row.id)).map_err(|e| e.to_string())?.iter().any(|c| c.source.is_empty());
+        match highlight {
+            // Clips cut here are placed on the full recording's timeline; with
+            // any, the match only loses its recording.
+            Some(h) if !own_clips => switch_to_highlight(lib, &reader, row.id, &row.result, h, valorant_names).map_err(|e| e.to_string())?,
+            _ => lib.set_recording(row.id, None, 0).map_err(|e| e.to_string())?,
+        }
+    }
+
     report.need_posters = lib
         .list_matches()
         .map_err(|e| e.to_string())?
@@ -286,6 +320,57 @@ pub fn sync(lib: &mut Library, db: &Path, valorant_names: &[String]) -> Result<R
         .collect();
     report.folders = folders_in_library(lib).map_err(|e| e.to_string())?;
     Ok(report)
+}
+
+/// Fill in who I played, my K/D/A, map and mode from the match's highlight,
+/// when its recording's name did not say.
+fn describe_from_highlight(lib: &mut Library, match_id: i64, h: &Video) -> library::Result<()> {
+    let name = read_name(&h.path);
+    let m = lib.get_match(match_id)?;
+    if m.champion.is_empty() && !name.pick.is_empty() {
+        lib.set_match_champion(match_id, &name.pick)?;
+    }
+    if !name.mode.is_empty() && m.queue.starts_with("Insights") {
+        lib.set_match_queue(match_id, &name.mode)?;
+    }
+    let result = if !name.result.is_empty() {
+        name.result
+    } else {
+        match name.score {
+            Some((a, b)) if a > b => "win",
+            Some((a, b)) if a < b => "loss",
+            _ => "",
+        }
+    };
+    if m.result.is_empty() && !result.is_empty() {
+        lib.set_match_result(match_id, result)?;
+    }
+    if let Some((k, d, a)) = name.kda {
+        let pick = if m.champion.is_empty() { name.pick.clone() } else { m.champion.clone() };
+        lib.set_players(match_id, &[PlayerRow { is_me: true, name: "You".into(), champion: pick, kills: k, deaths: d, assists: a, ..PlayerRow::default() }])?;
+    }
+    Ok(())
+}
+
+/// The match's full recording is gone: its highlight becomes the video, with
+/// the moments Insights logged in the highlight, and its pieces are no
+/// longer separate clips.
+fn switch_to_highlight(lib: &mut Library, reader: &Reader, match_id: i64, result: &str, h: &Video, names: &[String]) -> library::Result<()> {
+    let prefix = format!("{}#", source(&h.uuid));
+    for c in lib.clips(Some(match_id))? {
+        if c.source.starts_with(&prefix) {
+            lib.delete_clip(c.id)?;
+        }
+    }
+    lib.clear_game_events(match_id)?;
+    let (moments, _) = moments(&reader.events(&h.uuid)?, names, h.duration);
+    for m in &moments {
+        lib.insert_event(match_id, m)?;
+    }
+    let bytes = std::fs::metadata(&h.path).map(|m| m.len()).unwrap_or(0);
+    lib.set_recording(match_id, Some(&h.path), bytes)?;
+    lib.finish_match(match_id, h.duration, result)?;
+    Ok(())
 }
 
 /// Valorant matches already in the library get their kill feed placed again

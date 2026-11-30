@@ -76,7 +76,7 @@ fn insights_videos_become_matches_and_clips() {
     assert_eq!(
         rows,
         vec![
-            ("valorant", "", "Insights", "", 1, 1, 0),
+            ("valorant", "Veto", "Haven · Competitive", "", 34, 20, 5),
             ("r6", "Smoke", "Fortress · Bomb", "win", 8, 5, 2),
             ("custom", "Starsector", "Insights", "", 0, 0, 0),
         ]
@@ -121,4 +121,54 @@ fn adding_an_alt_places_the_kill_feed_again() {
     sync(&mut lib, &db, &["Justin#NA1".to_string(), "altname#EUW".to_string()]).unwrap();
     let ev = lib.events(id).unwrap();
     assert_eq!((ev.len(), ev[0].involvement, ev[0].detail.as_str()), (1, Involvement::Killer, "You killed Foe"));
+}
+
+#[test]
+fn highlights_stand_in_for_deleted_recordings() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = insights_db(
+        dir.path(),
+        &[
+            ("rec1", "recording", 1_800_000_000.0, 1800.0, "Rainbow 6 Siege - 2026-11-03T04-15-57.mp4", Some(10826)),
+            ("hl1", "highlight", 1_800_001_900.0, 16.0, "Highlight - SMOKE - 8_5_2 - FORTRESS - 5 _ 4 - BOMB.mp4", Some(10826)),
+            ("rec2", "recording", 1_800_100_000.0, 1500.0, "Rainbow 6 Siege - 2026-11-04T04-15-57.mp4", Some(10826)),
+            ("hl2", "highlight", 1_800_101_600.0, 8.0, "Highlight - ASH - 3_4_1 - BANK - 2 _ 4 - BOMB.mp4", Some(10826)),
+        ],
+    );
+    {
+        let c = rusqlite::Connection::open(&db).unwrap();
+        c.execute("INSERT INTO video_clip VALUES ('hl1', 'rec1', 0, 8, 92, 100)", []).unwrap();
+        c.execute("INSERT INTO video_clip VALUES ('hl1', 'rec1', 8, 16, 192, 200)", []).unwrap();
+        c.execute("INSERT INTO video_clip VALUES ('hl2', 'rec2', 0, 8, 50, 58)", []).unwrap();
+        event(&c, "rec1", 96.0, 10826, "kill", "kill", Some("null"));
+        event(&c, "hl1", 4.0, 10826, "kill", "kill", Some("null"));
+        event(&c, "hl2", 4.0, 10826, "kill", "kill", Some("null"));
+    }
+    // rec2 was deleted before Riftclip saw it.
+    std::fs::remove_file(dir.path().join("Rainbow 6 Siege - 2026-11-04T04-15-57.mp4")).unwrap();
+
+    let lib_dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(&lib_dir.path().join("t.db")).unwrap();
+    sync(&mut lib, &db, &[]).unwrap();
+    let mut ms = lib.list_matches().unwrap();
+    ms.sort_by_key(|m| m.row.started_at);
+    assert_eq!(ms.len(), 2);
+    // The recording is here: the highlight's name fills the match in; its pieces are clips.
+    let (m1, m2) = (&ms[0], &ms[1]);
+    assert_eq!((m1.row.champion.as_str(), m1.row.queue.as_str(), m1.row.result.as_str(), m1.kills, m1.deaths), ("Smoke", "Fortress · Bomb", "win", 8, 5));
+    assert_eq!(lib.clips(Some(m1.row.id)).unwrap().len(), 2);
+    // Its recording was already gone: the highlight is the match.
+    assert!(m2.row.recording_path.as_deref().unwrap().ends_with("Highlight - ASH - 3_4_1 - BANK - 2 _ 4 - BOMB.mp4"));
+    assert_eq!((m2.row.champion.as_str(), m2.row.result.as_str()), ("Ash", "loss"));
+
+    // Now rec1 is deleted too: its highlight takes over.
+    std::fs::remove_file(dir.path().join("Rainbow 6 Siege - 2026-11-03T04-15-57.mp4")).unwrap();
+    sync(&mut lib, &db, &[]).unwrap();
+    let m = lib.get_match(m1.row.id).unwrap();
+    assert!(m.recording_path.as_deref().unwrap().ends_with("Highlight - SMOKE - 8_5_2 - FORTRESS - 5 _ 4 - BOMB.mp4"));
+    assert_eq!((m.duration, m.result.as_str()), (16.0, "win"));
+    assert!(lib.clips(Some(m.id)).unwrap().is_empty());
+    let ev: Vec<f64> = lib.events(m.id).unwrap().iter().map(|e| e.rec_time).collect();
+    assert_eq!(ev, vec![4.0]);
+    assert_eq!(lib.list_matches().unwrap().len(), 2);
 }
