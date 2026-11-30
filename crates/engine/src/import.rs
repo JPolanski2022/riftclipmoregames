@@ -1,0 +1,257 @@
+//! Importing League clips saved by Outplayed.
+//!
+//! Outplayed keeps one folder per game, named after when the game started,
+//! with each clip named after its own moment (both in local time):
+//!
+//! ```text
+//! League of Legends\League of Legends_01-06-2026_21-15-12-558\League of Legends 01-06-2026 21-35-33-570_0.mp4
+//! ```
+//!
+//! Each folder becomes a match ("Outplayed", no champion: the names do not
+//! say) and each clip is placed on its timeline at its own time. The files
+//! are moved into Riftclip's clips folder; other games' folders are left alone.
+
+use crate::naming::{clips_dir, path_string, timestamp};
+use library::{Ffmpeg, Library, NewClip, NewMatch};
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+/// `game_mode` of imported matches.
+pub const MODE: &str = "OUTPLAYED";
+const GAME: &str = "League of Legends";
+
+#[derive(Debug, Clone)]
+pub struct Clip {
+    pub path: PathBuf,
+    /// Seconds after the game's start.
+    pub at: f64,
+    pub length: f64,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct Game {
+    pub folder: PathBuf,
+    /// Unix time the game started.
+    pub start: i64,
+    pub clips: Vec<Clip>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Plan {
+    pub games: Vec<Game>,
+    /// Local time minus UTC, in seconds, as worked out from the files.
+    pub utc_offset: i64,
+    /// Files that looked like clips but could not be read (left in place).
+    pub skipped: usize,
+}
+
+impl Plan {
+    pub fn clip_count(&self) -> usize {
+        self.games.iter().map(|g| g.clips.len()).sum()
+    }
+    pub fn bytes(&self) -> u64 {
+        self.games.iter().flat_map(|g| &g.clips).map(|c| c.bytes).sum()
+    }
+}
+
+/// The Outplayed folder most people have.
+pub fn default_folder() -> Option<PathBuf> {
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
+    Some(PathBuf::from(home).join("Videos").join("Overwolf").join("Outplayed"))
+}
+
+/// Days since 1970-01-01 for a civil date (Howard Hinnant's algorithm).
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// The `MM-DD-YYYY?HH-MM-SS-mmm` time at the end of an Outplayed name, as
+/// seconds since 1970 read as if it were UTC (it is local time).
+pub fn name_time(name: &str) -> Option<f64> {
+    let stem = name.strip_suffix(".mp4").unwrap_or(name);
+    // Drop a trailing "_0", "_1" … clip number.
+    let stem = match stem.rsplit_once('_') {
+        Some((head, n)) if !n.is_empty() && n.len() <= 3 && n.chars().all(|c| c.is_ascii_digit()) => head,
+        _ => stem,
+    };
+    let digits: Vec<i64> = stem
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|p| !p.is_empty())
+        .map(|p| p.parse().ok())
+        .collect::<Option<Vec<_>>>()?;
+    let n = digits.len();
+    if n < 7 {
+        return None;
+    }
+    let [mo, d, y, h, mi, s, ms] = digits[n - 7..] else { return None };
+    if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || !(2000..=2100).contains(&y) || h > 23 || mi > 59 || s > 60 {
+        return None;
+    }
+    Some((days_from_civil(y, mo, d) * 86_400 + h * 3600 + mi * 60 + s) as f64 + ms as f64 / 1000.0)
+}
+
+struct Found {
+    folder: PathBuf,
+    game_local: f64,
+    path: PathBuf,
+    clip_local: f64,
+    modified: Option<i64>,
+    bytes: u64,
+}
+
+/// Look through `root` (the Outplayed folder, or its League folder) and plan
+/// the import. Reads only names, dates and video headers.
+pub fn scan(root: &Path) -> std::io::Result<Plan> {
+    let league = if root.join(GAME).is_dir() { root.join(GAME) } else { root.to_path_buf() };
+    let mut found = Vec::new();
+    let mut skipped = 0;
+    for dir in std::fs::read_dir(&league)?.flatten() {
+        let folder = dir.path();
+        if !folder.is_dir() {
+            continue;
+        }
+        let Some(game_local) = name_time(&dir.file_name().to_string_lossy()) else { continue };
+        for f in std::fs::read_dir(&folder)?.flatten() {
+            let path = f.path();
+            if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4")) {
+                continue;
+            }
+            let Some(clip_local) = name_time(&f.file_name().to_string_lossy()) else {
+                skipped += 1;
+                continue;
+            };
+            let meta = f.metadata()?;
+            let modified = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64);
+            found.push(Found { folder: folder.clone(), game_local, path, clip_local, modified, bytes: meta.len() });
+        }
+    }
+
+    // Local time zone: a clip's file was last written shortly after the time
+    // in its name. The usual difference, to the nearest quarter hour.
+    let mut diffs: Vec<i64> = found
+        .iter()
+        .filter_map(|f| f.modified.map(|m| ((m as f64 - f.clip_local) / 900.0).round() as i64 * 900))
+        .filter(|d| d.abs() <= 14 * 3600)
+        .collect();
+    diffs.sort_unstable();
+    let to_local = diffs.get(diffs.len() / 2).copied().unwrap_or(0); // UTC + this = local … as seen from the files
+    let utc_offset = -to_local;
+
+    let mut games: Vec<Game> = Vec::new();
+    found.sort_by(|a, b| a.game_local.total_cmp(&b.game_local).then(a.clip_local.total_cmp(&b.clip_local)).then(a.path.cmp(&b.path)));
+    for f in found {
+        let Some(length) = library::ffmpeg::mp4_duration(&f.path) else {
+            skipped += 1;
+            continue;
+        };
+        let start = (f.game_local + to_local as f64) as i64;
+        if games.last().is_none_or(|g| g.folder != f.folder) {
+            games.push(Game { folder: f.folder.clone(), start, clips: Vec::new() });
+        }
+        let at = (f.clip_local - f.game_local).max(0.0);
+        games.last_mut().unwrap().clips.push(Clip { path: f.path, at, length, bytes: f.bytes });
+    }
+    games.retain(|g| !g.clips.is_empty());
+    Ok(Plan { games, utc_offset, skipped })
+}
+
+/// Progress of [`run`]: clips done of the total, and the game being done.
+pub struct Progress {
+    pub done: usize,
+    pub total: usize,
+    pub game_start: i64,
+}
+
+#[derive(Debug, Default)]
+pub struct Report {
+    pub matches: usize,
+    pub clips: usize,
+    /// Clips that could not be moved, with why (left where they were).
+    pub failed: Vec<String>,
+}
+
+/// Move a file, copying across drives when a plain move is not possible.
+fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    if std::fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    std::fs::copy(from, to)?;
+    std::fs::remove_file(from)
+}
+
+/// Carry out a plan: one match per game, its clips moved into Riftclip's
+/// clips folder with small thumbnails. Safe to run again after an
+/// interruption: clips already moved are gone from Outplayed's folder, and a
+/// game's match is reused.
+pub fn run(lib: &mut Library, ffmpeg: &Ffmpeg, base: &Path, plan: &Plan, now_unix: i64, progress: &mut dyn FnMut(Progress)) -> library::Result<Report> {
+    let mut report = Report::default();
+    let total = plan.clip_count();
+    let mut done = 0;
+    for game in &plan.games {
+        let end = game.clips.iter().map(|c| c.at + c.length).fold(0.0, f64::max);
+        let match_id = match lib.find_match(game.start, MODE)? {
+            Some(id) => id,
+            None => {
+                let id = lib.insert_match(&NewMatch { started_at: game.start, champion: String::new(), game_mode: MODE.into(), recording_path: None })?;
+                lib.finish_match(id, end + 5.0, "")?;
+                lib.set_match_queue(id, "Imported from Outplayed")?;
+                lib.set_post_done(id)?;
+                report.matches += 1;
+                id
+            }
+        };
+        let dir = clips_dir(base, &format!("{}_Outplayed", timestamp(game.start)));
+        std::fs::create_dir_all(&dir)?;
+        for (i, clip) in game.clips.iter().enumerate() {
+            progress(Progress { done, total, game_start: game.start });
+            done += 1;
+            let name = clip.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| format!("clip_{i}.mp4"));
+            let dest = dir.join(&name);
+            if let Err(e) = move_file(&clip.path, &dest) {
+                report.failed.push(format!("{}: {e}", clip.path.display()));
+                continue;
+            }
+            let thumb = dest.with_extension("jpg");
+            let thumb_ok = ffmpeg.thumbnail(&dest, clip.length * 0.5, &thumb).is_ok();
+            let mins = clip.at as i64 / 60;
+            lib.insert_clip(&NewClip {
+                match_id: Some(match_id),
+                start: clip.at,
+                end: clip.at + clip.length,
+                path: path_string(&dest),
+                thumbnail_path: thumb_ok.then(|| path_string(&thumb)),
+                title: format!("Outplayed clip at {mins}:{:02}", clip.at as i64 % 60),
+                auto: true,
+                created_at: game.start + clip.at as i64,
+            })?;
+            report.clips += 1;
+        }
+        // Tidy up the emptied Outplayed folder.
+        let _ = std::fs::remove_dir(&game.folder);
+    }
+    progress(Progress { done: total, total, game_start: 0 });
+    let _ = now_unix;
+    Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_outplayed_times() {
+        let t = name_time("League of Legends 01-06-2026 21-35-33-570_1.mp4").unwrap();
+        assert_eq!(t as i64, 1_767_735_333); // 2026-01-06 21:35:33 as if UTC
+        assert!((t.fract() - 0.57).abs() < 0.001);
+        assert_eq!(name_time("League of Legends_01-06-2026_21-15-12-558").map(|t| t as i64), Some(1_767_734_112));
+        assert_eq!(name_time("League of Legends 13-06-2026 21-35-33-570_0.mp4"), None);
+        assert_eq!(name_time("random.mp4"), None);
+    }
+}

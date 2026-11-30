@@ -342,6 +342,15 @@ impl Library {
         self.changed(self.conn.execute("UPDATE matches SET thumbnail_path = ?2 WHERE id = ?1", params![id, path])?)
     }
 
+    /// A match that started at exactly this time in this game mode (used so
+    /// an interrupted import reuses the match it already made).
+    pub fn find_match(&self, started_at: i64, game_mode: &str) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row("SELECT id FROM matches WHERE started_at = ?1 AND game_mode = ?2 LIMIT 1", params![started_at, game_mode], |r| r.get(0))
+            .optional()?)
+    }
+
     /// The most recently started match.
     pub fn latest_match(&self) -> Result<Option<MatchRow>> {
         Ok(self

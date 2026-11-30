@@ -48,6 +48,8 @@ pub struct AppState {
     pub champ_select: Mutex<Option<engine::champselect::ChampSelectView>>,
     /// A tab the library window should open on (taken once by the page).
     pub start_tab: Mutex<Option<String>>,
+    /// An Outplayed import looked at but not yet carried out.
+    pub import_plan: Mutex<Option<engine::import::Plan>>,
     commands: Mutex<Sender<Command>>,
     hotkeys: Mutex<Vec<(String, KeySpec, Hotkey)>>,
 }
@@ -408,6 +410,7 @@ fn main() {
         replay: Mutex::new(Default::default()),
         champ_select: Mutex::new(None),
         start_tab: Mutex::new(None),
+        import_plan: Mutex::new(None),
         commands: Mutex::new(tx),
         hotkeys: Mutex::new(Vec::new()),
     };
@@ -451,6 +454,8 @@ fn main() {
             commands::champion_icons,
             commands::rank_icons,
             commands::audio_sync,
+            commands::outplayed_scan,
+            commands::outplayed_import,
             commands::set_audio_sync,
             commands::get_champ_select,
             commands::take_start_tab,

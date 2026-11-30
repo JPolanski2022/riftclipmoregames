@@ -365,7 +365,8 @@ body.large .shade, body.large .hero-info, body.large .hero-acts { display: none;
 .recent .acct .ct { margin-left: auto; color: var(--faint); font-size: 10.5px; font-weight: 500; }
 
 /* folded settings */
-details.more { margin-top: 6px; }
+details.more { margin-top: 6px; padding: 0 16px; }
+details.more .field { padding-left: 0; padding-right: 0; }
 details.more summary { cursor: pointer; color: var(--dim); font-size: 13px; padding: 8px 0; list-style: none; }
 details.more summary::-webkit-details-marker { display: none; }
 details.more summary::before { content: "›"; display: inline-block; width: 14px; transition: transform .15s; }
@@ -376,3 +377,8 @@ details.more[open] summary::before { transform: rotate(90deg); }
 .progress-fill { height: 100%; width: 0; background: var(--up); transition: width .2s; }
 .progress-step { font-size: 13px; min-height: 19px; }
 .modal-box h3 .r { float: right; font-weight: 500; color: var(--dim); font-size: 13px; }
+.card-note { margin: 2px 16px 6px; font-size: 13px; }
+.import-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 6px 16px 12px; }
+.import-row #op-summary { font-size: 13px; line-height: 1.6; }
+.import-row #op-summary button { margin-left: 6px; }
+.more-clips { grid-column: 1 / -1; justify-self: center; margin: 8px 0 20px; }

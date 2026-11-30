@@ -106,6 +106,67 @@ pub fn poster_args(src: &Path, at: f64, dst: &Path) -> Vec<OsString> {
     ]
 }
 
+/// Length of an MP4 file in seconds, read from its movie header (no ffmpeg
+/// needed). `None` if the file has none (e.g. a fragmented one still being
+/// written) or is not an MP4.
+pub fn mp4_duration(path: &Path) -> Option<f64> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    // Box header: size, type; size 1 means a 64-bit size follows.
+    let header = |f: &mut std::fs::File, at: u64| -> Option<(u64, [u8; 4], u64)> {
+        f.seek(SeekFrom::Start(at)).ok()?;
+        let mut h = [0u8; 8];
+        f.read_exact(&mut h).ok()?;
+        let size = u32::from_be_bytes([h[0], h[1], h[2], h[3]]) as u64;
+        let kind = [h[4], h[5], h[6], h[7]];
+        if size == 1 {
+            let mut big = [0u8; 8];
+            f.read_exact(&mut big).ok()?;
+            Some((u64::from_be_bytes(big), kind, 16))
+        } else if size == 0 {
+            Some((len - at, kind, 8))
+        } else {
+            Some((size, kind, 8))
+        }
+    };
+    // Top level: find moov; inside it: mvhd.
+    let mut at = 0;
+    let (moov_at, moov_end) = loop {
+        let (size, kind, head) = header(&mut f, at)?;
+        if size < head {
+            return None;
+        }
+        if &kind == b"moov" {
+            break (at + head, at + size);
+        }
+        at += size;
+        if at >= len {
+            return None;
+        }
+    };
+    let mut at = moov_at;
+    while at < moov_end {
+        let (size, kind, head) = header(&mut f, at)?;
+        if size < head {
+            return None;
+        }
+        if &kind == b"mvhd" {
+            f.seek(SeekFrom::Start(at + head)).ok()?;
+            let mut body = [0u8; 32];
+            f.read_exact(&mut body).ok()?;
+            let (scale, duration) = if body[0] == 1 {
+                (u32::from_be_bytes(body[20..24].try_into().ok()?) as f64, u64::from_be_bytes(body[24..32].try_into().ok()?) as f64)
+            } else {
+                (u32::from_be_bytes(body[12..16].try_into().ok()?) as f64, u32::from_be_bytes(body[16..20].try_into().ok()?) as f64)
+            };
+            return (scale > 0.0 && duration > 0.0).then(|| duration / scale);
+        }
+        at += size;
+    }
+    None
+}
+
 /// Width of a JPEG image in pixels, read from its frame header.
 pub fn jpeg_width(path: &Path) -> Option<u32> {
     let data = std::fs::read(path).ok()?;

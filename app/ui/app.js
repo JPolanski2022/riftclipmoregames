@@ -465,6 +465,9 @@ async function loadMatches() {
   }
 }
 
+/** A match's title: its champion, or what it is when that is unknown. */
+const matchName = (m) => m.champion || (m.game_mode === "OUTPLAYED" ? "Outplayed" : "Unknown");
+
 /** Which account a match was played on: the Riot ID's name part (older
  * matches may only have the in-game name), case-insensitive. */
 const accountKey = (m) => (m.account || "").split("#")[0].trim().toLowerCase();
@@ -486,7 +489,7 @@ function matchRow(m) {
   const time = new Date(m.started_at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   return h("div", { class: "wl" + (m.id === state.selectedId ? " selected" : ""), onclick: () => { if (state.tab !== "matches") showTab("matches"); selectMatch(m.id).catch(fail); } },
     av,
-    h("div", { class: "who" }, h("b", {}, m.champion || "Unknown"), h("span", {}, live ? "Playing now" : [time, m.queue].filter(Boolean).join(" · "))),
+    h("div", { class: "who" }, h("b", {}, matchName(m)), h("span", {}, live ? "Playing now" : [time, m.queue].filter(Boolean).join(" · "))),
     h("div", { class: "r num" },
       h("div", {}, `${m.kills}/${m.deaths}/${m.assists}`),
       h("div", { class: win ? "up" : loss ? "down" : "dim" }, win ? "▲ W" : loss ? "▼ L" : "–")));
@@ -780,7 +783,7 @@ function renderHeroInfo() {
     h("div", { class: "kicker" },
       result && h("span", { class: m.result === "win" ? "up" : m.result === "loss" ? "down" : "" }, result),
       result && (m.queue || m.game_mode) ? " · " : "", m.queue || m.game_mode || ""),
-    h("h1", {}, m.champion || "Match"),
+    h("h1", {}, matchName(m)),
     h("div", { class: "meta" }, ...[shortDate(m.started_at), clock(m.duration), `${clipCount} clip${clipCount === 1 ? "" : "s"}`]
       .flatMap((t, i) => (i ? [h("span", {}, "·"), h("span", {}, t)] : [h("span", {}, t)]))),
     h("div", { class: "hstats" },
@@ -1444,12 +1447,25 @@ function renderClips() {
     return;
   }
   const champ = Object.fromEntries(state.matches.map((m) => [m.id, m.champion]));
-  grid.replaceChildren(...clips.map((c) => clipCard(c, {
+  // Drawn in batches: thousands of cards at once would make the tab sluggish.
+  const card = (c) => clipCard(c, {
     events: null,
     open: () => openClipPlayer(c),
     after: async () => { await loadClips(); },
     sub: [champ[c.match_id], shortDate(c.created_at)].filter(Boolean).join(" · "),
-  })));
+  });
+  const BATCH = 120;
+  let shown = 0;
+  const more = h("button", { class: "more-clips", onclick: () => addBatch() });
+  const addBatch = () => {
+    const next = clips.slice(shown, shown + BATCH);
+    shown += next.length;
+    more.before(...next.map(card));
+    more.hidden = shown >= clips.length;
+    more.textContent = `Show more (${(clips.length - shown).toLocaleString()} left)`;
+  };
+  grid.replaceChildren(more);
+  addBatch();
 }
 
 async function openInMatch(c) {
@@ -1638,6 +1654,10 @@ function renderSettings(info) {
         field("First row (%)", "Height of the top-lane row, from the top of the screen.", num("s-sb-first", +(s.overlay.scoreboard.first_row * 100).toFixed(1), 0, 100, 0.1)),
         field("Row spacing (%)", null, num("s-sb-step", +(s.overlay.scoreboard.row_step * 100).toFixed(2), 0, 30, 0.01)),
         field("Team total (%)", "Height of the team total.", num("s-sb-total", +(s.overlay.scoreboard.total_y * 100).toFixed(1), 0, 100, 0.1)))),
+    card("Import from Outplayed",
+      h("p", { class: "dim card-note" }, "Moves your League clips from Outplayed into Riftclip, one match per game, so you can uninstall Outplayed. Other games' clips are left where they are."),
+      field("Outplayed folder", "Leave empty for the usual place (Videos\\Overwolf\\Outplayed).", h("input", { type: "text", id: "s-op-folder", placeholder: "Videos\\Overwolf\\Outplayed", style: "width:260px" })),
+      h("div", { class: "import-row" }, h("button", { type: "button", id: "op-scan", onclick: () => outplayedScan().catch(fail) }, "Look for clips"), h("span", { id: "op-summary", class: "dim" }))),
     card("Storage",
       field("Recordings folder", info.data_folder, h("button", { type: "button", id: "s-folder", onclick: () => invoke("open_data_folder").catch(fail) }, "Open folder")),
       field("Keep full recordings of the last … matches", "Older full recordings are deleted; their clips, moments and players stay. 0 keeps every recording.", num("s-keep", s.keep_recent_recordings, 0, 1000)),
@@ -1677,6 +1697,61 @@ $("settings-form").addEventListener("submit", async (e) => {
     await loadSettings();
   } catch (err) { fail(err); }
 });
+
+// ================================================================ Outplayed import
+
+async function outplayedScan() {
+  const box = $("op-summary");
+  box.textContent = "Looking …";
+  let sum;
+  try {
+    sum = await invoke("outplayed_scan", { folder: $("s-op-folder").value || null });
+  } catch (e) { box.textContent = ""; throw e; }
+  if (!sum.clips) {
+    box.textContent = `No League clips found in ${sum.folder}.`;
+    return;
+  }
+  const day = (u) => new Date(u * 1000).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
+  box.replaceChildren(
+    `${sum.clips.toLocaleString()} clips in ${sum.games.toLocaleString()} games, ${day(sum.first)} – ${day(sum.last)}, ${sum.gigabytes.toFixed(1)} GB.`,
+    sum.skipped ? ` ${sum.skipped} files could not be read and will stay.` : "",
+    " ",
+    h("button", { type: "button", class: "primary", onclick: () => outplayedImport(sum).catch(fail) }, `Move ${sum.clips.toLocaleString()} clips into Riftclip`));
+}
+
+async function outplayedImport(sum) {
+  const bar = h("div", { class: "progress-fill" });
+  const step = h("div", { class: "dim progress-step" }, "Starting …");
+  const pct = h("span", { class: "num" }, "0%");
+  const title = h("h3", {}, "Importing from Outplayed", h("span", { class: "r" }, pct));
+  const footer = h("div", { class: "btns" });
+  modalLocked = true;
+  openModal(false, title, h("div", { class: "progress" }, bar), step, footer);
+  const show = (p) => {
+    const v = p.total ? Math.round(100 * p.done / p.total) : 100;
+    bar.style.width = v + "%";
+    pct.textContent = v + "%";
+    step.textContent = `${p.done.toLocaleString()} of ${p.total.toLocaleString()} clips` + (p.game_start ? ` · game of ${new Date(p.game_start * 1000).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}` : "");
+  };
+  const unlisten = tauri.event ? await tauri.event.listen("import-progress", (e) => show(e.payload)).catch(() => null) : null;
+  try {
+    const r = await invoke("outplayed_import");
+    show({ done: sum.clips, total: sum.clips, game_start: 0 });
+    title.firstChild.textContent = "Import finished";
+    step.textContent = `${r.clips.toLocaleString()} clips in ${r.matches.toLocaleString()} matches are now in Riftclip.` +
+      (r.failed.length ? ` Some could not be moved and were left in Outplayed's folder (see riftclip.log).` : " Outplayed's League folder can be deleted.");
+  } catch (e) {
+    title.firstChild.textContent = "Import stopped";
+    step.textContent = String(e && e.message ? e.message : e) + " Run it again to continue; finished clips are not moved twice.";
+    step.classList.add("down");
+  }
+  if (unlisten) unlisten();
+  modalLocked = false;
+  footer.replaceChildren(h("button", { class: "primary", onclick: closeModal }, "OK"));
+  $("op-summary").textContent = "";
+  await loadMatches().catch(() => {});
+  if (state.allClips) await loadClips().catch(() => {});
+}
 
 // ================================================================ start
 

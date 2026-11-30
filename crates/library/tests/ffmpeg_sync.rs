@@ -56,3 +56,27 @@ fn sound_moves_earlier_and_back() {
     assert!((v - a).abs() < 0.005);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn mp4_length_from_its_header() {
+    if !Command::new("ffmpeg").arg("-version").output().is_ok_and(|o| o.status.success()) {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("riftclip-len-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, flags) in [("end.mp4", "+use_metadata_tags"), ("start.mp4", "+faststart")] {
+        let f = dir.join(name);
+        let ok = Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=30", "-t", "7.5", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-movflags", flags])
+            .arg(&f)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok);
+        let d = library::ffmpeg::mp4_duration(&f).unwrap();
+        assert!((d - 7.5).abs() < 0.1, "{name}: {d}");
+    }
+    std::fs::write(dir.join("x.mp4"), b"not a video").unwrap();
+    assert_eq!(library::ffmpeg::mp4_duration(&dir.join("x.mp4")), None);
+    let _ = std::fs::remove_dir_all(&dir);
+}

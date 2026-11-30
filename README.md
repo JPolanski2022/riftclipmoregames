@@ -63,6 +63,15 @@ matches played from this version on, in games with opponents.
 - **Settings:** the heading font (Inter by default, 15 others bundled under the SIL Open Font License), recording quality, which moments become automatic clips and their padding, how many full recordings are kept, and the hotkeys.
 - **Storage:** full recordings of only the **3 most recent matches** are kept (changeable in Settings). Clips are never deleted, and older matches keep their timeline and players.
 
+## Importing from Outplayed
+
+Settings > Import from Outplayed moves your League clips out of Outplayed's folder
+(`Videos\Overwolf\Outplayed` unless you enter another) into Riftclip: one match per Outplayed game
+folder, dated, titled "Outplayed" (Outplayed's names do not say the champion), with each clip on
+its timeline at its own time. "Look for clips" only counts them; nothing moves until you press the
+Move button. Other games' clips stay where they are. If it is interrupted, run it again: clips
+already moved are not moved twice.
+
 ## Champ select
 
 When a champ select starts, Riftclip opens its library window on the **Champ select** page (turn this off in Settings). The page shows:

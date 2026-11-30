@@ -430,3 +430,77 @@ pub fn get_champ_select(state: State<AppState>) -> Option<engine::champselect::C
 pub fn take_start_tab(state: State<AppState>) -> Option<String> {
     state.start_tab.lock().unwrap().take()
 }
+
+// ---------------------------------------------------------------- Outplayed import
+
+#[derive(Serialize)]
+pub struct ImportSummary {
+    folder: String,
+    games: usize,
+    clips: usize,
+    gigabytes: f64,
+    /// Unix times of the first and last game.
+    first: Option<i64>,
+    last: Option<i64>,
+    /// Files that looked like clips but could not be read (left in place).
+    skipped: usize,
+}
+
+/// Look through Outplayed's folder (or `folder`) and remember the plan.
+#[tauri::command(async)]
+pub fn outplayed_scan(state: State<AppState>, folder: Option<String>) -> Result<ImportSummary, String> {
+    let folder = match folder.map(|f| f.trim().trim_matches('"').to_string()).filter(|f| !f.is_empty()) {
+        Some(f) => std::path::PathBuf::from(f),
+        None => engine::import::default_folder().ok_or("Enter the folder Outplayed saves to.")?,
+    };
+    if !folder.is_dir() {
+        return Err(format!("{} was not found. Enter the folder Outplayed saves to.", folder.display()));
+    }
+    let plan = engine::import::scan(&folder).map_err(|e| format!("could not read {}: {e}", folder.display()))?;
+    let summary = ImportSummary {
+        folder: folder.display().to_string(),
+        games: plan.games.len(),
+        clips: plan.clip_count(),
+        gigabytes: plan.bytes() as f64 / 1e9,
+        first: plan.games.first().map(|g| g.start),
+        last: plan.games.last().map(|g| g.start),
+        skipped: plan.skipped,
+    };
+    *state.import_plan.lock().unwrap() = Some(plan);
+    Ok(summary)
+}
+
+#[derive(Serialize, Clone)]
+struct ImportProgress {
+    done: usize,
+    total: usize,
+    game_start: i64,
+}
+
+#[derive(Serialize)]
+pub struct ImportResult {
+    matches: usize,
+    clips: usize,
+    failed: Vec<String>,
+}
+
+/// Carry out the plan from `outplayed_scan`, reporting "import-progress".
+#[tauri::command(async)]
+pub fn outplayed_import(app: AppHandle, state: State<AppState>) -> Result<ImportResult, String> {
+    let plan = state.import_plan.lock().unwrap().take().ok_or("Look for clips first.")?;
+    let mut lib = lib(&state)?;
+    let ffmpeg = Ffmpeg::locate(lib.settings().map_err(|e| e.to_string())?.ffmpeg_path.as_deref());
+    let mut last = 0usize;
+    let report = engine::import::run(&mut lib, &ffmpeg, &state.base_dir, &plan, now_unix(), &mut |p| {
+        if p.done == p.total || p.done >= last + 5 || p.done == 0 {
+            last = p.done;
+            let _ = app.emit("import-progress", ImportProgress { done: p.done, total: p.total, game_start: p.game_start });
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    crate::log(&state.base_dir, &format!("imported from Outplayed: {} matches, {} clips, {} not moved", report.matches, report.clips, report.failed.len()));
+    for f in report.failed.iter().take(20) {
+        crate::log(&state.base_dir, &format!("not imported: {f}"));
+    }
+    Ok(ImportResult { matches: report.matches, clips: report.clips, failed: report.failed.into_iter().take(5).collect() })
+}
