@@ -49,6 +49,9 @@ pub enum Update {
     Replay { path: PathBuf, length: f64 },
     /// I am alive again; a replay still showing should close.
     Respawned,
+    /// A match of another game (CS2, Valorant, ...) began (`Some(game name)`)
+    /// or its recording ended (`None`). League matches use `Phase` instead.
+    OtherGame(Option<String>),
     /// Champ select started, changed (`Some`) or ended (`None`).
     ChampSelect(Option<crate::champselect::ChampSelectView>),
     Info(String),
@@ -64,6 +67,34 @@ enum Internal {
     Info(String),
     Replay(Result<(PathBuf, f64), String>),
     ChampSelect(Option<crate::champselect::ChampSelectView>),
+}
+
+/// A token for the CS2 config file, kept in the Riftclip folder so the file
+/// CS2 read at launch stays valid across restarts.
+fn cs2_token(base_dir: &Path) -> String {
+    let path = base_dir.join("cs2-gsi-token.txt");
+    if let Ok(t) = std::fs::read_to_string(&path) {
+        let t = t.trim().to_string();
+        if t.len() >= 16 {
+            return t;
+        }
+    }
+    let seed = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0) ^ (std::process::id() as u128) << 64;
+    let token = format!("{:032x}", seed.wrapping_mul(0x9E37_79B9_7F4A_7C15_F39C_C060_5CED_C834));
+    let _ = std::fs::write(&path, &token);
+    token
+}
+
+/// Put the CS2 config file in place: from the running game's folder when
+/// known, else from Steam's library list. Says when CS2 must be restarted.
+fn install_cs2_cfg(exe: Option<&Path>, token: &str, cs2_running: bool) -> Option<String> {
+    let dir = exe.and_then(games::gsi_server::cfg_dir_from_exe).or_else(games::gsi_server::find_cfg_dir)?;
+    match games::gsi_server::install(&dir, token) {
+        Ok(true) if cs2_running => Some("Set up CS2 game events. Restart CS2 once so it starts sending them.".into()),
+        Ok(true) => Some(format!("Set up CS2 game events in {}", dir.display())),
+        Ok(false) => None,
+        Err(e) => Some(format!("could not set up CS2 game events in {}: {e}", dir.display())),
+    }
 }
 
 pub struct Runner {
@@ -256,6 +287,22 @@ impl Runner {
         let mut replay_started = false;
         let mut live_error: Option<String> = None;
         replay::clean(&self.base_dir, None);
+
+        // ---- other games: CS2 posts to a local port; Valorant is followed
+        // once it is first seen; the rest are recorded while they run.
+        let (game_tx, game_rx) = channel::<games::Signal>();
+        let (log_tx, log_rx) = channel::<String>();
+        let mut other_watcher = games::watch::Watcher::new();
+        let mut other_running: Option<games::watch::Running> = None;
+        let mut valorant_followed = false;
+        let mut cs2_cfg_checked = false;
+        let cs2_token = cs2_token(&self.base_dir);
+        if let Some(text) = install_cs2_cfg(None, &cs2_token, false) {
+            on_update(Update::Info(text));
+        }
+        if let Err(e) = games::gsi_server::spawn(games::cs2::PORT, cs2_token.clone(), game_tx.clone()) {
+            on_update(Update::Error(format!("CS2 game events are off: port {} is in use ({e})", games::cs2::PORT)));
+        }
         // Apply the recording limits once at start, e.g. after they were changed.
         match crate::manage::apply_retention(self.engine.library(), &self.engine.settings().retention_policy(), now_unix(), None) {
             Ok(0) => {}
@@ -361,7 +408,7 @@ impl Runner {
                     Internal::Info(text) => on_update(Update::Info(text)),
                     Internal::Replay(Ok((path, length))) => {
                         // A replay that finishes cutting after the match ended is dropped.
-                        if overlay.phase() == Phase::InGame {
+                        if overlay.phase() == Phase::InGame || self.engine.other_active() {
                             on_update(Update::Replay { path, length });
                         }
                     }
@@ -379,6 +426,22 @@ impl Runner {
                 if last_process_check.elapsed() >= Duration::from_secs(2) {
                     last_process_check = Instant::now();
                     game_running = watcher.game_pid().is_some();
+                    other_running = if game_running { None } else { other_watcher.running() };
+                    if let Some(r) = &other_running {
+                        if r.game == games::GameKind::Valorant && !valorant_followed {
+                            valorant_followed = true;
+                            games::valorant_client::spawn(game_tx.clone(), log_tx.clone());
+                        }
+                        if r.game == games::GameKind::Cs2 && !cs2_cfg_checked {
+                            cs2_cfg_checked = true;
+                            if let Some(text) = install_cs2_cfg(r.exe.as_deref(), &cs2_token, true) {
+                                on_update(Update::Info(text));
+                            }
+                        }
+                    }
+                }
+                while let Ok(text) = log_rx.try_recv() {
+                    on_update(Update::Info(text));
                 }
                 if !game_running {
                     match_over = false;
@@ -413,10 +476,27 @@ impl Runner {
                     None
                 };
                 let mut started_now = false;
-                for notice in self.engine.tick(game_running, data.as_ref(), now_unix()) {
+                let mut notices = self.engine.tick(game_running, data.as_ref(), now_unix());
+                let other_was_active = self.engine.other_active();
+                let signals: Vec<games::Signal> = game_rx.try_iter().collect();
+                let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+                let running = other_running.as_ref().map(|r| crate::RunningGame { game: r.game, process: &r.process });
+                notices.extend(self.engine.tick_other(running, signals, now_unix(), now_ms));
+                let other_now = self.engine.other_game();
+                if other_now.is_none() && other_was_active {
+                    replay_started = false;
+                    replay::clean(&self.base_dir, None);
+                    on_update(Update::OtherGame(None));
+                }
+                for notice in notices {
                     match notice {
                         Notice::MatchStarted { match_id, champion, recording } => {
-                            started_now = true;
+                            if let Some(g) = self.engine.other_game() {
+                                replay_started = false;
+                                on_update(Update::OtherGame(Some(g.name().to_string())));
+                            } else {
+                                started_now = true;
+                            }
                             on_update(Update::MatchStarted { match_id, champion, recording });
                         }
                         Notice::RecordingFailed(e) => on_update(Update::RecordingFailed(e)),
@@ -447,7 +527,7 @@ impl Runner {
 
                 // ---- phase
                 let phase = match (game_running, self.engine.status()) {
-                    (_, Status::InGame { .. }) => Phase::InGame,
+                    (_, Status::InGame { .. }) if !self.engine.other_active() => Phase::InGame,
                     (true, Status::Idle) if !match_over => Phase::Loading,
                     _ => Phase::Idle,
                 };

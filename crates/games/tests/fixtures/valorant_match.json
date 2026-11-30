@@ -1,0 +1,18 @@
+{
+  "matchInfo": {"matchId": "m1", "mapId": "/Game/Maps/Ascent/Ascent", "gameStartMillis": 1700000000000, "queueID": "competitive"},
+  "players": [
+    {"subject": "me", "gameName": "Justin", "teamId": "Blue", "characterId": "jett-id", "stats": {"kills": 1, "deaths": 1, "assists": 1}},
+    {"subject": "mate", "gameName": "Mate", "teamId": "Blue", "characterId": "x", "stats": {"kills": 1, "deaths": 0, "assists": 0}},
+    {"subject": "foe", "gameName": "Foe", "teamId": "Red", "characterId": "y", "stats": {"kills": 1, "deaths": 2, "assists": 0}}
+  ],
+  "teams": [{"teamId": "Blue", "won": true, "roundsWon": 13}, {"teamId": "Red", "won": false, "roundsWon": 7}],
+  "roundResults": [
+    {"roundNum": 0, "winningTeam": "Blue", "bombPlanter": "mate", "plantRoundTime": 50000, "playerStats": [
+      {"subject": "me", "kills": [{"gameTime": 40000, "roundTime": 10000, "killer": "me", "victim": "foe", "assistants": []}]},
+      {"subject": "mate", "kills": [{"gameTime": 45000, "roundTime": 15000, "killer": "mate", "victim": "foe2", "assistants": ["me"]}]}
+    ]},
+    {"roundNum": 1, "winningTeam": "Red", "playerStats": [
+      {"subject": "foe", "kills": [{"gameTime": 150000, "roundTime": 20000, "killer": "foe", "victim": "me", "assistants": []}]}
+    ]}
+  ]
+}

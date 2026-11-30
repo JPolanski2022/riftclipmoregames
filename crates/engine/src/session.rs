@@ -6,9 +6,18 @@ use library::{AppSettings, Library, MatchRow, NewEvent, NewMatch, PlayerRow};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+mod other;
+pub use other::RunningGame;
+
 /// Starts recordings. Implemented by the real recorder and by test fakes.
 pub trait RecorderBackend {
+    /// Record the League game window.
     fn start(&mut self, output: &Path, settings: &AppSettings) -> Result<Box<dyn ActiveRecording>, String>;
+    /// Record the window of another game's executable (e.g. `cs2.exe`).
+    fn start_process(&mut self, process: &str, output: &Path, settings: &AppSettings) -> Result<Box<dyn ActiveRecording>, String> {
+        let _ = process;
+        self.start(output, settings)
+    }
 }
 
 pub trait ActiveRecording {
@@ -113,12 +122,19 @@ pub struct Engine {
     ranks: Vec<RankedPlayer>,
     queue: String,
     region: String,
+    /// A match of another game (CS2, Valorant, ...), see `other.rs`.
+    other: Option<other::OtherSession>,
+    /// A game without match signals finished its recording while still
+    /// open: wait for it to exit before recording it again.
+    other_await_exit: bool,
+    /// When to try again to start recording a game whose window was not found.
+    other_retry_at: Option<Instant>,
 }
 
 impl Engine {
     pub fn new(lib: Library, backend: Box<dyn RecorderBackend>, base_dir: PathBuf) -> library::Result<Self> {
         let settings = lib.settings()?;
-        Ok(Engine { lib, backend, base_dir, settings, session: None, await_exit: false, ranks: Vec::new(), queue: String::new(), region: String::new() })
+        Ok(Engine { lib, backend, base_dir, settings, session: None, await_exit: false, ranks: Vec::new(), queue: String::new(), region: String::new(), other: None, other_await_exit: false, other_retry_at: None })
     }
 
     pub fn library(&self) -> &Library {
@@ -141,7 +157,10 @@ impl Engine {
 
     pub fn status(&self) -> Status {
         match &self.session {
-            None => Status::Idle,
+            None => match self.other_status() {
+                Some((match_id, recording, elapsed)) => Status::InGame { match_id, recording, elapsed },
+                None => Status::Idle,
+            },
             Some(s) => Status::InGame {
                 match_id: s.match_id,
                 recording: s.raw_path.is_some(),
@@ -177,7 +196,7 @@ impl Engine {
     /// The file being recorded and how far into that file the recording is,
     /// while a match is being recorded.
     pub fn recording_file(&self) -> Option<(PathBuf, f64)> {
-        let s = self.session.as_ref()?;
+        let Some(s) = self.session.as_ref() else { return self.other_recording_file() };
         Some((s.raw_path.clone()?, s.recording.elapsed()))
     }
 
@@ -394,7 +413,7 @@ impl Engine {
     /// Add a manual marker at the current moment. Returns its recording time,
     /// or `None` when no match is being tracked.
     pub fn mark(&mut self) -> Option<f64> {
-        let s = self.session.as_ref()?;
+        let Some(s) = self.session.as_ref() else { return self.other_mark() };
         let rec_time = s.now();
         let game_time = s.last_data.game_data.game_time;
         self.lib
@@ -415,7 +434,9 @@ impl Engine {
 
     /// Stop the current session now (used on shutdown). Returns the job to run.
     pub fn stop(&mut self, now_unix: i64) -> Option<PostJob> {
-        self.session.as_ref()?;
+        if self.session.is_none() {
+            return self.finish_other(now_unix).and_then(|r| r.ok());
+        }
         self.finish(now_unix).ok()
     }
 

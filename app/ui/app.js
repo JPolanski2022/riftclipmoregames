@@ -219,7 +219,7 @@ function icon(name) {
 
 // ================================================================ events
 
-const OBJECTIVES = ["dragon", "baron", "herald", "voidgrubs", "atakhan", "turret", "inhibitor"];
+const OBJECTIVES = ["dragon", "baron", "herald", "voidgrubs", "atakhan", "turret", "inhibitor", "bomb_plant", "bomb_defuse"];
 const hiddenTypes = ["game_start", "game_end"];
 const CATEGORY_NAMES = { kills: "Kill", deaths: "Death", assists: "Assist", objectives: "Objective", marks: "Marker", others: "Other" };
 
@@ -268,6 +268,8 @@ function iconName(e) {
     case "herald": case "voidgrubs": return "eye";
     case "turret": return "tower";
     case "inhibitor": return "crystal";
+    case "bomb_plant": case "bomb_defuse": return "crystal";
+    case "round_end": return "flag";
   }
   if (e.involvement === "victim") return "skull";
   if (e.involvement === "assist") return "assist";
@@ -468,8 +470,15 @@ async function loadMatches() {
   }
 }
 
-/** A match's title: its champion, or what it is when that is unknown. */
-const matchName = (m) => m.champion || (m.game_mode === "OUTPLAYED" ? "Outplayed" : "Unknown");
+/** Games other than League, by the `game` column of a match. */
+const GAME_NAMES = { r6: "Rainbow Six Siege", cs2: "Counter-Strike 2", valorant: "Valorant", deadlock: "Deadlock" };
+const GAME_SHORT = { league: "LoL", r6: "R6", cs2: "CS2", valorant: "VAL", deadlock: "DL" };
+const isLeague = (m) => !m.game || m.game === "league";
+const gameName = (m) => (isLeague(m) ? "League of Legends" : GAME_NAMES[m.game] || m.game);
+
+/** A match's title: its champion (agent, map or game for other games), or
+ * what it is when that is unknown. */
+const matchName = (m) => m.champion || (m.game_mode === "OUTPLAYED" ? "Outplayed" : isLeague(m) ? "Unknown" : gameName(m));
 
 /** Which account a match was played on: the Riot ID's name part (older
  * matches may only have the in-game name), case-insensitive. */
@@ -487,7 +496,7 @@ function dayLabel(unix) {
 
 function matchRow(m, withDate) {
   const live = state.status.match_id === m.id;
-  const av = h("span", { class: "av" }, champIcon(m.champion, "big"), live && h("span", { class: "live" }));
+  const av = h("span", { class: "av" }, isLeague(m) ? champIcon(m.champion, "big") : h("span", { class: "game-av" }, GAME_SHORT[m.game] || "?"), live && h("span", { class: "live" }));
   const win = m.result === "win", loss = m.result === "loss";
   // Under day headers the time is enough; grouped otherwise, say the day too.
   const time = withDate
@@ -495,7 +504,7 @@ function matchRow(m, withDate) {
     : new Date(m.started_at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   return h("div", { class: "wl" + (m.id === state.selectedId ? " selected" : ""), onclick: () => { if (state.tab !== "matches") showTab("matches"); selectMatch(m.id).catch(fail); } },
     av,
-    h("div", { class: "who" }, h("b", {}, matchName(m)), h("span", {}, live ? "Playing now" : [time, m.queue].filter(Boolean).join(" · "))),
+    h("div", { class: "who" }, h("b", {}, matchName(m)), h("span", {}, live ? "Playing now" : [time, isLeague(m) ? "" : GAME_SHORT[m.game], m.queue].filter(Boolean).join(" · "))),
     h("div", { class: "r num" },
       h("div", {}, `${m.kills}/${m.deaths}/${m.assists}`),
       h("div", { class: win ? "up" : loss ? "down" : "dim" }, win ? "▲ W" : loss ? "▼ L" : "–")));
@@ -551,7 +560,8 @@ function bySection(matches, keyOf, iconOf, prefix) {
 /** The list for the chosen grouping. */
 function grouped(matches) {
   if (groupBy === "champion") return bySection(matches, matchName, (k) => champIcon(k === "Outplayed" || k === "Unknown" ? "" : k), "champ:");
-  if (groupBy === "mode") return bySection(matches, (m) => m.queue || m.game_mode || "Other", () => null, "mode:");
+  if (groupBy === "mode") return bySection(matches, (m) => (isLeague(m) ? "" : GAME_SHORT[m.game] + " · ") + (m.queue || m.game_mode || "Other"), () => null, "mode:");
+  if (groupBy === "game") return bySection(matches, gameName, () => null, "game:");
   return byDay(matches);
 }
 
@@ -1776,7 +1786,7 @@ function renderSettings(info) {
       field("My kills", "Multikills become one clip.", check("s-kills", a.kills), true),
       field("My deaths", null, check("s-deaths", a.deaths), true),
       field("My assists", null, check("s-assists", a.assists), true),
-      field("Objectives my team takes", "Dragon, Baron, Herald, turrets, inhibitors.", check("s-objectives", a.objectives), true),
+      field("Objectives my team takes", "Dragon, Baron, Herald, turrets, inhibitors; bomb or spike plants and defuses in CS2 and Valorant.", check("s-objectives", a.objectives), true),
       field("Seconds before the moment", null, num("s-before", a.pad_before, 0, 120)),
       field("Seconds after the moment", null, num("s-after", a.pad_after, 0, 120))),
     card("Instant replay",

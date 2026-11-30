@@ -10,6 +10,7 @@ bundled-sqlite = ["library/bundled-sqlite"]
 
 [dependencies]
 league = { path = "../league" }
+games = { path = "../games" }
 library = { path = "../library", default-features = false }
 recorder = { path = "../recorder" }
 proto = { path = "../proto" }

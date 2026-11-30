@@ -1257,6 +1257,7 @@ name = "engine"
 version = "0.1.0"
 dependencies = [
  "ctrlc",
+ "games",
  "league",
  "library",
  "proto",
@@ -1590,6 +1591,18 @@ dependencies = [
  "memchr",
  "pin-project-lite",
  "slab",
+]
+
+[[package]]
+name = "games"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "league",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sysinfo",
 ]
 
 [[package]]

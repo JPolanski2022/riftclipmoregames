@@ -22,4 +22,4 @@ pub mod replay;
 pub mod runner;
 
 pub use post::{PostJob, PostReport};
-pub use session::{ActiveRecording, Engine, Notice, RecorderBackend, Status, Stopped};
+pub use session::{ActiveRecording, Engine, Notice, RecorderBackend, RunningGame, Status, Stopped};

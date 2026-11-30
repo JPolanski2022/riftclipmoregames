@@ -239,6 +239,24 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                     }
                 }
             }
+            Update::OtherGame(Some(game)) => {
+                if current_settings(&app.state::<AppState>()).replay.enabled {
+                    replay_window::prepare(&app);
+                }
+                log(&base_dir, &format!("{game} match detected"));
+            }
+            Update::OtherGame(None) => {
+                replay_window::destroy(&app);
+                in_match = false;
+                {
+                    let state = app.state::<AppState>();
+                    let mut st = state.status.lock().unwrap();
+                    st.match_id = None;
+                    st.recording = false;
+                    st.since = None;
+                }
+                let _ = register_hotkeys(&app, &app.state::<AppState>());
+            }
             Update::MatchStarted { match_id, champion, recording } => {
                 in_match = true;
                 {

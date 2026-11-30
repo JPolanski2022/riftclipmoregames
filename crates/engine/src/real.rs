@@ -5,7 +5,7 @@ use library::AppSettings;
 use recorder::{Recorder, RecordingHandle, Settings, Target};
 use std::path::Path;
 
-/// Records the League game window.
+/// Records the League game window, or another game's.
 #[derive(Default)]
 pub struct GameRecorder;
 
@@ -13,6 +13,13 @@ impl RecorderBackend for GameRecorder {
     fn start(&mut self, output: &Path, settings: &AppSettings) -> Result<Box<dyn ActiveRecording>, String> {
         let rec = Settings { fps: settings.fps, bitrate_kbps: settings.bitrate_kbps, ..Settings::default() };
         Recorder::start(&Target::ProcessName(league::GAME_PROCESS.to_string()), output, &rec)
+            .map(|h| Box::new(Active(h)) as Box<dyn ActiveRecording>)
+            .map_err(|e| e.to_string())
+    }
+
+    fn start_process(&mut self, process: &str, output: &Path, settings: &AppSettings) -> Result<Box<dyn ActiveRecording>, String> {
+        let rec = Settings { fps: settings.fps, bitrate_kbps: settings.bitrate_kbps, ..Settings::default() };
+        Recorder::start(&Target::ProcessName(process.to_string()), output, &rec)
             .map(|h| Box::new(Active(h)) as Box<dyn ActiveRecording>)
             .map_err(|e| e.to_string())
     }

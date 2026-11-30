@@ -98,6 +98,8 @@ pub struct MatchRow {
     pub thumbnail_path: Option<String>,
     /// The League client's region (e.g. "NA"), for op.gg links; empty if unknown.
     pub region: String,
+    /// Which game: "league" (also for older rows), "r6", "cs2", "valorant" or "deadlock".
+    pub game: String,
 }
 
 /// A match plus the numbers the match list shows.
@@ -207,7 +209,7 @@ pub struct Library {
 }
 
 const MATCH_COLS: &str =
-    "m.id, m.started_at, m.duration, m.champion, m.game_mode, m.queue, m.result, m.recording_path, m.recording_bytes, m.thumbnail_path, m.region";
+    "m.id, m.started_at, m.duration, m.champion, m.game_mode, m.queue, m.result, m.recording_path, m.recording_bytes, m.thumbnail_path, m.region, m.game";
 
 fn match_row(r: &Row) -> rusqlite::Result<MatchRow> {
     Ok(MatchRow {
@@ -222,6 +224,7 @@ fn match_row(r: &Row) -> rusqlite::Result<MatchRow> {
         recording_bytes: r.get(8)?,
         thumbnail_path: r.get(9)?,
         region: r.get(10)?,
+        game: r.get(11)?,
     })
 }
 
@@ -256,6 +259,7 @@ impl Library {
         conn.execute_batch(SCHEMA)?;
         // Columns added after the first release.
         add_column(&conn, "matches", "region", "TEXT NOT NULL DEFAULT ''")?;
+        add_column(&conn, "matches", "game", "TEXT NOT NULL DEFAULT 'league'")?;
         add_column(&conn, "players", "riot_id", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "favorite", "INTEGER NOT NULL DEFAULT 0")?;
         // Whether the after-match work (finalize, picture, automatic clips)
@@ -336,6 +340,11 @@ impl Library {
 
     pub fn set_match_region(&self, id: i64, region: &str) -> Result<()> {
         self.changed(self.conn.execute("UPDATE matches SET region = ?2 WHERE id = ?1", params![id, region])?)
+    }
+
+    /// Which game a match is from (see `MatchRow::game`).
+    pub fn set_match_game(&self, id: i64, game: &str) -> Result<()> {
+        self.changed(self.conn.execute("UPDATE matches SET game = ?2 WHERE id = ?1", params![id, game])?)
     }
 
     pub fn set_match_thumbnail(&self, id: i64, path: &str) -> Result<()> {
@@ -506,11 +515,11 @@ impl Library {
         let rows = stmt.query_map([], |r| {
             Ok(MatchSummary {
                 row: match_row(r)?,
-                kills: r.get(11)?,
-                deaths: r.get(12)?,
-                assists: r.get(13)?,
-                clip_count: r.get(14)?,
-                account: r.get::<_, Option<String>>(15)?.unwrap_or_default(),
+                kills: r.get(12)?,
+                deaths: r.get(13)?,
+                assists: r.get(14)?,
+                clip_count: r.get(15)?,
+                account: r.get::<_, Option<String>>(16)?.unwrap_or_default(),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

@@ -1,4 +1,4 @@
-//! Headless runner: watches for League, records each match, stores events and
+//! Headless runner: watches for League (and the other supported games), records each match, stores events and
 //! cuts clips. Press Ctrl+C to quit (a match in progress is finished cleanly).
 //!
 //!   cargo run -p engine --release --bin riftclip-cli -- [--dir FOLDER]
@@ -32,7 +32,7 @@ fn main() {
         std::process::exit(1);
     });
 
-    println!("Riftclip is watching for League of Legends. Files go to {}", dir.display());
+    println!("Riftclip is watching for League of Legends, Rainbow Six Siege, CS2, Valorant and Deadlock. Files go to {}", dir.display());
     if !runner.ffmpeg_available() {
         println!("Warning: ffmpeg was not found. Matches will still be recorded, but not finalized or cut into clips.");
     }
@@ -49,6 +49,8 @@ fn main() {
         Update::Phase(Phase::Idle) => println!("No game running."),
         Update::Phase(Phase::InGame) => {}
         Update::Overlay(_) | Update::Marked(_) => {}
+        Update::OtherGame(Some(game)) => println!("{game} match detected"),
+        Update::OtherGame(None) => {}
         Update::MatchStarted { champion, recording, .. } => {
             println!("Match started as {champion}. Recording: {}", if recording { "on" } else { "off" })
         }

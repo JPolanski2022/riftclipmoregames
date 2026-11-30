@@ -22,10 +22,16 @@ pub enum EventType {
     GameEnd,
     /// Added by the manual-mark hotkey, never by the game.
     Manual,
+    /// A round ended (round-based shooters: CS2, Valorant, Rainbow Six Siege).
+    RoundEnd,
+    /// The bomb or spike was planted.
+    BombPlant,
+    /// The bomb or spike was defused.
+    BombDefuse,
 }
 
 impl EventType {
-    pub const ALL: [EventType; 14] = [
+    pub const ALL: [EventType; 17] = [
         EventType::GameStart,
         EventType::ChampionKill,
         EventType::Multikill,
@@ -40,6 +46,9 @@ impl EventType {
         EventType::Inhibitor,
         EventType::GameEnd,
         EventType::Manual,
+        EventType::RoundEnd,
+        EventType::BombPlant,
+        EventType::BombDefuse,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -58,6 +67,9 @@ impl EventType {
             EventType::Inhibitor => "inhibitor",
             EventType::GameEnd => "game_end",
             EventType::Manual => "manual",
+            EventType::RoundEnd => "round_end",
+            EventType::BombPlant => "bomb_plant",
+            EventType::BombDefuse => "bomb_defuse",
         }
     }
 
@@ -75,6 +87,8 @@ impl EventType {
                 | EventType::Atakhan
                 | EventType::Turret
                 | EventType::Inhibitor
+                | EventType::BombPlant
+                | EventType::BombDefuse
         )
     }
 }
