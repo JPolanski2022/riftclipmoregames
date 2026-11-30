@@ -6,13 +6,9 @@ license.workspace = true
 
 [features]
 default = ["client"]
-# Process watching, the CS2 listener and the Valorant HTTP client.
-client = ["dep:sysinfo", "dep:reqwest", "dep:base64"]
+# Process watching and cleanup of older versions' files.
+client = ["dep:sysinfo"]
 
 [dependencies]
 league = { path = "../league", default-features = false }
-serde.workspace = true
-serde_json.workspace = true
 sysinfo = { version = "0.40", optional = true, default-features = false, features = ["system"] }
-reqwest = { version = "0.13", optional = true, default-features = false, features = ["blocking", "json", "native-tls"] }
-base64 = { version = "0.22", optional = true }

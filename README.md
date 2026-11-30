@@ -2,8 +2,8 @@
 
 A personal League of Legends companion for Windows, written in Rust: automatic
 match recording with an event timeline and clips, plus an in-game rank viewer
-and item-gold difference panel. It also records Rainbow Six Siege, CS2, Valorant
-and any game you add (see [Other games](#other-games)). Nothing is injected into the game; all data
+and item-gold difference panel. It is also a library for Insights Capture's
+recordings of your other games (see [Insights Capture](#insights-capture)). Nothing is injected into the game; all data
 comes from Riot's local APIs.
 
 ## Status
@@ -70,31 +70,14 @@ matches played from this version on, in games with opponents.
 
 ## Other games
 
-Besides League, Riftclip records **Rainbow Six Siege**, **Counter-Strike 2** and **Valorant** by
-itself, and **any other game you add**. Matches appear in the same library with a game tag (LoL, R6,
-CS2, VAL, or an added game's initials); group by **Game** above the Recent list to see each game on
-its own. The mark hotkey, automatic clips and retention work the same way.
+Riftclip records **League of Legends** itself. Rainbow Six Siege, Valorant, CS2 and the rest are
+recorded by **Insights Capture**, whose library Riftclip shows (see below).
 
-| Game | Recorded | Moments on the timeline |
-|---|---|---|
-| Counter-Strike 2 | Each match | Your kills (headshots noted), 3K/4K/ACE, deaths, assists, bomb plants and defuses, every round's result, final score and win/loss. Instant replay works on deaths. |
-| Valorant | Game open to game closed | Manual marks only, by default. See below. |
-| Rainbow Six Siege | Game open to game closed | Manual marks only: Siege shares no match data. |
-| Games you add | Game open to game closed | Manual marks only. |
-
-- **Adding a game:** Settings > Other games. Start the game, press Refresh, pick its window from the
-  list (or type its name and program, e.g. `Lethal Company.exe`), press Add game, then Save settings.
-  Untick a game to stop recording it without removing it.
-- **CS2:** Riftclip writes `gamestate_integration_riftclip.cfg` into CS2's `game\csgo\cfg` folder
-  (Valve's Game State Integration; nothing touches the game itself). CS2 reads it at launch, so
-  **restart CS2 once** after the first run. The game posts to `127.0.0.1:3417`.
-- **Valorant:** by default Riftclip only records it and never contacts Riot. Settings > Other games >
-  "Valorant: fill in kills and deaths after each match" records each match on its own and fills in
-  your kills, multikills, deaths, assists and spike plants/defuses about a minute after it ends. That
-  uses the Riot client's local API and Riot's match-details endpoint: unofficial sources that tracker
-  sites use but that Riot does not approve, so it is off unless you turn it on.
-- **Whole-session recordings** (Siege, Valorant by default, added games) can be large: about 9 GB per hour at 20 Mbps. Use
-  the mark hotkey on moments you want; only the 3 most recent full recordings are kept (Settings).
+For a game Insights does not record, add it in **Settings > Other games** (pick its window from the
+list, or type its name and program, e.g. `Lethal Company.exe`). It is recorded from when its window
+opens until the game closes, as one recording; use the mark hotkey for moments. Added games are
+recorded only while Insights Capture is off in Settings. A whole session is about 9 GB per hour at
+20 Mbps; only the 3 most recent full recordings are kept (Settings).
 
 ## Insights Capture
 

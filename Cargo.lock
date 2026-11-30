@@ -1598,11 +1598,7 @@ dependencies = [
 name = "games"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "league",
- "reqwest",
- "serde",
- "serde_json",
  "sysinfo",
 ]
 

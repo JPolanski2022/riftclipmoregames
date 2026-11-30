@@ -105,34 +105,6 @@ fn fill_from_history(db: PathBuf, champs: league::ddragon::ChampionNames, tx: Se
 /// How often Insights Capture's library is read for new videos.
 const INSIGHTS_EVERY: Duration = Duration::from_secs(60);
 
-/// A token for the CS2 config file, kept in the Riftclip folder so the file
-/// CS2 read at launch stays valid across restarts.
-fn cs2_token(base_dir: &Path) -> String {
-    let path = base_dir.join("cs2-gsi-token.txt");
-    if let Ok(t) = std::fs::read_to_string(&path) {
-        let t = t.trim().to_string();
-        if t.len() >= 16 {
-            return t;
-        }
-    }
-    let seed = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0) ^ (std::process::id() as u128) << 64;
-    let token = format!("{:032x}", seed.wrapping_mul(0x9E37_79B9_7F4A_7C15_F39C_C060_5CED_C834));
-    let _ = std::fs::write(&path, &token);
-    token
-}
-
-/// Put the CS2 config file in place: from the running game's folder when
-/// known, else from Steam's library list. Says when CS2 must be restarted.
-fn install_cs2_cfg(exe: Option<&Path>, token: &str, cs2_running: bool) -> Option<String> {
-    let dir = exe.and_then(games::gsi_server::cfg_dir_from_exe).or_else(games::gsi_server::find_cfg_dir)?;
-    match games::gsi_server::install(&dir, token) {
-        Ok(true) if cs2_running => Some("Set up CS2 game events. Restart CS2 once so it starts sending them.".into()),
-        Ok(true) => Some(format!("Set up CS2 game events in {}", dir.display())),
-        Ok(false) => None,
-        Err(e) => Some(format!("could not set up CS2 game events in {}: {e}", dir.display())),
-    }
-}
-
 pub struct Runner {
     engine: Engine,
     base_dir: PathBuf,
@@ -324,16 +296,9 @@ impl Runner {
         let mut live_error: Option<String> = None;
         replay::clean(&self.base_dir, None);
 
-        // ---- other games: CS2 posts to a local port; Valorant is followed
-        // once it is first seen; the rest are recorded while they run.
-        let (game_tx, game_rx) = channel::<games::Signal>();
-        let (log_tx, log_rx) = channel::<String>();
+        // ---- games added in Settings are recorded while they run
         let mut other_watcher = games::watch::Watcher::new();
         let mut other_running: Option<games::watch::Running> = None;
-        let mut valorant_followed = false;
-        let valorant_on = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(self.engine.settings().valorant_timeline));
-        let mut cs2_cfg_checked = false;
-        let cs2_token = cs2_token(&self.base_dir);
         let mut insights_at: Option<Instant> = None; // last read of Insights' library
         let mut insights_busy = false;
         let mut insights_error: Option<String> = None;
@@ -341,11 +306,9 @@ impl Runner {
         let mut history_at: Option<Instant> = None; // last look at League's match history
         let mut history_busy = false;
         let mut history_missing: Option<usize> = None; // matches still missing after it
-        if let Some(text) = install_cs2_cfg(None, &cs2_token, false) {
-            on_update(Update::Info(text));
-        }
-        if let Err(e) = games::gsi_server::spawn(games::cs2::PORT, cs2_token.clone(), game_tx.clone()) {
-            on_update(Update::Error(format!("CS2 game events are off: port {} is in use ({e})", games::cs2::PORT)));
+        // Earlier versions recorded CS2 with a config file in its folder: remove it.
+        for f in games::cleanup::remove_cs2_setup(&self.base_dir) {
+            on_update(Update::Info(format!("removed the old CS2 game events file {}", f.display())));
         }
         // Apply the recording limits once at start, e.g. after they were changed.
         match crate::manage::apply_retention(self.engine.library(), &self.engine.settings().retention_policy(), now_unix(), None) {
@@ -518,28 +481,7 @@ impl Runner {
                         .collect();
                     // With Insights Capture as the recorder, Riftclip records only League.
                     let insights_on = self.engine.settings().insights.enabled;
-                    let rg = self.engine.settings().record_games;
-                    let off: Vec<games::GameKind> = [(rg.r6, games::GameKind::RainbowSix), (rg.cs2, games::GameKind::Cs2), (rg.valorant, games::GameKind::Valorant)]
-                        .into_iter()
-                        .filter(|(on, _)| !on)
-                        .map(|(_, g)| g)
-                        .collect();
-                    other_running = if game_running || insights_on { None } else { other_watcher.running(&custom, &off) };
-                    if let Some(r) = &other_running {
-                        if r.game == games::GameKind::Valorant && !valorant_followed && self.engine.settings().valorant_timeline {
-                            valorant_followed = true;
-                            games::valorant_client::spawn(game_tx.clone(), log_tx.clone(), valorant_on.clone());
-                        }
-                        if r.game == games::GameKind::Cs2 && !cs2_cfg_checked {
-                            cs2_cfg_checked = true;
-                            if let Some(text) = install_cs2_cfg(r.exe.as_deref(), &cs2_token, true) {
-                                on_update(Update::Info(text));
-                            }
-                        }
-                    }
-                }
-                while let Ok(text) = log_rx.try_recv() {
-                    on_update(Update::Info(text));
+                    other_running = if game_running || insights_on { None } else { other_watcher.running(&custom) };
                 }
                 if !game_running {
                     match_over = false;
@@ -576,16 +518,9 @@ impl Runner {
                 let mut started_now = false;
                 let mut notices = self.engine.tick(game_running, data.as_ref(), now_unix());
                 let other_was_active = self.engine.other_active();
-                let signals: Vec<games::Signal> = game_rx.try_iter().collect();
                 let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
-                let valorant_timeline = self.engine.settings().valorant_timeline;
-                valorant_on.store(valorant_timeline, std::sync::atomic::Ordering::Relaxed);
-                let signals_from = |g: games::GameKind| match g {
-                    games::GameKind::Valorant => valorant_timeline,
-                    g => g.has_match_signals(),
-                };
-                let running = other_running.as_ref().map(|r| crate::RunningGame { game: r.game, name: &r.name, process: &r.process, signals: signals_from(r.game) });
-                notices.extend(self.engine.tick_other(running, signals, now_unix(), now_ms));
+                let running = other_running.as_ref().map(|r| crate::RunningGame { game: r.game, name: &r.name, process: &r.process, signals: r.game.has_match_signals() });
+                notices.extend(self.engine.tick_other(running, Vec::new(), now_unix(), now_ms));
                 let other_now = self.engine.other_game();
                 if other_now.is_none() && other_was_active {
                     replay_started = false;

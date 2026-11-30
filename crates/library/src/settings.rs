@@ -143,14 +143,11 @@ pub struct InsightsSettings {
 #[serde(default)]
 pub struct RecordGames {
     pub league: bool,
-    pub r6: bool,
-    pub cs2: bool,
-    pub valorant: bool,
 }
 
 impl Default for RecordGames {
     fn default() -> Self {
-        RecordGames { league: true, r6: true, cs2: true, valorant: true }
+        RecordGames { league: true }
     }
 }
 
@@ -188,16 +185,12 @@ pub struct AppSettings {
     pub heading_font: String,
     /// Games added by the user, recorded for the whole session.
     pub custom_games: Vec<CustomGame>,
-    /// Fill in Valorant matches' timelines from Riot's unofficial client
-    /// endpoints. Off: Valorant is recorded for the whole session, like
-    /// Rainbow Six Siege, and Riftclip never contacts those endpoints.
-    pub valorant_timeline: bool,
     pub insights: InsightsSettings,
     /// Deleted matches, recordings and clips stay in the Trash this many
     /// days before their files are deleted for good; 0 deletes at once.
     pub trash_days: u32,
-    /// Built-in games to record. League off: its matches are still tracked
-    /// (timeline, overlay) without video. The others off: not detected at all.
+    /// Record League's video. Off: its matches are still tracked (timeline,
+    /// overlay) without video.
     pub record_games: RecordGames,
     pub bitrate_kbps: u32,
     pub fps: u32,
@@ -228,7 +221,6 @@ impl Default for AppSettings {
             start_with_windows: true,
             heading_font: "inter".into(),
             custom_games: Vec::new(),
-            valorant_timeline: false,
             insights: InsightsSettings::default(),
             trash_days: 30,
             record_games: RecordGames::default(),

@@ -1952,8 +1952,7 @@ function otherGamesCard(card, field, check) {
   state.customGames = structuredClone(state.settings.custom_games || []);
   return card("Other games",
     state.settings.insights && state.settings.insights.enabled && h("p", { class: "card-note" }, "Insights Capture is on, so Riftclip does not record these games (Insights does). The settings below apply when it is off."),
-    h("p", { class: "dim card-note" }, "Rainbow Six Siege, CS2 and Valorant are recorded automatically. Add any other game below: it is recorded from when its window opens until the game closes, as one recording. Use the mark hotkey for moments you want to find again."),
-    field("Valorant: fill in kills and deaths after each match", "Off (recommended): Valorant is recorded for the whole session like Siege, and Riftclip never contacts Riot. On: each match is recorded on its own and its timeline is read from Riot's unofficial client endpoints, which Riot does not approve.", check("s-val-timeline", !!state.settings.valorant_timeline)),
+    h("p", { class: "dim card-note" }, "Add a game for Riftclip to record when Insights Capture is not doing it: it is recorded from when its window opens until the game closes, as one recording. Use the mark hotkey for moments you want to find again."),
     h("div", { id: "cg-list" }),
     h("div", { class: "cg-add" },
       h("select", { id: "cg-pick", onchange: (e) => pickWindow(e.target.value) }, h("option", { value: "" }, "Pick an open game window …")),
@@ -2030,9 +2029,6 @@ function renderSettings(info) {
       field("Start Riftclip when I sign in to Windows", "It waits in the tray, so games are recorded without opening it.", check("s-autostart", s.start_with_windows)),
       field("Record matches automatically", "Starts when the game has loaded and stops when it ends.", check("s-record", s.record_enabled)),
       field("League of Legends", "Off: League matches are still added with their moments and the overlay works, but without video.", check("s-rec-league", s.record_games.league), true),
-      field("Rainbow Six Siege", s.insights && s.insights.enabled ? "Insights Capture records it while Insights is on." : null, check("s-rec-r6", s.record_games.r6), true),
-      field("Counter-Strike 2", s.insights && s.insights.enabled ? "Insights Capture records it while Insights is on." : null, check("s-rec-cs2", s.record_games.cs2), true),
-      field("Valorant", s.insights && s.insights.enabled ? "Insights Capture records it while Insights is on." : null, check("s-rec-val", s.record_games.valorant), true),
       field("Frame rate", null, fps),
       field("Video quality (Mbps)", "Higher looks better and uses more disk. 20 Mbps is about 9 GB per hour.", num("s-bitrate", s.bitrate_kbps / 1000, 1, 100, 1))),
     card("Appearance",
@@ -2048,7 +2044,7 @@ function renderSettings(info) {
       field("My kills", "Multikills become one clip.", check("s-kills", a.kills), true),
       field("My deaths", null, check("s-deaths", a.deaths), true),
       field("My assists", null, check("s-assists", a.assists), true),
-      field("Objectives my team takes", "Dragon, Baron, Herald, turrets, inhibitors; bomb plants and defuses in CS2 (and spike plants in Valorant when its timeline is on).", check("s-objectives", a.objectives), true),
+      field("Objectives my team takes", "Dragon, Baron, Herald, turrets, inhibitors.", check("s-objectives", a.objectives), true),
       field("Seconds before the moment", null, num("s-before", a.pad_before, 0, 120)),
       field("Seconds after the moment", null, num("s-after", a.pad_after, 0, 120))),
     card("Instant replay",
@@ -2104,7 +2100,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   const s = structuredClone(state.settings); // keeps fields this screen does not show
   const n = (id) => Number($(id).value);
   s.record_enabled = $("s-record").checked;
-  s.record_games = { league: $("s-rec-league").checked, r6: $("s-rec-r6").checked, cs2: $("s-rec-cs2").checked, valorant: $("s-rec-val").checked };
+  s.record_games = { ...s.record_games, league: $("s-rec-league").checked };
   s.start_with_windows = $("s-autostart").checked;
   s.open_on_champ_select = $("s-cs-open").checked;
   s.heading_font = $("s-font").value;
@@ -2124,7 +2120,6 @@ $("settings-form").addEventListener("submit", async (e) => {
     scoreboard: { x: n("s-sb-x") / 100, first_row: n("s-sb-first") / 100, row_step: n("s-sb-step") / 100, total_y: n("s-sb-total") / 100 } };
   s.replay = { ...s.replay, enabled: $("s-replay").checked, length_secs: n("s-replay-len"), corner: $("s-replay-corner").value, size_pct: n("s-replay-size") };
   s.ffmpeg_path = $("s-ffmpeg").value.trim() || null;
-  s.valorant_timeline = $("s-val-timeline").checked;
   s.insights = { ...(s.insights || {}), enabled: $("s-ins-on").checked, valorant_names: $("s-ins-val").value.split(/[\n,]/).map((x) => x.trim()).filter(Boolean),
     db_path: $("s-ins-db").value.trim().replace(/^"|"$/g, "") || null };
   s.custom_games = state.customGames.map((g, i) => ({ ...g, name: ($(`s-cg-name-${i}`)?.value ?? g.name).trim(), enabled: $(`s-cg-on-${i}`)?.checked ?? g.enabled }));
