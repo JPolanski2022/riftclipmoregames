@@ -450,6 +450,8 @@ fn main() {
             commands::match_stats,
             commands::champion_icons,
             commands::rank_icons,
+            commands::audio_sync,
+            commands::set_audio_sync,
             commands::get_champ_select,
             commands::take_start_tab,
         ])

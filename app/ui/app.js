@@ -94,6 +94,40 @@ function promptBox(title, initial, actionLabel) {
   });
 }
 
+/** Move a match's sound earlier or later (recording and clips), and use the
+ * same amount for new recordings. */
+async function audioSyncDialog(matchId) {
+  const sync = await invoke("audio_sync", { matchId });
+  const start = sync.current || sync.default || 0;
+  const input = h("input", { type: "number", value: Math.round(start), step: 10, min: -1000, max: 1000, style: "width:110px" });
+  const apply = async () => {
+    const ms = Number(input.value);
+    if (!isFinite(ms)) return;
+    closeModal();
+    // Let go of the files so they can be rewritten, then come back to the same moment.
+    const at = video ? video.currentTime : 0;
+    if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
+    toast("Moving the sound …");
+    try {
+      await invoke("set_audio_sync", { matchId, totalMs: ms });
+      toast(ms === 0 ? "Sound back as recorded" : `Sound ${ms > 0 ? "earlier" : "later"} by ${Math.abs(ms)} ms. New recordings will use the same.`);
+    } catch (e) { fail(e); }
+    await loadDetails(matchId);
+    renderMatchView();
+    if (video) video.addEventListener("loadedmetadata", () => { video.currentTime = at; }, { once: true });
+  };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") apply(); if (e.key === "Escape") closeModal(); });
+  openModal(false,
+    h("h3", {}, "Audio sync"),
+    h("p", { class: "dim" }, "If the sound comes after the picture, move it earlier: try 40 to 80 ms, apply, and watch a fight. Applies to this match's recording and clips, and to new recordings."),
+    h("label", { class: "sync-row" }, "Move sound earlier by", input, "ms"),
+    h("div", { class: "btns" },
+      h("button", { onclick: closeModal }, "Cancel"),
+      h("button", { class: "primary", onclick: apply }, "Apply")));
+  input.focus();
+  input.select();
+}
+
 function showTip(text, x, y) {
   const tip = $("tip");
   tip.textContent = text;
@@ -643,6 +677,7 @@ function renderMatchView() {
     h("div", { class: "shade" }),
     h("div", { class: "hero-info", id: "hero-info" }),
     h("div", { class: "hero-acts" },
+      !live && (m.recording_path || d.clips.length) && h("button", { onclick: () => audioSyncDialog(m.id).catch(fail) }, "Audio sync"),
       m.recording_path && h("button", { onclick: () => invoke("show_in_folder", { path: m.recording_path }).catch(fail) }, "Show file"),
       m.recording_path && !live && h("button", { class: "danger", onclick: deleteRecording }, "Delete recording"),
       !live && h("button", { class: "danger", onclick: deleteMatch }, "Delete match")),

@@ -261,6 +261,7 @@ impl Library {
         // Whether the after-match work (finalize, picture, automatic clips)
         // completed. Matches from before this column whose recording is kept
         // but that have no automatic clips are finished once more.
+        add_column(&conn, "matches", "audio_shift_ms", "REAL NOT NULL DEFAULT 0")?;
         if add_column(&conn, "matches", "post_done", "INTEGER NOT NULL DEFAULT 1")? {
             conn.execute_batch(
                 "UPDATE matches SET post_done = 0 WHERE recording_path IS NOT NULL
@@ -433,6 +434,15 @@ impl Library {
         tx.execute("DELETE FROM matches WHERE id = ?1", [b])?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// How many ms this match's sound was moved earlier (recording and clips).
+    pub fn audio_shift(&self, id: i64) -> Result<f64> {
+        self.conn.query_row("SELECT audio_shift_ms FROM matches WHERE id = ?1", [id], |r| r.get(0)).optional()?.ok_or(Error::NotFound)
+    }
+
+    pub fn set_audio_shift(&self, id: i64, ms: f64) -> Result<()> {
+        self.changed(self.conn.execute("UPDATE matches SET audio_shift_ms = ?2 WHERE id = ?1", params![id, ms])?)
     }
 
     /// The after-match work for this match is complete.

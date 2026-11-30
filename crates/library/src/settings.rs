@@ -142,6 +142,9 @@ pub struct AppSettings {
     pub heading_font: String,
     pub bitrate_kbps: u32,
     pub fps: u32,
+    /// Move the sound of new recordings this many ms earlier, to make up for
+    /// the audio encoder's start-up delay (set from the library's audio sync).
+    pub audio_shift_ms: f64,
     pub auto_clips: AutoClipRules,
     /// Delete full recordings older than this many days (0 = never).
     pub retention_days: u32,
@@ -166,6 +169,7 @@ impl Default for AppSettings {
             heading_font: "inter".into(),
             bitrate_kbps: 20_000,
             fps: 60,
+            audio_shift_ms: 0.0,
             auto_clips: AutoClipRules::default(),
             retention_days: 14,
             keep_recent_recordings: 3,

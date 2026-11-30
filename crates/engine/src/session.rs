@@ -446,6 +446,7 @@ impl Engine {
             stop_error,
             part_start: s.offset,
             recorder_note,
+            audio_shift_ms: self.settings.audio_shift_ms,
         })
     }
 }

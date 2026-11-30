@@ -42,6 +42,23 @@ pub fn cut_args(src: &Path, start: f64, end: f64, dst: &Path) -> Vec<OsString> {
     ]
 }
 
+/// Arguments to copy `src` to `dst` (made seekable) with the sound moved
+/// `audio_earlier_ms` earlier relative to the picture (negative: later),
+/// without re-encoding: the other track is started that much later.
+pub fn sync_args(src: &Path, dst: &Path, audio_earlier_ms: f64) -> Vec<OsString> {
+    let shift = format!("{:.3}", audio_earlier_ms.abs() / 1000.0);
+    let (video_offset, audio_offset) = if audio_earlier_ms >= 0.0 { (shift, "0".to_string()) } else { ("0".to_string(), shift) };
+    vec![
+        "-y".into(), "-v".into(), "error".into(),
+        "-itsoffset".into(), video_offset.into(), "-i".into(), src.into(),
+        "-itsoffset".into(), audio_offset.into(), "-i".into(), src.into(),
+        "-map".into(), "0:v:0".into(), "-map".into(), "1:a:0?".into(),
+        "-c".into(), "copy".into(),
+        "-movflags".into(), "+faststart".into(),
+        dst.into(),
+    ]
+}
+
 /// Arguments to join recordings end to end without re-encoding. `list` is a
 /// concat list file naming the parts (see [`concat_list`]).
 pub fn concat_args(list: &Path, dst: &Path) -> Vec<OsString> {
@@ -165,6 +182,29 @@ impl Ffmpeg {
         } else {
             Err(Error::Ffmpeg(String::from_utf8_lossy(&out.stderr).trim().to_string()))
         }
+    }
+
+    /// Finalize a recording; with `audio_earlier_ms` not zero, also move its
+    /// sound (see [`sync_args`]).
+    pub fn remux_synced(&self, src: &Path, dst: &Path, audio_earlier_ms: f64) -> Result<()> {
+        if audio_earlier_ms.abs() < 0.5 {
+            self.remux(src, dst)
+        } else {
+            self.run(sync_args(src, dst, audio_earlier_ms))
+        }
+    }
+
+    /// Move the sound of `file` in place (through a temporary file beside it).
+    pub fn shift_audio(&self, file: &Path, audio_earlier_ms: f64) -> Result<()> {
+        let tmp = file.with_extension("sync.mp4");
+        if let Err(e) = self.run(sync_args(file, &tmp, audio_earlier_ms)) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+        std::fs::rename(&tmp, file).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            Error::Ffmpeg(format!("could not replace {} (is it open somewhere?): {e}", file.display()))
+        })
     }
 
     pub fn remux(&self, src: &Path, dst: &Path) -> Result<()> {

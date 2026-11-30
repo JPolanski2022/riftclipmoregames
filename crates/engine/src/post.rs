@@ -26,6 +26,8 @@ pub struct PostJob {
     pub part_start: f64,
     /// What the recorder had to say about the recording, for the log.
     pub recorder_note: Option<String>,
+    /// Move the sound this many ms earlier when finalizing (settings).
+    pub audio_shift_ms: f64,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -58,7 +60,12 @@ impl PostJob {
             let recording = if let Some(first) = earlier {
                 // Rejoined match: the earlier part, then this one.
                 let joined = matches_dir(&self.base_dir).join(format!("{}.joined.mp4", self.stem));
-                match ffmpeg.concat(&[&first, raw], &joined) {
+                // The earlier part already had its sound moved; this part too.
+                let part = matches_dir(&self.base_dir).join(format!("{}.part.mp4", self.stem));
+                let second: &std::path::Path = if self.audio_shift_ms.abs() >= 0.5 && ffmpeg.remux_synced(raw, &part, self.audio_shift_ms).is_ok() { &part } else { raw };
+                let joined_ok = ffmpeg.concat(&[&first, second], &joined);
+                let _ = std::fs::remove_file(&part);
+                match joined_ok {
                     Ok(()) => {
                         let _ = std::fs::remove_file(&first);
                         let _ = std::fs::remove_file(raw);
@@ -72,9 +79,10 @@ impl PostJob {
                     }
                 }
             } else {
-                match ffmpeg.remux(raw, &final_path) {
+                match ffmpeg.remux_synced(raw, &final_path, self.audio_shift_ms) {
                     Ok(()) => {
                         let _ = std::fs::remove_file(raw);
+                        lib.set_audio_shift(self.match_id, self.audio_shift_ms)?;
                         final_path
                     }
                     Err(e) => {

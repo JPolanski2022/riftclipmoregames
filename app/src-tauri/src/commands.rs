@@ -59,6 +59,61 @@ pub fn create_clip(state: State<AppState>, match_id: i64, start: f64, end: f64, 
     manage::create_clip(&lib, &ffmpeg, &state.base_dir, match_id, start, end, &title, now_unix())
 }
 
+/// How many ms a match's sound is moved earlier now, and the setting new
+/// recordings get.
+#[derive(Serialize)]
+pub struct AudioSync {
+    current: f64,
+    default: f64,
+}
+
+#[tauri::command]
+pub fn audio_sync(state: State<AppState>, match_id: i64) -> Result<AudioSync, String> {
+    let lib = lib(&state)?;
+    Ok(AudioSync {
+        current: lib.audio_shift(match_id).map_err(|e| e.to_string())?,
+        default: lib.settings().map_err(|e| e.to_string())?.audio_shift_ms,
+    })
+}
+
+/// Move a match's sound so it is `total_ms` earlier than as recorded, in its
+/// full recording and all its clips (no re-encoding), and use the same
+/// amount for new recordings. The window must not be playing these files.
+#[tauri::command(async)]
+pub fn set_audio_sync(state: State<AppState>, match_id: i64, total_ms: f64) -> Result<(), String> {
+    if !total_ms.is_finite() || total_ms.abs() > 1000.0 {
+        return Err("Enter a number of milliseconds between -1000 and 1000.".into());
+    }
+    if state.status.lock().unwrap().match_id == Some(match_id) {
+        return Err("This match is still being recorded.".into());
+    }
+    let lib = lib(&state)?;
+    let mut settings = lib.settings().map_err(|e| e.to_string())?;
+    let ffmpeg = Ffmpeg::locate(settings.ffmpeg_path.as_deref());
+    if !ffmpeg.is_available() {
+        return Err("ffmpeg was not found. Install it (winget install Gyan.FFmpeg) or set its path in Settings.".into());
+    }
+    let m = lib.get_match(match_id).map_err(|e| e.to_string())?;
+    let delta = total_ms - lib.audio_shift(match_id).map_err(|e| e.to_string())?;
+    if delta.abs() >= 0.5 {
+        let files: Vec<String> = m
+            .recording_path
+            .into_iter()
+            .chain(lib.clips(Some(match_id)).map_err(|e| e.to_string())?.into_iter().map(|c| c.path))
+            .filter(|p| Path::new(p).is_file())
+            .collect();
+        for f in &files {
+            ffmpeg.shift_audio(Path::new(f), delta).map_err(|e| e.to_string())?;
+        }
+        lib.set_audio_shift(match_id, total_ms).map_err(|e| e.to_string())?;
+        crate::log(&state.base_dir, &format!("audio of match {match_id} moved {delta:+.0} ms ({} files), now {total_ms:+.0} ms", files.len()));
+    }
+    settings.audio_shift_ms = total_ms;
+    lib.save_settings(&settings).map_err(|e| e.to_string())?;
+    state.send(Command::ReloadSettings);
+    Ok(())
+}
+
 #[tauri::command]
 pub fn rename_clip(state: State<AppState>, id: i64, title: String) -> Result<(), String> {
     let title = title.trim();

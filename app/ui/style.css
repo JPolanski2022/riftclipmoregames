@@ -370,3 +370,5 @@ details.more summary { cursor: pointer; color: var(--dim); font-size: 13px; padd
 details.more summary::-webkit-details-marker { display: none; }
 details.more summary::before { content: "›"; display: inline-block; width: 14px; transition: transform .15s; }
 details.more[open] summary::before { transform: rotate(90deg); }
+
+.sync-row { display: flex; align-items: center; gap: 10px; margin: 6px 0 4px; }
