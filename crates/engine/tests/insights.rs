@@ -307,3 +307,42 @@ fn a_kda_set_by_hand_is_kept() {
     assert!(lib.get_match(id).unwrap().kda_manual);
     assert!(engine::backfill::needing_history(&lib).unwrap().is_empty());
 }
+
+#[test]
+fn insights_clips_get_pictures() {
+    let ffmpeg = library::Ffmpeg::locate(None);
+    if !ffmpeg.is_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let db = insights_db(
+        dir.path(),
+        &[
+            ("rec1", "recording", 1_800_000_000.0, 4.0, "League of Legends - 2026-11-03T04-15-57.mp4", Some(5426)),
+            ("hl1", "highlight", 1_800_001_900.0, 2.0, "Highlight - Ahri - 1_2_3 - Ranked Solo.mp4", Some(5426)),
+        ],
+    );
+    // Real videos for ffmpeg to read.
+    for name in ["League of Legends - 2026-11-03T04-15-57.mp4", "Highlight - Ahri - 1_2_3 - Ranked Solo.mp4"] {
+        let ok = std::process::Command::new("ffmpeg")
+            .args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=10:duration=4", "-pix_fmt", "yuv420p"])
+            .arg(dir.path().join(name))
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok);
+    }
+    {
+        let c = rusqlite::Connection::open(&db).unwrap();
+        c.execute("INSERT INTO video_clip VALUES ('hl1', 'rec1', 0, 1, 1, 2)", []).unwrap();
+        c.execute("INSERT INTO video_clip VALUES ('hl1', 'rec1', 1, 2, 2, 3)", []).unwrap();
+    }
+    let lib_dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(&lib_dir.path().join("t.db")).unwrap();
+    sync(&mut lib, &db, &[]).unwrap();
+    assert_eq!(engine::insights::make_clip_pictures(&lib, &ffmpeg, lib_dir.path()), 2);
+    for c in lib.clips(None).unwrap() {
+        assert!(Path::new(c.thumbnail_path.as_deref().unwrap()).is_file());
+    }
+    assert_eq!(engine::insights::make_clip_pictures(&lib, &ffmpeg, lib_dir.path()), 0, "only once");
+}

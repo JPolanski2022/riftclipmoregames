@@ -426,6 +426,10 @@ impl Library {
         self.changed(self.conn.execute("UPDATE matches SET kda_manual = 1 WHERE id = ?1", [id])?)
     }
 
+    pub fn set_clip_thumbnail(&self, id: i64, path: &str) -> Result<()> {
+        self.changed(self.conn.execute("UPDATE clips SET thumbnail_path = ?2 WHERE id = ?1", params![id, path])?)
+    }
+
     pub fn set_match_source(&self, id: i64, source: &str) -> Result<()> {
         self.changed(self.conn.execute("UPDATE matches SET source = ?2 WHERE id = ?1", params![id, source])?)
     }

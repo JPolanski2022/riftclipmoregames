@@ -612,6 +612,7 @@ impl Runner {
                             let mut lib = Library::open(&db).map_err(|e| e.to_string())?;
                             let report = crate::insights::sync(&mut lib, &source, &insights.valorant_names)?;
                             crate::insights::make_posters(&lib, &ffmpeg, &base, &report.need_posters);
+                            crate::insights::make_clip_pictures(&lib, &ffmpeg, &base);
                             Ok(report)
                         })();
                         let _ = tx.send(Internal::Insights(result));

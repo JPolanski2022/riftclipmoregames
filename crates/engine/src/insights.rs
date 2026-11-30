@@ -510,6 +510,36 @@ pub fn make_posters(lib: &Library, ffmpeg: &Ffmpeg, base_dir: &Path, ids: &[i64]
     done
 }
 
+/// Most clip pictures made per run (the rest follow on the next runs).
+const CLIP_PICTURES_PER_RUN: usize = 120;
+
+/// Make pictures for Insights clips that have none: from the moment in the
+/// middle of the clip in its match's full recording when that is there,
+/// else from the middle of the clip's own file. Returns how many were made.
+pub fn make_clip_pictures(lib: &Library, ffmpeg: &Ffmpeg, base_dir: &Path) -> usize {
+    let dir = thumbs_dir(base_dir);
+    if std::fs::create_dir_all(&dir).is_err() {
+        return 0;
+    }
+    let Ok(clips) = lib.clips(None) else { return 0 };
+    let mut done = 0;
+    for c in clips.into_iter().filter(|c| !c.source.is_empty() && c.thumbnail_path.is_none()).take(CLIP_PICTURES_PER_RUN) {
+        let recording = c.match_id.and_then(|m| lib.get_match(m).ok()).and_then(|m| m.recording_path).filter(|p| p != &c.path && Path::new(p).is_file());
+        let (src, at) = match recording {
+            Some(rec) => (rec, (c.start + c.end) / 2.0),
+            None => (c.path.clone(), ((c.end - c.start) / 2.0).max(0.0)),
+        };
+        let thumb = dir.join(format!("insights-clip-{}.jpg", c.id));
+        if ffmpeg.thumbnail(Path::new(&src), at, &thumb).is_ok() && lib.set_clip_thumbnail(c.id, &path_string(&thumb)).is_ok() {
+            done += 1;
+        } else {
+            // Not possible (file unreadable): do not try again every minute.
+            let _ = lib.set_clip_thumbnail(c.id, "");
+        }
+    }
+    done
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
