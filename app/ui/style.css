@@ -382,3 +382,23 @@ details.more[open] summary::before { transform: rotate(90deg); }
 .import-row #op-summary { font-size: 13px; line-height: 1.6; }
 .import-row #op-summary button { margin-left: 6px; }
 .more-clips { grid-column: 1 / -1; justify-self: center; margin: 8px 0 20px; }
+
+/* calendar above the Recent list */
+.recent-head { display: flex; align-items: center; justify-content: space-between; margin: 22px 6px 6px 10px; }
+.recent-head h5 { margin: 0; }
+#cal-toggle { padding: 4px 6px; color: var(--faint); }
+#cal-toggle.on { color: var(--text); }
+#cal-toggle .ti .ico { width: 15px; height: 15px; }
+.cal { margin: 0 2px 8px; padding: 8px; border-radius: 10px; background: var(--s1); }
+.cal-head { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; font-weight: 600; margin-bottom: 4px; }
+.cal-head small { color: var(--faint); font-weight: 500; margin-left: 4px; }
+.cal-head button { padding: 3px 5px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.cal-grid .cw { font-size: 10px; color: var(--faint); padding-bottom: 2px; }
+.cd { font-size: 11.5px; line-height: 24px; height: 24px; border-radius: 6px; color: var(--faint); padding: 0; justify-content: center; font-weight: 500; background: transparent; }
+.cd.has { color: var(--text); background: var(--s3); cursor: pointer; }
+.cd.has.up { background: rgba(0, 211, 149, .22); }
+.cd.has.down { background: rgba(255, 91, 110, .22); }
+.cd.has:hover { outline: 1px solid var(--line2); }
+.cd.today { box-shadow: inset 0 0 0 1px var(--dim); }
+.cd.sel { outline: 2px solid var(--text); outline-offset: -2px; }

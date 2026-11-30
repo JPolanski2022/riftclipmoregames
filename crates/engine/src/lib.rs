@@ -7,6 +7,7 @@
 
 pub mod hotkey;
 pub mod manage;
+pub mod backfill;
 pub mod import;
 pub mod merge;
 pub mod champselect;

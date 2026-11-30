@@ -504,3 +504,37 @@ pub fn outplayed_import(app: AppHandle, state: State<AppState>) -> Result<Import
     }
     Ok(ImportResult { matches: report.matches, clips: report.clips, failed: report.failed.into_iter().take(5).collect() })
 }
+
+#[derive(Serialize)]
+pub struct FillResult {
+    filled: usize,
+    /// Matches still without a champion.
+    remaining: usize,
+    /// Games read from the match history, and the oldest one's time.
+    history: usize,
+    oldest: Option<i64>,
+}
+
+/// Give matches without a champion (Outplayed imports) the champion, result
+/// and score of the same game in the League client's match history. Needs
+/// the League client open, signed in to the account that played them.
+#[tauri::command(async)]
+pub fn fill_champions(state: State<AppState>) -> Result<FillResult, String> {
+    let mut lib = lib(&state)?;
+    let missing: Vec<i64> = lib.list_matches().map_err(|e| e.to_string())?.into_iter().filter(|m| m.row.champion.is_empty()).map(|m| m.row.started_at).collect();
+    let Some(&oldest_needed) = missing.iter().min() else {
+        return Ok(FillResult { filled: 0, remaining: 0, history: 0, oldest: None });
+    };
+    let creds = league::process::ProcessWatcher::new()
+        .client_credentials()
+        .ok_or("Open the League client (signed in to the account you played on), then try again.")?;
+    let client = league::client::LcuClient::new(&creds);
+    let puuid = client.my_puuid().map_err(|e| format!("could not reach the League client: {e}"))?;
+    let champs = league::ddragon::load(&state.base_dir.join("ddragon")).ok_or("could not load champion names (no connection and nothing cached)")?.champions;
+    let history = engine::backfill::fetch_history(&client, &puuid, oldest_needed);
+    let filled = engine::backfill::fill_from_history(&mut lib, &history, &champs).map_err(|e| e.to_string())?;
+    let remaining = lib.list_matches().map_err(|e| e.to_string())?.iter().filter(|m| m.row.champion.is_empty()).count();
+    let oldest = history.iter().map(|g| g.created).min();
+    crate::log(&state.base_dir, &format!("match history: {} games read (oldest {:?}), {filled} matches filled in, {remaining} still without a champion", history.len(), oldest));
+    Ok(FillResult { filled, remaining, history: history.len(), oldest })
+}

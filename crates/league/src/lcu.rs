@@ -252,6 +252,57 @@ pub fn riot_id_from_summoner(v: &Value) -> Option<(String, String)> {
     (!name.is_empty()).then(|| (name.to_string(), tag.to_string()))
 }
 
+/// One of my games from the League client's match history.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HistoryGame {
+    pub game_id: i64,
+    /// When the game was created, Unix seconds.
+    pub created: i64,
+    pub duration: f64,
+    pub queue_id: i64,
+    pub champion_id: i64,
+    pub win: Option<bool>,
+    pub kills: i64,
+    pub deaths: i64,
+    pub assists: i64,
+    pub cs: i64,
+}
+
+/// Parse `/lol-match-history/v1/products/lol/current-summoner/matches`:
+/// `{"games": {"games": [...]}}`. My row is found by puuid among the
+/// participant identities, or is the only participant listed.
+pub fn parse_match_history(v: &Value, my_puuid: &str) -> Vec<HistoryGame> {
+    let games = v.pointer("/games/games").and_then(Value::as_array).cloned().unwrap_or_default();
+    let int = |v: &Value, p: &str| v.pointer(p).and_then(|x| x.as_i64().or_else(|| x.as_f64().map(|f| f as i64))).unwrap_or(0);
+    games
+        .iter()
+        .filter_map(|g| {
+            let parts = g.get("participants").and_then(Value::as_array)?;
+            let mine = if parts.len() == 1 {
+                parts.first()
+            } else {
+                let pid = g.get("participantIdentities").and_then(Value::as_array)?.iter().find_map(|i| {
+                    (i.pointer("/player/puuid").and_then(Value::as_str) == Some(my_puuid)).then(|| int(i, "/participantId"))
+                })?;
+                parts.iter().find(|p| int(p, "/participantId") == pid)
+            }?;
+            let created_ms = int(g, "/gameCreation");
+            (created_ms > 0).then(|| HistoryGame {
+                game_id: int(g, "/gameId"),
+                created: created_ms / 1000,
+                duration: int(g, "/gameDuration") as f64,
+                queue_id: int(g, "/queueId"),
+                champion_id: int(mine, "/championId"),
+                win: mine.pointer("/stats/win").and_then(Value::as_bool),
+                kills: int(mine, "/stats/kills"),
+                deaths: int(mine, "/stats/deaths"),
+                assists: int(mine, "/stats/assists"),
+                cs: int(mine, "/stats/totalMinionsKilled") + int(mine, "/stats/neutralMinionsKilled"),
+            })
+        })
+        .collect()
+}
+
 /// A short queue name for the library when the client gives no description.
 pub fn queue_name(queue_id: i64) -> &'static str {
     match queue_id {
@@ -391,5 +442,27 @@ mod tests {
         assert_eq!(other.win_rate(), None);
         let me = Rank { wins: 105, losses: 101, ..other };
         assert!((me.win_rate().unwrap() - 50.97).abs() < 0.01);
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn my_games_from_match_history() {
+        let v = json!({"games": {"games": [
+            {"gameId": 11, "gameCreation": 1767734400123i64, "gameDuration": 1834, "queueId": 420,
+             "participants": [{"participantId": 1, "championId": 103, "stats": {"win": true, "kills": 7, "deaths": 2, "assists": 9, "totalMinionsKilled": 180, "neutralMinionsKilled": 12}}]},
+            {"gameId": 12, "gameCreation": 1767738000000i64, "gameDuration": 1500, "queueId": 450,
+             "participantIdentities": [{"participantId": 1, "player": {"puuid": "other"}}, {"participantId": 2, "player": {"puuid": "me"}}],
+             "participants": [{"participantId": 1, "championId": 1}, {"participantId": 2, "championId": 238, "stats": {"win": false}}]},
+            {"gameId": 13, "participants": []}
+        ]}});
+        let g = parse_match_history(&v, "me");
+        assert_eq!(g.len(), 2);
+        assert_eq!((g[0].created, g[0].champion_id, g[0].win, g[0].kills, g[0].cs), (1_767_734_400, 103, Some(true), 7, 192));
+        assert_eq!((g[1].champion_id, g[1].win, g[1].queue_id), (238, Some(false), 450));
     }
 }

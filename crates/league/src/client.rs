@@ -166,6 +166,12 @@ impl LcuClient {
         Ok(lcu::parse_champ_select(&self.get("/lol-champ-select/v1/session")?))
     }
 
+    /// My games from the client's match history, newest first, from index
+    /// `beg` up to `end` (exclusive).
+    pub fn match_history(&self, beg: usize, end: usize) -> Result<Value> {
+        self.get(&format!("/lol-match-history/v1/products/lol/current-summoner/matches?begIndex={beg}&endIndex={end}"))
+    }
+
     pub fn end_of_game_stats(&self) -> Result<Value> {
         self.get("/lol-end-of-game/v1/eog-stats-block")
     }

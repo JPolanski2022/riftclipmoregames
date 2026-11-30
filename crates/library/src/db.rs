@@ -351,6 +351,14 @@ impl Library {
             .optional()?)
     }
 
+    pub fn set_match_champion(&self, id: i64, champion: &str) -> Result<()> {
+        self.changed(self.conn.execute("UPDATE matches SET champion = ?2 WHERE id = ?1", params![id, champion])?)
+    }
+
+    pub fn set_match_result(&self, id: i64, result: &str) -> Result<()> {
+        self.changed(self.conn.execute("UPDATE matches SET result = ?2 WHERE id = ?1", params![id, result])?)
+    }
+
     /// The most recently started match.
     pub fn latest_match(&self) -> Result<Option<MatchRow>> {
         Ok(self
@@ -478,9 +486,12 @@ impl Library {
     pub fn list_matches(&self) -> Result<Vec<MatchSummary>> {
         let sql = format!(
             "SELECT {MATCH_COLS},
-                (SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'killer'),
-                (SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'victim'),
-                (SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'assist'),
+                COALESCE(NULLIF((SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'killer'), 0),
+                         (SELECT p.kills FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND NOT EXISTS (SELECT 1 FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill')), 0),
+                COALESCE(NULLIF((SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'victim'), 0),
+                         (SELECT p.deaths FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND NOT EXISTS (SELECT 1 FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill')), 0),
+                COALESCE(NULLIF((SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'assist'), 0),
+                         (SELECT p.assists FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND NOT EXISTS (SELECT 1 FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill')), 0),
                 (SELECT COUNT(*) FROM clips c WHERE c.match_id = m.id),
                 (SELECT CASE WHEN p.riot_id <> '' THEN p.riot_id ELSE p.name END FROM players p
                    WHERE p.match_id = m.id AND p.is_me = 1 LIMIT 1)

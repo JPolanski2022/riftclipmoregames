@@ -88,4 +88,21 @@ fn main() {
         }
         Err(e) => println!("FAILED: {e}"),
     }
+
+    println!("\n== Match history (for filling in imported matches)");
+    for (beg, end) in [(0usize, 20usize), (20, 40), (200, 220)] {
+        match client.match_history(beg, end) {
+            Ok(v) => {
+                let games = league::lcu::parse_match_history(&v, &my_puuid);
+                let oldest = games.iter().map(|g| g.created).min();
+                println!("  games {beg}-{end}: {} read, oldest created {:?}", games.len(), oldest);
+                if beg == 0 {
+                    if let Some(g) = games.first() {
+                        println!("  newest: {g:?}");
+                    }
+                }
+            }
+            Err(e) => println!("  games {beg}-{end}: FAILED {e}"),
+        }
+    }
 }

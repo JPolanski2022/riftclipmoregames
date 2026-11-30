@@ -59,6 +59,8 @@ matches played from this version on, in games with opponents.
 - **Cutting a clip:** press **Clip** on a timeline row, or use **Set start** / **Set end** (keys **I** / **O**) and drag the gold handles, then **Save clip**. Clips are cut on one-second boundaries.
 - **Bigger player:** **Larger** (key **L**) hides the side list and panels; **Full screen** (key **F**, or double-click the video) fills the screen. **Esc** returns.
 - **Keys:** Space plays and pauses, Left/Right skip 5 seconds (with Shift: 1 second).
+- **Calendar:** above the Recent list (the calendar button hides it). Days you played are marked,
+  green or red by more wins or losses; click one to jump to that day's games.
 - **Clips:** every clip, automatic or saved by you; click one to play it, rename, delete or show its file.
 - **Settings:** the heading font (Inter by default, 15 others bundled under the SIL Open Font License), recording quality, which moments become automatic clips and their padding, how many full recordings are kept, and the hotkeys.
 - **Storage:** full recordings of only the **3 most recent matches** are kept (changeable in Settings). Clips are never deleted, and older matches keep their timeline and players.
@@ -71,6 +73,12 @@ folder, dated, titled "Outplayed" (Outplayed's names do not say the champion), w
 its timeline at its own time. "Look for clips" only counts them; nothing moves until you press the
 Move button. Other games' clips stay where they are. If it is interrupted, run it again: clips
 already moved are not moved twice.
+
+**Champions:** with the League client open (signed in to the account that played), "Fill in
+champions" (also run right after an import) finds each imported game in your League match history
+by its start time and fills in the champion, result, queue and your K/D/A. Games older than the
+client's match history, or played on another account, stay "Outplayed"; sign in to that account
+and run it again.
 
 ## Champ select
 

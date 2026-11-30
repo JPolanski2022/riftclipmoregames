@@ -200,6 +200,9 @@ const ICONS = {
   larger: "M3 5h18v14H3zm2 2v10h14V7z",
   users: "M9 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zm8 1.5a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM2 20c0-3.3 3.1-6 7-6s7 2.7 7 6zm15.5-6c2.8.2 4.5 2.3 4.5 6h-4.3c0-2.3-.7-4.4-2.2-5.9z",
   link: "M14 3h7v7h-2V6.4l-8.3 8.3-1.4-1.4L17.6 5H14zM5 5h6v2H7v10h10v-4h2v6H5z",
+  calendar: "M7 2h2v2h6V2h2v2h3v18H4V4h3zm-1 8v10h12V10zm0-4v2h12V6z",
+  chevl: "M15 5l-7 7 7 7-1.4 1.4L5.2 12l8.4-8.4z",
+  chevr: "M9 5l7 7-7 7 1.4 1.4 8.4-8.4-8.4-8.4z",
   scissors: "M6 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm0 12a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm2.2-6.3L20 18v2h-2l-9.3-8.3zM20 4v2l-6.3 5.6-1.4-1.3L18 4z",
 };
 
@@ -495,6 +498,76 @@ function matchRow(m) {
       h("div", { class: win ? "up" : loss ? "down" : "dim" }, win ? "▲ W" : loss ? "▼ L" : "–")));
 }
 
+/** Local calendar day of a time, "2026-11-30". */
+function dayKey(unix) {
+  const d = new Date(unix * 1000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+// ---------------------------------------------------------------- calendar
+
+const cal = { open: loadPref("calendarOpen", true), month: null }; // month: Date at the 1st
+
+function renderCalendar() {
+  const box = $("calendar");
+  $("cal-toggle").classList.toggle("on", cal.open);
+  if (!cal.open || !state.matches.length) { box.replaceChildren(); return; }
+  // Games per day, with wins and losses.
+  const days = new Map();
+  for (const m of state.matches) {
+    const k = dayKey(m.started_at);
+    const d = days.get(k) || { n: 0, w: 0, l: 0 };
+    d.n++; if (m.result === "win") d.w++; else if (m.result === "loss") d.l++;
+    days.set(k, d);
+  }
+  if (!cal.month) {
+    const sel = state.matches.find((m) => m.id === state.selectedId) || state.matches[0];
+    const d = new Date(sel.started_at * 1000);
+    cal.month = new Date(d.getFullYear(), d.getMonth(), 1);
+  }
+  const y = cal.month.getFullYear(), mo = cal.month.getMonth();
+  const step = (n) => { cal.month = new Date(y, mo + n, 1); renderCalendar(); };
+  const monthGames = [...days.entries()].filter(([k]) => k.startsWith(`${y}-${String(mo + 1).padStart(2, "0")}`)).reduce((a, [, d]) => a + d.n, 0);
+  const lead = (new Date(y, mo, 1).getDay() + 6) % 7; // Monday first
+  const count = new Date(y, mo + 1, 0).getDate();
+  const today = dayKey(Date.now() / 1000);
+  const selDay = (() => { const m = state.matches.find((x) => x.id === state.selectedId); return m ? dayKey(m.started_at) : null; })();
+  const cells = [];
+  for (let i = 0; i < lead; i++) cells.push(h("span", { class: "cd blank" }));
+  for (let d = 1; d <= count; d++) {
+    const k = `${y}-${String(mo + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    const g = days.get(k);
+    const cls = ["cd", g ? "has" : "", g && g.w > g.l ? "up" : g && g.l > g.w ? "down" : "", k === today ? "today" : "", k === selDay ? "sel" : ""].filter(Boolean).join(" ");
+    cells.push(g
+      ? h("button", { class: cls, title: `${g.n} game${g.n === 1 ? "" : "s"}${g.w || g.l ? ` · ${g.w}W ${g.l}L` : ""}`, onclick: () => goToDay(k) }, String(d))
+      : h("span", { class: cls }, String(d)));
+  }
+  box.replaceChildren(h("div", { class: "cal" },
+    h("div", { class: "cal-head" },
+      h("button", { class: "ghost", title: "Previous month", onclick: () => step(-1) }, icon("chevl")),
+      h("span", {}, cal.month.toLocaleDateString([], { month: "long", year: "numeric" }), h("small", { class: "num" }, monthGames ? ` ${monthGames}` : "")),
+      h("button", { class: "ghost", title: "Next month", onclick: () => step(1) }, icon("chevr"))),
+    h("div", { class: "cal-grid" }, ...["M", "T", "W", "T", "F", "S", "S"].map((d) => h("span", { class: "cw" }, d)), ...cells)));
+}
+
+/** Show a day's games: scroll the list to it and open its latest match. */
+function goToDay(key) {
+  const first = state.matches.find((m) => dayKey(m.started_at) === key);
+  if (!first) return;
+  // A collapsed account section hides the day: open it.
+  const acct = accountKey(first);
+  if (collapsedAccounts.has(acct)) { collapsedAccounts.delete(acct); savePref("collapsedAccounts", [...collapsedAccounts]); }
+  if (state.tab !== "matches") showTab("matches");
+  selectMatch(first.id).then(() => {
+    const head = [...document.querySelectorAll(`#match-list .day[data-day="${key}"]`)].find((el) => el.nextElementSibling);
+    if (head) head.scrollIntoView({ block: "start", behavior: "smooth" });
+    renderCalendar();
+  }).catch(fail);
+}
+
+$("cal-toggle").addEventListener("click", () => { cal.open = !cal.open; savePref("calendarOpen", cal.open); renderCalendar(); });
+$("cal-toggle").querySelector(".ti").append(icon("calendar"));
+
 /** Matches under day headers, each with that day's wins and losses. */
 function byDay(matches) {
   const out = [];
@@ -505,7 +578,7 @@ function byDay(matches) {
     if (label !== day) {
       close();
       day = label; w = 0; l = 0;
-      head = h("div", { class: "day" }, h("span", {}, label), h("span", { class: "num" }));
+      head = h("div", { class: "day", "data-day": dayKey(m.started_at) }, h("span", {}, label), h("span", { class: "num" }));
       out.push(head);
     }
     if (m.result === "win") w++; else if (m.result === "loss") l++;
@@ -518,6 +591,7 @@ function byDay(matches) {
 const collapsedAccounts = new Set(loadPref("collapsedAccounts", []));
 
 function renderMatchList() {
+  renderCalendar();
   const list = $("match-list");
   wantIcons(state.matches.map((m) => m.champion));
   if (!state.matches.length) {
@@ -1657,7 +1731,10 @@ function renderSettings(info) {
     card("Import from Outplayed",
       h("p", { class: "dim card-note" }, "Moves your League clips from Outplayed into Riftclip, one match per game, so you can uninstall Outplayed. Other games' clips are left where they are."),
       field("Outplayed folder", "Leave empty for the usual place (Videos\\Overwolf\\Outplayed).", h("input", { type: "text", id: "s-op-folder", placeholder: "Videos\\Overwolf\\Outplayed", style: "width:260px" })),
-      h("div", { class: "import-row" }, h("button", { type: "button", id: "op-scan", onclick: () => outplayedScan().catch(fail) }, "Look for clips"), h("span", { id: "op-summary", class: "dim" }))),
+      h("div", { class: "import-row" }, h("button", { type: "button", id: "op-scan", onclick: () => outplayedScan().catch(fail) }, "Look for clips"), h("span", { id: "op-summary", class: "dim" })),
+      field("Champions for imported matches", "Outplayed's files don't say the champion. With the League client open, Riftclip finds each game in your match history and fills in the champion, result and score.",
+        h("button", { type: "button", id: "op-fill", onclick: () => fillChampions().catch(fail) }, "Fill in champions")),
+      h("div", { class: "card-note", id: "op-fill-result" })),
     card("Storage",
       field("Recordings folder", info.data_folder, h("button", { type: "button", id: "s-folder", onclick: () => invoke("open_data_folder").catch(fail) }, "Open folder")),
       field("Keep full recordings of the last … matches", "Older full recordings are deleted; their clips, moments and players stay. 0 keeps every recording.", num("s-keep", s.keep_recent_recordings, 0, 1000)),
@@ -1719,6 +1796,27 @@ async function outplayedScan() {
     h("button", { type: "button", class: "primary", onclick: () => outplayedImport(sum).catch(fail) }, `Move ${sum.clips.toLocaleString()} clips into Riftclip`));
 }
 
+async function fillChampions() {
+  const btn = $("op-fill"), out = $("op-fill-result");
+  if (btn) btn.disabled = true;
+  if (out) out.textContent = "Reading your match history from the League client …";
+  try {
+    const r = await invoke("fill_champions");
+    const since = r.oldest ? ` (it goes back to ${new Date(r.oldest * 1000).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" })})` : "";
+    const text = r.filled || r.remaining
+      ? `Filled in ${r.filled.toLocaleString()} match${r.filled === 1 ? "" : "es"}.` + (r.remaining ? ` ${r.remaining.toLocaleString()} still have no champion: they are older than your match history${since}, or were played on another account (sign in to it and run this again).` : "")
+      : "Every match already has its champion.";
+    if (out) out.textContent = text;
+    toast(text);
+    await loadMatches().catch(() => {});
+  } catch (e) {
+    if (out) out.textContent = "";
+    throw e;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function outplayedImport(sum) {
   const bar = h("div", { class: "progress-fill" });
   const step = h("div", { class: "dim progress-step" }, "Starting …");
@@ -1751,6 +1849,8 @@ async function outplayedImport(sum) {
   $("op-summary").textContent = "";
   await loadMatches().catch(() => {});
   if (state.allClips) await loadClips().catch(() => {});
+  // Fill in champions straight away if the League client is open.
+  fillChampions().catch(() => { const out = $("op-fill-result"); if (out) out.textContent = "Open the League client and press Fill in champions to add the champion to each imported match."; });
 }
 
 // ================================================================ start

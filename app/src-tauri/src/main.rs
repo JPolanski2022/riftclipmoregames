@@ -456,6 +456,7 @@ fn main() {
             commands::audio_sync,
             commands::outplayed_scan,
             commands::outplayed_import,
+            commands::fill_champions,
             commands::set_audio_sync,
             commands::get_champ_select,
             commands::take_start_tab,
