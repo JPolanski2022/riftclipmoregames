@@ -291,3 +291,19 @@ fn the_trash_holds_deletions_until_purged() {
     // Purged items do not come back from Insights.
     assert_eq!(sync(&mut lib, &db, &[]).unwrap().matches, 0);
 }
+
+#[test]
+fn a_kda_set_by_hand_is_kept() {
+    use league::{EventType, Involvement};
+    let dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(&dir.path().join("t.db")).unwrap();
+    // Riftclip's own match whose events count 1 kill.
+    let id = lib.insert_match(&library::NewMatch { started_at: 1, champion: "Ahri".into(), game_mode: "CLASSIC".into(), recording_path: None }).unwrap();
+    lib.insert_event(id, &library::NewEvent { game_event_id: Some(1), ty: EventType::ChampionKill, involvement: Involvement::Killer, rec_time: 5.0, game_time: 5.0, detail: String::new() }).unwrap();
+    let kda = |lib: &Library| { let m = lib.list_matches().unwrap().into_iter().find(|m| m.row.id == id).unwrap(); (m.kills, m.deaths, m.assists) };
+    assert_eq!(kda(&lib), (1, 0, 0));
+    lib.set_my_kda(id, 12, 3, 9).unwrap();
+    assert_eq!(kda(&lib), (12, 3, 9));
+    assert!(lib.get_match(id).unwrap().kda_manual);
+    assert!(engine::backfill::needing_history(&lib).unwrap().is_empty());
+}

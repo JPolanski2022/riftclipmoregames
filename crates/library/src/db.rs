@@ -119,6 +119,8 @@ pub struct MatchRow {
     /// `insights:<video id>` for a video Insights Capture recorded (its file
     /// belongs to Insights and is never deleted by Riftclip).
     pub source: String,
+    /// My K/D/A was set by hand: nothing overwrites it, and the list shows it.
+    pub kda_manual: bool,
     /// Which game: "league" (also for older rows), "r6", "cs2", "valorant" or "custom"
     /// (a user-added game; its name is in `champion`).
     pub game: String,
@@ -266,7 +268,7 @@ pub struct Library {
 }
 
 const MATCH_COLS: &str =
-    "m.id, m.started_at, m.duration, m.champion, m.game_mode, m.queue, m.result, m.recording_path, m.recording_bytes, m.thumbnail_path, m.region, m.game, m.source";
+    "m.id, m.started_at, m.duration, m.champion, m.game_mode, m.queue, m.result, m.recording_path, m.recording_bytes, m.thumbnail_path, m.region, m.game, m.source, m.kda_manual";
 
 fn match_row(r: &Row) -> rusqlite::Result<MatchRow> {
     Ok(MatchRow {
@@ -283,6 +285,7 @@ fn match_row(r: &Row) -> rusqlite::Result<MatchRow> {
         region: r.get(10)?,
         game: r.get(11)?,
         source: r.get(12)?,
+        kda_manual: r.get(13)?,
     })
 }
 
@@ -322,6 +325,7 @@ impl Library {
         add_column(&conn, "matches", "source", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "source", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "matches", "trashed", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column(&conn, "matches", "kda_manual", "INTEGER NOT NULL DEFAULT 0")?;
         add_column(&conn, "clips", "trashed", "INTEGER NOT NULL DEFAULT 0")?;
         add_column(&conn, "players", "riot_id", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "favorite", "INTEGER NOT NULL DEFAULT 0")?;
@@ -403,6 +407,23 @@ impl Library {
 
     pub fn set_match_region(&self, id: i64, region: &str) -> Result<()> {
         self.changed(self.conn.execute("UPDATE matches SET region = ?2 WHERE id = ?1", params![id, region])?)
+    }
+
+    /// Set my K/D/A by hand: my row in the players (added if missing), kept
+    /// from then on over what the game, a highlight or match history say.
+    pub fn set_my_kda(&mut self, id: i64, kills: i64, deaths: i64, assists: i64) -> Result<()> {
+        let mut players = self.players(id)?;
+        let champion = self.get_match(id)?.champion;
+        match players.iter_mut().find(|p| p.is_me) {
+            Some(p) => {
+                p.kills = kills;
+                p.deaths = deaths;
+                p.assists = assists;
+            }
+            None => players.push(PlayerRow { is_me: true, name: "You".into(), champion, kills, deaths, assists, ..PlayerRow::default() }),
+        }
+        self.set_players(id, &players)?;
+        self.changed(self.conn.execute("UPDATE matches SET kda_manual = 1 WHERE id = ?1", [id])?)
     }
 
     pub fn set_match_source(&self, id: i64, source: &str) -> Result<()> {
@@ -661,13 +682,13 @@ impl Library {
     pub fn list_matches(&self) -> Result<Vec<MatchSummary>> {
         let sql = format!(
             "SELECT {MATCH_COLS},
-                COALESCE((SELECT p.kills FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND m.source <> ''),
+                COALESCE((SELECT p.kills FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND (m.source <> '' OR m.kda_manual = 1)),
                          NULLIF((SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'killer'), 0),
                          (SELECT p.kills FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND NOT EXISTS (SELECT 1 FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill')), 0),
-                COALESCE((SELECT p.deaths FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND m.source <> ''),
+                COALESCE((SELECT p.deaths FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND (m.source <> '' OR m.kda_manual = 1)),
                          NULLIF((SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'victim'), 0),
                          (SELECT p.deaths FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND NOT EXISTS (SELECT 1 FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill')), 0),
-                COALESCE((SELECT p.assists FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND m.source <> ''),
+                COALESCE((SELECT p.assists FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND (m.source <> '' OR m.kda_manual = 1)),
                          NULLIF((SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'assist'), 0),
                          (SELECT p.assists FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND NOT EXISTS (SELECT 1 FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill')), 0),
                 (SELECT COUNT(*) FROM clips c WHERE c.match_id = m.id AND c.trashed = 0),
@@ -679,11 +700,11 @@ impl Library {
         let rows = stmt.query_map([], |r| {
             Ok(MatchSummary {
                 row: match_row(r)?,
-                kills: r.get(13)?,
-                deaths: r.get(14)?,
-                assists: r.get(15)?,
-                clip_count: r.get(16)?,
-                account: r.get::<_, Option<String>>(17)?.unwrap_or_default(),
+                kills: r.get(14)?,
+                deaths: r.get(15)?,
+                assists: r.get(16)?,
+                clip_count: r.get(17)?,
+                account: r.get::<_, Option<String>>(18)?.unwrap_or_default(),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

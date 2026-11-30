@@ -14,7 +14,7 @@ const WINDOW_SECS: i64 = 8 * 60;
 pub fn needing_history(lib: &Library) -> library::Result<Vec<library::MatchRow>> {
     let mut out = Vec::new();
     for m in lib.list_matches()? {
-        if m.row.game != "league" {
+        if m.row.game != "league" || m.row.kda_manual {
             continue;
         }
         let no_kda = m.kills == 0 && m.deaths == 0 && m.assists == 0;

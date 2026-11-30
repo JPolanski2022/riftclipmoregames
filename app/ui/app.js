@@ -1014,6 +1014,31 @@ function renderMatchView() {
   renderBelow();
 }
 
+/** Set my kills, deaths and assists in a match by hand. */
+function editKda(m) {
+  const me = myPlayer() || { kills: 0, deaths: 0, assists: 0 };
+  return new Promise((resolve) => {
+    const box = (id, label, v) => h("label", { class: "kda-field" }, h("small", {}, label), h("input", { type: "number", id, value: v, min: 0, max: 999, style: "width:70px" }));
+    const done = () => { closeModal(); resolve(); };
+    const save = async () => {
+      const n = (id) => Math.max(0, Math.round(Number($(id).value) || 0));
+      try {
+        await invoke("set_match_kda", { matchId: m.id, kills: n("kda-k"), deaths: n("kda-d"), assists: n("kda-a") });
+        done();
+        await selectMatch(m.id);
+        state.matches = await invoke("list_matches");
+        renderMatchList();
+      } catch (e) { fail(e); }
+    };
+    openModal(false, h("h3", {}, "Your K/D/A in this match"),
+      h("p", { class: "dim" }, "Kept from now on: the game's events, Insights and match history no longer change it."),
+      h("div", { class: "kda-row" }, box("kda-k", "Kills", me.kills), box("kda-d", "Deaths", me.deaths), box("kda-a", "Assists", me.assists)),
+      h("div", { class: "btns" }, h("button", { onclick: done }, "Cancel"), h("button", { class: "primary", onclick: save }, "Save")));
+    $("kda-k").focus();
+    $("kda-k").select();
+  });
+}
+
 let championList = null;
 
 /** Tell Riftclip which champion (or agent, operator, game) a match is. */
@@ -1051,7 +1076,10 @@ function renderHeroInfo() {
     h("div", { class: "meta" }, ...[shortDate(m.started_at), clock(m.duration), `${clipCount} clip${clipCount === 1 ? "" : "s"}`]
       .flatMap((t, i) => (i ? [h("span", {}, "·"), h("span", {}, t)] : [h("span", {}, t)]))),
     h("div", { class: "hstats" },
-      me && stat(`${me.kills}/${me.deaths}/${me.assists}`, "KDA"),
+      !live && h("div", { class: "kda-edit", title: "Click to set your kills, deaths and assists", onclick: () => editKda(m).catch(fail) },
+        h("span", { class: "v num" }, me && (me.kills || me.deaths || me.assists || m.kda_manual) ? `${me.kills}/${me.deaths}/${me.assists}` : "–/–/–"),
+        h("small", {}, "KDA ✎")),
+      live && me && stat(`${me.kills}/${me.deaths}/${me.assists}`, "KDA"),
       s && s.cs_per_min !== null && s.cs_per_min !== undefined && stat(s.cs_per_min.toFixed(1), "CS / min"),
       gold !== null && stat(signed(gold), "Gold lead", sideClass(gold))),
     video && h("div", { class: "hbtns" },

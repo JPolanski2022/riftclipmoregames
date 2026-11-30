@@ -97,6 +97,10 @@ body.resizing, body.resizing * { cursor: col-resize !important; }
 .wl:hover { background: var(--s1); }
 .wl.selected { background: var(--s1); box-shadow: inset 0 0 0 1px var(--line2); }
 .av { width: 34px; height: 34px; flex: none; position: relative; }
+.kda-edit { cursor: pointer; border-radius: 6px; padding: 0 4px; margin: 0 -4px; }
+.kda-edit:hover { background: rgba(127, 127, 127, .15); }
+.kda-row { display: flex; gap: 14px; margin: 10px 0 16px; }
+.kda-field { display: flex; flex-direction: column; gap: 4px; }
 .edit-title { margin-left: 8px; padding: 0 6px; font-size: 16px; line-height: 1; vertical-align: middle; opacity: .55; }
 .edit-title:hover { opacity: 1; }
 .vk { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; font-size: 10px; font-weight: 700; line-height: 16px; vertical-align: 1px; letter-spacing: .02em; text-transform: uppercase; }

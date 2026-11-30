@@ -556,6 +556,15 @@ pub fn set_match_title(state: State<AppState>, match_id: i64, title: String) -> 
     Ok(())
 }
 
+/// Set my K/D/A in a match by hand.
+#[tauri::command]
+pub fn set_match_kda(state: State<AppState>, match_id: i64, kills: i64, deaths: i64, assists: i64) -> Result<(), String> {
+    if [kills, deaths, assists].iter().any(|n| !(0..=999).contains(n)) {
+        return Err("Kills, deaths and assists must be between 0 and 999.".into());
+    }
+    lib(&state)?.set_my_kda(match_id, kills, deaths, assists).map_err(|e| e.to_string())
+}
+
 /// Ranked emblem image files by tier (as given), for the tiers that have one.
 #[tauri::command]
 pub fn rank_icons(state: State<AppState>, tiers: Vec<String>) -> std::collections::HashMap<String, String> {

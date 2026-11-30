@@ -386,7 +386,7 @@ fn describe_from_highlight(lib: &mut Library, match_id: i64, h: &Video) -> libra
     if m.result.is_empty() && !result.is_empty() {
         lib.set_match_result(match_id, result)?;
     }
-    if let Some((k, d, a)) = name.kda {
+    if let (Some((k, d, a)), false) = (name.kda, m.kda_manual) {
         let pick = if m.champion.is_empty() { name.pick.clone() } else { m.champion.clone() };
         lib.set_players(match_id, &[PlayerRow { is_me: true, name: "You".into(), champion: pick, kills: k, deaths: d, assists: a, ..PlayerRow::default() }])?;
     }
