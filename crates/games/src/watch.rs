@@ -34,7 +34,7 @@ impl Watcher {
 
     /// The game to record: a built-in one first (in `GameKind::ALL` order),
     /// else the first of `custom` that is running.
-    pub fn running(&mut self, custom: &[CustomGame]) -> Option<Running> {
+    pub fn running(&mut self, custom: &[CustomGame], off: &[GameKind]) -> Option<Running> {
         self.sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet));
         let procs: Vec<(String, u32, Option<PathBuf>)> = self
             .sys
@@ -42,13 +42,14 @@ impl Watcher {
             .values()
             .map(|p| (p.name().to_string_lossy().into_owned(), p.pid().as_u32(), p.exe().map(PathBuf::from)))
             .collect();
-        pick(&procs, custom)
+        pick(&procs, custom, off)
     }
 }
 
-/// The game to record among running processes `(name, pid, exe)`.
-pub fn pick(procs: &[(String, u32, Option<PathBuf>)], custom: &[CustomGame]) -> Option<Running> {
-    for game in GameKind::ALL {
+/// The game to record among running processes `(name, pid, exe)`; built-in
+/// games in `off` are not recorded.
+pub fn pick(procs: &[(String, u32, Option<PathBuf>)], custom: &[CustomGame], off: &[GameKind]) -> Option<Running> {
+    for game in GameKind::ALL.into_iter().filter(|g| !off.contains(g)) {
         for wanted in game.processes() {
             if let Some((name, pid, exe)) = procs.iter().find(|(n, _, _)| n.eq_ignore_ascii_case(wanted)) {
                 return Some(Running { game, name: game.name().to_string(), process: name.clone(), pid: *pid, exe: exe.clone() });
@@ -71,9 +72,11 @@ mod tests {
     fn built_in_games_come_first() {
         let procs = vec![("Lethal Company.exe".to_string(), 1, None), ("cs2.exe".to_string(), 2, None)];
         let custom = vec![CustomGame { name: "Lethal Company".into(), process: "lethal company.exe".into() }];
-        assert_eq!(pick(&procs, &custom).map(|r| r.game), Some(GameKind::Cs2));
-        let r = pick(&procs[..1], &custom).unwrap();
+        assert_eq!(pick(&procs, &custom, &[]).map(|r| r.game), Some(GameKind::Cs2));
+        // CS2 turned off: the added game is recorded instead.
+        assert_eq!(pick(&procs, &custom, &[GameKind::Cs2]).map(|r| r.game), Some(GameKind::Custom));
+        let r = pick(&procs[..1], &custom, &[]).unwrap();
         assert_eq!((r.game, r.name.as_str(), r.process.as_str()), (GameKind::Custom, "Lethal Company", "Lethal Company.exe"));
-        assert_eq!(pick(&procs[..1], &[]), None);
+        assert_eq!(pick(&procs[..1], &[], &[]), None);
     }
 }

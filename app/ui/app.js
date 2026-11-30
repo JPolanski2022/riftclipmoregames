@@ -2029,6 +2029,10 @@ function renderSettings(info) {
     card("Recording",
       field("Start Riftclip when I sign in to Windows", "It waits in the tray, so games are recorded without opening it.", check("s-autostart", s.start_with_windows)),
       field("Record matches automatically", "Starts when the game has loaded and stops when it ends.", check("s-record", s.record_enabled)),
+      field("League of Legends", "Off: League matches are still added with their moments and the overlay works, but without video.", check("s-rec-league", s.record_games.league), true),
+      field("Rainbow Six Siege", s.insights && s.insights.enabled ? "Insights Capture records it while Insights is on." : null, check("s-rec-r6", s.record_games.r6), true),
+      field("Counter-Strike 2", s.insights && s.insights.enabled ? "Insights Capture records it while Insights is on." : null, check("s-rec-cs2", s.record_games.cs2), true),
+      field("Valorant", s.insights && s.insights.enabled ? "Insights Capture records it while Insights is on." : null, check("s-rec-val", s.record_games.valorant), true),
       field("Frame rate", null, fps),
       field("Video quality (Mbps)", "Higher looks better and uses more disk. 20 Mbps is about 9 GB per hour.", num("s-bitrate", s.bitrate_kbps / 1000, 1, 100, 1))),
     card("Appearance",
@@ -2100,6 +2104,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   const s = structuredClone(state.settings); // keeps fields this screen does not show
   const n = (id) => Number($(id).value);
   s.record_enabled = $("s-record").checked;
+  s.record_games = { league: $("s-rec-league").checked, r6: $("s-rec-r6").checked, cs2: $("s-rec-cs2").checked, valorant: $("s-rec-val").checked };
   s.start_with_windows = $("s-autostart").checked;
   s.open_on_champ_select = $("s-cs-open").checked;
   s.heading_font = $("s-font").value;

@@ -139,6 +139,21 @@ pub struct InsightsSettings {
     pub valorant_names: Vec<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RecordGames {
+    pub league: bool,
+    pub r6: bool,
+    pub cs2: bool,
+    pub valorant: bool,
+}
+
+impl Default for RecordGames {
+    fn default() -> Self {
+        RecordGames { league: true, r6: true, cs2: true, valorant: true }
+    }
+}
+
 /// A game the user added: recorded from when its window opens until the
 /// game closes, with manual marks.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -181,6 +196,9 @@ pub struct AppSettings {
     /// Deleted matches, recordings and clips stay in the Trash this many
     /// days before their files are deleted for good; 0 deletes at once.
     pub trash_days: u32,
+    /// Built-in games to record. League off: its matches are still tracked
+    /// (timeline, overlay) without video. The others off: not detected at all.
+    pub record_games: RecordGames,
     pub bitrate_kbps: u32,
     pub fps: u32,
     /// Move the sound of new recordings this many ms earlier, to make up for
@@ -213,6 +231,7 @@ impl Default for AppSettings {
             valorant_timeline: false,
             insights: InsightsSettings::default(),
             trash_days: 30,
+            record_games: RecordGames::default(),
             bitrate_kbps: 20_000,
             fps: 60,
             audio_shift_ms: 0.0,

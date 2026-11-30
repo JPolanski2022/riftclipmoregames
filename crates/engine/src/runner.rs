@@ -518,7 +518,13 @@ impl Runner {
                         .collect();
                     // With Insights Capture as the recorder, Riftclip records only League.
                     let insights_on = self.engine.settings().insights.enabled;
-                    other_running = if game_running || insights_on { None } else { other_watcher.running(&custom) };
+                    let rg = self.engine.settings().record_games;
+                    let off: Vec<games::GameKind> = [(rg.r6, games::GameKind::RainbowSix), (rg.cs2, games::GameKind::Cs2), (rg.valorant, games::GameKind::Valorant)]
+                        .into_iter()
+                        .filter(|(on, _)| !on)
+                        .map(|(_, g)| g)
+                        .collect();
+                    other_running = if game_running || insights_on { None } else { other_watcher.running(&custom, &off) };
                     if let Some(r) = &other_running {
                         if r.game == games::GameKind::Valorant && !valorant_followed && self.engine.settings().valorant_timeline {
                             valorant_followed = true;
