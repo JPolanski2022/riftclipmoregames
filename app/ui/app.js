@@ -979,6 +979,7 @@ function renderMatchView() {
   } else if (m.recording_path || firstClip) {
     if (firstClip) { state.activeClip = firstClip; state.clipFile = true; }
     video = h("video", { src: fileUrl(m.recording_path || firstClip.path), preload: "metadata", controls: false });
+    keepVolume(video);
     if (m.thumbnail_path) video.poster = fileUrl(m.thumbnail_path);
     video.addEventListener("click", togglePlay);
     video.addEventListener("dblclick", () => setView(view === "full" ? "normal" : "full"));
@@ -1123,11 +1124,21 @@ function updatePlaying() {
   if (b) b.replaceChildren(icon(playing ? "pause" : "play"), playing ? "Pause" : "Play");
 }
 
+/** One volume for every video: a new video starts at the last level set
+ * (50% at first), and changing it in any player is remembered. */
+function keepVolume(v) {
+  const saved = loadPref("volume", { level: 0.5, muted: false });
+  v.volume = Math.min(1, Math.max(0, Number(saved.level) || 0));
+  v.muted = !!saved.muted;
+  v.addEventListener("volumechange", () => savePref("volume", { level: v.volume, muted: v.muted }));
+}
+
 function renderTransport() {
   const box = $("transport");
   if (!box || !video) return;
   const volume = h("input", { type: "range", min: 0, max: 1, step: 0.05, value: video.volume, title: "Volume" });
   volume.addEventListener("input", () => { video.volume = Number(volume.value); video.muted = false; });
+  video.addEventListener("volumechange", () => { volume.value = video.muted ? 0 : video.volume; });
   const speed = h("select", { title: "Playback speed" }, ...[0.25, 0.5, 1, 1.5, 2].map((s) => h("option", { value: s, selected: s === 1 }, s + "x")));
   speed.addEventListener("change", () => { video.playbackRate = Number(speed.value); });
 
@@ -1807,6 +1818,7 @@ async function openInMatch(c) {
 
 function openClipPlayer(c) {
   const v = h("video", { src: fileUrl(c.path), controls: true, autoplay: true });
+  keepVolume(v);
   openModal(true, v,
     h("div", { style: "display:flex;align-items:center;gap:10px;padding:0 4px" },
       starButton(c, async () => { await loadClips(); }, true),
