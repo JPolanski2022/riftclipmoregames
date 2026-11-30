@@ -532,6 +532,30 @@ pub fn champion_icons(state: State<AppState>, names: Vec<String>) -> std::collec
     out
 }
 
+/// Every League champion's name (for picking a match's champion by hand).
+#[tauri::command(async)]
+pub fn champion_names(state: State<AppState>) -> Vec<String> {
+    league::ddragon::cached_champion_names(&state.base_dir.join("ddragon"))
+}
+
+/// Set what a match is listed under (its champion, agent, operator or game)
+/// when Riftclip got it wrong or did not know. Also my row in its players.
+#[tauri::command]
+pub fn set_match_title(state: State<AppState>, match_id: i64, title: String) -> Result<(), String> {
+    let title = title.trim();
+    if title.chars().count() > 60 {
+        return Err("That name is too long.".into());
+    }
+    let mut lib = lib(&state)?;
+    lib.set_match_champion(match_id, title).map_err(|e| e.to_string())?;
+    let mut players = lib.players(match_id).map_err(|e| e.to_string())?;
+    if let Some(me) = players.iter_mut().find(|p| p.is_me) {
+        me.champion = title.to_string();
+        lib.set_players(match_id, &players).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// Ranked emblem image files by tier (as given), for the tiers that have one.
 #[tauri::command]
 pub fn rank_icons(state: State<AppState>, tiers: Vec<String>) -> std::collections::HashMap<String, String> {

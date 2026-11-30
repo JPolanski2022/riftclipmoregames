@@ -88,13 +88,15 @@ function confirmBox(title, text, actionLabel) {
   });
 }
 
-function promptBox(title, initial, actionLabel) {
+function promptBox(title, initial, actionLabel, suggestions) {
   return new Promise((resolve) => {
     const input = h("input", { type: "text", value: initial || "", maxLength: 80 });
+    const list = suggestions && suggestions.length ? h("datalist", { id: "prompt-suggestions" }, ...suggestions.map((s) => h("option", { value: s }))) : null;
+    if (list) input.setAttribute("list", "prompt-suggestions");
     const done = (v) => { closeModal(); resolve(v); };
     const ok = () => done(input.value.trim() || null);
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") ok(); if (e.key === "Escape") done(null); });
-    openModal(false, h("h3", {}, title), input,
+    openModal(false, h("h3", {}, title), ...[input, list].filter(Boolean),
       h("div", { class: "btns" },
         h("button", { onclick: () => done(null) }, "Cancel"),
         h("button", { class: "primary", onclick: ok }, actionLabel)));
@@ -1012,6 +1014,24 @@ function renderMatchView() {
   renderBelow();
 }
 
+let championList = null;
+
+/** Tell Riftclip which champion (or agent, operator, game) a match is. */
+async function editMatchTitle(m) {
+  if (isLeague(m) && !championList) championList = await invoke("champion_names").catch(() => []);
+  const what = isLeague(m) ? "champion" : "agent, operator or name";
+  const title = await promptBox(`Which ${what} is this match?`, m.champion, "Save", isLeague(m) ? championList : null);
+  if (title === null || title === m.champion) return;
+  if (isLeague(m) && championList && championList.length && !championList.some((c) => c.toLowerCase() === title.toLowerCase())) {
+    if (!(await confirmBox("Not a champion name", `"${title}" is not a League champion Riftclip knows. Use it anyway?`, "Use it"))) return;
+  }
+  const exact = (championList || []).find((c) => c.toLowerCase() === title.toLowerCase()) || title;
+  await invoke("set_match_title", { matchId: m.id, title: exact });
+  await selectMatch(m.id);
+  state.matches = await invoke("list_matches");
+  renderMatchList();
+}
+
 function renderHeroInfo() {
   const box = $("hero-info");
   if (!box || !state.details) return;
@@ -1027,7 +1047,7 @@ function renderHeroInfo() {
     h("div", { class: "kicker" },
       result && h("span", { class: m.result === "win" ? "up" : m.result === "loss" ? "down" : "" }, result),
       result && (queueText(m) || m.game_mode) ? " · " : "", queueText(m) || (m.source ? "" : m.game_mode) || "", " ", !live && kindBadge(m)),
-    h("h1", {}, matchName(m)),
+    h("h1", {}, matchName(m), !live && h("button", { class: "ghost edit-title", title: isLeague(m) ? "Set the champion" : "Set the agent, operator or name", onclick: () => editMatchTitle(m).catch(fail) }, "✎")),
     h("div", { class: "meta" }, ...[shortDate(m.started_at), clock(m.duration), `${clipCount} clip${clipCount === 1 ? "" : "s"}`]
       .flatMap((t, i) => (i ? [h("span", {}, "·"), h("span", {}, t)] : [h("span", {}, t)]))),
     h("div", { class: "hstats" },

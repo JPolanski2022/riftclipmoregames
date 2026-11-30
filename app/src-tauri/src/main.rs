@@ -469,6 +469,8 @@ fn main() {
             commands::get_settings,
             commands::save_settings,
             commands::game_windows,
+            commands::champion_names,
+            commands::set_match_title,
             commands::open_recordings_folder,
             commands::list_trash,
             commands::restore_trash,

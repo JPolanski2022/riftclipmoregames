@@ -47,6 +47,13 @@ impl ChampionNames {
         self.0.len()
     }
 
+    /// Every champion's display name, sorted.
+    pub fn names(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.0.values().cloned().collect();
+        v.sort();
+        v
+    }
+
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -133,6 +140,14 @@ mod fetch {
         Some(text)
     }
 
+    /// Every champion's name, from the newest patch in the cache.
+    pub fn cached_champion_names(cache: &Path) -> Vec<String> {
+        let names = newest_cached(cache)
+            .and_then(|v| std::fs::read_to_string(cache.join(v).join("champion.json")).ok())
+            .and_then(|j| ChampionNames::from_json(&j).ok());
+        names.map(|n| n.names()).unwrap_or_default()
+    }
+
     /// The square portrait of a champion (by display name), cached under
     /// `cache/<patch>/champion/<Id>.png`. Uses the newest patch already in the
     /// cache (see `load`), downloading the image the first time it is needed.
@@ -205,7 +220,7 @@ mod fetch {
 }
 
 #[cfg(feature = "client")]
-pub use fetch::{champion_icon, load, rank_emblem};
+pub use fetch::{cached_champion_names, champion_icon, load, rank_emblem};
 
 #[cfg(test)]
 mod tests {
