@@ -92,12 +92,18 @@ fn gold_tag_par(ctx: &egui::Context, id: &str, at: egui::Pos2, label: Option<&st
             .inner_margin(egui::Margin::symmetric(7, 2))
             .show(ui, |ui| {
                 ui.vertical_centered(|ui| {
-                    ui.horizontal(|ui| {
-                        if let Some(l) = label {
-                            ui.label(RichText::new(l).size(12.0).color(DIM));
+                    let number = RichText::new(gold_diff(diff)).size(14.0).strong().color(diff_color(diff));
+                    match label {
+                        Some(l) => {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(l).size(12.0).color(DIM));
+                                ui.label(number);
+                            });
                         }
-                        ui.label(RichText::new(gold_diff(diff)).size(14.0).strong().color(diff_color(diff)));
-                    });
+                        None => {
+                            ui.label(number);
+                        }
+                    }
                     if let Some(p) = par {
                         // Above par is a better than even lane.
                         let color = if p.win_pct >= 50.0 { diff_color(1) } else { diff_color(-1) };
@@ -168,7 +174,7 @@ pub fn demo_messages() -> Vec<Message> {
             ],
         },
         Message::Gold(Gold {
-            par: Some(proto::LanePar { row: 2, par: 650, win_pct: 46.0 }),
+            par: Some(proto::LanePar { row: 2, par: 1450, win_pct: 46.0 }),
             lanes: vec![lane("TOP", 0, 333), lane("JUNGLE", 1, -350), lane("MIDDLE", 2, 1250), lane("BOTTOM", 3, -450), lane("UTILITY", 4, 0)],
             team_diff: 783,
         }),
