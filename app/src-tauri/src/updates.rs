@@ -22,13 +22,13 @@ pub fn enabled() -> bool {
 
 /// The updater plugin, set up with the public key (None for home builds).
 pub fn plugin() -> Option<tauri::plugin::TauriPlugin<tauri::Wry, tauri_plugin_updater::Config>> {
-    enabled().then(|| tauri_plugin_updater::Builder::new().pubkey(PUBKEY.unwrap_or_default()).build())
+    enabled().then(|| tauri_plugin_updater::Builder::new().pubkey(PUBKEY.unwrap_or_default().trim()).build())
 }
 
 fn updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
-    let url = tauri::Url::parse(URL.unwrap_or_default()).map_err(|e| e.to_string())?;
+    let url = tauri::Url::parse(URL.unwrap_or_default().trim()).map_err(|e| e.to_string())?;
     app.updater_builder()
-        .pubkey(PUBKEY.unwrap_or_default())
+        .pubkey(PUBKEY.unwrap_or_default().trim())
         .endpoints(vec![url])
         .map_err(|e| e.to_string())?
         .build()

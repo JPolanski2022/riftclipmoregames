@@ -83,6 +83,12 @@ jobs:
               externalBin = @("binaries/ffmpeg", "binaries/riftclip-overlay")
               windows = @{ nsis = @{ installMode = "currentUser" } }
             }
+            plugins = @{
+              updater = @{
+                pubkey = $env:RIFTCLIP_UPDATER_PUBKEY.Trim()
+                endpoints = @($env:RIFTCLIP_UPDATE_URL)
+              }
+            }
           } | ConvertTo-Json -Depth 6 | Set-Content app\src-tauri\tauri.release.conf.json
 
       - uses: tauri-apps/tauri-action@v0
