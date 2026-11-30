@@ -512,7 +512,18 @@ function renderStatus() {
   if (text.startsWith("Idle")) text = text.replace(/^Idle/, "Ready for the next game");
   if (s.since) text += "  ·  " + clock(Date.now() / 1000 - s.since);
   $("status-text").textContent = text;
+  const up = $("update-btn");
+  if (up) {
+    up.hidden = !s.update;
+    up.textContent = s.update ? `Update ${s.update} available · Install` : "";
+  }
 }
+$("update-btn").addEventListener("click", async () => {
+  const v = state.status.update;
+  if (!(await confirmBox(`Install RiftClip ${v}?`, "RiftClip closes, installs the update and starts again. Your settings, library and recordings stay as they are.", "Install"))) return;
+  $("update-btn").textContent = "Downloading the update …";
+  try { await invoke("install_update"); } catch (e) { fail(e); renderStatus(); }
+});
 async function pollStatus() {
   try {
     const before = state.status;

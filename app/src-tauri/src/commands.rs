@@ -556,6 +556,18 @@ pub fn set_match_title(state: State<AppState>, match_id: i64, title: String) -> 
     Ok(())
 }
 
+/// Look for a newer release now. Returns its version, if there is one.
+#[tauri::command(async)]
+pub async fn check_updates(app: AppHandle) -> Result<Option<String>, String> {
+    crate::updates::check(&app).await
+}
+
+/// Install the newest release and restart.
+#[tauri::command(async)]
+pub async fn install_update(app: AppHandle) -> Result<(), String> {
+    crate::updates::install(&app).await
+}
+
 /// Say what a match's video is: "full", "highlight" or "clip".
 #[tauri::command]
 pub fn set_video_kind(state: State<AppState>, match_id: i64, kind: String) -> Result<(), String> {

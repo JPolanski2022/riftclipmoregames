@@ -9,6 +9,7 @@ mod autostart;
 mod commands;
 mod overlay_proc;
 mod replay_window;
+mod updates;
 
 use engine::overlay::Phase;
 use engine::real::GameRecorder;
@@ -40,6 +41,8 @@ pub struct StatusInfo {
     /// Goes up when matches were added from elsewhere (Insights Capture),
     /// so the library window reloads its list.
     pub library_rev: u64,
+    /// A newer release that can be installed, by version.
+    pub update: Option<String>,
 }
 
 /// Shared with commands and hotkey handlers.
@@ -55,6 +58,8 @@ pub struct AppState {
     pub import_plan: Mutex<Option<engine::import::Plan>>,
     commands: Mutex<Sender<Command>>,
     hotkeys: Mutex<Vec<(String, KeySpec, Hotkey)>>,
+    /// The tray's update item, renamed when an update is found.
+    pub update_item: Mutex<Option<MenuItem<tauri::Wry>>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -106,7 +111,7 @@ pub fn rotate_log(path: &Path) {
 }
 
 /// Appends a line to `riftclip.log` in the data folder (the app has no console).
-fn log(base_dir: &Path, line: &str) {
+pub fn log(base_dir: &Path, line: &str) {
     let path = base_dir.join("riftclip.log");
     rotate_log(&path);
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
@@ -443,9 +448,15 @@ fn main() {
         import_plan: Mutex::new(None),
         commands: Mutex::new(tx),
         hotkeys: Mutex::new(Vec::new()),
+        update_item: Mutex::new(None),
     };
 
-    let app = tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    // Installed copies update from GitHub releases; home builds do not.
+    if let Some(updater) = updates::plugin() {
+        builder = builder.plugin(updater);
+    }
+    let app = builder
         // A second launch just brings up the library window of the first;
         // `riftclip-app --quit` (used by the install script) quits it, after
         // finishing any recording, like Quit in the tray menu.
@@ -474,6 +485,8 @@ fn main() {
             commands::set_match_title,
             commands::set_match_kda,
             commands::set_video_kind,
+            commands::check_updates,
+            commands::install_update,
             commands::open_recordings_folder,
             commands::list_trash,
             commands::restore_trash,
@@ -507,7 +520,9 @@ fn main() {
             let folder = MenuItem::with_id(app, "folder", "Open recordings folder", true, None::<&str>)?;
             let opgg = MenuItem::with_id(app, "opgg-enemies", "Enemy team on op.gg", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&status, &PredefinedMenuItem::separator(app)?, &open, &opgg, &folder, &quit])?;
+            let update = MenuItem::with_id(app, "update", "Check for updates", updates::enabled(), None::<&str>)?;
+            *app.state::<AppState>().update_item.lock().unwrap() = Some(update.clone());
+            let menu = Menu::with_items(app, &[&status, &PredefinedMenuItem::separator(app)?, &open, &opgg, &folder, &update, &quit])?;
 
             let mut tray = TrayIconBuilder::with_id("main").tooltip("Riftclip").menu(&menu).show_menu_on_left_click(true);
             if let Some(icon) = app.default_window_icon() {
@@ -523,6 +538,20 @@ fn main() {
                         let app = app.clone();
                         std::thread::spawn(move || commands::open_enemies_on_opgg(&app));
                     }
+                    "update" => {
+                        let app = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let has_update = app.state::<AppState>().status.lock().unwrap().update.is_some();
+                            let result = if has_update { updates::install(&app).await } else { updates::check(&app).await.map(|_| ()) };
+                            if let Err(e) = result {
+                                log(&app.state::<AppState>().base_dir, &e);
+                            } else if !has_update && app.state::<AppState>().status.lock().unwrap().update.is_none() {
+                                if let Some(tray) = app.tray_by_id("main") {
+                                    let _ = tray.set_tooltip(Some("Riftclip is up to date"));
+                                }
+                            }
+                        });
+                    }
                     "quit" => {
                         // The runner finishes any recording, then exits the app.
                         let _ = quit_status.set_text("Quitting …");
@@ -532,6 +561,8 @@ fn main() {
                 }
             })
             .build(app)?;
+
+            updates::check_in_background(handle.clone());
 
             // Asked to quit a running copy, but none was running.
             if std::env::args().any(|a| a == "--quit") {

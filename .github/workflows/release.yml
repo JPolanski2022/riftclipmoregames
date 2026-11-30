@@ -1,0 +1,93 @@
+# Builds the RiftClip installer and publishes it as a GitHub release, with
+# the signed update file installed copies check for.
+#
+# Run it by pushing a version tag:   git tag v0.2.0 && git push origin v0.2.0
+#
+# Needs three repository secrets (Settings > Secrets and variables > Actions):
+#   TAURI_SIGNING_PRIVATE_KEY           the private key file's text
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password
+#   TAURI_SIGNING_PUBLIC_KEY            the .pub file's text
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      # Built into the program: where to look for updates and the key they must be signed with.
+      RIFTCLIP_UPDATER_PUBKEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
+      RIFTCLIP_UPDATE_URL: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the signing secrets
+        shell: pwsh
+        run: |
+          foreach ($name in "TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD", "RIFTCLIP_UPDATER_PUBKEY") {
+            if (-not [Environment]::GetEnvironmentVariable($name)) { throw "The secret for $name is missing; see the top of release.yml." }
+          }
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Version from the tag
+        id: version
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $v = if ($tag -match '^v(\d+\.\d+\.\d+)$') { $Matches[1] } else { "0.1.0" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Build the in-game overlay
+        run: cargo build --release -p overlay
+
+      - name: Get ffmpeg
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\ffmpeg.zip"
+          Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile $zip
+          Expand-Archive $zip "$env:RUNNER_TEMP\ffmpeg"
+          $exe = Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          New-Item -ItemType Directory -Force app\src-tauri\binaries | Out-Null
+          Copy-Item $exe.FullName app\src-tauri\binaries\ffmpeg-x86_64-pc-windows-msvc.exe
+          Copy-Item target\release\riftclip-overlay.exe app\src-tauri\binaries\riftclip-overlay-x86_64-pc-windows-msvc.exe
+
+      - name: Release settings
+        shell: pwsh
+        run: |
+          # Installer settings only for releases, so home builds (install.ps1) need none of this.
+          @{
+            version = "${{ steps.version.outputs.version }}"
+            bundle = @{
+              active = $true
+              targets = @("nsis")
+              createUpdaterArtifacts = $true
+              externalBin = @("binaries/ffmpeg", "binaries/riftclip-overlay")
+              windows = @{ nsis = @{ installMode = "currentUser" } }
+            }
+          } | ConvertTo-Json -Depth 6 | Set-Content app\src-tauri\tauri.release.conf.json
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: app
+          tauriScript: npx --yes @tauri-apps/cli@^2
+          args: --config src-tauri/tauri.release.conf.json
+          tagName: ${{ github.ref_name }}
+          releaseName: RiftClip ${{ steps.version.outputs.version }}
+          releaseBody: Download the setup .exe below and run it. Installed copies update themselves.
+          releaseDraft: false
+          includeUpdaterJson: true

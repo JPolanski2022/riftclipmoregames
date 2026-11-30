@@ -19,6 +19,19 @@ all work. The in-game overlay and replay need the game in Borderless mode and Sm
 - `ffmpeg.exe` on PATH: `winget install Gyan.FFmpeg`, then open a new terminal
 - The WebView2 runtime (already present on Windows 11)
 
+## Installer with automatic updates
+
+The **Releases** page of this repository has a setup program (`Riftclip_<version>_x64-setup.exe`)
+with everything included (the in-game overlay and ffmpeg): run it, no build tools needed. An installed
+copy checks the releases when it starts and every few hours; when there is a newer version, the
+library window shows **Update … available · Install** (also in the tray menu). Settings, the library
+and recordings in `Videos\Riftclip` are kept. The installer is not code-signed, so Windows SmartScreen
+asks once: **More info > Run anyway**.
+
+Releases are built by GitHub (`.github/workflows/release.yml`) when a version tag is pushed
+(`git tag v0.2.0 && git push origin v0.2.0`). Updates are signed: the repository needs the secrets
+listed at the top of that file, made once with `cargo tauri signer generate`.
+
 ## Install and update
 
 From the repository (after `git pull` to update):
