@@ -8,6 +8,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+pub mod sync;
 #[cfg(windows)]
 mod win;
 
@@ -73,6 +74,8 @@ pub struct Stats {
     pub audio: bool,
     /// Why audio is off, when it was requested but could not start.
     pub audio_error: Option<String>,
+    /// After stopping: how much the audio had to be realigned with the video.
+    pub audio_sync: Option<String>,
     pub duration: Duration,
 }
 

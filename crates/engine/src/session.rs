@@ -16,8 +16,15 @@ pub trait ActiveRecording {
     fn elapsed(&self) -> f64;
     /// False once the captured window is gone.
     fn is_running(&self) -> bool;
-    /// Finish the file; returns its length in seconds.
-    fn stop(self: Box<Self>) -> Result<f64, String>;
+    /// Finish the file; returns its length in seconds and, optionally, a
+    /// note for the log (e.g. how the audio was kept in step).
+    fn stop(self: Box<Self>) -> Result<Stopped, String>;
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Stopped {
+    pub duration: f64,
+    pub note: Option<String>,
 }
 
 /// Stand-in clock used when recording is off or failed to start, so events
@@ -31,8 +38,8 @@ impl ActiveRecording for NoRecording {
     fn is_running(&self) -> bool {
         true
     }
-    fn stop(self: Box<Self>) -> Result<f64, String> {
-        Ok(self.0.elapsed().as_secs_f64())
+    fn stop(self: Box<Self>) -> Result<Stopped, String> {
+        Ok(Stopped { duration: self.0.elapsed().as_secs_f64(), note: None })
     }
 }
 
@@ -415,9 +422,9 @@ impl Engine {
     fn finish(&mut self, now_unix: i64) -> library::Result<PostJob> {
         let s = self.session.take().expect("finish is only called with a session");
         let fallback = s.recording.elapsed();
-        let (part, stop_error) = match s.recording.stop() {
-            Ok(d) => (d, None),
-            Err(e) => (fallback, Some(e)),
+        let (part, recorder_note, stop_error) = match s.recording.stop() {
+            Ok(d) => (d.duration, d.note, None),
+            Err(e) => (fallback, None, Some(e)),
         };
         let duration = s.offset + part;
         // Final scoreboard as last seen.
@@ -438,6 +445,7 @@ impl Engine {
             now_unix,
             stop_error,
             part_start: s.offset,
+            recorder_note,
         })
     }
 }

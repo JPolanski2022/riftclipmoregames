@@ -273,6 +273,9 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                         for w in r.warnings {
                             log(&base_dir, &format!("warning: {w}"));
                         }
+                        for n in r.notes {
+                            log(&base_dir, &format!("recording: {n}"));
+                        }
                         if finishing == 0 && !in_match {
                             set_status(&format!("Idle — last match: {} clip(s)", r.clips.len()));
                         }

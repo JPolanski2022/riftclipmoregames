@@ -48,6 +48,8 @@ pub(crate) struct Shared {
     pub frames_written: AtomicU64,
     pub frames_paced_out: AtomicU64,
     pub frames_dropped: AtomicU64,
+    /// How much the audio had to be realigned, written when audio stops.
+    pub audio_sync: std::sync::Mutex<Option<String>>,
 }
 
 pub(crate) struct Recording {
@@ -95,6 +97,7 @@ pub(crate) fn start(target: &Target, output: &Path, settings: &Settings) -> Resu
         frames_written: AtomicU64::new(0),
         frames_paced_out: AtomicU64::new(0),
         frames_dropped: AtomicU64::new(0),
+        audio_sync: std::sync::Mutex::new(None),
     });
 
     let audio = pending_audio.map(|a| a.begin(shared.clone()));
@@ -124,17 +127,19 @@ impl Recording {
             frames_dropped: self.shared.frames_dropped.load(Ordering::Relaxed),
             audio: self.audio.is_some(),
             audio_error: self.audio_error.clone(),
+            audio_sync: None,
             duration: self.elapsed(),
         }
     }
 
     pub fn stop(self) -> Result<Stats> {
-        let stats = self.stats();
+        let mut stats = self.stats();
         self.shared.stop.store(true, Ordering::SeqCst);
         self.capture.close();
         if let Some(a) = self.audio {
             a.join();
         }
+        stats.audio_sync = self.shared.audio_sync.lock().unwrap().take();
         self.shared.encoder.finish()?;
         Ok(stats)
     }

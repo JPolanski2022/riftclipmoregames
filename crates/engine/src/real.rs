@@ -1,6 +1,6 @@
 //! The real recorder, wired to the engine's traits.
 
-use crate::session::{ActiveRecording, RecorderBackend};
+use crate::session::{ActiveRecording, RecorderBackend, Stopped};
 use library::AppSettings;
 use recorder::{Recorder, RecordingHandle, Settings, Target};
 use std::path::Path;
@@ -27,7 +27,7 @@ impl ActiveRecording for Active {
     fn is_running(&self) -> bool {
         self.0.is_running()
     }
-    fn stop(self: Box<Self>) -> Result<f64, String> {
-        self.0.stop().map(|s| s.duration.as_secs_f64()).map_err(|e| e.to_string())
+    fn stop(self: Box<Self>) -> Result<Stopped, String> {
+        self.0.stop().map(|s| Stopped { duration: s.duration.as_secs_f64(), note: s.audio_sync }).map_err(|e| e.to_string())
     }
 }

@@ -24,6 +24,8 @@ pub struct PostJob {
     /// it closed, the length already recorded. A later part is joined onto
     /// the match's recording, and only its own moments are clipped.
     pub part_start: f64,
+    /// What the recorder had to say about the recording, for the log.
+    pub recorder_note: Option<String>,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -33,11 +35,14 @@ pub struct PostReport {
     pub recordings_deleted: usize,
     /// Non-fatal problems, in plain words.
     pub warnings: Vec<String>,
+    /// Other things worth logging.
+    pub notes: Vec<String>,
 }
 
 impl PostJob {
     pub fn run(&self, lib: &mut Library, ffmpeg: &Ffmpeg) -> library::Result<PostReport> {
         let mut report = PostReport::default();
+        report.notes.extend(self.recorder_note.clone());
         if let Some(e) = &self.stop_error {
             report.warnings.push(format!("the recorder reported a problem closing the file: {e}"));
         }

@@ -2,6 +2,7 @@
 
 use super::encoder::{AUDIO_BLOCK, AUDIO_RATE};
 use super::{qpc_100ns, Shared};
+use crate::sync::AudioAligner;
 use std::collections::VecDeque;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{channel, Sender};
@@ -53,54 +54,83 @@ impl AudioThread {
                     return;
                 }
 
-                let origin = qpc_100ns(); // audio time zero on the shared clock
-                let base = origin - shared.start; // its position in the recording
-                let mut written: i64 = 0; // audio frames sent to the encoder
-                let mut float_bytes: VecDeque<u8> = VecDeque::new();
-                let pts = |frames: i64| base + frames * 10_000_000 / AUDIO_RATE as i64;
+                // Audio is placed by the capture time WASAPI gives each
+                // packet, on the same clock as the video frames (see sync.rs).
+                let mut align = AudioAligner::new(AUDIO_RATE, (qpc_100ns() - shared.start).max(0));
+                let mut latency_sum: i64 = 0; // capture-to-arrival, 100 ns, stamped packets
+                let write_silence = |align: &mut AudioAligner, frames: i64| -> bool {
+                    if frames <= 0 {
+                        return true;
+                    }
+                    let silence = vec![0u8; frames as usize * AUDIO_BLOCK as usize];
+                    let ok = shared.encoder.write_audio(&silence, align.next_time()).is_ok();
+                    align.advance(frames);
+                    ok
+                };
 
-                while !shared.stop.load(Ordering::Relaxed) {
+                'capture: while !shared.stop.load(Ordering::Relaxed) {
                     // Wake at least every 100 ms even when the game is silent.
                     let _ = event.wait_for_event(100);
 
                     while let Ok(Some(n)) = capture.get_next_packet_size() {
-                        if n == 0 || capture.read_from_device_to_deque(&mut float_bytes).is_err() {
+                        if n == 0 {
                             break;
                         }
-                    }
-
-                    let frames = float_bytes.len() / 8; // 2 channels x 4 bytes
-                    if frames > 0 {
-                        let mut pcm = Vec::with_capacity(frames * AUDIO_BLOCK as usize);
+                        let mut packet: VecDeque<u8> = VecDeque::new();
+                        let Ok(info) = capture.read_from_device_to_deque(&mut packet) else { break };
+                        let frames = (packet.len() / 8) as i64; // 2 channels x 4 bytes
+                        if frames == 0 {
+                            continue;
+                        }
+                        let now = qpc_100ns();
+                        // A usable capture time: reported, not flagged, and recent.
+                        let ts = info.timestamp as i64;
+                        let captured = (ts > 0 && !info.flags.timestamp_error && (now - ts).abs() < 50_000_000).then_some(ts);
+                        if let Some(t) = captured {
+                            latency_sum += now - t;
+                        }
+                        let place = align.place(captured.map(|t| t - shared.start), frames);
+                        if !write_silence(&mut align, place.silence) {
+                            break 'capture;
+                        }
+                        let keep = frames - place.skip;
+                        if keep <= 0 {
+                            continue;
+                        }
+                        let mut pcm = Vec::with_capacity(keep as usize * AUDIO_BLOCK as usize);
                         let mut sample = [0u8; 4];
-                        for _ in 0..frames * 2 {
-                            for b in &mut sample {
-                                *b = float_bytes.pop_front().unwrap_or(0);
+                        for (i, chunk) in packet.make_contiguous().chunks_exact(4).enumerate() {
+                            if (i as i64) < place.skip * 2 {
+                                continue;
                             }
+                            sample.copy_from_slice(chunk);
                             let v = (f32::from_le_bytes(sample).clamp(-1.0, 1.0) * 32767.0) as i16;
                             pcm.extend_from_slice(&v.to_le_bytes());
                         }
-                        if shared.encoder.write_audio(&pcm, pts(written)).is_err() {
-                            return;
+                        if shared.encoder.write_audio(&pcm, align.next_time()).is_err() {
+                            break 'capture;
                         }
-                        written += frames as i64;
+                        align.advance(keep);
                     }
 
-                    // Loopback delivers nothing while the process is silent.
-                    // Fill the gap so audio stays in step with the video and
-                    // the muxer is never left waiting for this track.
-                    let expected = (qpc_100ns() - origin) * AUDIO_RATE as i64 / 10_000_000;
-                    let behind = expected - written;
-                    if behind > AUDIO_RATE as i64 / 10 {
-                        let fill = behind - AUDIO_RATE as i64 / 50; // leave 20 ms of slack
-                        let silence = vec![0u8; fill as usize * AUDIO_BLOCK as usize];
-                        if shared.encoder.write_audio(&silence, pts(written)).is_err() {
-                            return;
-                        }
-                        written += fill;
+                    // Loopback delivers nothing while the process is silent:
+                    // pad so the muxer is never left waiting for this track.
+                    let fill = align.idle_fill(qpc_100ns() - shared.start);
+                    if !write_silence(&mut align, fill) {
+                        break;
                     }
                 }
                 let _ = client.stop_stream();
+                let ms = |samples: i64| samples * 1000 / AUDIO_RATE as i64;
+                let latency = if align.stamped > 0 { latency_sum / align.stamped as i64 / 10_000 } else { 0 };
+                *shared.audio_sync.lock().unwrap() = Some(format!(
+                    "audio: {} packets placed by capture time, {} without one; capture latency about {latency} ms; {} corrections ({} ms of gaps filled, {} ms dropped)",
+                    align.stamped,
+                    align.unstamped,
+                    align.corrections,
+                    ms(align.filled),
+                    ms(align.trimmed)
+                ));
             })
             .map_err(|e| format!("start audio thread: {e}"))?;
 

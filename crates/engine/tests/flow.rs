@@ -1,7 +1,7 @@
 //! Drives the engine through whole matches with a fake recorder and (where a
 //! recording is involved) the real ffmpeg.
 
-use engine::{ActiveRecording, Engine, Notice, PostJob, RecorderBackend, Status};
+use engine::{ActiveRecording, Engine, Notice, PostJob, RecorderBackend, Status, Stopped};
 use league::{AllGameData, EventType, Involvement, RawEvent};
 use library::{AppSettings, AutoClipRules, Ffmpeg, Library};
 use std::cell::Cell;
@@ -46,8 +46,8 @@ impl ActiveRecording for FakeRec {
     fn is_running(&self) -> bool {
         self.0.window_open.get()
     }
-    fn stop(self: Box<Self>) -> Result<f64, String> {
-        Ok(self.0.clock.get())
+    fn stop(self: Box<Self>) -> Result<Stopped, String> {
+        Ok(Stopped { duration: self.0.clock.get(), note: Some("fake recorder".into()) })
     }
 }
 
