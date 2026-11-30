@@ -12,7 +12,7 @@
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 Inter, "Segoe UI", system-ui, sans-serif; display: grid; grid-template-columns: 236px 1fr; overflow: hidden; user-select: none; -webkit-font-smoothing: antialiased; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 Inter, "Segoe UI", system-ui, sans-serif; display: grid; grid-template-columns: var(--nav-w, 236px) 1fr; overflow: hidden; user-select: none; -webkit-font-smoothing: antialiased; }
 [hidden] { display: none !important; }
 h1, h2, h3 { margin: 0; }
 h1, h2, .logo { font-family: var(--display); }
@@ -77,7 +77,11 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--up); 
 :root[data-font] .cs-mine h2 { font-size: calc(28px * var(--dsz)); }
 
 /* ---------- sidebar ---------- */
-.nav { background: var(--nav); border-right: 1px solid var(--line); padding: 20px 14px 14px; display: flex; flex-direction: column; min-height: 0; }
+.nav { background: var(--nav); border-right: 1px solid var(--line); padding: 20px 14px 14px; display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; }
+/* Drag to resize the sidebar; double-click for the default width. */
+.nav-resize { position: absolute; top: 0; right: -4px; width: 8px; height: 100%; cursor: col-resize; z-index: 5; }
+.nav-resize:hover, .nav-resize.dragging { background: linear-gradient(to right, transparent 3px, var(--line) 3px, var(--line) 5px, transparent 5px); }
+body.resizing, body.resizing * { cursor: col-resize !important; }
 .logo { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 17px; letter-spacing: -.02em; padding: 0 8px 20px; }
 .logo i { width: 26px; height: 26px; border-radius: 7px; background: var(--up); display: grid; place-items: center; }
 .logo i .ico { width: 13px; height: 13px; fill: #04140e; }

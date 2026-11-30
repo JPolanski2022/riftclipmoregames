@@ -370,6 +370,37 @@ function savePref(key, value) {
   try { localStorage.setItem("riftclip." + key, JSON.stringify(value)); } catch (_) { /* not kept */ }
 }
 
+// ---------------------------------------------------------------- sidebar width
+
+const NAV_MIN = 180, NAV_MAX = 560, NAV_DEFAULT = 236;
+function setNavWidth(w) {
+  const width = Math.round(Math.min(NAV_MAX, Math.max(NAV_MIN, w)));
+  document.body.style.setProperty("--nav-w", width + "px");
+  return width;
+}
+setNavWidth(Number(loadPref("navWidth", NAV_DEFAULT)) || NAV_DEFAULT);
+{
+  const handle = document.getElementById("nav-resize");
+  handle.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    handle.classList.add("dragging");
+    document.body.classList.add("resizing");
+    const move = (ev) => setNavWidth(ev.clientX);
+    const up = (ev) => {
+      handle.releasePointerCapture(ev.pointerId);
+      handle.classList.remove("dragging");
+      document.body.classList.remove("resizing");
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      savePref("navWidth", setNavWidth(ev.clientX));
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+  });
+  handle.addEventListener("dblclick", () => savePref("navWidth", setNavWidth(NAV_DEFAULT)));
+}
+
 const state = {
   tab: "matches",
   matches: [],
