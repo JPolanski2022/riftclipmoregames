@@ -587,7 +587,7 @@ impl Runner {
                                 return Err(format!("Insights Capture's library was not found at {}", source.display()));
                             }
                             let mut lib = Library::open(&db).map_err(|e| e.to_string())?;
-                            let report = crate::insights::sync(&mut lib, &source, &insights.valorant_name)?;
+                            let report = crate::insights::sync(&mut lib, &source, &insights.valorant_names)?;
                             crate::insights::make_posters(&lib, &ffmpeg, &base, &report.need_posters);
                             Ok(report)
                         })();

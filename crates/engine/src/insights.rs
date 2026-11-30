@@ -94,6 +94,11 @@ fn known_game(name: &str) -> Option<&'static str> {
 pub fn read_name(path: &str) -> NameInfo {
     let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
     let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
+    // "… 5_03 PM (1)": Windows' copy number.
+    let stem = match stem.rsplit_once(" (") {
+        Some((s, n)) if n.strip_suffix(')').is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())) => s,
+        _ => stem,
+    };
     let parts: Vec<&str> = stem.split(" - ").map(str::trim).collect();
     let mut info = NameInfo::default();
     let digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
@@ -114,7 +119,9 @@ pub fn read_name(path: &str) -> NameInfo {
     if matches!(parts.first(), Some(&"Highlight") | Some(&"Clip")) && parts.len() >= 2 {
         let mut others = Vec::new();
         for p in &parts[1..] {
-            if info.game.is_empty() && known_game(p).is_some() {
+            if matches!(*p, "Highlight" | "Clip") {
+                continue; // "Clip - Highlight - …": a clip of a highlight
+            } else if info.game.is_empty() && known_game(p).is_some() {
                 info.game = p.to_string();
             } else if is_kda(p) {
                 let n: Vec<i64> = p.split('_').filter_map(|x| x.parse().ok()).collect();
@@ -157,10 +164,16 @@ pub fn game_of(class: Option<i64>, name_game: &str) -> (&'static str, String) {
     }
 }
 
-/// Insights' events for a video, as Riftclip moments. `me` is my Valorant
-/// name (for the kill feed). Also returns the result when an event says it.
-pub fn moments(events: &[Event], me: &str, duration: f64) -> (Vec<NewEvent>, &'static str) {
-    let me = me.split('#').next().unwrap_or("").trim().to_lowercase();
+/// A Valorant name as the kill feed shows it: without the #TAG, any case.
+fn feed_name(name: &str) -> String {
+    name.split('#').next().unwrap_or("").trim().to_lowercase()
+}
+
+/// Insights' events for a video, as Riftclip moments. `me` are my Valorant
+/// names (main and alts, for the kill feed). Also returns the result when an
+/// event says it.
+pub fn moments(events: &[Event], me: &[String], duration: f64) -> (Vec<NewEvent>, &'static str) {
+    let me: Vec<String> = me.iter().map(|n| feed_name(n)).filter(|n| !n.is_empty()).collect();
     let mut out = Vec::new();
     let mut result = "";
     for (i, e) in events.iter().enumerate() {
@@ -180,7 +193,7 @@ pub fn moments(events: &[Event], me: &str, duration: f64) -> (Vec<NewEvent>, &'s
                 let Some(v) = e.value.as_deref().and_then(|v| serde_json::from_str::<serde_json::Value>(v).ok()) else { continue };
                 let attacker = v["attacker"].as_str().unwrap_or("").to_string();
                 let victim = v["victim"].as_str().unwrap_or("").to_string();
-                let is = |n: &str| !me.is_empty() && n.trim().to_lowercase() == me;
+                let is = |n: &str| me.contains(&feed_name(n));
                 if is(&attacker) {
                     (EventType::ChampionKill, Involvement::Killer, format!("You killed {victim}"))
                 } else if is(&victim) {
@@ -204,9 +217,18 @@ fn kda_of(events: &[NewEvent]) -> (i64, i64, i64) {
 }
 
 /// Add Insights' new videos to the library. `db` is Insights' database.
-pub fn sync(lib: &mut Library, db: &Path, valorant_name: &str) -> Result<Report, String> {
+pub fn sync(lib: &mut Library, db: &Path, valorant_names: &[String]) -> Result<Report, String> {
     let reader = Reader::open(db).map_err(|e| format!("could not open Insights' library at {}: {e}", db.display()))?;
     let videos = reader.videos().map_err(|e| format!("could not read Insights' library: {e}"))?;
+    // Valorant names changed (an alt added, say): place the kill feed again.
+    let mut names: Vec<String> = valorant_names.iter().map(|n| feed_name(n)).filter(|n| !n.is_empty()).collect();
+    names.sort();
+    names.dedup();
+    let names_key = names.join("\n");
+    if lib.get_value("insights_valorant_names").map_err(|e| e.to_string())?.unwrap_or_default() != names_key {
+        rematch_valorant(lib, &reader, &videos, valorant_names).map_err(|e| e.to_string())?;
+        lib.set_value("insights_valorant_names", &names_key).map_err(|e| e.to_string())?;
+    }
     let known = lib.known_sources().map_err(|e| e.to_string())?;
     let mut report = Report::default();
     let present = |v: &Video| Path::new(&v.path).is_file();
@@ -224,7 +246,7 @@ pub fn sync(lib: &mut Library, db: &Path, valorant_name: &str) -> Result<Report,
             continue;
         }
         let events = reader.events(&v.uuid).map_err(|e| e.to_string())?;
-        add_match(lib, v, &events, valorant_name).map_err(|e| e.to_string())?;
+        add_match(lib, v, &events, valorant_names).map_err(|e| e.to_string())?;
         report.matches += 1;
     }
 
@@ -266,6 +288,23 @@ pub fn sync(lib: &mut Library, db: &Path, valorant_name: &str) -> Result<Report,
     Ok(report)
 }
 
+/// Valorant matches already in the library get their kill feed placed again
+/// with the current names (their K/D/A from the file name stays).
+fn rematch_valorant(lib: &mut Library, reader: &Reader, videos: &[Video], names: &[String]) -> library::Result<()> {
+    for v in videos {
+        let Some(id) = lib.match_by_source(&source(&v.uuid))? else { continue };
+        let events = reader.events(&v.uuid)?;
+        if !events.iter().any(|e| e.key == "kill_feed") {
+            continue;
+        }
+        lib.clear_game_events(id)?;
+        for m in moments(&events, names, v.duration).0 {
+            lib.insert_event(id, &m)?;
+        }
+    }
+    Ok(())
+}
+
 /// Folders holding the Insights videos in the library (the library window
 /// must be allowed to play from them).
 pub fn folders_in_library(lib: &Library) -> library::Result<Vec<PathBuf>> {
@@ -285,7 +324,7 @@ pub fn folders_in_library(lib: &Library) -> library::Result<Vec<PathBuf>> {
     Ok(v)
 }
 
-fn add_match(lib: &mut Library, v: &Video, events: &[Event], valorant_name: &str) -> library::Result<i64> {
+fn add_match(lib: &mut Library, v: &Video, events: &[Event], valorant_names: &[String]) -> library::Result<i64> {
     let name = read_name(&v.path);
     let (game, custom_name) = game_of(v.game_class.or(events.first().map(|e| e.game_class)), &name.game);
     let title = if game == "custom" { custom_name } else { name.pick.clone() };
@@ -306,7 +345,7 @@ fn add_match(lib: &mut Library, v: &Video, events: &[Event], valorant_name: &str
     };
     lib.set_match_queue(id, &queue)?;
 
-    let (moments, mut result) = moments(events, valorant_name, v.duration);
+    let (moments, mut result) = moments(events, valorant_names, v.duration);
     for m in &moments {
         lib.insert_event(id, m)?;
     }
@@ -358,6 +397,8 @@ mod tests {
         let r6clip = read_name(r"D:\x\Clip - Rainbow Six Siege - Match 5 - 10_59pm.mp4");
         assert_eq!((r6clip.pick.as_str(), r6clip.game.as_str(), r6clip.mode.as_str()), ("", "Rainbow Six Siege", ""));
         assert_eq!(game_of(None, "Tom Clancys Rainbow Six Siege").0, "r6");
+        let copy = read_name(r"D:\x\Clip - Highlight - Rainbow 6 Siege - 5_03 PM (1).mp4");
+        assert_eq!((copy.game.as_str(), copy.mode.as_str()), ("Rainbow 6 Siege", ""));
         assert_eq!(game_of(None, "Checkout my League of Legends gameplay recorded with Insights_gg-2025").0, "league");
         let lol = read_name(r"D:\x\Highlight - Kai'Sa - 7_8_6 - Ranked Solo.mp4");
         assert_eq!((lol.pick.as_str(), lol.kda, lol.mode.as_str()), ("Kai'Sa", Some((7, 8, 6)), "Ranked Solo"));
@@ -383,7 +424,7 @@ mod tests {
             ev(9.0, r#"{"attacker":"Foe","victim":"justin","is_attacker_teammate":false}"#),
             ev(12.0, r#"{"attacker":"Mate","victim":"Foe2","is_attacker_teammate":true}"#),
         ];
-        let (m, _) = moments(&events, "Justin#NA1", 60.0);
+        let (m, _) = moments(&events, &["Justin#NA1".to_string(), "MyAlt".to_string()], 60.0);
         let got: Vec<(Involvement, &str)> = m.iter().map(|e| (e.involvement, e.detail.as_str())).collect();
         assert_eq!(got, vec![(Involvement::Killer, "You killed Foe"), (Involvement::Victim, "Foe killed you"), (Involvement::Team, "Mate killed Foe2")]);
     }

@@ -134,8 +134,9 @@ pub struct InsightsSettings {
     pub enabled: bool,
     /// Insights' `db.sqlite3`; `None` means the usual place in AppData.
     pub db_path: Option<PathBuf>,
-    /// My in-game name in Valorant, to tell my kills in the kill feed.
-    pub valorant_name: String,
+    /// My Valorant names (main and alt accounts, "Name" or "Name#TAG"), to
+    /// tell my kills and deaths in the kill feed.
+    pub valorant_names: Vec<String>,
 }
 
 /// A game the user added: recorded from when its window opens until the

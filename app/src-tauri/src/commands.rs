@@ -212,8 +212,8 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, settings: AppSettin
     if settings.heading_font.is_empty() || settings.heading_font.len() > 32 || !settings.heading_font.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Err("Unknown heading font.".into());
     }
-    if settings.insights.valorant_name.len() > 40 {
-        return Err("The Valorant name is too long.".into());
+    if settings.insights.valorant_names.len() > 20 || settings.insights.valorant_names.iter().any(|n| n.len() > 40) {
+        return Err("Too many Valorant names, or one is too long.".into());
     }
     if let Some(p) = &settings.insights.db_path {
         if !p.is_file() {

@@ -106,7 +106,7 @@ Insights Capture (and turn League recording off in Insights, since Riftclip reco
   clips. Highlights and clips without a recording (Insights in highlight or clip mode) are matches
   of their own. Champion, agent or operator, K/D/A, map, mode and win/loss come from Insights' file
   names; kills, deaths and assists come from the events Insights logged (Valorant's kill feed needs
-  your Valorant name in Settings to tell which kills are yours).
+  your Valorant names in Settings, main and alts, to tell which kills are yours).
 - **Kept in sync:** Riftclip reads Insights' library (read-only) at start and every minute between
   matches; new videos appear on their own.
 - **Insights' files are never touched:** they stay where Insights saves them, Riftclip's storage

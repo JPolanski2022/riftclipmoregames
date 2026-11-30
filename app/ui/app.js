@@ -1779,7 +1779,8 @@ function insightsCard(card, field, check) {
   return card("Insights Capture",
     h("p", { class: "dim card-note" }, "Use Riftclip as the library for Insights Capture: Insights records your games and finds the kills and deaths, and Riftclip shows its recordings, highlights and clips with those moments. Videos stay where Insights saves them; Riftclip never deletes them. While this is on, Riftclip records only League (turn League recording off in Insights)."),
     field("Show Insights Capture's videos", "New ones appear within a minute of Insights saving them.", check("s-ins-on", !!i.enabled)),
-    field("Your Valorant name", "To tell your kills and deaths in the kill feed, e.g. Justin#NA1.", h("input", { type: "text", id: "s-ins-val", value: i.valorant_name || "", style: "width:180px" })),
+    field("Your Valorant names", "Your main and alt accounts, one per line (e.g. Justin#NA1), so your kills and deaths in the kill feed are found on all of them. Changing this updates matches already in the library.",
+      h("textarea", { id: "s-ins-val", rows: 3, style: "width:220px", value: (i.valorant_names || []).join("\n") })),
     field("Insights library file", "Leave empty for the usual place (AppData\\Roaming\\Insights Capture\\db.sqlite3).",
       h("input", { type: "text", id: "s-ins-db", value: i.db_path || "", placeholder: "automatic", style: "width:260px" })));
 }
@@ -1953,7 +1954,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.replay = { ...s.replay, enabled: $("s-replay").checked, length_secs: n("s-replay-len"), corner: $("s-replay-corner").value, size_pct: n("s-replay-size") };
   s.ffmpeg_path = $("s-ffmpeg").value.trim() || null;
   s.valorant_timeline = $("s-val-timeline").checked;
-  s.insights = { ...(s.insights || {}), enabled: $("s-ins-on").checked, valorant_name: $("s-ins-val").value.trim(),
+  s.insights = { ...(s.insights || {}), enabled: $("s-ins-on").checked, valorant_names: $("s-ins-val").value.split(/[\n,]/).map((x) => x.trim()).filter(Boolean),
     db_path: $("s-ins-db").value.trim().replace(/^"|"$/g, "") || null };
   s.custom_games = state.customGames.map((g, i) => ({ ...g, name: ($(`s-cg-name-${i}`)?.value ?? g.name).trim(), enabled: $(`s-cg-on-${i}`)?.checked ?? g.enabled }));
   try {

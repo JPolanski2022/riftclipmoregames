@@ -388,6 +388,25 @@ impl Library {
         Ok(())
     }
 
+    /// A small value kept with the library (not a user setting).
+    pub fn get_value(&self, key: &str) -> Result<Option<String>> {
+        Ok(self.conn.query_row("SELECT value FROM settings WHERE key = ?1", [format!("v:{key}")], |r| r.get(0)).optional()?)
+    }
+
+    pub fn set_value(&self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![format!("v:{key}"), value],
+        )?;
+        Ok(())
+    }
+
+    /// Remove the game's moments of a match (manual marks stay).
+    pub fn clear_game_events(&self, match_id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM events WHERE match_id = ?1 AND game_event_id IS NOT NULL", [match_id])?;
+        Ok(())
+    }
+
     /// Which game a match is from (see `MatchRow::game`).
     pub fn set_match_game(&self, id: i64, game: &str) -> Result<()> {
         self.changed(self.conn.execute("UPDATE matches SET game = ?2 WHERE id = ?1", params![id, game])?)

@@ -62,7 +62,8 @@ fn insights_videos_become_matches_and_clips() {
 
     let lib_dir = tempfile::tempdir().unwrap();
     let mut lib = Library::open(&lib_dir.path().join("t.db")).unwrap();
-    let r = sync(&mut lib, &db, "Justin").unwrap();
+    let names = vec!["Justin#NA1".to_string()];
+    let r = sync(&mut lib, &db, &names).unwrap();
     assert_eq!((r.matches, r.clips), (3, 2));
     assert_eq!(r.folders, vec![dir.path().to_path_buf()]);
 
@@ -91,7 +92,7 @@ fn insights_videos_become_matches_and_clips() {
     // Insights' recordings are never deleted by the retention rules.
     assert!(lib.recordings().unwrap().is_empty());
     // Nothing new: nothing added twice.
-    let again = sync(&mut lib, &db, "Justin").unwrap();
+    let again = sync(&mut lib, &db, &names).unwrap();
     assert_eq!((again.matches, again.clips, again.folders), (0, 0, r.folders.clone()));
 
     // Removing a match keeps Insights' file and does not bring it back.
@@ -100,5 +101,24 @@ fn insights_videos_become_matches_and_clips() {
     assert!(Path::new(r6.recording_path.as_deref().unwrap()).is_file());
     engine::manage::delete_recording(&lib, val.id).unwrap();
     assert!(Path::new(val.recording_path.as_deref().unwrap()).is_file());
-    assert_eq!(sync(&mut lib, &db, "Justin").unwrap().matches, 0);
+    assert_eq!(sync(&mut lib, &db, &names).unwrap().matches, 0);
+}
+
+#[test]
+fn adding_an_alt_places_the_kill_feed_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = insights_db(dir.path(), &[("rec1", "recording", 1_800_000_000.0, 600.0, "VALORANT - 2026-11-03T04-15-57.mp4", Some(21640))]);
+    {
+        let c = rusqlite::Connection::open(&db).unwrap();
+        event(&c, "rec1", 100.0, 21640, "match_info", "kill_feed", Some(r#"{"attacker":"AltName","victim":"Foe","is_attacker_teammate":true}"#));
+    }
+    let lib_dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(&lib_dir.path().join("t.db")).unwrap();
+    sync(&mut lib, &db, &["Justin#NA1".to_string()]).unwrap();
+    let id = lib.list_matches().unwrap()[0].row.id;
+    let mark = lib.events(id).unwrap();
+    assert_eq!(mark[0].involvement, Involvement::Team);
+    sync(&mut lib, &db, &["Justin#NA1".to_string(), "altname#EUW".to_string()]).unwrap();
+    let ev = lib.events(id).unwrap();
+    assert_eq!((ev.len(), ev[0].involvement, ev[0].detail.as_str()), (1, Involvement::Killer, "You killed Foe"));
 }
