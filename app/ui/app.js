@@ -1732,7 +1732,7 @@ function renderSettings(info) {
       h("p", { class: "dim card-note" }, "Moves your League clips from Outplayed into Riftclip, one match per game, so you can uninstall Outplayed. Other games' clips are left where they are."),
       field("Outplayed folder", "Leave empty for the usual place (Videos\\Overwolf\\Outplayed).", h("input", { type: "text", id: "s-op-folder", placeholder: "Videos\\Overwolf\\Outplayed", style: "width:260px" })),
       h("div", { class: "import-row" }, h("button", { type: "button", id: "op-scan", onclick: () => outplayedScan().catch(fail) }, "Look for clips"), h("span", { id: "op-summary", class: "dim" })),
-      field("Champions for imported matches", "Outplayed's files don't say the champion. With the League client open, Riftclip finds each game in your match history and fills in the champion, result and score.",
+      field("Champions for imported matches", "Fills in the champion, result, K/D/A and the kills, deaths and assists on each timeline from Outplayed's own records (keep Outplayed installed until this is done). Anything Outplayed has no record of is looked up in your League match history if the client is open.",
         h("button", { type: "button", id: "op-fill", onclick: () => fillChampions().catch(fail) }, "Fill in champions")),
       h("div", { class: "card-note", id: "op-fill-result" })),
     card("Storage",
@@ -1802,10 +1802,17 @@ async function fillChampions() {
   if (out) out.textContent = "Reading your match history from the League client …";
   try {
     const r = await invoke("fill_champions");
-    const since = r.oldest ? ` (it goes back to ${new Date(r.oldest * 1000).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" })})` : "";
-    const text = r.filled || r.remaining
-      ? `Filled in ${r.filled.toLocaleString()} match${r.filled === 1 ? "" : "es"}.` + (r.remaining ? ` ${r.remaining.toLocaleString()} still have no champion: they are older than your match history${since}, or were played on another account (sign in to it and run this again).` : "")
-      : "Every match already has its champion.";
+    const n = (x, one, many) => `${x.toLocaleString()} ${x === 1 ? one : many}`;
+    const parts = [];
+    if (r.from_outplayed) parts.push(`Filled in ${n(r.from_outplayed, "match", "matches")} from Outplayed's records (${n(r.moments, "moment", "moments")} added to timelines).`);
+    if (r.filled) parts.push(`Filled in ${n(r.filled, "more match", "more matches")} from your League match history.`);
+    if (r.remaining) {
+      const since = r.oldest ? ` (it goes back to ${new Date(r.oldest * 1000).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" })})` : "";
+      parts.push(r.client
+        ? `${n(r.remaining, "match still has", "matches still have")} no champion: Outplayed has no record of them and they are older than your match history${since} or were played on another account.`
+        : `${n(r.remaining, "match still has", "matches still have")} no champion. Outplayed has no record of them; open the League client and press Fill in champions to look them up in your match history.`);
+    }
+    const text = parts.length ? parts.join(" ") : "Every match already has its champion.";
     if (out) out.textContent = text;
     toast(text);
     await loadMatches().catch(() => {});

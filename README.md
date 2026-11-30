@@ -74,11 +74,11 @@ its timeline at its own time. "Look for clips" only counts them; nothing moves u
 Move button. Other games' clips stay where they are. If it is interrupted, run it again: clips
 already moved are not moved twice.
 
-**Champions:** with the League client open (signed in to the account that played), "Fill in
-champions" (also run right after an import) finds each imported game in your League match history
-by its start time and fills in the champion, result, queue and your K/D/A. Games older than the
-client's match history, or played on another account, stay "Outplayed"; sign in to that account
-and run it again.
+**Champions:** "Fill in champions" (also run right after an import) reads Outplayed's own records
+(its library backups in `%APPDATA%\Overwolf\<Outplayed>\media-db-backup`) and fills in each imported
+match's champion, result and K/D/A, and puts the kills, deaths and assists from each clip on the
+timeline. Keep Outplayed installed until this has run. Anything Outplayed has no record of is looked
+up in your League match history when the League client is open.
 
 ## Champ select
 
