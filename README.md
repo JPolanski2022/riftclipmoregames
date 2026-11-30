@@ -76,7 +76,7 @@ already moved are not moved twice.
 
 **Champions:** "Fill in champions" (also run right after an import) reads Outplayed's own records
 (its library backups in `%APPDATA%\Overwolf\<Outplayed>\media-db-backup`) and fills in each imported
-match's champion, result and K/D/A, and puts the kills, deaths and assists from each clip on the
+match's champion and K/D/A (not win/loss: Outplayed's is not reliable), and puts the kills, deaths and assists from each clip on the
 timeline. Keep Outplayed installed until this has run. Anything Outplayed has no record of is looked
 up in your League match history when the League client is open.
 

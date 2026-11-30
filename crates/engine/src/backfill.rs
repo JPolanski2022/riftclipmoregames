@@ -27,12 +27,14 @@ pub fn fill_from_history(lib: &mut Library, games: &[HistoryGame], champs: &Cham
         let Some(champion) = champs.get(g.champion_id) else { continue };
         used[i] = true;
         lib.set_match_champion(m.id, champion)?;
-        if let Some(win) = g.win {
-            lib.set_match_result(m.id, if win { "win" } else { "loss" })?;
+        // Imported matches keep no result (not known reliably for them).
+        let result = if m.game_mode == crate::import::MODE { None } else { g.win.map(|w| if w { "win" } else { "loss" }) };
+        if let Some(r) = result {
+            lib.set_match_result(m.id, r)?;
         }
         lib.set_match_queue(m.id, queue_name(g.queue_id))?;
         if g.duration > m.duration {
-            lib.finish_match(m.id, g.duration, if g.win == Some(true) { "win" } else if g.win == Some(false) { "loss" } else { "" })?;
+            lib.finish_match(m.id, g.duration, result.unwrap_or(&m.result))?;
         }
         if lib.players(m.id)?.is_empty() {
             let me = PlayerRow { is_me: true, champion: champion.to_string(), kills: g.kills, deaths: g.deaths, assists: g.assists, cs: g.cs, ..Default::default() };
@@ -92,7 +94,7 @@ mod tests {
         assert_eq!(fill_from_history(&mut lib, &games, &champs()).unwrap(), 2);
 
         let ma = lib.get_match(a).unwrap();
-        assert_eq!((ma.champion.as_str(), ma.result.as_str(), ma.queue.as_str(), ma.duration), ("Ahri", "win", "Ranked Solo/Duo", 1800.0));
+        assert_eq!((ma.champion.as_str(), ma.result.as_str(), ma.queue.as_str(), ma.duration), ("Ahri", "", "Ranked Solo/Duo", 1800.0), "imported: no result");
         assert_eq!(lib.get_match(b).unwrap().champion, "Zed");
         assert_eq!(lib.get_match(far).unwrap().champion, "", "no game near it");
         assert_eq!(lib.get_match(known).unwrap().champion, "Garen", "matches that have one are left alone");

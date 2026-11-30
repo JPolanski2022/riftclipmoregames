@@ -521,7 +521,7 @@ pub struct FillResult {
 }
 
 /// Fill in imported Outplayed matches: first from Outplayed's own records
-/// (champion, result, K/D/A and the moments in each clip), then, for any
+/// (champion, K/D/A and the moments in each clip), then, for any
 /// still without a champion, from the League client's match history if the
 /// client is open.
 #[tauri::command(async)]

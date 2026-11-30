@@ -1732,7 +1732,7 @@ function renderSettings(info) {
       h("p", { class: "dim card-note" }, "Moves your League clips from Outplayed into Riftclip, one match per game, so you can uninstall Outplayed. Other games' clips are left where they are."),
       field("Outplayed folder", "Leave empty for the usual place (Videos\\Overwolf\\Outplayed).", h("input", { type: "text", id: "s-op-folder", placeholder: "Videos\\Overwolf\\Outplayed", style: "width:260px" })),
       h("div", { class: "import-row" }, h("button", { type: "button", id: "op-scan", onclick: () => outplayedScan().catch(fail) }, "Look for clips"), h("span", { id: "op-summary", class: "dim" })),
-      field("Champions for imported matches", "Fills in the champion, result, K/D/A and the kills, deaths and assists on each timeline from Outplayed's own records (keep Outplayed installed until this is done). Anything Outplayed has no record of is looked up in your League match history if the client is open.",
+      field("Champions for imported matches", "Fills in the champion, K/D/A and the kills, deaths and assists on each timeline from Outplayed's own records (keep Outplayed installed until this is done). Anything Outplayed has no record of is looked up in your League match history if the client is open.",
         h("button", { type: "button", id: "op-fill", onclick: () => fillChampions().catch(fail) }, "Fill in champions")),
       h("div", { class: "card-note", id: "op-fill-result" })),
     card("Storage",

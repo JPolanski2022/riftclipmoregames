@@ -109,7 +109,9 @@ pub fn read_into(meta: &mut Meta, json: &str) -> serde_json::Result<()> {
         if info.get("gameMode").and_then(Value::as_str) != Some("lol") {
             return;
         }
-        let id = match o.get("sessionId") {
+        // "id" names one game ("<app session>_<n>"); "sessionId" does not
+        // reliably, so it is only a fallback.
+        let id = match o.get("id").or_else(|| o.get("sessionId")) {
             Some(Value::String(s)) => s.clone(),
             Some(v) => v.to_string(),
             None => return,
@@ -196,9 +198,11 @@ pub struct Applied {
     pub moments: usize,
 }
 
-/// Fill in imported matches from Outplayed's details: champion, result, my
-/// K/D/A and the moments in each clip, placed on the match timeline. Matches
-/// already with a champion keep it; moments are not added twice.
+/// Fill in imported matches from Outplayed's details: champion, my K/D/A and
+/// the moments in each clip, placed on the match timeline. Outplayed's
+/// records are taken as right for its own games, so they replace what an
+/// earlier fill put there. Its win/loss is not reliable, so imported matches
+/// have no result. Moments are not added twice.
 pub fn apply(lib: &mut Library, meta: &Meta, champion_name: &dyn Fn(&str) -> Option<String>) -> library::Result<Applied> {
     let mut applied = Applied::default();
     let matches: Vec<_> = lib.list_matches()?.into_iter().map(|m| m.row).filter(|m| m.game_mode == crate::import::MODE).collect();
@@ -217,18 +221,18 @@ pub fn apply(lib: &mut Library, meta: &Meta, champion_name: &dyn Fn(&str) -> Opt
         let Some(s) = session else { continue };
         let champion = champion_name(&s.champion).unwrap_or_else(|| spaced(&s.champion));
         let mut changed = false;
-        if m.champion.is_empty() && !champion.is_empty() {
+        if !champion.is_empty() && m.champion != champion {
             lib.set_match_champion(m.id, &champion)?;
             changed = true;
         }
-        if m.result.is_empty() {
-            if let Some(win) = s.win {
-                lib.set_match_result(m.id, if win { "win" } else { "loss" })?;
-                changed = true;
-            }
+        if !m.result.is_empty() {
+            lib.set_match_result(m.id, "")?;
+            changed = true;
         }
-        if lib.players(m.id)?.is_empty() {
-            let me = PlayerRow { is_me: true, champion: champion.clone(), kills: s.kills, deaths: s.deaths, assists: s.assists, ..Default::default() };
+        let me = PlayerRow { is_me: true, champion: champion.clone(), kills: s.kills, deaths: s.deaths, assists: s.assists, ..Default::default() };
+        let players = lib.players(m.id)?;
+        let same = players.len() == 1 && players[0].champion == me.champion && (players[0].kills, players[0].deaths, players[0].assists) == (me.kills, me.deaths, me.assists);
+        if !same {
             lib.set_players(m.id, &[me])?;
             changed = true;
         }
@@ -262,7 +266,7 @@ mod tests {
     /// The shape seen in a real backup: the session list is JSON inside a string.
     fn backup() -> String {
         let session = serde_json::json!({
-            "index": 1, "gameId": 5426, "sessionId": "2f27",
+            "index": 1, "gameId": 5426, "id": "2f27_1", "sessionId": "9999",
             "info": {"gameMode": "lol", "selectedChampion": "DrMundo", "lobbySize": 8, "killCount": 16, "assistCount": 8, "deathCount": 5, "isVictory": true},
             "captureMode": "highlights", "startTime": 1767752121350i64, "endTime": 1767753710745i64,
             "medias": [
@@ -277,18 +281,25 @@ mod tests {
             ]
         });
         let other = serde_json::json!({"sessionId": "cs", "info": {"gameMode": "cs2"}, "medias": [{"path": "x\\cs.mp4"}]});
-        serde_json::json!({"version": 3, "sessions": serde_json::to_string(&vec![session, other]).unwrap()}).to_string()
+        // Another game with the same sessionId (as seen in real backups): its own id keeps it apart.
+        let next = serde_json::json!({
+            "id": "2f27_2", "sessionId": "9999",
+            "info": {"gameMode": "lol", "selectedChampion": "Viktor", "killCount": 3, "assistCount": 4, "deathCount": 5, "isVictory": false},
+            "medias": [{"startTime": 10.0, "endTime": 30.0, "path": "C:\\x\\League of Legends 01-06-2026 22-10-00-000_0.mp4", "events": []}]
+        });
+        serde_json::json!({"version": 3, "sessions": serde_json::to_string(&vec![session, other, next]).unwrap()}).to_string()
     }
 
     #[test]
     fn reads_sessions_and_clips_from_a_backup() {
         let mut meta = Meta::default();
         read_into(&mut meta, &backup()).unwrap();
-        assert_eq!(meta.sessions.len(), 1, "only League");
-        let s = &meta.sessions["2f27"];
+        assert_eq!(meta.sessions.len(), 2, "only League, one per game");
+        let s = &meta.sessions["2f27_1"];
         assert_eq!((s.champion.as_str(), s.kills, s.deaths, s.assists, s.win), ("DrMundo", 16, 5, 8, Some(true)));
         let (sid, moments) = &meta.clips["league of legends 01-06-2026 21-16-14-493_0.mp4"];
-        assert_eq!(sid, "2f27");
+        assert_eq!(sid, "2f27_1");
+        assert_eq!(meta.sessions[&meta.clips["league of legends 01-06-2026 22-10-00-000_0.mp4"].0].champion, "Viktor");
         assert_eq!(moments.len(), 2);
         assert!((moments[0].at - 12.489).abs() < 1e-6 && moments[1].kind == "death");
         assert_eq!(meta.clips["league of legends 01-06-2026 21-17-56-985_0.mp4"].1[0].label, "double_kill");
@@ -299,8 +310,9 @@ mod tests {
         let mut meta = Meta::default();
         read_into(&mut meta, &backup()).unwrap();
         let mut lib = Library::open_in_memory().unwrap();
-        let id = lib.insert_match(&NewMatch { started_at: 1, champion: String::new(), game_mode: crate::import::MODE.into(), recording_path: None }).unwrap();
-        lib.finish_match(id, 200.0, "").unwrap();
+        // As left by an earlier fill: a wrong champion and a result.
+        let id = lib.insert_match(&NewMatch { started_at: 1, champion: "Garen".into(), game_mode: crate::import::MODE.into(), recording_path: None }).unwrap();
+        lib.finish_match(id, 200.0, "loss").unwrap();
         let clip = |start: f64, name: &str| NewClip { match_id: Some(id), start, end: start + 20.0, path: format!("C:\\Riftclip\\clips\\x\\{name}"), thumbnail_path: None, title: "c".into(), auto: true, created_at: 1 };
         lib.insert_clip(&clip(50.0, "League of Legends 01-06-2026 21-16-14-493_0.mp4")).unwrap();
         lib.insert_clip(&clip(150.0, "League of Legends 01-06-2026 21-17-56-985_0.mp4")).unwrap();
@@ -309,7 +321,9 @@ mod tests {
         let a = apply(&mut lib, &meta, &names).unwrap();
         assert_eq!(a, Applied { matches: 1, moments: 3 });
         let m = lib.get_match(id).unwrap();
-        assert_eq!((m.champion.as_str(), m.result.as_str()), ("Dr. Mundo", "win"));
+        assert_eq!((m.champion.as_str(), m.result.as_str()), ("Dr. Mundo", ""), "Outplayed's champion; no result");
+        let me = &lib.players(id).unwrap()[0];
+        assert_eq!((me.kills, me.deaths, me.assists), (16, 5, 8));
         let listed = &lib.list_matches().unwrap()[0];
         assert_eq!((listed.kills, listed.deaths, listed.assists), (1, 1, 0), "moments now count in the list");
         let ev: Vec<(i64, String)> = lib.events(id).unwrap().into_iter().map(|e| ((e.rec_time * 10.0).round() as i64, e.detail)).collect();
