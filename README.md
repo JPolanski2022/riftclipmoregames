@@ -103,7 +103,7 @@ When you die, the last 8 seconds (ending 2 seconds after the death) play muted
 in a corner window over the game, about 3 seconds after the death. It closes
 when it has played or when you respawn.
 
-- **F10** switches it between the corner and a large view (90% of the screen, centred, with a red
+- **F10** switches it between the corner and a large view (95% of the screen, centred, with a red
   border so the live game shows around it), or with no replay showing, plays the
   last one again; **F11** closes it. Riftclip reads these keys without taking them, so the game
   still receives them.

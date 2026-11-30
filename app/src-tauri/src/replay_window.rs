@@ -76,7 +76,7 @@ pub fn destroy(app: &AppHandle) {
 }
 
 /// How much of the screen the "full screen" replay covers, in percent.
-const FULL_PCT: i32 = 90;
+const FULL_PCT: i32 = 95;
 
 /// Position and size for the corner or full-screen layout, in physical pixels.
 fn layout(app: &AppHandle, settings: &ReplaySettings, fullscreen: bool) -> Option<(PhysicalPosition<i32>, PhysicalSize<u32>)> {
