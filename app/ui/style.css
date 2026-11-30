@@ -154,7 +154,11 @@ table.players .me .champ { box-shadow: 0 0 0 2px var(--up); }
 
 /* ---------- scrub band: timeline, transport, filters ---------- */
 .scrub { padding: 10px 34px 4px; background: linear-gradient(rgba(0,0,0,.35), transparent); }
-.timeline { position: relative; height: 52px; }
+.timeline { position: relative; height: 62px; }
+.tl-star { position: absolute; top: 44px; width: 18px; height: 18px; margin-left: -9px; padding: 0; border-radius: 50%; background: transparent; color: var(--faint); display: grid; place-items: center; z-index: 2; }
+.tl-star .ico { width: 13px; height: 13px; }
+.tl-star:hover:not(:disabled) { background: var(--s2); color: var(--text); }
+.tl-star.on, .tl-star.on:hover:not(:disabled) { color: var(--gold); }
 .tl-track { position: absolute; left: 0; right: 0; top: 34px; height: 6px; border-radius: 6px; background: var(--s3); cursor: pointer; }
 .tl-progress { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px; background: var(--up); pointer-events: none; }
 .tl-clip { position: absolute; top: -2px; bottom: -2px; border-radius: 4px; background: rgba(255,255,255,.09); pointer-events: none; }

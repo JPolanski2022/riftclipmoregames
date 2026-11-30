@@ -787,6 +787,7 @@ function renderTimeline() {
 
   const [lo, hi] = domain();
   const pct = (t) => (total > 0 ? clamp((t - lo) / total, 0, 1) * 100 : 0) + "%";
+  const stars = [];
   for (const c of state.details.clips) {
     if (c.end < lo || c.start > hi) continue;
     const active = state.activeClip && state.activeClip.id === c.id;
@@ -794,6 +795,16 @@ function renderTimeline() {
     band.style.left = pct(Math.max(c.start, lo));
     band.style.width = (total > 0 ? clamp((Math.min(c.end, hi) - Math.max(c.start, lo)) / total, 0, 1) * 100 : 0) + "%";
     track.append(band);
+    // A star under each clip: favorite it right from the timeline.
+    const star = h("button", { class: "tl-star" + (c.favorite ? " on" : ""), "aria-label": (c.favorite ? "Remove from favorites: " : "Add to favorites: ") + (c.title || "Clip"),
+      onclick: (ev) => { ev.stopPropagation(); hideTip(); toggleFavorite(c, refreshAfterClipChange); } }, icon("star"));
+    star.style.left = pct((Math.max(c.start, lo) + Math.min(c.end, hi)) / 2);
+    star.addEventListener("mouseenter", () => {
+      const r = star.getBoundingClientRect();
+      showTip(`${c.title || "Clip"}  ${clock(c.start)}–${clock(c.end)}  ·  ${c.favorite ? "click to remove from favorites" : "click to add to favorites"}`, r.left + r.width / 2, r.top);
+    });
+    star.addEventListener("mouseleave", hideTip);
+    stars.push(star);
   }
 
   const markers = visibleEvents(state.details.events).filter((e) => e.rec_time >= lo - 0.5 && e.rec_time <= hi + 0.5).map((e) => {
@@ -809,7 +820,7 @@ function renderTimeline() {
   const playhead = h("div", { class: "tl-playhead" });
   const hStart = h("div", { class: "tl-handle", hidden: true, title: "Drag to move the clip start" });
   const hEnd = h("div", { class: "tl-handle", hidden: true, title: "Drag to move the clip end" });
-  box.replaceChildren(track, ...markers, playhead, hStart, hEnd);
+  box.replaceChildren(track, ...markers, ...stars, playhead, hStart, hEnd);
   tl = { box, track, progress, sel, playhead, hStart, hEnd };
 
   const timeAt = (clientX) => {
