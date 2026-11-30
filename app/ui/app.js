@@ -2012,7 +2012,11 @@ function renderSettings(info) {
         h("button", { type: "button", id: "op-fill", onclick: () => fillChampions().catch(fail) }, "Fill in champions")),
       h("div", { class: "card-note", id: "op-fill-result" })),
     card("Storage",
-      field("Recordings folder", info.data_folder, h("button", { type: "button", id: "s-folder", onclick: () => invoke("open_data_folder").catch(fail) }, "Open folder")),
+      field("Recordings folder", "Where new recordings and clips are saved, e.g. D:\\Riftclip Videos. Leave empty for " + info.data_folder + ". Recordings already made stay where they are.",
+        h("div", { class: "cg-add" },
+          h("input", { type: "text", id: "s-recdir", value: s.recordings_dir || "", placeholder: info.data_folder, style: "width:240px" }),
+          h("button", { type: "button", id: "s-folder", onclick: () => invoke("open_recordings_folder").catch(fail) }, "Open"))),
+      field("Data folder", "The library, settings and logs. " + info.data_folder, h("button", { type: "button", onclick: () => invoke("open_data_folder").catch(fail) }, "Open")),
       field("Keep deleted items in the Trash for (days)", "Deleted matches, recordings and clips can be restored from the Trash until then. 0 deletes at once.", num("s-trash", s.trash_days ?? 30, 0, 365)),
       field("Keep full recordings of the last … matches", "Older full recordings are deleted; their clips, moments and players stay. 0 keeps every recording.", num("s-keep", s.keep_recent_recordings, 0, 1000)),
       field("Also delete full recordings after (days)", "0 turns this off.", num("s-days", s.retention_days, 0, 3650)),
@@ -2038,6 +2042,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.fps = n("s-fps");
   s.bitrate_kbps = Math.round(n("s-bitrate") * 1000);
   s.auto_clips = { ...s.auto_clips, enabled: $("s-auto").checked, kills: $("s-kills").checked, deaths: $("s-deaths").checked, assists: $("s-assists").checked, objectives: $("s-objectives").checked, pad_before: n("s-before"), pad_after: n("s-after") };
+  s.recordings_dir = $("s-recdir").value.trim().replace(/^"|"$/g, "") || null;
   s.keep_recent_recordings = Math.round(n("s-keep"));
   s.trash_days = Math.max(0, Math.round(n("s-trash")));
   s.retention_days = Math.round(n("s-days"));

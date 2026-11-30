@@ -56,7 +56,8 @@ pub fn create_clip(state: State<AppState>, match_id: i64, start: f64, end: f64, 
     if !ffmpeg.is_available() {
         return Err("ffmpeg was not found. Install it (winget install Gyan.FFmpeg) or set its path in Settings.".into());
     }
-    manage::create_clip(&lib, &ffmpeg, &state.base_dir, match_id, start, end, &title, now_unix())
+    let videos = lib.settings().map(|s| s.video_dir(&state.base_dir)).unwrap_or_else(|_| state.base_dir.clone());
+    manage::create_clip(&lib, &ffmpeg, &videos, match_id, start, end, &title, now_unix())
 }
 
 /// How many ms a match's sound is moved earlier now, and the setting new
@@ -273,6 +274,13 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, settings: AppSettin
     if settings.heading_font.is_empty() || settings.heading_font.len() > 32 || !settings.heading_font.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Err("Unknown heading font.".into());
     }
+    if let Some(dir) = settings.recordings_dir.as_ref().filter(|p| !p.as_os_str().is_empty()) {
+        if !dir.is_absolute() {
+            return Err("Enter the recordings folder as a full path, e.g. D:\\Riftclip Videos.".into());
+        }
+        std::fs::create_dir_all(dir).map_err(|e| format!("Could not use {} as the recordings folder: {e}", dir.display()))?;
+        let _ = app.asset_protocol_scope().allow_directory(dir, true);
+    }
     if settings.trash_days > 365 {
         return Err("Keep items in the Trash for at most 365 days.".into());
     }
@@ -354,10 +362,21 @@ pub fn reveal(path: &Path) {
     let _ = std::process::Command::new("xdg-open").arg(path).spawn();
 }
 
+/// A path the library may open: inside Riftclip's folders (data,
+/// recordings, archive), or a recording or clip in the library (such as an
+/// Insights Capture video).
 fn inside_data_folder(state: &AppState, path: &str) -> Result<std::path::PathBuf, String> {
     let target = Path::new(path).canonicalize().map_err(|_| "That file no longer exists.".to_string())?;
-    let base = state.base_dir.canonicalize().map_err(|e| e.to_string())?;
-    if !target.starts_with(&base) {
+    let lib = lib(state)?;
+    let settings = lib.settings().map_err(|e| e.to_string())?;
+    let folders = [Some(state.base_dir.clone()), settings.recordings_dir.clone(), settings.archive_dir.clone()];
+    if folders.iter().flatten().filter_map(|f| f.canonicalize().ok()).any(|f| target.starts_with(&f)) {
+        return Ok(target);
+    }
+    let same = |p: &str| Path::new(p).canonicalize().is_ok_and(|c| c == target);
+    let known = lib.list_matches().map_err(|e| e.to_string())?.iter().any(|m| m.row.recording_path.as_deref().is_some_and(same))
+        || lib.clips(None).map_err(|e| e.to_string())?.iter().any(|c| same(&c.path));
+    if !known {
         return Err("That file is outside the Riftclip folder.".into());
     }
     Ok(target)
@@ -389,6 +408,14 @@ pub fn show_in_folder(state: State<AppState>, path: String) -> Result<(), String
 #[tauri::command]
 pub fn open_data_folder(state: State<AppState>) {
     reveal(&state.base_dir);
+}
+
+/// Open the folder new recordings go to.
+#[tauri::command]
+pub fn open_recordings_folder(state: State<AppState>) {
+    let dir = lib(&state).ok().and_then(|l| l.settings().ok()).map(|s| s.video_dir(&state.base_dir)).unwrap_or_else(|| state.base_dir.clone());
+    let _ = std::fs::create_dir_all(&dir);
+    reveal(&dir);
 }
 
 /// The replay page asks for its replay when it loads, in case the request

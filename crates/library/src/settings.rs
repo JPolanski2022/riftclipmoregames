@@ -228,6 +228,12 @@ impl Default for AppSettings {
 }
 
 impl AppSettings {
+    /// Where new recordings and clips go: the chosen folder, else the data
+    /// folder `base` (which always keeps the library, logs and settings).
+    pub fn video_dir(&self, base: &std::path::Path) -> PathBuf {
+        self.recordings_dir.clone().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| base.to_path_buf())
+    }
+
     /// The rules for deleting old full recordings.
     pub fn retention_policy(&self) -> crate::retention::Policy {
         crate::retention::Policy {

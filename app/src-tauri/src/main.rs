@@ -469,6 +469,7 @@ fn main() {
             commands::get_settings,
             commands::save_settings,
             commands::game_windows,
+            commands::open_recordings_folder,
             commands::list_trash,
             commands::restore_trash,
             commands::purge_trash,
@@ -542,6 +543,10 @@ fn main() {
             // …and the archive folder for imported clips, if it is elsewhere.
             if let Some(a) = Library::open(&db_path(&base_dir)).and_then(|l| l.settings()).ok().and_then(|s| s.archive_dir) {
                 let _ = app.asset_protocol_scope().allow_directory(&a, true);
+            }
+            // …and the recordings folder, if one is chosen.
+            if let Some(r) = Library::open(&db_path(&base_dir)).and_then(|l| l.settings()).ok().and_then(|s| s.recordings_dir) {
+                let _ = app.asset_protocol_scope().allow_directory(&r, true);
             }
             // …and the folders of Insights Capture videos already in the library.
             if let Ok(folders) = Library::open(&db_path(&base_dir)).and_then(|l| engine::insights::folders_in_library(&l)) {

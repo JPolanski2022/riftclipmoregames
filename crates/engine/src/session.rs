@@ -137,6 +137,11 @@ impl Engine {
         Ok(Engine { lib, backend, base_dir, settings, session: None, await_exit: false, ranks: Vec::new(), queue: String::new(), region: String::new(), other: None, other_await_exit: false, other_retry_at: None })
     }
 
+    /// Where recordings and clips go (Settings > Storage, else the data folder).
+    pub fn video_dir(&self) -> PathBuf {
+        self.settings.video_dir(&self.base_dir)
+    }
+
     pub fn library(&self) -> &Library {
         &self.lib
     }
@@ -305,7 +310,7 @@ impl Engine {
         let mut raw_path = None;
         let mut recording: Box<dyn ActiveRecording> = Box::new(NoRecording(Instant::now()));
         if self.settings.record_enabled {
-            let dir = matches_dir(&self.base_dir);
+            let dir = matches_dir(&self.video_dir());
             let path = dir.join(format!("{file_stem}.rec.mp4"));
             let started = std::fs::create_dir_all(&dir)
                 .map_err(|e| format!("create {}: {e}", dir.display()))
@@ -460,7 +465,7 @@ impl Engine {
             stem: s.stem,
             raw_path: s.raw_path,
             duration,
-            base_dir: self.base_dir.clone(),
+            base_dir: self.video_dir(),
             rules: self.settings.auto_clips.clone(),
             retention: self.settings.retention_policy(),
             now_unix,

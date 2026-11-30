@@ -183,3 +183,22 @@ fn valorant_without_its_timeline_is_one_session() {
     let m = e.library().latest_match().unwrap().unwrap();
     assert_eq!((m.game.as_str(), m.result.as_str(), m.duration), ("valorant", "", 7200.0));
 }
+
+#[test]
+fn recordings_go_to_the_chosen_folder() {
+    let fake = Fake::default();
+    let dir = tempfile::tempdir().unwrap();
+    let videos = tempfile::tempdir().unwrap();
+    let lib = Library::open(&dir.path().join("t.db")).unwrap();
+    let mut s = lib.settings().unwrap();
+    s.recordings_dir = Some(videos.path().to_path_buf());
+    lib.save_settings(&s).unwrap();
+    let mut e = Engine::new(lib, Box::new(fake.clone()), dir.path().to_path_buf()).unwrap();
+    e.tick_other(Some(PEAK), vec![], 10, 10_000);
+    let (raw, _) = e.recording_file().unwrap();
+    assert!(raw.starts_with(videos.path().join("matches")), "{}", raw.display());
+    fake.clock.set(60.0);
+    let n = e.tick_other(None, vec![], 70, 70_000);
+    let job = n.into_iter().find_map(|n| if let Notice::MatchFinished(j) = n { Some(j) } else { None }).unwrap();
+    assert_eq!(job.base_dir, videos.path());
+}

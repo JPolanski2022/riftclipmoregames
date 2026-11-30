@@ -333,7 +333,7 @@ impl Runner {
                 on_update(Update::Info(format!("finishing {} match(es) that were interrupted", unfinished.len())));
             }
             let (db, ffmpeg, tx) = (self.db_path.clone(), self.ffmpeg.clone(), tx.clone());
-            let (base, rules) = (self.base_dir.clone(), self.engine.settings().auto_clips.clone());
+            let (base, rules) = (self.engine.video_dir(), self.engine.settings().auto_clips.clone());
             std::thread::spawn(move || {
                 let Ok(mut lib) = Library::open(&db) else { return };
                 for id in unfinished {
