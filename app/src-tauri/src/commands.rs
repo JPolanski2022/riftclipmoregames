@@ -725,7 +725,7 @@ pub fn fill_champions(state: State<AppState>) -> Result<FillResult, String> {
         engine::outplayed::describe(&backups), meta.sessions.len(), meta.clips.len(), applied.matches, applied.moments
     ));
 
-    let missing: Vec<i64> = lib.list_matches().map_err(|e| e.to_string())?.into_iter().filter(|m| m.row.champion.is_empty()).map(|m| m.row.started_at).collect();
+    let missing: Vec<i64> = engine::backfill::needing_history(&lib).map_err(|e| e.to_string())?.into_iter().map(|m| m.started_at).collect();
     let mut result = FillResult { from_outplayed: applied.matches, moments: applied.moments, client: false, filled: 0, remaining: missing.len(), history: 0, oldest: None };
     let Some(&oldest_needed) = missing.iter().min() else { return Ok(result) };
     let (Some(creds), Some(champs)) = (league::process::ProcessWatcher::new().client_credentials(), champs.as_ref()) else { return Ok(result) };
@@ -734,7 +734,7 @@ pub fn fill_champions(state: State<AppState>) -> Result<FillResult, String> {
     result.client = true;
     let history = engine::backfill::fetch_history(&client, &puuid, oldest_needed);
     result.filled = engine::backfill::fill_from_history(&mut lib, &history, champs).map_err(|e| e.to_string())?;
-    result.remaining = lib.list_matches().map_err(|e| e.to_string())?.iter().filter(|m| m.row.champion.is_empty()).count();
+    result.remaining = engine::backfill::needing_history(&lib).map_err(|e| e.to_string())?.len();
     result.history = history.len();
     result.oldest = history.iter().map(|g| g.created).min();
     crate::log(&state.base_dir, &format!("match history: {} games read (oldest {:?}), {} matches filled in, {} still without a champion", result.history, result.oldest, result.filled, result.remaining));

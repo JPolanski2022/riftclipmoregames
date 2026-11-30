@@ -242,6 +242,7 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                     }
                 }
             }
+            Update::LibraryChanged => app.state::<AppState>().status.lock().unwrap().library_rev += 1,
             Update::InsightsSynced { added, folders } => {
                 for f in &folders {
                     let _ = app.asset_protocol_scope().allow_directory(f, true);

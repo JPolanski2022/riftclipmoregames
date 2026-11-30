@@ -59,6 +59,8 @@ pub enum Update {
     /// Insights Capture's library was read: `added` new matches or clips,
     /// whose videos are in `folders` (let the library window play them).
     InsightsSynced { added: usize, folders: Vec<PathBuf> },
+    /// Matches were filled in (e.g. from League's match history): reload the list.
+    LibraryChanged,
     Info(String),
     Error(String),
 }
@@ -73,6 +75,31 @@ enum Internal {
     Replay(Result<(PathBuf, f64), String>),
     ChampSelect(Option<crate::champselect::ChampSelectView>),
     Insights(Result<crate::insights::Report, String>),
+    /// League matches filled in from the match history: (filled, still missing).
+    History(Result<(usize, usize), String>),
+}
+
+/// How often League's match history is checked for matches missing their
+/// champion or K/D/A (while the League client is open).
+const HISTORY_EVERY: Duration = Duration::from_secs(30 * 60);
+
+/// Fill in League matches from the client's match history, on a thread.
+fn fill_from_history(db: PathBuf, champs: league::ddragon::ChampionNames, tx: Sender<Internal>) {
+    std::thread::spawn(move || {
+        let result = (|| {
+            let mut lib = Library::open(&db).map_err(|e| e.to_string())?;
+            let missing = crate::backfill::needing_history(&lib).map_err(|e| e.to_string())?;
+            let Some(oldest) = missing.iter().map(|m| m.started_at).min() else { return Ok((0, 0)) };
+            let creds = ProcessWatcher::new().client_credentials().ok_or("the League client is not open")?;
+            let client = LcuClient::new(&creds);
+            let puuid = client.my_puuid().map_err(|e| e.to_string())?;
+            let history = crate::backfill::fetch_history(&client, &puuid, oldest);
+            let filled = crate::backfill::fill_from_history(&mut lib, &history, &champs).map_err(|e| e.to_string())?;
+            let left = crate::backfill::needing_history(&lib).map_err(|e| e.to_string())?.len();
+            Ok((filled, left))
+        })();
+        let _ = tx.send(Internal::History(result));
+    });
 }
 
 /// How often Insights Capture's library is read for new videos.
@@ -311,6 +338,9 @@ impl Runner {
         let mut insights_busy = false;
         let mut insights_error: Option<String> = None;
         let mut trash_checked: Option<Instant> = None;
+        let mut history_at: Option<Instant> = None; // last look at League's match history
+        let mut history_busy = false;
+        let mut history_missing: Option<usize> = None; // matches still missing after it
         if let Some(text) = install_cs2_cfg(None, &cs2_token, false) {
             on_update(Update::Info(text));
         }
@@ -429,6 +459,21 @@ impl Runner {
                     }
                     Internal::Replay(Err(e)) => on_update(Update::Error(format!("instant replay failed: {e}"))),
                     Internal::ChampSelect(view) => on_update(Update::ChampSelect(view)),
+                    Internal::History(result) => {
+                        history_busy = false;
+                        match result {
+                            Ok((filled, left)) => {
+                                if filled > 0 {
+                                    on_update(Update::Info(format!("filled in {filled} League match(es) from your match history; {left} still have no K/D/A")));
+                                    on_update(Update::LibraryChanged);
+                                }
+                                history_missing = Some(left);
+                            }
+                            // Usually the client is just not open; tried again in a while.
+                            Err(e) if e.contains("not open") => {}
+                            Err(e) => on_update(Update::Info(format!("match history not read: {e}"))),
+                        }
+                    }
                     Internal::Insights(result) => {
                         insights_busy = false;
                         match result {
@@ -436,6 +481,10 @@ impl Runner {
                                 insights_error = None;
                                 if r.matches + r.clips > 0 {
                                     on_update(Update::Info(format!("added {} match(es) and {} clip(s) from Insights Capture", r.matches, r.clips)));
+                                }
+                                // New League matches from Insights: look them up in the match history soon.
+                                if r.matches > 0 {
+                                    history_missing = None;
                                 }
                                 on_update(Update::InsightsSynced { added: r.matches + r.clips, folders: r.folders });
                             }
@@ -583,6 +632,23 @@ impl Runner {
                         if n > 0 {
                             on_update(Update::Info(format!("deleted {n} item(s) for good from the Trash (older than {days} days)")));
                         }
+                    }
+                }
+
+                // ---- League's match history: champions and K/D/A for matches
+                // missing them, while the client is open and no game runs
+                if !history_busy
+                    && !game_running
+                    && self.engine.status() == Status::Idle
+                    && !statics.champions.is_empty()
+                    && history_at.is_none_or(|t| t.elapsed() >= HISTORY_EVERY || (history_missing.is_none() && t.elapsed() >= Duration::from_secs(120)))
+                {
+                    history_at = Some(Instant::now());
+                    let wanted = crate::backfill::needing_history(self.engine.library()).map(|v| v.len()).unwrap_or(0);
+                    // The same matches as last time are not in the history: no need to look again.
+                    if wanted > 0 && history_missing != Some(wanted) {
+                        history_busy = true;
+                        fill_from_history(self.db_path.clone(), statics.champions.clone(), tx.clone());
                     }
                 }
 

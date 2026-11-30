@@ -9,37 +9,70 @@ use library::{Library, PlayerRow};
 /// long of the match's start.
 const WINDOW_SECS: i64 = 8 * 60;
 
-/// Matches with no champion get the champion, result, queue and my score of
-/// the history game that started closest to them (each game used once).
-/// Returns how many were filled in.
+/// League matches that miss their champion, or have no K/D/A at all
+/// (Riftclip's own, imported from Outplayed or from Insights Capture).
+pub fn needing_history(lib: &Library) -> library::Result<Vec<library::MatchRow>> {
+    let mut out = Vec::new();
+    for m in lib.list_matches()? {
+        if m.row.game != "league" {
+            continue;
+        }
+        let no_kda = m.kills == 0 && m.deaths == 0 && m.assists == 0;
+        if m.row.champion.is_empty() || no_kda {
+            out.push(m.row);
+        }
+    }
+    out.sort_by_key(|m| m.started_at);
+    Ok(out)
+}
+
+/// Fill in League matches from the match history: each gets the champion,
+/// result, queue and my K/D/A and CS of the history game that started
+/// closest to it (each game used once). A match whose champion is known only
+/// takes a game on that champion. Returns how many were filled in.
 pub fn fill_from_history(lib: &mut Library, games: &[HistoryGame], champs: &ChampionNames) -> library::Result<usize> {
     let mut used = vec![false; games.len()];
     let mut filled = 0;
-    let mut matches: Vec<_> = lib.list_matches()?.into_iter().map(|m| m.row).filter(|m| m.champion.is_empty()).collect();
-    matches.sort_by_key(|m| m.started_at);
-    for m in matches {
+    for m in needing_history(lib)? {
         let best = games
             .iter()
             .enumerate()
             .filter(|(i, g)| !used[*i] && (g.created - m.started_at).abs() <= WINDOW_SECS)
+            .filter(|(_, g)| m.champion.is_empty() || champs.get(g.champion_id).is_some_and(|c| c.eq_ignore_ascii_case(&m.champion)))
             .min_by_key(|(_, g)| (g.created - m.started_at).abs());
         let Some((i, g)) = best else { continue };
         let Some(champion) = champs.get(g.champion_id) else { continue };
         used[i] = true;
-        lib.set_match_champion(m.id, champion)?;
-        // Imported matches keep no result (not known reliably for them).
+        if m.champion.is_empty() {
+            lib.set_match_champion(m.id, champion)?;
+        }
+        // Imported Outplayed matches keep no result (not known reliably for them).
         let result = if m.game_mode == crate::import::MODE { None } else { g.win.map(|w| if w { "win" } else { "loss" }) };
-        if let Some(r) = result {
+        if let (Some(r), true) = (result, m.result.is_empty()) {
             lib.set_match_result(m.id, r)?;
         }
-        lib.set_match_queue(m.id, queue_name(g.queue_id))?;
-        if g.duration > m.duration {
+        if m.queue.is_empty() || m.queue.starts_with("Insights") {
+            lib.set_match_queue(m.id, queue_name(g.queue_id))?;
+        }
+        // The length is the video's: only an import without one takes the game's.
+        if m.source.is_empty() && m.recording_path.is_none() && g.duration > m.duration {
             lib.finish_match(m.id, g.duration, result.unwrap_or(&m.result))?;
         }
-        if lib.players(m.id)?.is_empty() {
-            let me = PlayerRow { is_me: true, champion: champion.to_string(), kills: g.kills, deaths: g.deaths, assists: g.assists, cs: g.cs, ..Default::default() };
-            lib.set_players(m.id, &[me])?;
+        let mut players = lib.players(m.id)?;
+        let me = PlayerRow { is_me: true, name: "You".into(), champion: champion.to_string(), kills: g.kills, deaths: g.deaths, assists: g.assists, cs: g.cs, ..Default::default() };
+        match players.iter_mut().find(|p| p.is_me) {
+            Some(p) => {
+                p.kills = g.kills;
+                p.deaths = g.deaths;
+                p.assists = g.assists;
+                p.cs = g.cs;
+                if p.champion.is_empty() {
+                    p.champion = champion.to_string();
+                }
+            }
+            None => players.push(me),
         }
+        lib.set_players(m.id, &players)?;
         filled += 1;
     }
     Ok(filled)
@@ -104,5 +137,24 @@ mod tests {
         assert_eq!((listed.kills, listed.deaths, listed.assists), (5, 3, 7), "the list shows the score");
         // Running again changes nothing.
         assert_eq!(fill_from_history(&mut lib, &games, &champs()).unwrap(), 0);
+    }
+
+    #[test]
+    fn insights_league_matches_get_their_score() {
+        let mut lib = Library::open_in_memory().unwrap();
+        let id = lib.insert_match(&NewMatch { started_at: 100_000, champion: "Ahri".into(), game_mode: "INSIGHTS".into(), recording_path: Some("x.mp4".into()) }).unwrap();
+        lib.set_match_source(id, "insights:abc").unwrap();
+        lib.set_match_queue(id, "Insights").unwrap();
+        lib.finish_match(id, 58.0, "").unwrap();
+        lib.set_players(id, &[PlayerRow { is_me: true, name: "You".into(), champion: "Ahri".into(), ..Default::default() }]).unwrap();
+        // A Valorant match at the same time is never touched.
+        let val = lib.insert_match(&NewMatch { started_at: 100_000, champion: String::new(), game_mode: "INSIGHTS".into(), recording_path: None }).unwrap();
+        lib.set_match_game(val, "valorant").unwrap();
+        let games = [game(1, 100_060, 103, true)];
+        assert_eq!(fill_from_history(&mut lib, &games, &champs()).unwrap(), 1);
+        let m = lib.list_matches().unwrap().into_iter().find(|m| m.row.id == id).unwrap();
+        assert_eq!((m.kills, m.deaths, m.assists, m.row.result.as_str(), m.row.queue.as_str(), m.row.duration), (5, 3, 7, "win", "Ranked Solo/Duo", 58.0));
+        assert_eq!(lib.get_match(val).unwrap().champion, "");
+        assert!(needing_history(&lib).unwrap().is_empty());
     }
 }

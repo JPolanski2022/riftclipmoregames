@@ -118,6 +118,11 @@ Insights Capture (and turn League recording off in Insights, since Riftclip reco
   folder; Insights may still list them until you remove them there. Clips you cut in Riftclip are
   saved in Riftclip's folder and kept.
 - **While this is on Riftclip records only League;** the other games are Insights' to record.
+- **League matches without a champion or K/D/A** (from Insights, Outplayed or older recordings) are
+  looked up in your League match history while the League client is open, a couple of minutes after
+  it opens and every half hour: they get the champion, K/D/A, CS, result and queue of the game that
+  started at the same time. Games older than what the client's match history goes back to stay as
+  they are.
 
 ## Trash
 

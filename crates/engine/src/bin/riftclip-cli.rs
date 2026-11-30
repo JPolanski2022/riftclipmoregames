@@ -51,7 +51,7 @@ fn main() {
         Update::Overlay(_) | Update::Marked(_) => {}
         Update::OtherGame(Some(game)) => println!("{game} match detected"),
         Update::OtherGame(None) => {}
-        Update::InsightsSynced { .. } => {}
+        Update::InsightsSynced { .. } | Update::LibraryChanged => {}
         Update::MatchStarted { champion, recording, .. } => {
             println!("Match started as {champion}. Recording: {}", if recording { "on" } else { "off" })
         }
