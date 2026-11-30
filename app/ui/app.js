@@ -443,7 +443,8 @@ function showTab(tab) {
   for (const t of ["matches", "champselect", "clips", "trash", "settings"]) $("view-" + t).hidden = t !== shown;
   if (tab === "champselect") renderChampSelect();
   // A font picked in Settings but not saved is only a preview.
-  if (tab !== "settings" && state.settings) applyHeadingFont(state.settings.heading_font);
+  // Leaving Settings without saving puts the saved font and colors back.
+  if (tab !== "settings" && state.settings) { applyHeadingFont(state.settings.heading_font); applyTheme(state.settings.theme); }
   state.clipsOnlyFavorites = tab === "favorites";
   $("clips-title").textContent = tab === "favorites" ? "Favorites" : "All clips";
   if (tab !== "matches" && video) video.pause();
@@ -2055,6 +2056,96 @@ const HEADING_FONTS = [
   ["fraunces", "Fraunces"],
 ];
 
+// ---------------------------------------------------------------- colors
+
+/** Built-in color sets: [name, background, accent]. */
+const THEMES = [
+  ["Midnight", "#090b10", "#00d395"],
+  ["Slate", "#0f1115", "#7aa2f7"],
+  ["Ocean", "#07121c", "#2ec5ff"],
+  ["Forest", "#0a120d", "#7bd88f"],
+  ["Crimson", "#140a0d", "#ff4d6d"],
+  ["Amethyst", "#100b18", "#b48cff"],
+];
+const DEFAULT_THEME = { background: THEMES[0][1], accent: THEMES[0][2] };
+
+const hexRgb = (hex) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+const rgbHex = (c) => "#" + c.map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0")).join("");
+/** a mixed toward b by t (0..1). */
+const mix = (a, b, t) => rgbHex(hexRgb(a).map((v, i) => v + (hexRgb(b)[i] - v) * t));
+const luminance = (hex) => { const [r, g, b] = hexRgb(hex).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const validHex = (s) => /^#[0-9a-fA-F]{6}$/.test(s || "");
+
+/** Color the window: panels, lines and text are made from the background
+ * (light backgrounds get dark text), buttons and highlights from the accent. */
+function applyTheme(theme) {
+  const t = theme && validHex(theme.background) && validHex(theme.accent) ? theme : DEFAULT_THEME;
+  const bg = t.background.toLowerCase(), accent = t.accent.toLowerCase();
+  const light = luminance(bg) > 0.4;
+  const toward = light ? "#000000" : "#ffffff";
+  const vars = {
+    "--bg": bg,
+    "--nav": mix(bg, light ? "#ffffff" : "#000000", light ? 0.35 : 0.25),
+    "--s1": mix(bg, toward, 0.035), "--s2": mix(bg, toward, 0.07), "--s3": mix(bg, toward, 0.11),
+    "--line": mix(bg, toward, 0.085), "--line2": mix(bg, toward, 0.15),
+    "--text": light ? "#14171f" : "#eef1f6", "--dim": light ? "#596274" : "#848da0", "--faint": light ? "#959cab" : "#4e5668",
+    "--mark": light ? "#14171f" : "#eef1f6",
+    "--accent": accent,
+    "--accent-hi": mix(accent, "#ffffff", 0.15),
+    "--accent-ink": luminance(accent) > 0.35 ? "#0b0f14" : "#ffffff",
+    "--accent-soft": `rgba(${hexRgb(accent).join(", ")}, .18)`,
+  };
+  const root = document.documentElement.style;
+  // The default set is the original hand-picked palette in style.css.
+  const isDefault = bg === DEFAULT_THEME.background && accent === DEFAULT_THEME.accent;
+  for (const [k, v] of Object.entries(vars)) {
+    if (isDefault) root.removeProperty(k);
+    else root.setProperty(k, v);
+  }
+  document.documentElement.dataset.light = light ? "1" : "";
+}
+
+/** Settings card: pick a color set, or any background and accent by hex code. */
+function colorsCard(card, field) {
+  const t = { ...DEFAULT_THEME, ...(state.settings.theme || {}) };
+  state.theme = t;
+  const picker = (key, label, hint) => {
+    const color = h("input", { type: "color", id: `s-theme-${key}-c`, value: t[key] });
+    const text = h("input", { type: "text", id: `s-theme-${key}`, value: t[key], maxLength: 7, spellcheck: false });
+    const set = (v) => {
+      if (!validHex(v)) return false;
+      state.theme[key] = v.toLowerCase();
+      color.value = state.theme[key];
+      text.value = state.theme[key];
+      applyTheme(state.theme);
+      markTheme();
+      return true;
+    };
+    color.addEventListener("input", () => set(color.value));
+    text.addEventListener("input", () => { const v = text.value.trim(); set(v.startsWith("#") ? v : "#" + v); });
+    text.addEventListener("blur", () => { text.value = state.theme[key]; });
+    return field(label, hint, h("span", { class: "color-pick" }, color, text));
+  };
+  const swatches = THEMES.map(([name, bg, accent]) => h("button", { type: "button", class: "theme-sw", "data-bg": bg, "data-accent": accent, onclick: () => {
+    state.theme = { background: bg, accent };
+    for (const k of ["background", "accent"]) { $(`s-theme-${k}`).value = state.theme[k]; $(`s-theme-${k}-c`).value = state.theme[k]; }
+    applyTheme(state.theme);
+    markTheme();
+  } }, h("i", { style: `background:${bg}` }, h("b", { style: `background:${accent}` })), name));
+  return card("Colors",
+    field("Color sets", "Pick one, then adjust below if you like.", h("div", { class: "theme-row", id: "theme-row" }, ...swatches)),
+    picker("background", "Window color", "The background; panels, lines and text follow it (a light color gets dark text)."),
+    picker("accent", "Accent color", "Buttons, highlights, the timeline and checkboxes. Wins and kills stay green, losses and deaths red."),
+    h("p", { class: "dim card-note" }, "Changes show right away; press Save settings to keep them."));
+}
+
+/** Outline the color set that matches the current colors. */
+function markTheme() {
+  for (const b of document.querySelectorAll("#theme-row .theme-sw")) {
+    b.classList.toggle("on", b.dataset.bg === state.theme.background && b.dataset.accent === state.theme.accent);
+  }
+}
+
 function applyHeadingFont(id) {
   const known = HEADING_FONTS.some(([f]) => f === id);
   if (!known || id === "inter") delete document.documentElement.dataset.font;
@@ -2065,6 +2156,7 @@ async function loadSettings() {
   const [settings, info] = await Promise.all([invoke("get_settings"), invoke("app_info")]);
   state.settings = settings;
   applyHeadingFont(settings.heading_font);
+  applyTheme(settings.theme);
   state.padBefore = settings.auto_clips.pad_before;
   state.padAfter = settings.auto_clips.pad_after;
   renderSettings(info);
@@ -2170,6 +2262,7 @@ function renderSettings(info) {
       field("League of Legends", "Off: League matches are still added with their moments and the overlay works, but without video.", check("s-rec-league", s.record_games.league), true),
       field("Frame rate", null, fps),
       field("Video quality (Mbps)", "Higher looks better and uses more disk. 20 Mbps is about 9 GB per hour.", num("s-bitrate", s.bitrate_kbps / 1000, 1, 100, 1))),
+    colorsCard(card, field),
     card("Appearance",
       field("Heading font", "Used for the champion name, page titles and section headings. Shown right away; Save keeps it.",
         h("select", { id: "s-font", onchange: (e) => applyHeadingFont(e.target.value) },
@@ -2232,6 +2325,7 @@ function renderSettings(info) {
     h("div", { class: "save-bar" }, h("span", { class: "dim" }, "Recording settings apply from the next match."), h("button", { class: "primary", type: "submit" }, "Save settings"))));
   renderCustomGames();
   loadWindows().catch(() => {});
+  markTheme();
 }
 
 $("settings-form").addEventListener("submit", async (e) => {
@@ -2243,6 +2337,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.start_with_windows = $("s-autostart").checked;
   s.open_on_champ_select = $("s-cs-open").checked;
   s.heading_font = $("s-font").value;
+  s.theme = { ...state.theme };
   s.archive_dir = $("s-archive").value.trim().replace(/^"|"$/g, "") || null;
   s.fps = n("s-fps");
   s.bitrate_kbps = Math.round(n("s-bitrate") * 1000);
@@ -2370,6 +2465,7 @@ window.addEventListener("focus", () => {
   try {
     const settings = await invoke("get_settings");
     applyHeadingFont(settings.heading_font);
+    applyTheme(settings.theme);
     state.padBefore = settings.auto_clips.pad_before;
     state.padAfter = settings.auto_clips.pad_after;
   } catch (_) { /* defaults are fine */ }

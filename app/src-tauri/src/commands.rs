@@ -281,6 +281,9 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, settings: AppSettin
         std::fs::create_dir_all(dir).map_err(|e| format!("Could not use {} as the recordings folder: {e}", dir.display()))?;
         let _ = app.asset_protocol_scope().allow_directory(dir, true);
     }
+    if !settings.theme.is_valid() {
+        return Err("Colors must be hex codes like #1a2b3c.".into());
+    }
     if settings.trash_days > 365 {
         return Err("Keep items in the Trash for at most 365 days.".into());
     }

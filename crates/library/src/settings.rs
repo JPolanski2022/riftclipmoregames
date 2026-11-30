@@ -139,6 +139,29 @@ pub struct InsightsSettings {
     pub valorant_names: Vec<String>,
 }
 
+/// The library window's colors, as `#rrggbb`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Theme {
+    /// The window's background; panels and lines are made from it.
+    pub background: String,
+    /// Buttons, highlights, the timeline.
+    pub accent: String,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Theme { background: "#090b10".into(), accent: "#00d395".into() }
+    }
+}
+
+impl Theme {
+    pub fn is_valid(&self) -> bool {
+        let hex = |s: &str| s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit());
+        hex(&self.background) && hex(&self.accent)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RecordGames {
@@ -183,6 +206,8 @@ pub struct AppSettings {
     /// Font for headings in the library window ("inter" is the default;
     /// the others are bundled with the window).
     pub heading_font: String,
+    /// Window colors (Settings > Colors).
+    pub theme: Theme,
     /// Games added by the user, recorded for the whole session.
     pub custom_games: Vec<CustomGame>,
     pub insights: InsightsSettings,
@@ -220,6 +245,7 @@ impl Default for AppSettings {
             open_on_champ_select: true,
             start_with_windows: true,
             heading_font: "inter".into(),
+            theme: Theme::default(),
             custom_games: Vec::new(),
             insights: InsightsSettings::default(),
             trash_days: 30,
