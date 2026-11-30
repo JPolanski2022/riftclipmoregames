@@ -3,7 +3,15 @@
 
 const tauri = window.__TAURI__;
 const invoke = (cmd, args) => tauri.core.invoke(cmd, args);
-const fileUrl = (path) => (path ? tauri.core.convertFileSrc(path) : "");
+/** Files rewritten in place (audio sync) get a new address, so the window's
+ * media cache cannot mix the old and new file. */
+const fileVersions = new Map();
+const fileUrl = (path) => {
+  if (!path) return "";
+  const url = tauri.core.convertFileSrc(path);
+  const v = fileVersions.get(path);
+  return v ? `${url}${url.includes("?") ? "&" : "?"}v=${v}` : url;
+};
 const $ = (id) => document.getElementById(id);
 
 // ================================================================ helpers
@@ -106,7 +114,7 @@ async function audioSyncDialog(matchId) {
     if (!isFinite(ms)) return;
     // Let go of the files so they can be rewritten, then come back to the same moment.
     const at = video ? video.currentTime : 0;
-    if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
+    if (video) { video.dataset.released = "1"; video.pause(); video.removeAttribute("src"); video.load(); }
 
     const bar = h("div", { class: "progress-fill" });
     const step = h("div", { class: "dim progress-step" }, "Starting …");
@@ -136,6 +144,11 @@ async function audioSyncDialog(matchId) {
     }
     if (unlisten) unlisten();
     modalLocked = false;
+    // The recording and clips were rewritten: load them fresh.
+    const d = state.details;
+    for (const p of [d && d.match.recording_path, ...((d && d.clips) || []).map((c) => c.path)]) {
+      if (p) fileVersions.set(p, Date.now());
+    }
     footer.replaceChildren(h("button", { class: "primary", onclick: closeModal }, "OK"));
     if (ok) setTimeout(() => { if (footer.isConnected) closeModal(); }, 2500);
     await loadDetails(matchId);
@@ -725,7 +738,9 @@ function renderMatchView() {
     video.addEventListener("play", updatePlaying);
     video.addEventListener("ended", playNextClip);
     video.addEventListener("pause", updatePlaying);
-    video.addEventListener("error", () => {
+    video.addEventListener("error", (e) => {
+      // Emptied on purpose (audio sync lets go of the file): not a problem.
+      if (e.target.dataset.released || !e.target.getAttribute("src")) return;
       if (!player.querySelector(".notice")) player.append(h("div", { class: "notice" }, "This video could not be loaded. The file may have been moved or deleted."));
     });
     player.append(video);
