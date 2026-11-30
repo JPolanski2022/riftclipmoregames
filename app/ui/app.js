@@ -616,12 +616,33 @@ const openGroups = new Set(loadPref("openGroups", []));
 
 /** Totals for a set of matches: games, wins, losses, KDA ratio. */
 function totals(matches) {
+  // A clip's K/D/A counts only the clip, so it stays out of the KDA ratio.
+  const games = matches.filter((m) => videoKind(m).key !== "clip");
+  const kda = games.reduce((a, m) => ({ k: a.k + m.kills, d: a.d + m.deaths, a: a.a + m.assists }), { k: 0, d: 0, a: 0 });
   const t = matches.reduce((a, m) => ({ k: a.k + m.kills, d: a.d + m.deaths, a: a.a + m.assists, w: a.w + (m.result === "win"), l: a.l + (m.result === "loss") }), { k: 0, d: 0, a: 0, w: 0, l: 0 });
-  return { ...t, n: matches.length, kda: (t.k + t.a) / Math.max(1, t.d) };
+  return { ...t, n: matches.length, kda: (kda.k + kda.a) / Math.max(1, kda.d) };
 }
 
 /** Matches in collapsible sections by `keyOf`, biggest first. */
-function bySection(matches, keyOf, iconOf, prefix) {
+/** The game mode of a match, without the map, in one spelling per mode:
+ * "Bind · Competitive" -> "Competitive", "Ranked Solo" -> "Ranked Solo/Duo". */
+function modeOf(m) {
+  const q = queueText(m) || (m.source ? "" : m.game_mode) || "";
+  const parts = q.split(" · ").map((p) => p.trim()).filter(Boolean);
+  // Valorant and Siege names say map · mode: keep the mode.
+  let mode = (m.game === "valorant" || m.game === "r6") && parts.length > 1 ? parts[parts.length - 1] : parts.join(" · ");
+  mode = mode.replace(/_ /g, ": ").replace(/\s+/g, " ").trim();
+  const same = { "ranked solo": "Ranked Solo/Duo", "ranked solo/duo": "Ranked Solo/Duo", "other": "Other modes", "other game modes": "Other modes",
+    classic: "Normal", aram: "ARAM", bomb: "Bomb", competitive: "Competitive", unrated: "Unrated", swiftplay: "Swiftplay" };
+  mode = same[mode.toLowerCase()] || mode;
+  if (m.game === "custom") return "";
+  return mode || "Mode not known";
+}
+
+/** Games in a fixed order for the Mode list: League first. */
+const GAME_ORDER = ["league", "valorant", "r6", "cs2", "custom"];
+
+function bySection(matches, keyOf, iconOf, prefix, order) {
   const groups = new Map();
   for (const m of matches) {
     const k = keyOf(m);
@@ -630,7 +651,7 @@ function bySection(matches, keyOf, iconOf, prefix) {
   }
   const selected = state.matches.find((m) => m.id === state.selectedId);
   const out = [];
-  for (const [k, ms] of [...groups].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))) {
+  for (const [k, ms] of [...groups].sort(order || ((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])))) {
     const id = prefix + k;
     // Open when chosen, or when it holds the match on screen (unless closed since).
     const holdsSelected = !!selected && ms.includes(selected);
@@ -659,7 +680,12 @@ function bySection(matches, keyOf, iconOf, prefix) {
 /** The list for the chosen grouping. */
 function grouped(matches) {
   if (groupBy === "champion") return bySection(matches, matchName, (k) => champIcon(k === "Outplayed" || k === "Unknown" ? "" : k), "champ:");
-  if (groupBy === "mode") return bySection(matches, (m) => (isLeague(m) ? "" : gameTag(m) + " · ") + (m.queue || m.game_mode || "Other"), () => null, "mode:");
+  if (groupBy === "mode") {
+    // "League · Ranked Solo/Duo", "Valorant · Competitive": games together, biggest modes first in each.
+    const key = (m) => { const mode = modeOf(m); return mode ? `${gameName(m)} · ${mode}` : gameName(m); };
+    const rank = new Map(matches.map((m) => [key(m), GAME_ORDER.indexOf(m.game || "league")]));
+    return bySection(matches, key, () => null, "mode:", (a, b) => (rank.get(a[0]) - rank.get(b[0])) || b[1].length - a[1].length || a[0].localeCompare(b[0]));
+  }
   if (groupBy === "game") return bySection(matches, gameName, () => null, "game:");
   return byDay(matches);
 }
