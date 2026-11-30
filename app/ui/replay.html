@@ -7,13 +7,14 @@
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font: 13px/1.3 "Segoe UI", system-ui, sans-serif; color: #fff; user-select: none; cursor: default; }
   video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
   .frame { position: fixed; inset: 0; border: 2px solid rgba(240, 104, 108, .85); pointer-events: none; }
-  body.full .frame { border: 0; }
+  body.full .frame { border-width: 4px; box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .7); }
   .badge { position: fixed; left: 10px; top: 8px; background: rgba(240, 104, 108, .95); color: #fff; font-weight: 700; letter-spacing: .08em; font-size: 11px; padding: 2px 7px; border-radius: 3px; }
   .hint { position: fixed; right: 10px; top: 8px; background: rgba(0, 0, 0, .65); padding: 2px 8px; border-radius: 3px; color: #ddd; font-size: 11.5px; }
   .bar { position: fixed; left: 0; bottom: 0; height: 3px; background: rgba(240, 104, 108, .9); width: 0; }
-  body.full .badge, body.full .hint { font-size: 14px; top: 16px; }
-  body.full .badge { left: 16px; }
-  body.full .hint { right: 16px; }
+  body.full .badge, body.full .hint { font-size: 15px; top: 18px; }
+  body.full .badge { left: 18px; padding: 4px 12px; }
+  body.full .hint { right: 18px; }
+  body.full .bar { height: 5px; }
 </style>
 </head>
 <body>

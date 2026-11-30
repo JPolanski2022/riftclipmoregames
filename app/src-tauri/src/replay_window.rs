@@ -75,13 +75,19 @@ pub fn destroy(app: &AppHandle) {
     }
 }
 
+/// How much of the screen the "full screen" replay covers, in percent.
+const FULL_PCT: i32 = 90;
+
 /// Position and size for the corner or full-screen layout, in physical pixels.
 fn layout(app: &AppHandle, settings: &ReplaySettings, fullscreen: bool) -> Option<(PhysicalPosition<i32>, PhysicalSize<u32>)> {
     let monitor = app.primary_monitor().ok().flatten()?;
     let (mw, mh) = (monitor.size().width as i32, monitor.size().height as i32);
     let (mx, my) = (monitor.position().x, monitor.position().y);
     if fullscreen {
-        return Some((PhysicalPosition::new(mx, my), PhysicalSize::new(mw as u32, mh as u32)));
+        // Most of the screen, centred, with the live game showing around it,
+        // so it is plain that this is a replay.
+        let (w, h) = (mw * FULL_PCT / 100, mh * FULL_PCT / 100);
+        return Some((PhysicalPosition::new(mx + (mw - w) / 2, my + (mh - h) / 2), PhysicalSize::new(w as u32, h as u32)));
     }
     let w = mw * settings.size_pct.clamp(15, 60) as i32 / 100;
     let h = w * 9 / 16;
