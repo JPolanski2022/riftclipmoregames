@@ -99,6 +99,7 @@ body.resizing, body.resizing * { cursor: col-resize !important; }
 .av { width: 34px; height: 34px; flex: none; position: relative; }
 .kda-edit { cursor: pointer; border-radius: 6px; padding: 0 4px; margin: 0 -4px; }
 .kda-edit:hover { background: rgba(127, 127, 127, .15); }
+.hstats .pick-v { font-size: 22px; line-height: 36px; max-width: 220px; display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .kda-row { display: flex; gap: 14px; margin: 10px 0 16px; }
 .kda-field { display: flex; flex-direction: column; gap: 4px; }
 .edit-title { margin-left: 8px; padding: 0 6px; font-size: 16px; line-height: 1; vertical-align: middle; opacity: .55; }

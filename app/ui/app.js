@@ -1039,6 +1039,9 @@ function editKda(m) {
   });
 }
 
+/** What a match's pick is called in its game. */
+const pickLabel = (m) => (isLeague(m) ? "Champion" : m.game === "valorant" ? "Agent" : m.game === "r6" ? "Operator" : m.game === "custom" ? "Game" : "Played as");
+
 let championList = null;
 
 /** Tell Riftclip which champion (or agent, operator, game) a match is. */
@@ -1072,10 +1075,13 @@ function renderHeroInfo() {
     h("div", { class: "kicker" },
       result && h("span", { class: m.result === "win" ? "up" : m.result === "loss" ? "down" : "" }, result),
       result && (queueText(m) || m.game_mode) ? " · " : "", queueText(m) || (m.source ? "" : m.game_mode) || "", " ", !live && kindBadge(m)),
-    h("h1", {}, matchName(m), !live && h("button", { class: "ghost edit-title", title: isLeague(m) ? "Set the champion" : "Set the agent, operator or name", onclick: () => editMatchTitle(m).catch(fail) }, "✎")),
+    h("h1", {}, matchName(m)),
     h("div", { class: "meta" }, ...[shortDate(m.started_at), clock(m.duration), `${clipCount} clip${clipCount === 1 ? "" : "s"}`]
       .flatMap((t, i) => (i ? [h("span", {}, "·"), h("span", {}, t)] : [h("span", {}, t)]))),
     h("div", { class: "hstats" },
+      !live && h("div", { class: "kda-edit", title: `Click to set the ${pickLabel(m).toLowerCase()}`, onclick: () => editMatchTitle(m).catch(fail) },
+        h("span", { class: "v pick-v" }, m.champion || "Unknown"),
+        h("small", {}, pickLabel(m) + " ✎")),
       !live && h("div", { class: "kda-edit", title: "Click to set your kills, deaths and assists", onclick: () => editKda(m).catch(fail) },
         h("span", { class: "v num" }, me && (me.kills || me.deaths || me.assists || m.kda_manual) ? `${me.kills}/${me.deaths}/${me.assists}` : "–/–/–"),
         h("small", {}, "KDA ✎")),
