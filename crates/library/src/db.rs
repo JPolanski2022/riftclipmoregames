@@ -98,7 +98,8 @@ pub struct MatchRow {
     pub thumbnail_path: Option<String>,
     /// The League client's region (e.g. "NA"), for op.gg links; empty if unknown.
     pub region: String,
-    /// Which game: "league" (also for older rows), "r6", "cs2", "valorant" or "deadlock".
+    /// Which game: "league" (also for older rows), "r6", "cs2", "valorant" or "custom"
+    /// (a user-added game; its name is in `champion`).
     pub game: String,
 }
 

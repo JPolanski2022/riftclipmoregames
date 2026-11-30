@@ -54,9 +54,10 @@ fn finished(n: &[Notice]) -> bool {
     n.iter().any(|n| matches!(n, Notice::MatchFinished(_)))
 }
 
-const R6: RunningGame = RunningGame { game: GameKind::RainbowSix, process: "RainbowSix.exe" };
-const CS2: RunningGame = RunningGame { game: GameKind::Cs2, process: "cs2.exe" };
-const VAL: RunningGame = RunningGame { game: GameKind::Valorant, process: "VALORANT-Win64-Shipping.exe" };
+const R6: RunningGame = RunningGame { game: GameKind::RainbowSix, name: "Rainbow Six Siege", process: "RainbowSix.exe" };
+const CS2: RunningGame = RunningGame { game: GameKind::Cs2, name: "Counter-Strike 2", process: "cs2.exe" };
+const VAL: RunningGame = RunningGame { game: GameKind::Valorant, name: "Valorant", process: "VALORANT-Win64-Shipping.exe" };
+const PEAK: RunningGame = RunningGame { game: GameKind::Custom, name: "PEAK", process: "PEAK.exe" };
 
 #[test]
 fn rainbow_six_records_while_running() {
@@ -150,4 +151,18 @@ fn valorant_moments_learned_after_the_match() {
     assert_eq!((m.champion.as_str(), m.result.as_str()), ("Jett", "loss"));
     let times: Vec<f64> = e.library().events(m.id).unwrap().iter().map(|e| e.rec_time).collect();
     assert_eq!(times, vec![0.0, 90.0]);
+}
+
+#[test]
+fn custom_game_records_the_session_under_its_name() {
+    let fake = Fake::default();
+    let (mut e, _dir) = engine(&fake);
+    let n = e.tick_other(Some(PEAK), vec![], 10, 10_000);
+    assert!(matches!(n.as_slice(), [Notice::MatchStarted { champion, .. }] if champion == "PEAK"));
+    assert_eq!(e.other_game_name(), Some("PEAK"));
+    assert_eq!(fake.started.borrow().as_slice(), ["PEAK.exe"]);
+    fake.clock.set(3600.0);
+    assert!(finished(&e.tick_other(None, vec![], 3610, 3_610_000)));
+    let m = e.library().latest_match().unwrap().unwrap();
+    assert_eq!((m.game.as_str(), m.champion.as_str(), m.game_mode.as_str()), ("custom", "PEAK", "PEAK"));
 }

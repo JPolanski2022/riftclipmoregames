@@ -124,6 +124,19 @@ impl Default for ReplaySettings {
     }
 }
 
+/// A game the user added: recorded from when its window opens until the
+/// game closes, with manual marks.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CustomGame {
+    /// Shown in the library, e.g. "Lethal Company".
+    pub name: String,
+    /// Executable file name, e.g. "Lethal Company.exe".
+    pub process: String,
+    /// Off keeps the game in the list without recording it.
+    pub enabled: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -143,6 +156,8 @@ pub struct AppSettings {
     /// Font for headings in the library window ("inter" is the default;
     /// the others are bundled with the window).
     pub heading_font: String,
+    /// Games added by the user, recorded for the whole session.
+    pub custom_games: Vec<CustomGame>,
     pub bitrate_kbps: u32,
     pub fps: u32,
     /// Move the sound of new recordings this many ms earlier, to make up for
@@ -171,6 +186,7 @@ impl Default for AppSettings {
             open_on_champ_select: true,
             start_with_windows: true,
             heading_font: "inter".into(),
+            custom_games: Vec::new(),
             bitrate_kbps: 20_000,
             fps: 60,
             audio_shift_ms: 0.0,

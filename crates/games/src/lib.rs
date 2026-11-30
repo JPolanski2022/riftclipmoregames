@@ -9,8 +9,8 @@
 //!   state to a local port while you play (kills, deaths, rounds, bomb).
 //! - **Valorant**: the Riot client's local API says when a match starts and
 //!   ends; the kills are read from the match's details once it is over.
-//! - **Rainbow Six Siege** and **Deadlock**: no event source yet. The game is
-//!   recorded while it runs and the mark hotkey adds moments.
+//! - **Rainbow Six Siege**, and any game the user adds: no event source.
+//!   The game is recorded while it runs and the mark hotkey adds moments.
 //!
 //! Nothing reads game memory or is injected into a game.
 
@@ -32,11 +32,13 @@ pub enum GameKind {
     RainbowSix,
     Cs2,
     Valorant,
-    Deadlock,
+    /// A game the user added in Settings (see [`CustomGame`]).
+    Custom,
 }
 
 impl GameKind {
-    pub const ALL: [GameKind; 4] = [GameKind::RainbowSix, GameKind::Cs2, GameKind::Valorant, GameKind::Deadlock];
+    /// The built-in games.
+    pub const ALL: [GameKind; 3] = [GameKind::RainbowSix, GameKind::Cs2, GameKind::Valorant];
 
     /// Stored in the `game` column of a match.
     pub fn slug(self) -> &'static str {
@@ -44,12 +46,8 @@ impl GameKind {
             GameKind::RainbowSix => "r6",
             GameKind::Cs2 => "cs2",
             GameKind::Valorant => "valorant",
-            GameKind::Deadlock => "deadlock",
+            GameKind::Custom => "custom",
         }
-    }
-
-    pub fn from_slug(s: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|g| g.slug() == s)
     }
 
     pub fn name(self) -> &'static str {
@@ -57,7 +55,7 @@ impl GameKind {
             GameKind::RainbowSix => "Rainbow Six Siege",
             GameKind::Cs2 => "Counter-Strike 2",
             GameKind::Valorant => "Valorant",
-            GameKind::Deadlock => "Deadlock",
+            GameKind::Custom => "Custom game",
         }
     }
 
@@ -70,7 +68,7 @@ impl GameKind {
             GameKind::RainbowSix => &["RainbowSix.exe", "RainbowSix_Vulkan.exe", "RainbowSix_DX12.exe"],
             GameKind::Cs2 => &["cs2.exe"],
             GameKind::Valorant => &["VALORANT-Win64-Shipping.exe"],
-            GameKind::Deadlock => &["deadlock.exe"],
+            GameKind::Custom => &[],
         }
     }
 
@@ -80,10 +78,31 @@ impl GameKind {
         matches!(self, GameKind::Cs2 | GameKind::Valorant)
     }
 
-    /// The game whose window belongs to this executable name.
+    /// The built-in game whose window belongs to this executable name.
     pub fn from_process(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|g| g.processes().iter().any(|p| p.eq_ignore_ascii_case(name)))
     }
+}
+
+/// A game the user added: a name for the library and its executable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomGame {
+    pub name: String,
+    pub process: String,
+}
+
+/// Executables that are never games (or are recorded another way), so they
+/// cannot be added as custom games.
+pub fn reserved_process(process: &str) -> Option<&'static str> {
+    let p = process.to_ascii_lowercase();
+    if p == league::GAME_PROCESS.to_ascii_lowercase() {
+        return Some("League of Legends");
+    }
+    if let Some(g) = GameKind::from_process(process) {
+        return Some(g.name());
+    }
+    const NOT_GAMES: [&str; 8] = ["explorer.exe", "riftclip-app.exe", "riftclip-overlay.exe", "steam.exe", "steamwebhelper.exe", "discord.exe", "obs64.exe", "dwm.exe"];
+    NOT_GAMES.contains(&p.as_str()).then_some("not a game")
 }
 
 /// When a moment happened.

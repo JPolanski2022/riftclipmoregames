@@ -1,6 +1,6 @@
-//! Finds which supported game is running.
+//! Finds which supported or user-added game is running.
 
-use crate::GameKind;
+use crate::{CustomGame, GameKind};
 use std::path::PathBuf;
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
@@ -8,6 +8,8 @@ use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Running {
     pub game: GameKind,
+    /// What the match is listed under: the game's name.
+    pub name: String,
     /// Executable name, for the recorder.
     pub process: String,
     pub pid: u32,
@@ -30,25 +32,48 @@ impl Watcher {
         Watcher { sys: System::new().expect("process listing is available") }
     }
 
-    /// The first supported game found running (in `GameKind::ALL` order).
-    pub fn running(&mut self) -> Option<Running> {
+    /// The game to record: a built-in one first (in `GameKind::ALL` order),
+    /// else the first of `custom` that is running.
+    pub fn running(&mut self, custom: &[CustomGame]) -> Option<Running> {
         self.sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet));
-        let mut found: Vec<Running> = self
+        let procs: Vec<(String, u32, Option<PathBuf>)> = self
             .sys
             .processes()
             .values()
-            .filter_map(|p| {
-                let name = p.name().to_string_lossy().into_owned();
-                let game = GameKind::from_process(&name)?;
-                Some(Running { game, process: name, pid: p.pid().as_u32(), exe: p.exe().map(PathBuf::from) })
-            })
+            .map(|p| (p.name().to_string_lossy().into_owned(), p.pid().as_u32(), p.exe().map(PathBuf::from)))
             .collect();
-        // Prefer the executable listed first for the game (the one with the window).
-        found.sort_by_key(|r| {
-            let order = GameKind::ALL.iter().position(|g| *g == r.game).unwrap_or(usize::MAX);
-            let idx = r.game.processes().iter().position(|p| p.eq_ignore_ascii_case(&r.process)).unwrap_or(usize::MAX);
-            (order, idx)
-        });
-        found.into_iter().next()
+        pick(&procs, custom)
+    }
+}
+
+/// The game to record among running processes `(name, pid, exe)`.
+pub fn pick(procs: &[(String, u32, Option<PathBuf>)], custom: &[CustomGame]) -> Option<Running> {
+    for game in GameKind::ALL {
+        for wanted in game.processes() {
+            if let Some((name, pid, exe)) = procs.iter().find(|(n, _, _)| n.eq_ignore_ascii_case(wanted)) {
+                return Some(Running { game, name: game.name().to_string(), process: name.clone(), pid: *pid, exe: exe.clone() });
+            }
+        }
+    }
+    for c in custom {
+        if let Some((name, pid, exe)) = procs.iter().find(|(n, _, _)| n.eq_ignore_ascii_case(&c.process)) {
+            return Some(Running { game: GameKind::Custom, name: c.name.clone(), process: name.clone(), pid: *pid, exe: exe.clone() });
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn built_in_games_come_first() {
+        let procs = vec![("Lethal Company.exe".to_string(), 1, None), ("cs2.exe".to_string(), 2, None)];
+        let custom = vec![CustomGame { name: "Lethal Company".into(), process: "lethal company.exe".into() }];
+        assert_eq!(pick(&procs, &custom).map(|r| r.game), Some(GameKind::Cs2));
+        let r = pick(&procs[..1], &custom).unwrap();
+        assert_eq!((r.game, r.name.as_str(), r.process.as_str()), (GameKind::Custom, "Lethal Company", "Lethal Company.exe"));
+        assert_eq!(pick(&procs[..1], &[]), None);
     }
 }

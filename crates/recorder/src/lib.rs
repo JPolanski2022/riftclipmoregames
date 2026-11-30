@@ -79,6 +79,30 @@ pub struct Stats {
     pub duration: Duration,
 }
 
+/// An open window that could be recorded.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct WindowInfo {
+    /// Executable file name, e.g. `Lethal Company.exe`.
+    pub process: String,
+    /// The window's title.
+    pub title: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Visible windows of other programs (at least 640×360), one per
+/// executable, biggest first. Empty outside Windows.
+pub fn list_windows() -> Vec<WindowInfo> {
+    #[cfg(windows)]
+    {
+        win::window::list()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
 pub struct Recorder;
 
 impl Recorder {

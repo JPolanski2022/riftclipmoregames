@@ -3997,6 +3997,7 @@ dependencies = [
 name = "recorder"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "thiserror 2.0.21",
  "wasapi",
  "windows",
@@ -4138,9 +4139,11 @@ name = "riftclip-app"
 version = "0.1.0"
 dependencies = [
  "engine",
+ "games",
  "league",
  "library",
  "proto",
+ "recorder",
  "serde",
  "serde_json",
  "tauri",

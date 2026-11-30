@@ -426,7 +426,15 @@ impl Runner {
                 if last_process_check.elapsed() >= Duration::from_secs(2) {
                     last_process_check = Instant::now();
                     game_running = watcher.game_pid().is_some();
-                    other_running = if game_running { None } else { other_watcher.running() };
+                    let custom: Vec<games::CustomGame> = self
+                        .engine
+                        .settings()
+                        .custom_games
+                        .iter()
+                        .filter(|g| g.enabled && !g.process.is_empty())
+                        .map(|g| games::CustomGame { name: g.name.clone(), process: g.process.clone() })
+                        .collect();
+                    other_running = if game_running { None } else { other_watcher.running(&custom) };
                     if let Some(r) = &other_running {
                         if r.game == games::GameKind::Valorant && !valorant_followed {
                             valorant_followed = true;
@@ -480,7 +488,7 @@ impl Runner {
                 let other_was_active = self.engine.other_active();
                 let signals: Vec<games::Signal> = game_rx.try_iter().collect();
                 let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
-                let running = other_running.as_ref().map(|r| crate::RunningGame { game: r.game, process: &r.process });
+                let running = other_running.as_ref().map(|r| crate::RunningGame { game: r.game, name: &r.name, process: &r.process });
                 notices.extend(self.engine.tick_other(running, signals, now_unix(), now_ms));
                 let other_now = self.engine.other_game();
                 if other_now.is_none() && other_was_active {
@@ -491,9 +499,9 @@ impl Runner {
                 for notice in notices {
                     match notice {
                         Notice::MatchStarted { match_id, champion, recording } => {
-                            if let Some(g) = self.engine.other_game() {
+                            if let Some(name) = self.engine.other_game_name() {
                                 replay_started = false;
-                                on_update(Update::OtherGame(Some(g.name().to_string())));
+                                on_update(Update::OtherGame(Some(name.to_string())));
                             } else {
                                 started_now = true;
                             }

@@ -212,6 +212,22 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, settings: AppSettin
     if settings.heading_font.is_empty() || settings.heading_font.len() > 32 || !settings.heading_font.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Err("Unknown heading font.".into());
     }
+    let mut seen = std::collections::HashSet::new();
+    for g in &settings.custom_games {
+        if g.name.trim().is_empty() {
+            return Err("Each added game needs a name.".into());
+        }
+        let p = g.process.trim();
+        if !p.to_ascii_lowercase().ends_with(".exe") || p.contains(['\\', '/']) {
+            return Err(format!("{}: enter the program's file name ending in .exe, e.g. Game.exe (not a full path).", g.name));
+        }
+        if let Some(why) = games::reserved_process(p) {
+            return Err(format!("{p} cannot be added ({why})."));
+        }
+        if !seen.insert(p.to_ascii_lowercase()) {
+            return Err(format!("{p} is in the list twice."));
+        }
+    }
     let lib = lib(&state)?;
     lib.save_settings(&settings).map_err(|e| e.to_string())?;
     state.send(Command::ReloadSettings);
@@ -229,6 +245,12 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, settings: AppSettin
         _ => {}
     }
     Ok(crate::register_hotkeys(&app, &state).err())
+}
+
+/// Open windows that could be added as games (for Settings > Other games).
+#[tauri::command]
+pub fn game_windows() -> Vec<recorder::WindowInfo> {
+    recorder::list_windows().into_iter().filter(|w| games::reserved_process(&w.process).is_none()).collect()
 }
 
 /// What the app is doing right now, for the window's status line.

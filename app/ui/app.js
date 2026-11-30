@@ -471,10 +471,17 @@ async function loadMatches() {
 }
 
 /** Games other than League, by the `game` column of a match. */
-const GAME_NAMES = { r6: "Rainbow Six Siege", cs2: "Counter-Strike 2", valorant: "Valorant", deadlock: "Deadlock" };
-const GAME_SHORT = { league: "LoL", r6: "R6", cs2: "CS2", valorant: "VAL", deadlock: "DL" };
+const GAME_NAMES = { r6: "Rainbow Six Siege", cs2: "Counter-Strike 2", valorant: "Valorant" };
+const GAME_TAGS = { league: "LoL", r6: "R6", cs2: "CS2", valorant: "VAL" };
 const isLeague = (m) => !m.game || m.game === "league";
-const gameName = (m) => (isLeague(m) ? "League of Legends" : GAME_NAMES[m.game] || m.game);
+/** A user-added game is stored under its own name. */
+const gameName = (m) => (isLeague(m) ? "League of Legends" : m.game === "custom" ? m.champion || "Other game" : GAME_NAMES[m.game] || m.game);
+/** Short tag: LoL, R6, CS2, VAL, or a user-added game's initials. */
+function gameTag(m) {
+  if (GAME_TAGS[m.game || "league"]) return GAME_TAGS[m.game || "league"];
+  const words = (m.champion || "?").split(/[\s:_-]+/).filter(Boolean);
+  return (words.length > 1 ? words.slice(0, 3).map((w) => w[0]).join("") : words[0].slice(0, 3)).toUpperCase();
+}
 
 /** A match's title: its champion (agent, map or game for other games), or
  * what it is when that is unknown. */
@@ -496,7 +503,7 @@ function dayLabel(unix) {
 
 function matchRow(m, withDate) {
   const live = state.status.match_id === m.id;
-  const av = h("span", { class: "av" }, isLeague(m) ? champIcon(m.champion, "big") : h("span", { class: "game-av" }, GAME_SHORT[m.game] || "?"), live && h("span", { class: "live" }));
+  const av = h("span", { class: "av" }, isLeague(m) ? champIcon(m.champion, "big") : h("span", { class: "game-av" }, gameTag(m)), live && h("span", { class: "live" }));
   const win = m.result === "win", loss = m.result === "loss";
   // Under day headers the time is enough; grouped otherwise, say the day too.
   const time = withDate
@@ -504,7 +511,7 @@ function matchRow(m, withDate) {
     : new Date(m.started_at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   return h("div", { class: "wl" + (m.id === state.selectedId ? " selected" : ""), onclick: () => { if (state.tab !== "matches") showTab("matches"); selectMatch(m.id).catch(fail); } },
     av,
-    h("div", { class: "who" }, h("b", {}, matchName(m)), h("span", {}, live ? "Playing now" : [time, isLeague(m) ? "" : GAME_SHORT[m.game], m.queue].filter(Boolean).join(" · "))),
+    h("div", { class: "who" }, h("b", {}, matchName(m)), h("span", {}, live ? "Playing now" : [time, isLeague(m) || m.game === "custom" ? "" : gameTag(m), m.queue].filter(Boolean).join(" · "))),
     h("div", { class: "r num" },
       h("div", {}, `${m.kills}/${m.deaths}/${m.assists}`),
       h("div", { class: win ? "up" : loss ? "down" : "dim" }, win ? "▲ W" : loss ? "▼ L" : "–")));
@@ -560,7 +567,7 @@ function bySection(matches, keyOf, iconOf, prefix) {
 /** The list for the chosen grouping. */
 function grouped(matches) {
   if (groupBy === "champion") return bySection(matches, matchName, (k) => champIcon(k === "Outplayed" || k === "Unknown" ? "" : k), "champ:");
-  if (groupBy === "mode") return bySection(matches, (m) => (isLeague(m) ? "" : GAME_SHORT[m.game] + " · ") + (m.queue || m.game_mode || "Other"), () => null, "mode:");
+  if (groupBy === "mode") return bySection(matches, (m) => (isLeague(m) ? "" : gameTag(m) + " · ") + (m.queue || m.game_mode || "Other"), () => null, "mode:");
   if (groupBy === "game") return bySection(matches, gameName, () => null, "game:");
   return byDay(matches);
 }
@@ -1759,6 +1766,75 @@ async function loadSettings() {
   renderSettings(info);
 }
 
+// ---------------------------------------------------------------- other games
+
+/** Settings card listing the games the user added, with a way to add one
+ * by picking an open window or typing its .exe name. */
+function otherGamesCard(card, field) {
+  state.customGames = structuredClone(state.settings.custom_games || []);
+  return card("Other games",
+    h("p", { class: "dim card-note" }, "Rainbow Six Siege, CS2 and Valorant are recorded automatically. Add any other game below: it is recorded from when its window opens until the game closes, as one recording. Use the mark hotkey for moments you want to find again."),
+    h("div", { id: "cg-list" }),
+    h("div", { class: "cg-add" },
+      h("select", { id: "cg-pick", onchange: (e) => pickWindow(e.target.value) }, h("option", { value: "" }, "Pick an open game window …")),
+      h("button", { type: "button", onclick: () => loadWindows().catch(fail) }, "Refresh")),
+    h("div", { class: "cg-add" },
+      h("input", { type: "text", id: "cg-name", placeholder: "Name, e.g. Lethal Company", style: "width:180px" }),
+      h("input", { type: "text", id: "cg-exe", placeholder: "Program, e.g. Lethal Company.exe", style: "width:200px" }),
+      h("button", { type: "button", onclick: addCustomGame }, "Add game")),
+    h("p", { class: "dim card-note" }, "Start the game first, then pick it from the list. Press Save settings to keep changes."));
+}
+
+function renderCustomGames() {
+  const list = $("cg-list");
+  if (!list) return;
+  list.replaceChildren(...(state.customGames.length
+    ? state.customGames.map((g, i) => h("div", { class: "cg-row" },
+        h("input", { type: "checkbox", id: `s-cg-on-${i}`, checked: g.enabled, title: "Record this game" }),
+        h("input", { type: "text", id: `s-cg-name-${i}`, value: g.name, style: "width:180px" }),
+        h("span", { class: "dim" }, g.process),
+        h("button", { type: "button", onclick: () => { keepCustomEdits(); state.customGames.splice(i, 1); renderCustomGames(); } }, "Remove")))
+    : [h("p", { class: "dim" }, "No games added yet.")]));
+}
+
+/** Keep names typed into the list before it is redrawn. */
+function keepCustomEdits() {
+  state.customGames.forEach((g, i) => {
+    const n = $(`s-cg-name-${i}`), on = $(`s-cg-on-${i}`);
+    if (n) g.name = n.value.trim();
+    if (on) g.enabled = on.checked;
+  });
+}
+
+let openWindows = [];
+
+async function loadWindows() {
+  openWindows = await invoke("game_windows");
+  const sel = $("cg-pick");
+  if (!sel) return;
+  sel.replaceChildren(h("option", { value: "" }, openWindows.length ? "Pick an open game window …" : "No game windows open"),
+    ...openWindows.map((w, i) => h("option", { value: i }, `${w.title || w.process} (${w.process}, ${w.width}×${w.height})`)));
+}
+
+function pickWindow(i) {
+  const w = openWindows[i];
+  if (!w) return;
+  $("cg-exe").value = w.process;
+  $("cg-name").value = w.title && w.title.length <= 40 ? w.title : w.process.replace(/\.exe$/i, "");
+}
+
+function addCustomGame() {
+  const name = $("cg-name").value.trim(), process = $("cg-exe").value.trim().replace(/^"|"$/g, "");
+  if (!name || !process) { toast("Enter a name and the program (.exe)", true); return; }
+  const exe = process.split(/[\\/]/).pop();
+  if (state.customGames.some((g) => g.process.toLowerCase() === exe.toLowerCase())) { toast(`${exe} is already in the list`, true); return; }
+  keepCustomEdits();
+  state.customGames.push({ name, process: exe, enabled: true });
+  $("cg-name").value = ""; $("cg-exe").value = ""; $("cg-pick").value = "";
+  renderCustomGames();
+  toast(`Added ${name}. Press Save settings to keep it.`);
+}
+
 function renderSettings(info) {
   const s = state.settings;
   const a = s.auto_clips;
@@ -1779,6 +1855,7 @@ function renderSettings(info) {
       field("Heading font", "Used for the champion name, page titles and section headings. Shown right away; Save keeps it.",
         h("select", { id: "s-font", onchange: (e) => applyHeadingFont(e.target.value) },
           ...HEADING_FONTS.map(([v, l]) => h("option", { value: v, selected: (s.heading_font || "inter") === v }, l))))),
+    otherGamesCard(card, field),
     card("Champ select",
       field("Open Riftclip on the champ select page when champ select starts", "Shows both teams, ranks and op.gg profiles the client reveals, and build and matchup links.", check("s-cs-open", s.open_on_champ_select))),
     card("Automatic clips",
@@ -1828,6 +1905,8 @@ function renderSettings(info) {
       field("ffmpeg location", info.ffmpeg_found ? "ffmpeg was found. Leave empty to find it automatically." : "ffmpeg was NOT found: recordings cannot be finalized or cut. Install it or enter the path to ffmpeg.exe.",
         h("input", { type: "text", id: "s-ffmpeg", value: s.ffmpeg_path || "", placeholder: "automatic" }))),
     h("div", { class: "save-bar" }, h("span", { class: "dim" }, "Recording settings apply from the next match."), h("button", { class: "primary", type: "submit" }, "Save settings"))));
+  renderCustomGames();
+  loadWindows().catch(() => {});
 }
 
 $("settings-form").addEventListener("submit", async (e) => {
@@ -1852,6 +1931,7 @@ $("settings-form").addEventListener("submit", async (e) => {
     scoreboard: { x: n("s-sb-x") / 100, first_row: n("s-sb-first") / 100, row_step: n("s-sb-step") / 100, total_y: n("s-sb-total") / 100 } };
   s.replay = { ...s.replay, enabled: $("s-replay").checked, length_secs: n("s-replay-len"), corner: $("s-replay-corner").value, size_pct: n("s-replay-size") };
   s.ffmpeg_path = $("s-ffmpeg").value.trim() || null;
+  s.custom_games = state.customGames.map((g, i) => ({ ...g, name: ($(`s-cg-name-${i}`)?.value ?? g.name).trim(), enabled: $(`s-cg-on-${i}`)?.checked ?? g.enabled }));
   try {
     const warning = await invoke("save_settings", { settings: s });
     if (warning) toast(warning, true); else toast("Settings saved");

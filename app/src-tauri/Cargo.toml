@@ -20,6 +20,8 @@ tauri-build = { version = "2", features = [] }
 engine = { path = "../../crates/engine", default-features = false }
 league = { path = "../../crates/league" }
 library = { path = "../../crates/library", default-features = false }
+recorder = { path = "../../crates/recorder" }
+games = { path = "../../crates/games" }
 proto = { path = "../../crates/proto" }
 serde.workspace = true
 serde_json.workspace = true

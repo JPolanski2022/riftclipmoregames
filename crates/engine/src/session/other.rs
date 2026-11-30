@@ -17,6 +17,8 @@ const END_GRACE_SECS: f64 = 5.0;
 
 pub(super) struct OtherSession {
     game: GameKind,
+    /// The game's name (a user-added game's own name).
+    game_name: String,
     match_id: i64,
     started_at: i64,
     /// Wall clock at the first moment of the recording, Unix milliseconds.
@@ -41,6 +43,8 @@ impl OtherSession {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RunningGame<'a> {
     pub game: GameKind,
+    /// The game's name; for a user-added game, the name given to it.
+    pub name: &'a str,
     /// The executable to record.
     pub process: &'a str,
 }
@@ -54,6 +58,11 @@ impl Engine {
     /// Which other game the current match is from.
     pub fn other_game(&self) -> Option<GameKind> {
         self.other.as_ref().map(|s| s.game)
+    }
+
+    /// The name of the other game being recorded.
+    pub fn other_game_name(&self) -> Option<&str> {
+        self.other.as_ref().map(|s| s.game_name.as_str())
     }
 
     /// Advance matches of games other than League. `running` is the game
@@ -117,7 +126,7 @@ impl Engine {
         if self.other.is_none() && !self.other_await_exit {
             if let Some(r) = running.filter(|r| !r.game.has_match_signals()) {
                 if self.other_retry_at.is_none_or(|t| Instant::now() >= t) {
-                    self.begin_other(r, r.game.name(), "", now_unix, now_ms, &mut notices);
+                    self.begin_other(r, r.name, "", now_unix, now_ms, &mut notices);
                 }
             }
         }
@@ -157,7 +166,7 @@ impl Engine {
                     // Usually the window is not up yet (launcher, splash):
                     // try again shortly rather than tracking without video.
                     if self.other_retry_at.is_none() {
-                        notices.push(Notice::RecordingFailed(format!("{}: {e} (will keep trying)", r.game.name())));
+                        notices.push(Notice::RecordingFailed(format!("{}: {e} (will keep trying)", r.name)));
                     }
                     self.other_retry_at = Some(Instant::now() + std::time::Duration::from_secs(3));
                     return;
@@ -168,7 +177,7 @@ impl Engine {
         let inserted = self.lib.insert_match(&NewMatch {
             started_at: now_unix,
             champion: title.to_string(),
-            game_mode: if mode.is_empty() { r.game.name().to_string() } else { mode.to_string() },
+            game_mode: if mode.is_empty() { r.name.to_string() } else { mode.to_string() },
             recording_path: raw_path.as_deref().map(path_string),
         });
         let match_id = match inserted {
@@ -192,6 +201,7 @@ impl Engine {
         notices.push(Notice::MatchStarted { match_id, champion: title.to_string(), recording: raw_path.is_some() });
         self.other = Some(OtherSession {
             game: r.game,
+            game_name: r.name.to_string(),
             match_id,
             started_at: now_unix,
             wall_start_ms,

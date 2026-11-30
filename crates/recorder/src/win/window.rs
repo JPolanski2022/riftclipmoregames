@@ -6,7 +6,8 @@ use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
-use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClientRect, GetWindowThreadProcessId, IsWindowVisible};
+use windows::Win32::System::Threading::GetCurrentProcessId;
+use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClientRect, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible};
 
 pub(crate) struct Found {
     pub hwnd: HWND,
@@ -66,4 +67,40 @@ pub(crate) fn find(target: &Target) -> Result<Found> {
             Target::ProcessName(n) => n.clone(),
         })),
     }
+}
+
+/// Visible windows of other programs, one per executable (its largest),
+/// biggest first. Small windows (under 640×360) are left out.
+pub(crate) fn list() -> Vec<crate::WindowInfo> {
+    unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let out = &mut *(lparam.0 as *mut Vec<(HWND, u32, i64, i32, i32)>);
+        if IsWindowVisible(hwnd).as_bool() {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            let mut rect = RECT::default();
+            let _ = GetClientRect(hwnd, &mut rect);
+            let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+            if w >= 640 && h >= 360 && pid != GetCurrentProcessId() {
+                out.push((hwnd, pid, w as i64 * h as i64, w, h));
+            }
+        }
+        true.into()
+    }
+    let mut found: Vec<(HWND, u32, i64, i32, i32)> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(&mut found as *mut _ as isize));
+    }
+    found.sort_by(|a, b| b.2.cmp(&a.2));
+    let mut out: Vec<crate::WindowInfo> = Vec::new();
+    for (hwnd, pid, _, w, h) in found {
+        let Some(process) = exe_name(pid) else { continue };
+        if out.iter().any(|o| o.process.eq_ignore_ascii_case(&process)) {
+            continue;
+        }
+        let mut buf = [0u16; 256];
+        let len = unsafe { GetWindowTextW(hwnd, &mut buf) };
+        let title = String::from_utf16_lossy(&buf[..len.max(0) as usize]);
+        out.push(crate::WindowInfo { process, title, width: w as u32, height: h as u32 });
+    }
+    out
 }

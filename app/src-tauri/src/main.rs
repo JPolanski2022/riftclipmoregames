@@ -457,6 +457,7 @@ fn main() {
             commands::delete_match,
             commands::get_settings,
             commands::save_settings,
+            commands::game_windows,
             commands::get_status,
             commands::app_info,
             commands::open_path,

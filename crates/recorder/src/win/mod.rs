@@ -1,7 +1,7 @@
 mod audio;
 mod capture;
 mod encoder;
-mod window;
+pub(crate) mod window;
 
 use crate::{Error, Result, Settings, Stats, Target};
 use encoder::Encoder;
