@@ -178,6 +178,9 @@ pub struct AppSettings {
     /// Rainbow Six Siege, and Riftclip never contacts those endpoints.
     pub valorant_timeline: bool,
     pub insights: InsightsSettings,
+    /// Deleted matches, recordings and clips stay in the Trash this many
+    /// days before their files are deleted for good; 0 deletes at once.
+    pub trash_days: u32,
     pub bitrate_kbps: u32,
     pub fps: u32,
     /// Move the sound of new recordings this many ms earlier, to make up for
@@ -209,6 +212,7 @@ impl Default for AppSettings {
             custom_games: Vec::new(),
             valorant_timeline: false,
             insights: InsightsSettings::default(),
+            trash_days: 30,
             bitrate_kbps: 20_000,
             fps: 60,
             audio_shift_ms: 0.0,

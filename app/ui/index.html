@@ -14,6 +14,7 @@
     <button data-tab="champselect" id="tab-champselect"><span class="ti" data-icon="users"></span>Champ select<span class="ct live-dot" id="cs-live" hidden>LIVE</span></button>
     <button data-tab="clips"><span class="ti" data-icon="grid"></span>Clips<span class="ct" id="count-clips"></span></button>
     <button data-tab="favorites"><span class="ti" data-icon="star"></span>Favorites<span class="ct" id="count-favorites"></span></button>
+    <button data-tab="trash"><span class="ti" data-icon="trash"></span>Trash<span class="ct" id="count-trash"></span></button>
     <button data-tab="settings"><span class="ti" data-icon="cog"></span>Settings</button>
   </nav>
   <div class="recent-head"><h5>Recent</h5><button id="cal-toggle" class="ghost" title="Calendar"><span class="ti" data-icon="calendar"></span></button></div>
@@ -46,6 +47,11 @@
     <div class="cards" id="clip-grid"></div>
   </section>
 
+  <section id="view-trash" class="view pad" hidden>
+    <div class="page-head"><h1>Trash</h1><div class="r" id="trash-acts"></div></div>
+    <p class="dim" id="trash-note"></p>
+    <div id="trash-list"></div>
+  </section>
   <section id="view-settings" class="view pad" hidden>
     <div class="page-head"><h1>Settings</h1></div>
     <form id="settings-form" autocomplete="off"></form>

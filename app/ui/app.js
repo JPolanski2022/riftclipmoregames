@@ -203,6 +203,7 @@ const ICONS = {
   calendar: "M7 2h2v2h6V2h2v2h3v18H4V4h3zm-1 8v10h12V10zm0-4v2h12V6z",
   chevl: "M15 5l-7 7 7 7-1.4 1.4L5.2 12l8.4-8.4z",
   chevr: "M9 5l7 7-7 7 1.4 1.4 8.4-8.4-8.4-8.4z",
+  trash: "M9 3h6l1 2h4v2H4V5h4zm-3 6h12l-1 12H7zm4 2v8h1.5v-8zm3.5 0v8H15v-8z",
   scissors: "M6 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm0 12a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm2.2-6.3L20 18v2h-2l-9.3-8.3zM20 4v2l-6.3 5.6-1.4-1.3L18 4z",
 };
 
@@ -401,7 +402,7 @@ function showTab(tab) {
   state.tab = tab;
   for (const b of $("tabs").children) b.classList.toggle("active", b.dataset.tab === tab);
   const shown = tab === "favorites" ? "clips" : tab;
-  for (const t of ["matches", "champselect", "clips", "settings"]) $("view-" + t).hidden = t !== shown;
+  for (const t of ["matches", "champselect", "clips", "trash", "settings"]) $("view-" + t).hidden = t !== shown;
   if (tab === "champselect") renderChampSelect();
   // A font picked in Settings but not saved is only a preview.
   if (tab !== "settings" && state.settings) applyHeadingFont(state.settings.heading_font);
@@ -411,6 +412,44 @@ function showTab(tab) {
   if (tab === "matches") loadMatches().catch(fail);
   if (tab === "clips" || tab === "favorites") loadClips().catch(fail);
   if (tab === "settings") loadSettings().catch(fail);
+  if (tab === "trash") loadTrash().catch(fail);
+}
+
+// ================================================================ trash
+
+const trashDays = () => (state.settings ? state.settings.trash_days : 30);
+const gb = (b) => (b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(b / 1e6)) + " MB");
+
+async function loadTrash() {
+  if (!state.settings) state.settings = await invoke("get_settings");
+  const items = await invoke("list_trash");
+  $("count-trash").textContent = items.length || "";
+  const days = trashDays();
+  const total = items.reduce((a, t) => a + t.bytes, 0);
+  $("trash-note").textContent = days > 0
+    ? `Deleted matches, recordings and clips stay here for ${days} days, then their files are deleted for good. ${items.length ? gb(total) + " in the Trash." : ""} Change the number of days in Settings > Storage.`
+    : "The Trash is off: deleting removes files at once. Turn it on in Settings > Storage.";
+  $("trash-acts").replaceChildren(items.length ? h("button", { class: "danger", onclick: async () => {
+    if (await confirmBox("Empty the Trash?", `${items.length} item(s), ${gb(total)}, will be deleted for good. This cannot be undone.`, "Empty Trash")) {
+      try { await invoke("purge_trash", { id: null }); await loadTrash(); } catch (e) { fail(e); }
+    }
+  } }, "Empty Trash") : "");
+  const kinds = { match: "Match", recording: "Full recording", clip: "Clip" };
+  $("trash-list").replaceChildren(...(items.length ? items.map((t) => {
+    const left = Math.max(0, Math.ceil((t.trashed_at + days * 86400 - Date.now() / 1000) / 86400));
+    return h("div", { class: "trash-row" },
+      h("div", { class: "m" },
+        h("div", { class: "nm" }, t.title),
+        h("div", { class: "d dim" }, [kinds[t.kind] || t.kind, gb(t.bytes), `${t.files.length} file${t.files.length === 1 ? "" : "s"}`,
+          "deleted " + new Date(t.trashed_at * 1000).toLocaleDateString(), days > 0 ? `gone in ${left} day${left === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · "))),
+      h("div", { class: "acts" },
+        h("button", { onclick: async () => { try { await invoke("restore_trash", { id: t.id }); toast("Restored"); await loadTrash(); } catch (e) { fail(e); } } }, "Restore"),
+        h("button", { class: "danger", onclick: async () => {
+          if (await confirmBox("Delete for good?", `${t.title}: ${t.files.length} file(s), ${gb(t.bytes)}, will be deleted. This cannot be undone.`, "Delete")) {
+            try { await invoke("purge_trash", { id: t.id }); await loadTrash(); } catch (e) { fail(e); }
+          }
+        } }, "Delete now")));
+  }) : [h("p", { class: "dim" }, "The Trash is empty.")]));
 }
 for (const b of $("tabs").children) {
   b.addEventListener("click", () => showTab(b.dataset.tab));
@@ -1478,9 +1517,10 @@ function clipCard(c, o) {
       }) }, "Remove"),
       h("button", { class: "danger", title: "Delete this clip and its file", onclick: stop(async () => {
         const pieces = c.source ? (state.allClips || []).filter((x) => x.source && x.path === c.path).length : 1;
+        const later = trashDays() > 0 ? ` It goes to the Trash; the file is deleted for good after ${trashDays()} days.` : " This cannot be undone.";
         const ok = await confirmBox("Delete this clip?",
-          pieces > 1 ? `This clip is one of ${pieces} pieces of an Insights highlight, which is one file: deleting it deletes the whole highlight and all ${pieces} pieces, for good.`
-            : `"${c.title || "Clip"}" and its file will be deleted. This cannot be undone.`, "Delete clip");
+          (pieces > 1 ? `This clip is one of ${pieces} pieces of an Insights highlight, which is one file: deleting it deletes the whole highlight and all ${pieces} pieces.`
+            : `"${c.title || "Clip"}" and its file will be deleted.`) + later, "Delete clip");
         if (ok) {
           try {
             if (state.activeClip && (state.activeClip.id === c.id || (c.source && state.activeClip.path === c.path))) { state.clipFile = false; state.activeClip = null; }
@@ -1558,9 +1598,10 @@ const isFullInsightsVideo = (m) => !!m.recording_path && !/[\\/](Highlight|Clip)
 
 async function deleteRecording() {
   const m = state.details.match;
+  const later = trashDays() > 0 ? ` It goes to the Trash; the file is deleted for good after ${trashDays()} days.` : " The file is deleted for good.";
   const ok = m.source
-    ? await confirmBox("Delete the full recording from disk?", "The file is deleted for good, also from Insights Capture's folder. The match stays: if Insights made a highlight of it, the highlight becomes its video.", "Delete full recording")
-    : await confirmBox("Delete the full recording?", "The match, its moments and its clips stay. You will no longer be able to cut new clips from it.", "Delete recording");
+    ? await confirmBox("Delete the full recording?", "The match stays: if Insights made a highlight of it, the highlight becomes its video." + later, "Delete full recording")
+    : await confirmBox("Delete the full recording?", "The match, its moments and its clips stay. You will no longer be able to cut new clips from it." + later, "Delete recording");
   if (!ok) return;
   try {
     if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
@@ -1575,10 +1616,11 @@ async function deleteMatch(deleteFiles) {
   const m = state.details.match;
   const insightsFiles = state.details.clips.filter((c) => c.source).map((c) => c.path);
   const n = new Set([m.recording_path, ...insightsFiles].filter(Boolean)).size;
+  const later = trashDays() > 0 ? ` It goes to the Trash first; files are deleted for good after ${trashDays()} days.` : " This cannot be undone.";
   const ok = !m.source
-    ? await confirmBox("Delete this match?", "Its recording and moments will be deleted. Clips you already have are kept in the Clips tab.", "Delete match")
+    ? await confirmBox("Delete this match?", "Its recording and moments will be deleted. Clips you already have are kept in the Clips tab." + later, "Delete match")
     : deleteFiles
-      ? await confirmBox("Delete this match and its files?", `${n} video file${n === 1 ? "" : "s"} (the recording and Insights' highlights and clips of this match) will be deleted from disk for good, also from Insights Capture's folder. Clips you cut in Riftclip are kept.`, "Delete files")
+      ? await confirmBox("Delete this match and its files?", `${n} video file${n === 1 ? "" : "s"} (the recording and Insights' highlights and clips of this match) will be deleted from disk, also from Insights Capture's folder. Clips you cut in Riftclip are kept.` + later, "Delete files")
       : await confirmBox("Remove this match from Riftclip?", "Insights Capture keeps the video and its clips; Riftclip will not show this match again.", "Remove");
   if (!ok) return;
   try {
@@ -1940,6 +1982,7 @@ function renderSettings(info) {
       h("div", { class: "card-note", id: "op-fill-result" })),
     card("Storage",
       field("Recordings folder", info.data_folder, h("button", { type: "button", id: "s-folder", onclick: () => invoke("open_data_folder").catch(fail) }, "Open folder")),
+      field("Keep deleted items in the Trash for (days)", "Deleted matches, recordings and clips can be restored from the Trash until then. 0 deletes at once.", num("s-trash", s.trash_days ?? 30, 0, 365)),
       field("Keep full recordings of the last … matches", "Older full recordings are deleted; their clips, moments and players stay. 0 keeps every recording.", num("s-keep", s.keep_recent_recordings, 0, 1000)),
       field("Also delete full recordings after (days)", "0 turns this off.", num("s-days", s.retention_days, 0, 3650)),
       field("Also keep at most (GB) of full recordings", "0 means no limit. The oldest go first.", num("s-gb", s.max_recordings_gb, 0, 100000))),
@@ -1965,6 +2008,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.bitrate_kbps = Math.round(n("s-bitrate") * 1000);
   s.auto_clips = { ...s.auto_clips, enabled: $("s-auto").checked, kills: $("s-kills").checked, deaths: $("s-deaths").checked, assists: $("s-assists").checked, objectives: $("s-objectives").checked, pad_before: n("s-before"), pad_after: n("s-after") };
   s.keep_recent_recordings = Math.round(n("s-keep"));
+  s.trash_days = Math.max(0, Math.round(n("s-trash")));
   s.retention_days = Math.round(n("s-days"));
   s.max_recordings_gb = Math.round(n("s-gb"));
   s.hotkeys = { ...s.hotkeys, mark: $("s-mark").value.trim() || "F9",

@@ -157,10 +157,21 @@ pub fn set_favorite(state: State<AppState>, id: i64, favorite: bool) -> Result<(
 
 #[tauri::command]
 pub fn delete_clip(state: State<AppState>, id: i64, delete_file: Option<bool>) -> Result<(), String> {
-    if delete_file == Some(true) {
-        return manage::delete_insights_clip_file(&lib(&state)?, id).map(|_| ());
+    let lib = lib(&state)?;
+    let clip = lib.get_clip(id).map_err(|e| e.to_string())?;
+    // An Insights clip without delete_file is only removed from the library.
+    let deletes_file = clip.source.is_empty() || delete_file == Some(true);
+    if deletes_file && trash_days(&lib) > 0 {
+        return engine::trash::trash_clip(&lib, id, now_unix());
     }
-    manage::delete_clip(&lib(&state)?, id)
+    if delete_file == Some(true) {
+        return manage::delete_insights_clip_file(&lib, id).map(|_| ());
+    }
+    manage::delete_clip(&lib, id)
+}
+
+fn trash_days(lib: &Library) -> u32 {
+    lib.settings().map(|s| s.trash_days).unwrap_or(0)
 }
 
 #[tauri::command]
@@ -169,6 +180,9 @@ pub fn delete_recording(state: State<AppState>, match_id: i64) -> Result<(), Str
         return Err("This match is still being recorded.".into());
     }
     let mut lib = lib(&state)?;
+    if trash_days(&lib) > 0 {
+        return engine::trash::trash_recording(&mut lib, match_id, now_unix());
+    }
     let m = lib.get_match(match_id).map_err(|e| e.to_string())?;
     if m.source.starts_with("insights:") {
         // Insights' full recording, deleted at the user's request: its highlight takes over.
@@ -182,10 +196,45 @@ pub fn delete_match(state: State<AppState>, match_id: i64, delete_files: Option<
     if state.status.lock().unwrap().match_id == Some(match_id) {
         return Err("This match is still being recorded.".into());
     }
-    if delete_files == Some(true) {
-        return manage::delete_insights_match_files(&lib(&state)?, match_id);
+    let lib = lib(&state)?;
+    let m = lib.get_match(match_id).map_err(|e| e.to_string())?;
+    let with_files = !m.source.is_empty() && delete_files == Some(true);
+    // Removing an Insights match from the library deletes nothing: no trash needed.
+    if (m.source.is_empty() || with_files) && trash_days(&lib) > 0 {
+        return engine::trash::trash_match(&lib, match_id, with_files, now_unix());
     }
-    manage::delete_match(&lib(&state)?, match_id)
+    if with_files {
+        return manage::delete_insights_match_files(&lib, match_id);
+    }
+    manage::delete_match(&lib, match_id)
+}
+
+/// What is in the Trash, newest first.
+#[tauri::command]
+pub fn list_trash(state: State<AppState>) -> Result<Vec<library::TrashEntry>, String> {
+    lib(&state)?.trash().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn restore_trash(state: State<AppState>, id: i64) -> Result<(), String> {
+    if engine::trash::restore(&lib(&state)?, id)? {
+        state.send(Command::SyncInsights);
+    }
+    Ok(())
+}
+
+/// Delete items from the Trash for good: one, or all with `id` absent.
+#[tauri::command]
+pub fn purge_trash(state: State<AppState>, id: Option<i64>) -> Result<usize, String> {
+    let lib = lib(&state)?;
+    let ids: Vec<i64> = match id {
+        Some(id) => vec![id],
+        None => lib.trash().map_err(|e| e.to_string())?.into_iter().map(|t| t.id).collect(),
+    };
+    for id in &ids {
+        engine::trash::purge(&lib, *id)?;
+    }
+    Ok(ids.len())
 }
 
 #[tauri::command]
@@ -223,6 +272,9 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, settings: AppSettin
     }
     if settings.heading_font.is_empty() || settings.heading_font.len() > 32 || !settings.heading_font.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Err("Unknown heading font.".into());
+    }
+    if settings.trash_days > 365 {
+        return Err("Keep items in the Trash for at most 365 days.".into());
     }
     if settings.insights.valorant_names.len() > 20 || settings.insights.valorant_names.iter().any(|n| n.len() > 40) {
         return Err("Too many Valorant names, or one is too long.".into());

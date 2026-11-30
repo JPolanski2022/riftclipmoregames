@@ -27,6 +27,8 @@ pub enum Command {
     /// The show-ranks key went down (`true`) or up (`false`).
     HoldRanks(bool),
     ToggleGold,
+    /// Read Insights Capture's library now (e.g. after restoring from the Trash).
+    SyncInsights,
     /// Finish any match in progress and return from `run`.
     Quit,
 }
@@ -308,6 +310,7 @@ impl Runner {
         let mut insights_at: Option<Instant> = None; // last read of Insights' library
         let mut insights_busy = false;
         let mut insights_error: Option<String> = None;
+        let mut trash_checked: Option<Instant> = None;
         if let Some(text) = install_cs2_cfg(None, &cs2_token, false) {
             on_update(Update::Info(text));
         }
@@ -383,6 +386,7 @@ impl Runner {
                 Ok(Command::Mark) => on_update(Update::Marked(self.engine.mark())),
                 Ok(Command::HoldRanks(held)) => overlay_out!(overlay.hold_ranks(held, now())),
                 Ok(Command::ToggleGold) => overlay_out!(overlay.toggle_gold(now())),
+                Ok(Command::SyncInsights) => insights_at = None,
                 Ok(Command::ReloadSettings) => {
                     if let Err(e) = self.engine.reload_settings() {
                         on_update(Update::Error(format!("could not reload settings: {e}")));
@@ -567,6 +571,18 @@ impl Runner {
                             jobs.push(self.post(job, &tx));
                         }
                         Notice::Error(e) => on_update(Update::Error(e)),
+                    }
+                }
+
+                // ---- the Trash: delete for good what has been there long enough
+                if trash_checked.is_none_or(|t| t.elapsed() >= Duration::from_secs(3600)) {
+                    trash_checked = Some(Instant::now());
+                    let days = self.engine.settings().trash_days;
+                    if days > 0 {
+                        let n = crate::trash::purge_expired(self.engine.library(), days, now_unix());
+                        if n > 0 {
+                            on_update(Update::Info(format!("deleted {n} item(s) for good from the Trash (older than {days} days)")));
+                        }
                     }
                 }
 

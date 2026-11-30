@@ -10,6 +10,7 @@ pub mod manage;
 pub mod backfill;
 pub mod import;
 pub mod insights;
+pub mod trash;
 pub mod merge;
 pub mod outplayed;
 pub mod champselect;

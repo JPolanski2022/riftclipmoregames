@@ -79,6 +79,18 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS ignored_sources (
     source TEXT PRIMARY KEY
 );
+-- Deleted items kept for a while before their files are deleted for good.
+CREATE TABLE IF NOT EXISTS trash (
+    id         INTEGER PRIMARY KEY,
+    trashed_at INTEGER NOT NULL,
+    kind       TEXT    NOT NULL,      -- 'match', 'clip' or 'recording'
+    title      TEXT    NOT NULL DEFAULT '',
+    match_id   INTEGER,
+    clip_ids   TEXT    NOT NULL DEFAULT '[]',
+    files      TEXT    NOT NULL DEFAULT '[]',
+    bytes      INTEGER NOT NULL DEFAULT 0,
+    data       TEXT    NOT NULL DEFAULT '{}'
+);
 ";
 
 #[derive(Debug, Clone, Default)]
@@ -167,6 +179,38 @@ pub struct EventRow {
     pub rec_time: f64,
     pub game_time: f64,
     pub detail: String,
+}
+
+/// Something deleted and kept in the trash until it is deleted for good.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TrashEntry {
+    pub id: i64,
+    pub trashed_at: i64,
+    /// "match", "clip" or "recording" (a match's full recording only).
+    pub kind: String,
+    pub title: String,
+    pub match_id: Option<i64>,
+    pub clip_ids: Vec<i64>,
+    /// Files deleted for good when the entry is.
+    pub files: Vec<String>,
+    pub bytes: u64,
+    /// How to finish or undo the deletion (see engine::trash).
+    pub data: serde_json::Value,
+}
+
+fn trash_row(r: &Row) -> rusqlite::Result<TrashEntry> {
+    let json = |i: usize| -> rusqlite::Result<String> { r.get(i) };
+    Ok(TrashEntry {
+        id: r.get(0)?,
+        trashed_at: r.get(1)?,
+        kind: r.get(2)?,
+        title: r.get(3)?,
+        match_id: r.get(4)?,
+        clip_ids: serde_json::from_str(&json(5)?).unwrap_or_default(),
+        files: serde_json::from_str(&json(6)?).unwrap_or_default(),
+        bytes: r.get::<_, i64>(7)?.max(0) as u64,
+        data: serde_json::from_str(&json(8)?).unwrap_or_default(),
+    })
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -277,6 +321,8 @@ impl Library {
         add_column(&conn, "matches", "game", "TEXT NOT NULL DEFAULT 'league'")?;
         add_column(&conn, "matches", "source", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "source", "TEXT NOT NULL DEFAULT ''")?;
+        add_column(&conn, "matches", "trashed", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column(&conn, "clips", "trashed", "INTEGER NOT NULL DEFAULT 0")?;
         add_column(&conn, "players", "riot_id", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "favorite", "INTEGER NOT NULL DEFAULT 0")?;
         // Whether the after-match work (finalize, picture, automatic clips)
@@ -385,6 +431,56 @@ impl Library {
     /// Do not add `source` to the library again.
     pub fn ignore_source(&self, source: &str) -> Result<()> {
         self.conn.execute("INSERT OR IGNORE INTO ignored_sources (source) VALUES (?1)", [source])?;
+        Ok(())
+    }
+
+    // ---- trash
+
+    /// Hide a match (in the trash) or show it again.
+    pub fn set_match_trashed(&self, id: i64, trashed: bool) -> Result<()> {
+        self.changed(self.conn.execute("UPDATE matches SET trashed = ?2 WHERE id = ?1", params![id, trashed])?)
+    }
+
+    pub fn set_clips_trashed(&self, ids: &[i64], trashed: bool) -> Result<()> {
+        for id in ids {
+            self.conn.execute("UPDATE clips SET trashed = ?2 WHERE id = ?1", params![id, trashed])?;
+        }
+        Ok(())
+    }
+
+    pub fn insert_trash(&self, t: &TrashEntry) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO trash (trashed_at, kind, title, match_id, clip_ids, files, bytes, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                t.trashed_at,
+                t.kind,
+                t.title,
+                t.match_id,
+                serde_json::to_string(&t.clip_ids).unwrap_or_default(),
+                serde_json::to_string(&t.files).unwrap_or_default(),
+                t.bytes as i64,
+                t.data.to_string()
+            ],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    /// Newest first.
+    pub fn trash(&self) -> Result<Vec<TrashEntry>> {
+        let mut stmt = self.conn.prepare("SELECT id, trashed_at, kind, title, match_id, clip_ids, files, bytes, data FROM trash ORDER BY trashed_at DESC, id DESC")?;
+        let rows = stmt.query_map([], trash_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn get_trash(&self, id: i64) -> Result<TrashEntry> {
+        self.conn
+            .query_row("SELECT id, trashed_at, kind, title, match_id, clip_ids, files, bytes, data FROM trash WHERE id = ?1", [id], trash_row)
+            .optional()?
+            .ok_or(Error::NotFound)
+    }
+
+    pub fn delete_trash(&self, id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM trash WHERE id = ?1", [id])?;
         Ok(())
     }
 
@@ -574,10 +670,10 @@ impl Library {
                 COALESCE((SELECT p.assists FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND m.source <> ''),
                          NULLIF((SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'assist'), 0),
                          (SELECT p.assists FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND NOT EXISTS (SELECT 1 FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill')), 0),
-                (SELECT COUNT(*) FROM clips c WHERE c.match_id = m.id),
+                (SELECT COUNT(*) FROM clips c WHERE c.match_id = m.id AND c.trashed = 0),
                 (SELECT CASE WHEN p.riot_id <> '' THEN p.riot_id ELSE p.name END FROM players p
                    WHERE p.match_id = m.id AND p.is_me = 1 LIMIT 1)
-             FROM matches m ORDER BY m.started_at DESC, m.id DESC"
+             FROM matches m WHERE m.trashed = 0 ORDER BY m.started_at DESC, m.id DESC"
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map([], |r| {
@@ -602,7 +698,7 @@ impl Library {
     pub fn recordings(&self) -> Result<Vec<Recording>> {
         let mut stmt = self
             .conn
-            .prepare("SELECT id, started_at, recording_bytes FROM matches WHERE recording_path IS NOT NULL AND source = ''")?;
+            .prepare("SELECT id, started_at, recording_bytes FROM matches WHERE recording_path IS NOT NULL AND source = '' AND trashed = 0")?;
         let rows = stmt.query_map([], |r| {
             Ok(Recording { match_id: r.get(0)?, started_at: r.get(1)?, bytes: r.get::<_, i64>(2)?.max(0) as u64 })
         })?;
@@ -735,8 +831,8 @@ impl Library {
     /// All clips, newest first; or only those of one match, in timeline order.
     pub fn clips(&self, match_id: Option<i64>) -> Result<Vec<ClipRow>> {
         let (sql, arg) = match match_id {
-            Some(id) => (format!("SELECT {CLIP_COLS} FROM clips WHERE match_id = ?1 ORDER BY start_time, id"), id),
-            None => (format!("SELECT {CLIP_COLS} FROM clips WHERE ?1 = 0 ORDER BY created_at DESC, id DESC"), 0),
+            Some(id) => (format!("SELECT {CLIP_COLS} FROM clips WHERE match_id = ?1 AND trashed = 0 ORDER BY start_time, id"), id),
+            None => (format!("SELECT {CLIP_COLS} FROM clips WHERE ?1 = 0 AND trashed = 0 ORDER BY created_at DESC, id DESC"), 0),
         };
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map([arg], clip_row)?;

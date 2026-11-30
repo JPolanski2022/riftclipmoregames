@@ -333,20 +333,34 @@ pub fn db_path(settings: &library::AppSettings) -> Option<PathBuf> {
     settings.insights.db_path.clone().or_else(library::insights::default_db)
 }
 
-/// Delete an Insights match's full recording from disk (to save space). Its
-/// highlight then becomes its video, as when it is deleted in Insights.
-pub fn delete_recording_file(lib: &mut Library, match_id: i64) -> Result<(), String> {
+/// Stop using an Insights match's full recording (it is being deleted): its
+/// highlight becomes the match's video, as when it is deleted in Insights.
+/// The file itself is left alone. Returns true when the highlight took over.
+pub fn release_recording(lib: &mut Library, match_id: i64) -> Result<bool, String> {
     let row = lib.get_match(match_id).map_err(|_| "That match no longer exists.".to_string())?;
-    let Some(path) = row.recording_path.clone() else { return Ok(()) };
-    if Path::new(&path).is_file() {
-        std::fs::remove_file(&path).map_err(|e| format!("Could not delete {path}: {e}"))?;
+    if row.recording_path.is_none() {
+        return Ok(false);
     }
     let settings = lib.settings().map_err(|e| e.to_string())?;
     let opened = db_path(&settings).filter(|p| p.is_file()).and_then(|p| Reader::open(&p).ok());
     match opened.and_then(|r| r.videos().ok().map(|v| (r, v))) {
-        Some((reader, videos)) => recording_gone(lib, &reader, &videos, &row, &settings.insights.valorant_names).map_err(|e| e.to_string()),
-        None => lib.set_recording(match_id, None, 0).map_err(|e| e.to_string()),
+        Some((reader, videos)) => recording_gone(lib, &reader, &videos, &row, &settings.insights.valorant_names).map_err(|e| e.to_string())?,
+        None => lib.set_recording(match_id, None, 0).map_err(|e| e.to_string())?,
     }
+    let now = lib.get_match(match_id).map_err(|e| e.to_string())?;
+    Ok(now.recording_path.is_some())
+}
+
+/// Delete an Insights match's full recording from disk at once (to save
+/// space). Its highlight then becomes its video.
+pub fn delete_recording_file(lib: &mut Library, match_id: i64) -> Result<(), String> {
+    let row = lib.get_match(match_id).map_err(|_| "That match no longer exists.".to_string())?;
+    let Some(path) = row.recording_path.clone() else { return Ok(()) };
+    release_recording(lib, match_id)?;
+    if Path::new(&path).is_file() {
+        std::fs::remove_file(&path).map_err(|e| format!("Could not delete {path}: {e}"))?;
+    }
+    Ok(())
 }
 
 /// Fill in who I played, my K/D/A, map and mode from the match's highlight,

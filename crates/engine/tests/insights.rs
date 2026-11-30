@@ -226,3 +226,68 @@ fn deleting_insights_files_on_request() {
     assert_eq!(sync(&mut lib, &db, &[]).unwrap().matches, 0);
     assert_eq!(lib.list_matches().unwrap().len(), 1);
 }
+
+#[test]
+fn the_trash_holds_deletions_until_purged() {
+    use engine::trash;
+    let dir = tempfile::tempdir().unwrap();
+    let db = insights_db(
+        dir.path(),
+        &[
+            ("rec1", "recording", 1_800_000_000.0, 1800.0, "Rainbow 6 Siege - 2026-11-03T04-15-57.mp4", Some(10826)),
+            ("hl1", "highlight", 1_800_001_900.0, 16.0, "Highlight - SMOKE - 8_5_2 - FORTRESS - 5 _ 4 - BOMB.mp4", Some(10826)),
+            ("rec2", "recording", 1_800_100_000.0, 1500.0, "Starsector - 2026-11-08T18-31-17.mp4", Some(21940)),
+        ],
+    );
+    {
+        let c = rusqlite::Connection::open(&db).unwrap();
+        c.execute("INSERT INTO video_clip VALUES ('hl1', 'rec1', 0, 8, 92, 100)", []).unwrap();
+        c.execute("INSERT INTO video_clip VALUES ('hl1', 'rec1', 8, 16, 192, 200)", []).unwrap();
+        event(&c, "hl1", 4.0, 10826, "kill", "kill", Some("null"));
+    }
+    let lib_dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(&lib_dir.path().join("t.db")).unwrap();
+    let mut settings = lib.settings().unwrap();
+    settings.insights.db_path = Some(db.clone());
+    lib.save_settings(&settings).unwrap();
+    sync(&mut lib, &db, &[]).unwrap();
+    let mut ms = lib.list_matches().unwrap();
+    ms.sort_by_key(|m| m.row.started_at);
+    let (r6, star) = (ms[0].row.clone(), ms[1].row.clone());
+    let rec = dir.path().join("Rainbow 6 Siege - 2026-11-03T04-15-57.mp4");
+
+    // Trash R6's full recording: the highlight takes over, the file stays for now.
+    trash::trash_recording(&mut lib, r6.id, 1000).unwrap();
+    assert!(rec.is_file());
+    assert!(lib.get_match(r6.id).unwrap().recording_path.unwrap().contains("Highlight - SMOKE"));
+    // Restore: the match is read from Insights again, with its full recording.
+    let t = lib.trash().unwrap()[0].clone();
+    assert_eq!((t.kind.as_str(), t.files.len()), ("recording", 1));
+    assert!(trash::restore(&lib, t.id).unwrap());
+    sync(&mut lib, &db, &[]).unwrap();
+    let back = lib.list_matches().unwrap().into_iter().find(|m| m.row.source == "insights:rec1").unwrap();
+    assert_eq!(back.row.recording_path.as_deref(), Some(rec.to_string_lossy().as_ref()));
+    assert_eq!(lib.clips(Some(back.row.id)).unwrap().len(), 2);
+
+    // Trash a highlight piece: both pieces hide; nothing deleted yet.
+    let piece = lib.clips(Some(back.row.id)).unwrap()[0].id;
+    trash::trash_clip(&lib, piece, 2000).unwrap();
+    assert!(lib.clips(Some(back.row.id)).unwrap().is_empty());
+    let hl = dir.path().join("Highlight - SMOKE - 8_5_2 - FORTRESS - 5 _ 4 - BOMB.mp4");
+    assert!(hl.is_file());
+
+    // Trash the Starsector match with its files: hidden from the list.
+    trash::trash_match(&lib, star.id, true, 3000).unwrap();
+    assert_eq!(lib.list_matches().unwrap().len(), 1);
+    assert_eq!(lib.trash().unwrap().len(), 2);
+
+    // 30 days after the clip went in (but not the match): only the clip's file goes.
+    assert_eq!(trash::purge_expired(&lib, 30, 2000 + 30 * 86_400), 1);
+    assert!(!hl.exists());
+    assert!(dir.path().join("Starsector - 2026-11-08T18-31-17.mp4").is_file());
+    assert_eq!(trash::purge_expired(&lib, 30, 3000 + 30 * 86_400), 1);
+    assert!(!dir.path().join("Starsector - 2026-11-08T18-31-17.mp4").exists());
+    assert!(lib.trash().unwrap().is_empty());
+    // Purged items do not come back from Insights.
+    assert_eq!(sync(&mut lib, &db, &[]).unwrap().matches, 0);
+}

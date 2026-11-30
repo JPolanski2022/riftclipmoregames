@@ -119,6 +119,14 @@ Insights Capture (and turn League recording off in Insights, since Riftclip reco
   saved in Riftclip's folder and kept.
 - **While this is on Riftclip records only League;** the other games are Insights' to record.
 
+## Trash
+
+Deleting a match, a full recording or a clip (Riftclip's own or Insights Capture's) moves it to the
+**Trash** tab: it disappears from the library at once, and its files are deleted for good after 30
+days (Settings > Storage; 0 deletes at once). Until then **Restore** puts it back and **Delete now**
+or **Empty Trash** frees the space right away. Automatic storage limits (keep the last N full
+recordings) still delete at once, without the Trash.
+
 ## Importing from Outplayed
 
 Settings > Import from Outplayed finds every League clip Outplayed saved through Outplayed's own
