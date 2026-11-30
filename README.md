@@ -109,9 +109,14 @@ Insights Capture (and turn League recording off in Insights, since Riftclip reco
   your Valorant names in Settings, main and alts, to tell which kills are yours).
 - **Kept in sync:** Riftclip reads Insights' library (read-only) at start and every minute between
   matches; new videos appear on their own.
-- **Insights' files are never touched:** they stay where Insights saves them, Riftclip's storage
-  limits ignore them, and removing a match or clip in Riftclip only removes it from Riftclip (it is
-  not added again). Clips you cut in Riftclip are saved in Riftclip's folder.
+- **Insights' files are only deleted when you ask:** Riftclip's storage limits ignore them. On an
+  Insights match, **Remove from library** hides it in Riftclip (it is not added again) and keeps the
+  files; **Delete full recording** deletes the full game's file and the match switches to its
+  highlight; **Delete match files** deletes the match's recording and Insights' highlights and clips of
+  it. On an Insights clip, **Remove** hides it and **Delete** deletes its file (a highlight is one file
+  holding several clips, so all of them go). Deleted files are gone for good, also from Insights'
+  folder; Insights may still list them until you remove them there. Clips you cut in Riftclip are
+  saved in Riftclip's folder and kept.
 - **While this is on Riftclip records only League;** the other games are Insights' to record.
 
 ## Importing from Outplayed

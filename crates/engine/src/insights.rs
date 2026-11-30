@@ -297,17 +297,8 @@ pub fn sync(lib: &mut Library, db: &Path, valorant_names: &[String]) -> Result<R
     // with its highlight video as the video to watch.
     for m in lib.list_matches().map_err(|e| e.to_string())? {
         let row = m.row;
-        let (Some(uuid), Some(rec)) = (row.source.strip_prefix("insights:"), row.recording_path.as_deref()) else { continue };
-        if Path::new(rec).is_file() {
-            continue;
-        }
-        let highlight = videos.iter().find(|v| v.kind == "highlight" && present(v) && v.segments.first().is_some_and(|s| s.source == uuid));
-        let own_clips = lib.clips(Some(row.id)).map_err(|e| e.to_string())?.iter().any(|c| c.source.is_empty());
-        match highlight {
-            // Clips cut here are placed on the full recording's timeline; with
-            // any, the match only loses its recording.
-            Some(h) if !own_clips => switch_to_highlight(lib, &reader, row.id, &row.result, h, valorant_names).map_err(|e| e.to_string())?,
-            _ => lib.set_recording(row.id, None, 0).map_err(|e| e.to_string())?,
+        if row.source.starts_with("insights:") && row.recording_path.as_deref().is_some_and(|p| !Path::new(p).is_file()) {
+            recording_gone(lib, &reader, &videos, &row, valorant_names).map_err(|e| e.to_string())?;
         }
     }
 
@@ -320,6 +311,42 @@ pub fn sync(lib: &mut Library, db: &Path, valorant_names: &[String]) -> Result<R
         .collect();
     report.folders = folders_in_library(lib).map_err(|e| e.to_string())?;
     Ok(report)
+}
+
+/// A match's video file is gone: its highlight takes over if there is one
+/// (and the match has no clips cut here, which are placed on the full
+/// recording's timeline); else the match keeps its timeline without video.
+fn recording_gone(lib: &mut Library, reader: &Reader, videos: &[Video], row: &library::MatchRow, names: &[String]) -> library::Result<()> {
+    let uuid = row.source.trim_start_matches("insights:");
+    let highlight = videos
+        .iter()
+        .find(|v| v.kind == "highlight" && Path::new(&v.path).is_file() && v.segments.first().is_some_and(|s| s.source == uuid));
+    let own_clips = lib.clips(Some(row.id))?.iter().any(|c| c.source.is_empty());
+    match highlight {
+        Some(h) if !own_clips => switch_to_highlight(lib, reader, row.id, &row.result, h, names),
+        _ => lib.set_recording(row.id, None, 0),
+    }
+}
+
+/// Insights' database as set in Settings (or its usual place).
+pub fn db_path(settings: &library::AppSettings) -> Option<PathBuf> {
+    settings.insights.db_path.clone().or_else(library::insights::default_db)
+}
+
+/// Delete an Insights match's full recording from disk (to save space). Its
+/// highlight then becomes its video, as when it is deleted in Insights.
+pub fn delete_recording_file(lib: &mut Library, match_id: i64) -> Result<(), String> {
+    let row = lib.get_match(match_id).map_err(|_| "That match no longer exists.".to_string())?;
+    let Some(path) = row.recording_path.clone() else { return Ok(()) };
+    if Path::new(&path).is_file() {
+        std::fs::remove_file(&path).map_err(|e| format!("Could not delete {path}: {e}"))?;
+    }
+    let settings = lib.settings().map_err(|e| e.to_string())?;
+    let opened = db_path(&settings).filter(|p| p.is_file()).and_then(|p| Reader::open(&p).ok());
+    match opened.and_then(|r| r.videos().ok().map(|v| (r, v))) {
+        Some((reader, videos)) => recording_gone(lib, &reader, &videos, &row, &settings.insights.valorant_names).map_err(|e| e.to_string()),
+        None => lib.set_recording(match_id, None, 0).map_err(|e| e.to_string()),
+    }
 }
 
 /// Fill in who I played, my K/D/A, map and mode from the match's highlight,

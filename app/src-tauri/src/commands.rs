@@ -156,7 +156,10 @@ pub fn set_favorite(state: State<AppState>, id: i64, favorite: bool) -> Result<(
 }
 
 #[tauri::command]
-pub fn delete_clip(state: State<AppState>, id: i64) -> Result<(), String> {
+pub fn delete_clip(state: State<AppState>, id: i64, delete_file: Option<bool>) -> Result<(), String> {
+    if delete_file == Some(true) {
+        return manage::delete_insights_clip_file(&lib(&state)?, id).map(|_| ());
+    }
     manage::delete_clip(&lib(&state)?, id)
 }
 
@@ -165,13 +168,22 @@ pub fn delete_recording(state: State<AppState>, match_id: i64) -> Result<(), Str
     if state.status.lock().unwrap().match_id == Some(match_id) {
         return Err("This match is still being recorded.".into());
     }
-    manage::delete_recording(&lib(&state)?, match_id)
+    let mut lib = lib(&state)?;
+    let m = lib.get_match(match_id).map_err(|e| e.to_string())?;
+    if m.source.starts_with("insights:") {
+        // Insights' full recording, deleted at the user's request: its highlight takes over.
+        return engine::insights::delete_recording_file(&mut lib, match_id);
+    }
+    manage::delete_recording(&lib, match_id)
 }
 
 #[tauri::command]
-pub fn delete_match(state: State<AppState>, match_id: i64) -> Result<(), String> {
+pub fn delete_match(state: State<AppState>, match_id: i64, delete_files: Option<bool>) -> Result<(), String> {
     if state.status.lock().unwrap().match_id == Some(match_id) {
         return Err("This match is still being recorded.".into());
+    }
+    if delete_files == Some(true) {
+        return manage::delete_insights_match_files(&lib(&state)?, match_id);
     }
     manage::delete_match(&lib(&state)?, match_id)
 }

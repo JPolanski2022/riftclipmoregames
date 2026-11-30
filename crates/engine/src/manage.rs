@@ -86,6 +86,46 @@ pub fn delete_clip(lib: &Library, clip_id: i64) -> Result<(), String> {
     Ok(())
 }
 
+/// Delete an Insights clip's file from disk, at the user's request. A
+/// highlight is one file holding several clips: all of them go. Returns how
+/// many clips were removed.
+pub fn delete_insights_clip_file(lib: &Library, clip_id: i64) -> Result<usize, String> {
+    let clip = lib.get_clip(clip_id).map_err(|_| "That clip no longer exists.".to_string())?;
+    if clip.source.is_empty() {
+        delete_clip(lib, clip_id)?;
+        return Ok(1);
+    }
+    if Path::new(&clip.path).is_file() {
+        std::fs::remove_file(&clip.path).map_err(|e| format!("Could not delete {}: {e}", clip.path))?;
+    }
+    let same: Vec<ClipRow> = lib.clips(None).map_err(|e| e.to_string())?.into_iter().filter(|c| c.path == clip.path && !c.source.is_empty()).collect();
+    for c in &same {
+        let _ = lib.delete_clip(c.id);
+        let _ = lib.ignore_source(&c.source);
+    }
+    Ok(same.len())
+}
+
+/// Delete an Insights match and its files from disk (its video and the
+/// highlights and clips Insights made from it), at the user's request.
+/// Clips cut in Riftclip are kept, like for Riftclip's own matches.
+pub fn delete_insights_match_files(lib: &Library, match_id: i64) -> Result<(), String> {
+    let m = lib.get_match(match_id).map_err(|_| "That match no longer exists.".to_string())?;
+    if m.source.is_empty() {
+        return delete_match(lib, match_id);
+    }
+    let mut files: Vec<String> = m.recording_path.iter().cloned().collect();
+    files.extend(lib.clips(Some(match_id)).map_err(|e| e.to_string())?.into_iter().filter(|c| !c.source.is_empty()).map(|c| c.path));
+    files.sort();
+    files.dedup();
+    for f in &files {
+        if Path::new(f).is_file() {
+            std::fs::remove_file(f).map_err(|e| format!("Could not delete {f}: {e}"))?;
+        }
+    }
+    delete_match(lib, match_id)
+}
+
 /// Delete a match's full recording to free space. The match, its timeline and
 /// its clips stay.
 pub fn delete_recording(lib: &Library, match_id: i64) -> Result<(), String> {

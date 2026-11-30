@@ -883,8 +883,9 @@ function renderMatchView() {
     h("div", { class: "hero-acts" },
       !live && (m.recording_path || d.clips.length) && h("button", { onclick: () => audioSyncDialog(m.id).catch(fail) }, "Audio sync"),
       m.recording_path && h("button", { onclick: () => invoke("show_in_folder", { path: m.recording_path }).catch(fail) }, "Show file"),
-      m.recording_path && !live && !m.source && h("button", { class: "danger", onclick: deleteRecording }, "Delete recording"),
-      !live && h("button", { class: "danger", onclick: deleteMatch }, m.source ? "Remove from library" : "Delete match")),
+      m.recording_path && !live && (!m.source || isFullInsightsVideo(m)) && h("button", { class: "danger", onclick: deleteRecording }, m.source ? "Delete full recording" : "Delete recording"),
+      !live && m.source && h("button", { onclick: () => deleteMatch(false) }, "Remove from library"),
+      !live && h("button", { class: "danger", onclick: () => deleteMatch(!!m.source) }, m.source ? "Delete match files" : "Delete match")),
     h("div", { id: "clip-banner" }));
   const parts = [hero];
 
@@ -1466,14 +1467,24 @@ function clipCard(c, o) {
         if (name) { try { await invoke("rename_clip", { id: c.id, title: name }); await o.after(); } catch (e) { fail(e); } }
       }) }, "Rename"),
       h("button", { title: "Show the file in File Explorer", onclick: stop(() => invoke("show_in_folder", { path: c.path }).catch(fail)) }, "File"),
-      h("button", { class: "danger", title: "Delete this clip", onclick: stop(async () => {
-        const ok = c.source
-          ? await confirmBox("Remove this clip from Riftclip?", "Insights Capture keeps its file; Riftclip will not show it again.", "Remove")
-          : await confirmBox("Delete this clip?", `"${c.title || "Clip"}" and its file will be deleted. This cannot be undone.`, "Delete clip");
-        if (ok) {
+      c.source && h("button", { title: "Remove from Riftclip; Insights keeps the file", onclick: stop(async () => {
+        if (await confirmBox("Remove this clip from Riftclip?", "Insights Capture keeps its file; Riftclip will not show it again.", "Remove")) {
           try {
             if (state.activeClip && state.activeClip.id === c.id) { state.clipFile = false; state.activeClip = null; }
-            await invoke("delete_clip", { id: c.id });
+            await invoke("delete_clip", { id: c.id, deleteFile: false });
+            await o.after();
+          } catch (e) { fail(e); }
+        }
+      }) }, "Remove"),
+      h("button", { class: "danger", title: "Delete this clip and its file", onclick: stop(async () => {
+        const pieces = c.source ? (state.allClips || []).filter((x) => x.source && x.path === c.path).length : 1;
+        const ok = await confirmBox("Delete this clip?",
+          pieces > 1 ? `This clip is one of ${pieces} pieces of an Insights highlight, which is one file: deleting it deletes the whole highlight and all ${pieces} pieces, for good.`
+            : `"${c.title || "Clip"}" and its file will be deleted. This cannot be undone.`, "Delete clip");
+        if (ok) {
+          try {
+            if (state.activeClip && (state.activeClip.id === c.id || (c.source && state.activeClip.path === c.path))) { state.clipFile = false; state.activeClip = null; }
+            await invoke("delete_clip", { id: c.id, deleteFile: true });
             await o.after();
           } catch (e) { fail(e); }
         }
@@ -1542,9 +1553,15 @@ async function refreshAfterClipChange() {
   renderCounts();
 }
 
+/** An Insights match whose video is still the full recording (not its highlight or a clip). */
+const isFullInsightsVideo = (m) => !!m.recording_path && !/[\\/](Highlight|Clip) - [^\\/]*$/.test(m.recording_path);
+
 async function deleteRecording() {
   const m = state.details.match;
-  if (!(await confirmBox("Delete the full recording?", "The match, its moments and its clips stay. You will no longer be able to cut new clips from it.", "Delete recording"))) return;
+  const ok = m.source
+    ? await confirmBox("Delete the full recording from disk?", "The file is deleted for good, also from Insights Capture's folder. The match stays: if Insights made a highlight of it, the highlight becomes its video.", "Delete full recording")
+    : await confirmBox("Delete the full recording?", "The match, its moments and its clips stay. You will no longer be able to cut new clips from it.", "Delete recording");
+  if (!ok) return;
   try {
     if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
     await invoke("delete_recording", { matchId: m.id });
@@ -1554,15 +1571,19 @@ async function deleteRecording() {
   } catch (e) { fail(e); }
 }
 
-async function deleteMatch() {
+async function deleteMatch(deleteFiles) {
   const m = state.details.match;
-  const ok = m.source
-    ? await confirmBox("Remove this match from Riftclip?", "Insights Capture keeps the video and its clips; Riftclip will not show this match again.", "Remove")
-    : await confirmBox("Delete this match?", "Its recording and moments will be deleted. Clips you already have are kept in the Clips tab.", "Delete match");
+  const insightsFiles = state.details.clips.filter((c) => c.source).map((c) => c.path);
+  const n = new Set([m.recording_path, ...insightsFiles].filter(Boolean)).size;
+  const ok = !m.source
+    ? await confirmBox("Delete this match?", "Its recording and moments will be deleted. Clips you already have are kept in the Clips tab.", "Delete match")
+    : deleteFiles
+      ? await confirmBox("Delete this match and its files?", `${n} video file${n === 1 ? "" : "s"} (the recording and Insights' highlights and clips of this match) will be deleted from disk for good, also from Insights Capture's folder. Clips you cut in Riftclip are kept.`, "Delete files")
+      : await confirmBox("Remove this match from Riftclip?", "Insights Capture keeps the video and its clips; Riftclip will not show this match again.", "Remove");
   if (!ok) return;
   try {
     if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
-    await invoke("delete_match", { matchId: m.id });
+    await invoke("delete_match", { matchId: m.id, deleteFiles: !!(m.source && deleteFiles) });
     state.selectedId = null;
     state.details = null;
     await loadMatches();

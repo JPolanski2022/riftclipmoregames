@@ -172,3 +172,57 @@ fn highlights_stand_in_for_deleted_recordings() {
     assert_eq!(ev, vec![4.0]);
     assert_eq!(lib.list_matches().unwrap().len(), 2);
 }
+
+#[test]
+fn deleting_insights_files_on_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = insights_db(
+        dir.path(),
+        &[
+            ("rec1", "recording", 1_800_000_000.0, 1800.0, "Rainbow 6 Siege - 2026-11-03T04-15-57.mp4", Some(10826)),
+            ("hl1", "highlight", 1_800_001_900.0, 16.0, "Highlight - SMOKE - 8_5_2 - FORTRESS - 5 _ 4 - BOMB.mp4", Some(10826)),
+            ("rec2", "recording", 1_800_100_000.0, 1500.0, "Rainbow 6 Siege - 2026-11-04T04-15-57.mp4", Some(10826)),
+            ("hl2", "highlight", 1_800_101_600.0, 16.0, "Highlight - ASH - 3_4_1 - BANK - 2 _ 4 - BOMB.mp4", Some(10826)),
+        ],
+    );
+    {
+        let c = rusqlite::Connection::open(&db).unwrap();
+        c.execute("INSERT INTO video_clip VALUES ('hl1', 'rec1', 0, 8, 92, 100)", []).unwrap();
+        c.execute("INSERT INTO video_clip VALUES ('hl1', 'rec1', 8, 16, 192, 200)", []).unwrap();
+        c.execute("INSERT INTO video_clip VALUES ('hl2', 'rec2', 0, 8, 50, 58)", []).unwrap();
+        c.execute("INSERT INTO video_clip VALUES ('hl2', 'rec2', 8, 16, 70, 78)", []).unwrap();
+        event(&c, "hl1", 4.0, 10826, "kill", "kill", Some("null"));
+    }
+    let lib_dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(&lib_dir.path().join("t.db")).unwrap();
+    let mut settings = lib.settings().unwrap();
+    settings.insights.db_path = Some(db.clone());
+    lib.save_settings(&settings).unwrap();
+    sync(&mut lib, &db, &[]).unwrap();
+    let mut ms = lib.list_matches().unwrap();
+    ms.sort_by_key(|m| m.row.started_at);
+    let (m1, m2) = (ms[0].row.clone(), ms[1].row.clone());
+    let file = |n: &str| dir.path().join(n);
+
+    // Delete match 1's full recording: the file goes, the highlight takes over at once.
+    engine::insights::delete_recording_file(&mut lib, m1.id).unwrap();
+    assert!(!file("Rainbow 6 Siege - 2026-11-03T04-15-57.mp4").exists());
+    let m = lib.get_match(m1.id).unwrap();
+    assert!(m.recording_path.unwrap().ends_with("Highlight - SMOKE - 8_5_2 - FORTRESS - 5 _ 4 - BOMB.mp4"));
+    assert_eq!(lib.events(m1.id).unwrap().len(), 1);
+
+    // Delete one piece of match 2's highlight: the whole highlight file and both pieces go.
+    let piece = lib.clips(Some(m2.id)).unwrap()[0].id;
+    assert_eq!(engine::manage::delete_insights_clip_file(&lib, piece).unwrap(), 2);
+    assert!(!file("Highlight - ASH - 3_4_1 - BANK - 2 _ 4 - BOMB.mp4").exists());
+    assert!(lib.clips(Some(m2.id)).unwrap().is_empty());
+
+    // Delete match 2 with its files.
+    engine::manage::delete_insights_match_files(&lib, m2.id).unwrap();
+    assert!(!file("Rainbow 6 Siege - 2026-11-04T04-15-57.mp4").exists());
+    assert_eq!(lib.list_matches().unwrap().len(), 1);
+
+    // Nothing comes back on the next sync.
+    assert_eq!(sync(&mut lib, &db, &[]).unwrap().matches, 0);
+    assert_eq!(lib.list_matches().unwrap().len(), 1);
+}
