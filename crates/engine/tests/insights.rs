@@ -346,3 +346,39 @@ fn insights_clips_get_pictures() {
     }
     assert_eq!(engine::insights::make_clip_pictures(&lib, &ffmpeg, lib_dir.path()), 0, "only once");
 }
+
+#[test]
+fn old_games_get_their_champion_and_score_from_insights_game_info() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = insights_db(
+        dir.path(),
+        &[
+            ("lolold", "recording", 1_700_000_000.0, 1000.0, "League of Legends - 2025-02-07T00-05-20.mp4", Some(5426)),
+            ("valold", "recording", 1_700_100_000.0, 2000.0, "VALORANT - 2025-02-08T00-05-20.mp4", Some(21640)),
+        ],
+    );
+    {
+        let c = rusqlite::Connection::open(&db).unwrap();
+        c.execute_batch(r#"CREATE TABLE "video_game_info_update" ("video_uuid" uuid not null, "timestamp" real not null, "occurred_at" real not null, "game_class_id" integer not null, "feature" text not null, "category" text, "key" text, "value" text);"#).unwrap();
+        let info = |v: &str, t: f64, g: i64, f: &str, k: &str, val: &str| {
+            c.execute("INSERT INTO video_game_info_update VALUES (?1, ?2, 0, ?3, ?4, ?4, ?5, ?6)", rusqlite::params![v, t, g, f, k, val]).unwrap();
+        };
+        info("lolold", 1.0, 5426, "summoner_info", "champion", r#""Rell""#);
+        info("lolold", 2.0, 5426, "kill", "kills", r#""2""#);
+        info("lolold", 3.0, 5426, "matchState", "queueId", r#""420""#);
+        info("lolold", 999.0, 10902, "end_game", "lol_end_game_stats", r#"{"localPlayer":{"championName":"Rell","stats":{"CHAMPIONS_KILLED":3,"NUM_DEATHS":9,"ASSISTS":42,"MINIONS_KILLED":5,"NEUTRAL_MINIONS_KILLED":1,"WIN":1}}}"#);
+        info("valold", 5.0, 21640, "kill", "kills", r#""14""#);
+        info("valold", 6.0, 21640, "death", "deaths", r#""11""#);
+        info("valold", 7.0, 21640, "kill", "assists", "null");
+        info("valold", 8.0, 21640, "match_info", "match_outcome", r#""defeat""#);
+    }
+    let lib_dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(&lib_dir.path().join("t.db")).unwrap();
+    sync(&mut lib, &db, &[]).unwrap();
+    let ms = lib.list_matches().unwrap();
+    let lol = ms.iter().find(|m| m.row.game == "league").unwrap();
+    assert_eq!((lol.row.champion.as_str(), lol.row.result.as_str(), lol.row.queue.as_str(), lol.kills, lol.deaths, lol.assists), ("Rell", "win", "Ranked Solo/Duo", 3, 9, 42));
+    assert_eq!(lib.players(lol.row.id).unwrap()[0].cs, 6);
+    let val = ms.iter().find(|m| m.row.game == "valorant").unwrap();
+    assert_eq!((val.row.result.as_str(), val.kills, val.deaths, val.assists), ("loss", 14, 11, 0));
+}

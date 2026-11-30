@@ -113,6 +113,25 @@ impl Reader {
         Ok(videos)
     }
 
+    /// The latest value Insights logged for `feature`/`key` while recording a
+    /// video (its game info: champion, score, end-of-game stats), skipping
+    /// empty ones. JSON text.
+    pub fn info(&self, video: &str, feature: &str, key: &str) -> rusqlite::Result<Option<String>> {
+        use rusqlite::OptionalExtension;
+        if !self.has_table("video_game_info_update") {
+            return Ok(None);
+        }
+        self.conn
+            .query_row(
+                "SELECT value FROM video_game_info_update WHERE video_uuid = ?1 AND feature = ?2 AND key = ?3
+                   AND value IS NOT NULL AND value NOT IN ('null', '\"\"', '{}')
+                 ORDER BY timestamp DESC LIMIT 1",
+                [video, feature, key],
+                |r| r.get(0),
+            )
+            .optional()
+    }
+
     /// The events logged in one video (without the once-a-second clock).
     pub fn events(&self, video: &str) -> rusqlite::Result<Vec<Event>> {
         let mut stmt = self.conn.prepare(

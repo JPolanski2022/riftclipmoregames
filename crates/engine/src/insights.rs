@@ -302,6 +302,8 @@ pub fn sync(lib: &mut Library, db: &Path, valorant_names: &[String]) -> Result<R
         }
     }
 
+    enrich(lib, &reader).map_err(|e| e.to_string())?;
+
     report.need_posters = lib
         .list_matches()
         .map_err(|e| e.to_string())?
@@ -508,6 +510,148 @@ pub fn make_posters(lib: &Library, ffmpeg: &Ffmpeg, base_dir: &Path, ids: &[i64]
         }
     }
     done
+}
+
+/// What Insights' game info says about a match: who I played, my K/D/A and
+/// CS, the queue and the result.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Info {
+    pub pick: String,
+    pub kda: Option<(i64, i64, i64)>,
+    pub cs: Option<i64>,
+    pub queue: String,
+    pub result: &'static str,
+}
+
+fn unquote(v: &str) -> String {
+    serde_json::from_str::<String>(v).unwrap_or_else(|_| v.trim_matches('"').to_string())
+}
+
+fn number(v: &str) -> Option<i64> {
+    unquote(v).trim().parse().ok()
+}
+
+/// Read Insights' game info for a video (League: champion, counters and the
+/// end-of-game stats; Valorant: the outcome and counters).
+pub fn game_info(reader: &Reader, video: &str, game: &str) -> Info {
+    // A value that cannot be read counts as not logged.
+    let get = |feature: &str, key: &str| reader.info(video, feature, key).ok().flatten();
+    let mut info = Info::default();
+    match game {
+        "league" => {
+            if let Some(v) = get("summoner_info", "champion") {
+                info.pick = unquote(&v);
+            }
+            let k = get("kill", "kills").and_then(|v| number(&v));
+            let d = get("death", "deaths").and_then(|v| number(&v));
+            let a = get("assist", "assists").and_then(|v| number(&v));
+            if k.is_some() || d.is_some() || a.is_some() {
+                info.kda = Some((k.unwrap_or(0), d.unwrap_or(0), a.unwrap_or(0)));
+            }
+            if let Some(q) = get("matchState", "queueId").and_then(|v| number(&v)) {
+                info.queue = league::lcu::queue_name(q).to_string();
+            }
+            // The end-of-game screen has the final numbers and the result.
+            if let Some(v) = get("end_game", "lol_end_game_stats") {
+                if let Ok(j) = serde_json::from_str::<serde_json::Value>(&v) {
+                    let p = &j["localPlayer"];
+                    let s = &p["stats"];
+                    if let Some(name) = p["championName"].as_str().filter(|n| !n.is_empty()) {
+                        info.pick = name.to_string();
+                    }
+                    if let (Some(k), Some(d), Some(a)) = (s["CHAMPIONS_KILLED"].as_i64(), s["NUM_DEATHS"].as_i64(), s["ASSISTS"].as_i64()) {
+                        info.kda = Some((k, d, a));
+                    }
+                    if let Some(m) = s["MINIONS_KILLED"].as_i64() {
+                        info.cs = Some(m + s["NEUTRAL_MINIONS_KILLED"].as_i64().unwrap_or(0));
+                    }
+                    info.result = match (s["WIN"].as_i64(), s["LOSE"].as_i64()) {
+                        (Some(1), _) => "win",
+                        (_, Some(1)) => "loss",
+                        _ => "",
+                    };
+                }
+            }
+        }
+        "valorant" => {
+            if let Some(v) = get("match_info", "match_outcome") {
+                info.result = match unquote(&v).to_lowercase().as_str() {
+                    "victory" | "win" => "win",
+                    "defeat" | "loss" | "lose" => "loss",
+                    _ => "",
+                };
+            }
+            let k = get("kill", "kills").and_then(|v| number(&v));
+            let d = get("death", "deaths").and_then(|v| number(&v));
+            let a = get("kill", "assists").and_then(|v| number(&v));
+            if k.is_some() || d.is_some() || a.is_some() {
+                info.kda = Some((k.unwrap_or(0), d.unwrap_or(0), a.unwrap_or(0)));
+            }
+        }
+        _ => {}
+    }
+    info
+}
+
+/// Videos already looked at in this run of the app (their info does not change).
+fn looked_at() -> &'static std::sync::Mutex<HashSet<String>> {
+    static SEEN: std::sync::OnceLock<std::sync::Mutex<HashSet<String>>> = std::sync::OnceLock::new();
+    SEEN.get_or_init(Default::default)
+}
+
+/// Fill in Insights matches that miss their champion, K/D/A or result from
+/// the game info Insights logged while recording them (also for old games
+/// the League client's match history no longer has). What was set by hand
+/// stays. Returns how many matches changed.
+pub fn enrich(lib: &mut Library, reader: &Reader) -> library::Result<usize> {
+    let mut changed = 0;
+    for m in lib.list_matches()? {
+        let row = m.row;
+        if !row.source.starts_with("insights:") || !matches!(row.game.as_str(), "league" | "valorant") {
+            continue;
+        }
+        let missing_kda = !row.kda_manual && m.kills == 0 && m.deaths == 0 && m.assists == 0;
+        let missing_pick = row.champion.is_empty() && row.game == "league";
+        if !(missing_kda || missing_pick || row.result.is_empty()) {
+            continue;
+        }
+        let uuid = row.source.trim_start_matches("insights:").to_string();
+        if !looked_at().lock().unwrap().insert(uuid.clone()) {
+            continue;
+        }
+        let info = game_info(reader, &uuid, &row.game);
+        let mut did = false;
+        if missing_pick && !info.pick.is_empty() {
+            lib.set_match_champion(row.id, &info.pick)?;
+            did = true;
+        }
+        if row.result.is_empty() && !info.result.is_empty() {
+            lib.set_match_result(row.id, info.result)?;
+            did = true;
+        }
+        if !info.queue.is_empty() && row.queue.starts_with("Insights") {
+            lib.set_match_queue(row.id, &info.queue)?;
+            did = true;
+        }
+        if let (true, Some((k, d, a))) = (missing_kda, info.kda) {
+            let champion = if row.champion.is_empty() { info.pick.clone() } else { row.champion.clone() };
+            let mut players = lib.players(row.id)?;
+            match players.iter_mut().find(|p| p.is_me) {
+                Some(p) => {
+                    (p.kills, p.deaths, p.assists) = (k, d, a);
+                    p.cs = info.cs.unwrap_or(p.cs);
+                    if p.champion.is_empty() {
+                        p.champion = champion;
+                    }
+                }
+                None => players.push(PlayerRow { is_me: true, name: "You".into(), champion, kills: k, deaths: d, assists: a, cs: info.cs.unwrap_or(0), ..PlayerRow::default() }),
+            }
+            lib.set_players(row.id, &players)?;
+            did = true;
+        }
+        changed += usize::from(did);
+    }
+    Ok(changed)
 }
 
 /// Most clip pictures made per run (the rest follow on the next runs).
