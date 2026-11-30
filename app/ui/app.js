@@ -613,6 +613,8 @@ function matchRow(m, withDate) {
 // ---------------------------------------------------------------- grouping
 
 let groupBy = loadPref("groupBy", "date");
+/** Game headings folded away in the Champion and Mode lists. */
+const closedDividers = new Set(loadPref("closedDividers", []));
 const openGroups = new Set(loadPref("openGroups", []));
 
 /** Totals for a set of matches: games, wins, losses, KDA ratio. */
@@ -676,12 +678,25 @@ function bySection(matches, keyOf, iconOf, prefix, order, opts = {}) {
   }
   const selected = state.matches.find((m) => m.id === state.selectedId);
   const out = [];
+  const sorted = [...groups].sort(order || ((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])));
   let divider = null;
-  for (const [k, ms] of [...groups].sort(order || ((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])))) {
+  let hidden = false;
+  for (const [k, ms] of sorted) {
     if (opts.dividerOf && opts.dividerOf(k) !== divider) {
+      // A heading per game that folds away all its sections.
       divider = opts.dividerOf(k);
-      out.push(h("div", { class: "grp-div" }, divider));
+      const did = prefix + "div:" + divider;
+      const under = sorted.filter(([key]) => opts.dividerOf(key) === divider);
+      const games = under.reduce((n, [, list]) => n + list.length, 0);
+      hidden = closedDividers.has(did);
+      out.push(h("button", { class: "grp-div" + (hidden ? "" : " open"), "aria-expanded": String(!hidden), onclick: () => {
+        if (closedDividers.has(did)) closedDividers.delete(did); else closedDividers.add(did);
+        savePref("closedDividers", [...closedDividers]);
+        renderMatchList();
+      } }, h("span", { class: "chev" }, "›"), h("span", { class: "nm" }, divider),
+        h("span", { class: "ct num" }, `${under.length} · ${games} game${games === 1 ? "" : "s"}`)));
     }
+    if (hidden) continue;
     const id = prefix + k;
     // Open when chosen, or when it holds the match on screen (unless closed since).
     const holdsSelected = !!selected && ms.includes(selected);

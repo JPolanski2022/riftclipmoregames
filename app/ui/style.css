@@ -92,8 +92,14 @@ body.resizing, body.resizing * { cursor: col-resize !important; }
 .tabs button.active { background: var(--s2); color: var(--text); }
 .tabs .ct { margin-left: auto; font-size: 11.5px; color: var(--faint); font-family: var(--mono); }
 .nav h5 { margin: 22px 10px 8px; font-size: 12px; color: var(--dim); font-weight: 600; }
-.grp-div { margin: 12px 10px 4px; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
-.grp-div:first-child { margin-top: 2px; }
+.grp-div { display: flex; align-items: center; gap: 6px; width: 100%; margin: 10px 0 2px; padding: 6px 8px; border-radius: 8px; background: transparent; text-align: left;
+  font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); flex: none; }
+.grp-div:first-child { margin-top: 0; }
+.grp-div:hover { background: var(--s1); color: var(--text); }
+.grp-div .chev { width: 10px; display: inline-block; transition: transform .15s; }
+.grp-div.open .chev { transform: rotate(90deg); }
+.grp-div .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grp-div .ct { font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--faint); }
 /* The list's own layer: nothing in it draws over the controls above. */
 .recent { isolation: isolate; contain: paint; }
 .recent { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin: 0 -4px; padding: 0 4px; }
