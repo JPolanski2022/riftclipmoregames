@@ -17,6 +17,8 @@ const END_GRACE_SECS: f64 = 5.0;
 
 pub(super) struct OtherSession {
     game: GameKind,
+    /// Recorded as one session (no match signals).
+    whole_session: bool,
     /// The game's name (a user-added game's own name).
     game_name: String,
     match_id: i64,
@@ -47,6 +49,9 @@ pub struct RunningGame<'a> {
     pub name: &'a str,
     /// The executable to record.
     pub process: &'a str,
+    /// Whether the game's source reports matches. Without, the game is
+    /// recorded from when its window opens until it closes.
+    pub signals: bool,
 }
 
 impl Engine {
@@ -79,9 +84,13 @@ impl Engine {
         }
 
         for signal in signals {
+            // A whole-session recording takes no match signals.
+            if self.other.as_ref().is_some_and(|s| s.whole_session) {
+                continue;
+            }
             match signal {
                 Signal::MatchStart { game, title, mode } => {
-                    let Some(r) = running.filter(|r| r.game == game) else { continue };
+                    let Some(r) = running.filter(|r| r.game == game && r.signals) else { continue };
                     if let Some(s) = &self.other {
                         if s.game == game && s.end_at.is_none() && s.title == title {
                             continue; // the same match, reported again
@@ -124,7 +133,7 @@ impl Engine {
 
         // Games that report nothing are recorded while they run.
         if self.other.is_none() && !self.other_await_exit {
-            if let Some(r) = running.filter(|r| !r.game.has_match_signals()) {
+            if let Some(r) = running.filter(|r| !r.signals) {
                 if self.other_retry_at.is_none_or(|t| Instant::now() >= t) {
                     self.begin_other(r, r.name, "", now_unix, now_ms, &mut notices);
                 }
@@ -139,7 +148,7 @@ impl Engine {
             if over {
                 // A game without signals that is still open (its window was
                 // closed or lost) waits for the game to exit before starting again.
-                self.other_await_exit = running_game == Some(s.game) && !s.game.has_match_signals();
+                self.other_await_exit = running_game == Some(s.game) && s.whole_session;
                 self.finish_other_into(now_unix, &mut notices);
             }
         }
@@ -162,7 +171,7 @@ impl Engine {
                     raw_path = Some(path);
                     self.other_retry_at = None;
                 }
-                Err(e) if !r.game.has_match_signals() => {
+                Err(e) if !r.signals => {
                     // Usually the window is not up yet (launcher, splash):
                     // try again shortly rather than tracking without video.
                     if self.other_retry_at.is_none() {
@@ -201,6 +210,7 @@ impl Engine {
         notices.push(Notice::MatchStarted { match_id, champion: title.to_string(), recording: raw_path.is_some() });
         self.other = Some(OtherSession {
             game: r.game,
+            whole_session: !r.signals,
             game_name: r.name.to_string(),
             match_id,
             started_at: now_unix,

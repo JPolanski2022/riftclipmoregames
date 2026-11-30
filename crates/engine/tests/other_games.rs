@@ -54,10 +54,11 @@ fn finished(n: &[Notice]) -> bool {
     n.iter().any(|n| matches!(n, Notice::MatchFinished(_)))
 }
 
-const R6: RunningGame = RunningGame { game: GameKind::RainbowSix, name: "Rainbow Six Siege", process: "RainbowSix.exe" };
-const CS2: RunningGame = RunningGame { game: GameKind::Cs2, name: "Counter-Strike 2", process: "cs2.exe" };
-const VAL: RunningGame = RunningGame { game: GameKind::Valorant, name: "Valorant", process: "VALORANT-Win64-Shipping.exe" };
-const PEAK: RunningGame = RunningGame { game: GameKind::Custom, name: "PEAK", process: "PEAK.exe" };
+const R6: RunningGame = RunningGame { game: GameKind::RainbowSix, name: "Rainbow Six Siege", process: "RainbowSix.exe", signals: false };
+const CS2: RunningGame = RunningGame { game: GameKind::Cs2, name: "Counter-Strike 2", process: "cs2.exe", signals: true };
+const VAL: RunningGame = RunningGame { game: GameKind::Valorant, name: "Valorant", process: "VALORANT-Win64-Shipping.exe", signals: true };
+const VAL_PLAIN: RunningGame = RunningGame { signals: false, ..VAL };
+const PEAK: RunningGame = RunningGame { game: GameKind::Custom, name: "PEAK", process: "PEAK.exe", signals: false };
 
 #[test]
 fn rainbow_six_records_while_running() {
@@ -165,4 +166,20 @@ fn custom_game_records_the_session_under_its_name() {
     assert!(finished(&e.tick_other(None, vec![], 3610, 3_610_000)));
     let m = e.library().latest_match().unwrap().unwrap();
     assert_eq!((m.game.as_str(), m.champion.as_str(), m.game_mode.as_str()), ("custom", "PEAK", "PEAK"));
+}
+
+#[test]
+fn valorant_without_its_timeline_is_one_session() {
+    let fake = Fake::default();
+    let (mut e, _dir) = engine(&fake);
+    let n = e.tick_other(Some(VAL_PLAIN), vec![], 10, 10_000);
+    assert!(matches!(n.as_slice(), [Notice::MatchStarted { champion, .. }] if champion == "Valorant"));
+    fake.clock.set(100.0);
+    // Signals are ignored for a whole-session recording.
+    let n = e.tick_other(Some(VAL_PLAIN), vec![Signal::MatchEnd { outcome: Some(Outcome::Win) }], 110, 110_000);
+    assert!(!finished(&n));
+    fake.clock.set(7200.0);
+    assert!(finished(&e.tick_other(None, vec![], 7210, 7_210_000)));
+    let m = e.library().latest_match().unwrap().unwrap();
+    assert_eq!((m.game.as_str(), m.result.as_str(), m.duration), ("valorant", "", 7200.0));
 }

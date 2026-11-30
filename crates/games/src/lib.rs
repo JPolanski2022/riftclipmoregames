@@ -72,8 +72,9 @@ impl GameKind {
         }
     }
 
-    /// Whether the game reports its own matches (start, moments, end). Games
-    /// that do not are recorded from launch to exit as one session.
+    /// Whether the game can report its own matches (start, moments, end).
+    /// Games that do not are recorded from launch to exit as one session.
+    /// (Valorant only does when its timeline is turned on in Settings.)
     pub fn has_match_signals(self) -> bool {
         matches!(self, GameKind::Cs2 | GameKind::Valorant)
     }

@@ -78,7 +78,7 @@ its own. The mark hotkey, automatic clips and retention work the same way.
 | Game | Recorded | Moments on the timeline |
 |---|---|---|
 | Counter-Strike 2 | Each match | Your kills (headshots noted), 3K/4K/ACE, deaths, assists, bomb plants and defuses, every round's result, final score and win/loss. Instant replay works on deaths. |
-| Valorant | Each match | Your kills, multikills, deaths, assists and spike plants/defuses, filled in about a minute after the match ends (from the match's details). Listed under your agent. |
+| Valorant | Game open to game closed | Manual marks only, by default. See below. |
 | Rainbow Six Siege | Game open to game closed | Manual marks only: Siege shares no match data. |
 | Games you add | Game open to game closed | Manual marks only. |
 
@@ -88,9 +88,12 @@ its own. The mark hotkey, automatic clips and retention work the same way.
 - **CS2:** Riftclip writes `gamestate_integration_riftclip.cfg` into CS2's `game\csgo\cfg` folder
   (Valve's Game State Integration; nothing touches the game itself). CS2 reads it at launch, so
   **restart CS2 once** after the first run. The game posts to `127.0.0.1:3417`.
-- **Valorant:** uses the Riot client's local API and Riot's match-details endpoint, the same unofficial
-  sources tracker sites use. They may change without notice; recording keeps working if they do.
-- **Whole-session recordings** (Siege, added games) can be large: about 9 GB per hour at 20 Mbps. Use
+- **Valorant:** by default Riftclip only records it and never contacts Riot. Settings > Other games >
+  "Valorant: fill in kills and deaths after each match" records each match on its own and fills in
+  your kills, multikills, deaths, assists and spike plants/defuses about a minute after it ends. That
+  uses the Riot client's local API and Riot's match-details endpoint: unofficial sources that tracker
+  sites use but that Riot does not approve, so it is off unless you turn it on.
+- **Whole-session recordings** (Siege, Valorant by default, added games) can be large: about 9 GB per hour at 20 Mbps. Use
   the mark hotkey on moments you want; only the 3 most recent full recordings are kept (Settings).
 
 ## Importing from Outplayed

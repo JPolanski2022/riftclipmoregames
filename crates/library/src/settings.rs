@@ -158,6 +158,10 @@ pub struct AppSettings {
     pub heading_font: String,
     /// Games added by the user, recorded for the whole session.
     pub custom_games: Vec<CustomGame>,
+    /// Fill in Valorant matches' timelines from Riot's unofficial client
+    /// endpoints. Off: Valorant is recorded for the whole session, like
+    /// Rainbow Six Siege, and Riftclip never contacts those endpoints.
+    pub valorant_timeline: bool,
     pub bitrate_kbps: u32,
     pub fps: u32,
     /// Move the sound of new recordings this many ms earlier, to make up for
@@ -187,6 +191,7 @@ impl Default for AppSettings {
             start_with_windows: true,
             heading_font: "inter".into(),
             custom_games: Vec::new(),
+            valorant_timeline: false,
             bitrate_kbps: 20_000,
             fps: 60,
             audio_shift_ms: 0.0,

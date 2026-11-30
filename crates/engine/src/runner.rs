@@ -295,6 +295,7 @@ impl Runner {
         let mut other_watcher = games::watch::Watcher::new();
         let mut other_running: Option<games::watch::Running> = None;
         let mut valorant_followed = false;
+        let valorant_on = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(self.engine.settings().valorant_timeline));
         let mut cs2_cfg_checked = false;
         let cs2_token = cs2_token(&self.base_dir);
         if let Some(text) = install_cs2_cfg(None, &cs2_token, false) {
@@ -436,9 +437,9 @@ impl Runner {
                         .collect();
                     other_running = if game_running { None } else { other_watcher.running(&custom) };
                     if let Some(r) = &other_running {
-                        if r.game == games::GameKind::Valorant && !valorant_followed {
+                        if r.game == games::GameKind::Valorant && !valorant_followed && self.engine.settings().valorant_timeline {
                             valorant_followed = true;
-                            games::valorant_client::spawn(game_tx.clone(), log_tx.clone());
+                            games::valorant_client::spawn(game_tx.clone(), log_tx.clone(), valorant_on.clone());
                         }
                         if r.game == games::GameKind::Cs2 && !cs2_cfg_checked {
                             cs2_cfg_checked = true;
@@ -488,7 +489,13 @@ impl Runner {
                 let other_was_active = self.engine.other_active();
                 let signals: Vec<games::Signal> = game_rx.try_iter().collect();
                 let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
-                let running = other_running.as_ref().map(|r| crate::RunningGame { game: r.game, name: &r.name, process: &r.process });
+                let valorant_timeline = self.engine.settings().valorant_timeline;
+                valorant_on.store(valorant_timeline, std::sync::atomic::Ordering::Relaxed);
+                let signals_from = |g: games::GameKind| match g {
+                    games::GameKind::Valorant => valorant_timeline,
+                    g => g.has_match_signals(),
+                };
+                let running = other_running.as_ref().map(|r| crate::RunningGame { game: r.game, name: &r.name, process: &r.process, signals: signals_from(r.game) });
                 notices.extend(self.engine.tick_other(running, signals, now_unix(), now_ms));
                 let other_now = self.engine.other_game();
                 if other_now.is_none() && other_was_active {

@@ -11,7 +11,9 @@ use base64::Engine;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Sent with every request to Riot's game servers; any valid platform works.
@@ -139,13 +141,18 @@ fn agent_names() -> HashMap<String, String> {
     fetch().unwrap_or_default()
 }
 
-/// Follow Valorant on a background thread until `tx` is dropped.
-pub fn spawn(tx: Sender<Signal>, log: Sender<String>) {
+/// Follow Valorant on a background thread until `tx` is dropped. While
+/// `enabled` is false nothing is contacted at all.
+pub fn spawn(tx: Sender<Signal>, log: Sender<String>, enabled: Arc<AtomicBool>) {
     std::thread::spawn(move || {
         let mut agents: HashMap<String, String> = HashMap::new();
         let mut in_match: Option<i64> = None; // when the match was seen starting (unix ms)
         loop {
             std::thread::sleep(Duration::from_secs(2));
+            if !enabled.load(Ordering::Relaxed) {
+                in_match = None;
+                continue;
+            }
             let Some(local) = Local::connect() else {
                 if in_match.take().is_some() && tx.send(Signal::MatchEnd { outcome: None }).is_err() {
                     return;
