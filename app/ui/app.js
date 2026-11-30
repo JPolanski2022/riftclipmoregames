@@ -66,7 +66,8 @@ function openModal(wide, ...content) {
   box.replaceChildren(...content);
   $("modal").hidden = false;
 }
-$("modal").addEventListener("mousedown", (e) => { if (e.target === $("modal")) closeModal(); });
+let modalLocked = false; // a job is running in the modal: clicking outside does not close it
+$("modal").addEventListener("mousedown", (e) => { if (e.target === $("modal") && !modalLocked) closeModal(); });
 
 function confirmBox(title, text, actionLabel) {
   return new Promise((resolve) => {
@@ -103,15 +104,40 @@ async function audioSyncDialog(matchId) {
   const apply = async () => {
     const ms = Number(input.value);
     if (!isFinite(ms)) return;
-    closeModal();
     // Let go of the files so they can be rewritten, then come back to the same moment.
     const at = video ? video.currentTime : 0;
     if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
-    toast("Moving the sound …");
+
+    const bar = h("div", { class: "progress-fill" });
+    const step = h("div", { class: "dim progress-step" }, "Starting …");
+    const pct = h("span", { class: "num" }, "0%");
+    const title = h("h3", {}, "Moving the sound", h("span", { class: "r" }, pct));
+    const footer = h("div", { class: "btns" });
+    modalLocked = true;
+    openModal(false, title, h("div", { class: "progress" }, bar), step, footer);
+    const show = (p) => {
+      const v = Math.round(clamp(p.fraction, 0, 1) * 100);
+      bar.style.width = v + "%";
+      pct.textContent = v + "%";
+      step.textContent = p.files > 1 ? `${p.label} (${p.file} of ${p.files})` : p.label;
+    };
+    const unlisten = tauri.event ? await tauri.event.listen("audio-sync-progress", (e) => show(e.payload)).catch(() => null) : null;
+    let ok = true;
     try {
       await invoke("set_audio_sync", { matchId, totalMs: ms });
-      toast(ms === 0 ? "Sound back as recorded" : `Sound ${ms > 0 ? "earlier" : "later"} by ${Math.abs(ms)} ms. New recordings will use the same.`);
-    } catch (e) { fail(e); }
+      show({ fraction: 1, file: 0, files: 0, label: ms === 0 ? "Sound is back as recorded." : `Done: sound ${ms > 0 ? "earlier" : "later"} by ${Math.abs(ms)} ms. New recordings will use the same.` });
+      title.firstChild.textContent = "Sound moved";
+      bar.classList.add("done");
+    } catch (e) {
+      ok = false;
+      title.firstChild.textContent = "Could not move the sound";
+      step.textContent = String(e && e.message ? e.message : e);
+      step.classList.add("down");
+    }
+    if (unlisten) unlisten();
+    modalLocked = false;
+    footer.replaceChildren(h("button", { class: "primary", onclick: closeModal }, "OK"));
+    if (ok) setTimeout(() => { if (footer.isConnected) closeModal(); }, 2500);
     await loadDetails(matchId);
     renderMatchView();
     if (video) video.addEventListener("loadedmetadata", () => { video.currentTime = at; }, { once: true });

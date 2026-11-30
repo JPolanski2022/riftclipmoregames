@@ -6,7 +6,7 @@ use engine::runner::{db_path, Command};
 use library::{AppSettings, ClipRow, EventRow, Ffmpeg, Library, MatchRow, MatchSummary, PlayerRow};
 use serde::Serialize;
 use std::path::Path;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 fn lib(state: &AppState) -> Result<Library, String> {
     Library::open(&db_path(&state.base_dir)).map_err(|e| e.to_string())
@@ -79,8 +79,20 @@ pub fn audio_sync(state: State<AppState>, match_id: i64) -> Result<AudioSync, St
 /// Move a match's sound so it is `total_ms` earlier than as recorded, in its
 /// full recording and all its clips (no re-encoding), and use the same
 /// amount for new recordings. The window must not be playing these files.
+/// Progress of `set_audio_sync`, sent to the window as "audio-sync-progress".
+#[derive(Serialize, Clone)]
+struct SyncProgress {
+    /// 0 to 1 over all files, by their length.
+    fraction: f64,
+    /// 1-based number of the file being done, and how many there are.
+    file: usize,
+    files: usize,
+    /// What is being done: "Full recording" or a clip's title.
+    label: String,
+}
+
 #[tauri::command(async)]
-pub fn set_audio_sync(state: State<AppState>, match_id: i64, total_ms: f64) -> Result<(), String> {
+pub fn set_audio_sync(app: AppHandle, state: State<AppState>, match_id: i64, total_ms: f64) -> Result<(), String> {
     if !total_ms.is_finite() || total_ms.abs() > 1000.0 {
         return Err("Enter a number of milliseconds between -1000 and 1000.".into());
     }
@@ -96,14 +108,29 @@ pub fn set_audio_sync(state: State<AppState>, match_id: i64, total_ms: f64) -> R
     let m = lib.get_match(match_id).map_err(|e| e.to_string())?;
     let delta = total_ms - lib.audio_shift(match_id).map_err(|e| e.to_string())?;
     if delta.abs() >= 0.5 {
-        let files: Vec<String> = m
+        // (file, length in seconds, label)
+        let files: Vec<(String, f64, String)> = m
             .recording_path
+            .map(|p| (p, m.duration, "Full recording".to_string()))
             .into_iter()
-            .chain(lib.clips(Some(match_id)).map_err(|e| e.to_string())?.into_iter().map(|c| c.path))
-            .filter(|p| Path::new(p).is_file())
+            .chain(lib.clips(Some(match_id)).map_err(|e| e.to_string())?.into_iter().map(|c| (c.path, c.end - c.start, c.title)))
+            .filter(|(p, _, _)| Path::new(p).is_file())
             .collect();
-        for f in &files {
-            ffmpeg.shift_audio(Path::new(f), delta).map_err(|e| e.to_string())?;
+        let total: f64 = files.iter().map(|(_, len, _)| len.max(1.0)).sum();
+        let mut done = 0.0;
+        for (i, (f, len, label)) in files.iter().enumerate() {
+            let len = len.max(1.0);
+            let mut last = -1.0;
+            let mut report = |frac: f64| {
+                let fraction = (done + frac * len) / total;
+                if fraction - last >= 0.005 || frac >= 1.0 {
+                    last = fraction;
+                    let _ = app.emit("audio-sync-progress", SyncProgress { fraction, file: i + 1, files: files.len(), label: label.clone() });
+                }
+            };
+            report(0.0);
+            ffmpeg.shift_audio_with_progress(Path::new(f), delta, len, &mut report).map_err(|e| e.to_string())?;
+            done += len;
         }
         lib.set_audio_shift(match_id, total_ms).map_err(|e| e.to_string())?;
         crate::log(&state.base_dir, &format!("audio of match {match_id} moved {delta:+.0} ms ({} files), now {total_ms:+.0} ms", files.len()));

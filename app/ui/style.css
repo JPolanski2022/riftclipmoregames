@@ -372,3 +372,7 @@ details.more summary::before { content: "›"; display: inline-block; width: 14p
 details.more[open] summary::before { transform: rotate(90deg); }
 
 .sync-row { display: flex; align-items: center; gap: 10px; margin: 6px 0 4px; }
+.progress { height: 8px; border-radius: 4px; background: var(--s3); overflow: hidden; margin: 14px 0 10px; }
+.progress-fill { height: 100%; width: 0; background: var(--up); transition: width .2s; }
+.progress-step { font-size: 13px; min-height: 19px; }
+.modal-box h3 .r { float: right; font-weight: 500; color: var(--dim); font-size: 13px; }

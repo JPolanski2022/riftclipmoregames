@@ -41,8 +41,11 @@ fn sound_moves_earlier_and_back() {
     ffmpeg.remux_synced(&raw, &out, 60.0).unwrap();
     let (v, a) = starts(&out);
     assert!((v - a - 0.060).abs() < 0.005, "video {v}, audio {a}");
-    // Then 40 ms back (to 20 ms in total), in place.
-    ffmpeg.shift_audio(&out, -40.0).unwrap();
+    // Then 40 ms back (to 20 ms in total), in place, reporting progress.
+    let mut seen = Vec::new();
+    ffmpeg.shift_audio_with_progress(&out, -40.0, 4.0, &mut |f| seen.push(f)).unwrap();
+    assert_eq!(seen.last(), Some(&1.0));
+    assert!(seen.windows(2).all(|w| w[0] <= w[1]), "progress only goes up: {seen:?}");
     let (v, a) = starts(&out);
     assert!((v - a - 0.020).abs() < 0.005, "video {v}, audio {a}");
     assert!(!dir.join("match.sync.mp4").exists());

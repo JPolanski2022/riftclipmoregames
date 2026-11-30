@@ -169,6 +169,46 @@ impl Ffmpeg {
         cmd
     }
 
+    /// Like `run`, reporting how far through `length` seconds of media
+    /// ffmpeg is (0 to 1) as it works.
+    fn run_with_progress(&self, args: Vec<OsString>, length: f64, progress: &mut dyn FnMut(f64)) -> Result<()> {
+        use std::io::{BufRead, Read};
+        let mut child = self
+            .command()
+            .args(["-progress", "pipe:1", "-nostats"])
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| Error::Ffmpeg(format!("could not start {}: {e}", self.exe.display())))?;
+        // Read errors on their own thread so a full pipe never blocks ffmpeg.
+        let mut stderr = child.stderr.take();
+        let errors = std::thread::spawn(move || {
+            let mut text = String::new();
+            if let Some(e) = stderr.as_mut() {
+                let _ = e.read_to_string(&mut text);
+            }
+            text
+        });
+        if let Some(out) = child.stdout.take() {
+            for line in std::io::BufReader::new(out).lines().map_while(|l| l.ok()) {
+                if let Some(us) = line.strip_prefix("out_time_us=").and_then(|v| v.trim().parse::<f64>().ok()) {
+                    if length > 0.0 {
+                        progress((us / 1e6 / length).clamp(0.0, 1.0));
+                    }
+                }
+            }
+        }
+        let status = child.wait().map_err(|e| Error::Ffmpeg(e.to_string()))?;
+        let errors = errors.join().unwrap_or_default();
+        if status.success() {
+            progress(1.0);
+            Ok(())
+        } else {
+            Err(Error::Ffmpeg(errors.trim().to_string()))
+        }
+    }
+
     fn run(&self, args: Vec<OsString>) -> Result<()> {
         let out = self
             .command()
@@ -196,8 +236,13 @@ impl Ffmpeg {
 
     /// Move the sound of `file` in place (through a temporary file beside it).
     pub fn shift_audio(&self, file: &Path, audio_earlier_ms: f64) -> Result<()> {
+        self.shift_audio_with_progress(file, audio_earlier_ms, 0.0, &mut |_| {})
+    }
+
+    /// [`Ffmpeg::shift_audio`], reporting progress through `length` seconds.
+    pub fn shift_audio_with_progress(&self, file: &Path, audio_earlier_ms: f64, length: f64, progress: &mut dyn FnMut(f64)) -> Result<()> {
         let tmp = file.with_extension("sync.mp4");
-        if let Err(e) = self.run(sync_args(file, &tmp, audio_earlier_ms)) {
+        if let Err(e) = self.run_with_progress(sync_args(file, &tmp, audio_earlier_ms), length, progress) {
             let _ = std::fs::remove_file(&tmp);
             return Err(e);
         }
