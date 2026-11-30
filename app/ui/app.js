@@ -1852,7 +1852,7 @@ function insightsCard(card, field, check) {
 
 /** Settings card listing the games the user added, with a way to add one
  * by picking an open window or typing its .exe name. */
-function otherGamesCard(card, field) {
+function otherGamesCard(card, field, check) {
   state.customGames = structuredClone(state.settings.custom_games || []);
   return card("Other games",
     state.settings.insights && state.settings.insights.enabled && h("p", { class: "card-note" }, "Insights Capture is on, so Riftclip does not record these games (Insights does). The settings below apply when it is off."),
@@ -1940,7 +1940,7 @@ function renderSettings(info) {
         h("select", { id: "s-font", onchange: (e) => applyHeadingFont(e.target.value) },
           ...HEADING_FONTS.map(([v, l]) => h("option", { value: v, selected: (s.heading_font || "inter") === v }, l))))),
     insightsCard(card, field, check),
-    otherGamesCard(card, field),
+    otherGamesCard(card, field, check),
     card("Champ select",
       field("Open Riftclip on the champ select page when champ select starts", "Shows both teams, ranks and op.gg profiles the client reveals, and build and matchup links.", check("s-cs-open", s.open_on_champ_select))),
     card("Automatic clips",
