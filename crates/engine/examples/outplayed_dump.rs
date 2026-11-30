@@ -69,7 +69,7 @@ fn main() {
         if let Some(info) = first.get("info").and_then(Value::as_object) {
             println!("Fields of its info: {}", info.keys().cloned().collect::<Vec<_>>().join(", "));
         }
-        if let Some(m) = first.pointer("/medias/0").and_then(Value::as_object) {
+        if let Some(m) = first.get("medias").and_then(|m| m.get(0)).and_then(Value::as_object) {
             println!("Fields of a clip: {}", m.keys().cloned().collect::<Vec<_>>().join(", "));
         }
     }
