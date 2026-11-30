@@ -309,16 +309,21 @@ function wantIcons(names) {
   const missing = [...new Set(names.filter((n) => n && !champIcons.has(n)))];
   if (!missing.length) return;
   for (const n of missing) champIcons.set(n, null); // asked for; don't ask again
-  invoke("champion_icons", { names: missing }).then((found) => {
-    let any = false;
-    for (const [name, path] of Object.entries(found || {})) { champIcons.set(name, fileUrl(path)); any = true; }
-    if (any) {
-      renderMatchList();
-      if (state.tab === "champselect") renderChampSelect();
-      const pc = $("players-card");
-      if (pc) pc.replaceWith(playersCard());
-    }
-  }).catch(() => {});
+  // The app answers up to 64 names per call: ask in batches, so every
+  // champion in a big library gets its portrait.
+  for (let i = 0; i < missing.length; i += 48) {
+    const batch = missing.slice(i, i + 48);
+    invoke("champion_icons", { names: batch }).then((found) => {
+      let any = false;
+      for (const [name, path] of Object.entries(found || {})) { champIcons.set(name, fileUrl(path)); any = true; }
+      if (any) {
+        renderMatchList();
+        if (state.tab === "champselect") renderChampSelect();
+        const pc = $("players-card");
+        if (pc) pc.replaceWith(playersCard());
+      }
+    }).catch(() => { for (const n of batch) champIcons.delete(n); }); // try again next time
+  }
 }
 
 /** A round champion portrait, falling back to the first letter. */
@@ -767,7 +772,7 @@ const collapsedAccounts = new Set(loadPref("collapsedAccounts", []));
 function renderMatchList() {
   renderCalendar();
   const list = $("match-list");
-  wantIcons(state.matches.map((m) => m.champion));
+  wantIcons(state.matches.filter(isLeague).map((m) => m.champion));
   if (!state.matches.length) {
     list.replaceChildren(h("div", { class: "empty", style: "padding:14px;font-size:12.5px" }, "Matches appear here after you play with Riftclip running."));
     return;
@@ -1044,6 +1049,30 @@ function editKda(m) {
   });
 }
 
+/** Tell Riftclip what a match's video is (full game, highlights or a clip). */
+function editVideoKind(m) {
+  return new Promise((resolve) => {
+    const done = () => { closeModal(); resolve(); };
+    const pick = async (kind) => {
+      try {
+        await invoke("set_video_kind", { matchId: m.id, kind });
+        done();
+        await selectMatch(m.id);
+        state.matches = await invoke("list_matches");
+        renderMatchList();
+      } catch (e) { fail(e); }
+    };
+    const current = videoKind(m).key;
+    const option = (kind, label, hint) => h("button", { class: kind === current ? "primary" : "", style: "display:block;width:100%;text-align:left;margin:6px 0", onclick: () => pick(kind) },
+      h("b", {}, label), h("span", { class: "dim" }, " · " + hint));
+    openModal(false, h("h3", {}, "What is this video?"),
+      option("full", "Full game", "the whole game is recorded"),
+      option("highlight", "Highlights", "a highlight reel of the game"),
+      option("clip", "Clip", "a short part of the game"),
+      h("div", { class: "btns" }, h("button", { onclick: done }, "Cancel")));
+  });
+}
+
 /** What a match's pick is called in its game. */
 const pickLabel = (m) => (isLeague(m) ? "Champion" : m.game === "valorant" ? "Agent" : m.game === "r6" ? "Operator" : m.game === "custom" ? "Game" : "Played as");
 
@@ -1079,7 +1108,8 @@ function renderHeroInfo() {
   box.replaceChildren(
     h("div", { class: "kicker" },
       result && h("span", { class: m.result === "win" ? "up" : m.result === "loss" ? "down" : "" }, result),
-      result && (queueText(m) || m.game_mode) ? " · " : "", queueText(m) || (m.source ? "" : m.game_mode) || "", " ", !live && kindBadge(m)),
+      result && (queueText(m) || m.game_mode) ? " · " : "", queueText(m) || (m.source ? "" : m.game_mode) || "", " ",
+      !live && m.recording_path && h("button", { class: "ghost vk-btn", title: "What this video is: click to change it", onclick: () => editVideoKind(m).catch(fail) }, kindBadge(m), " ✎")),
     h("h1", {}, matchName(m)),
     h("div", { class: "meta" }, ...[shortDate(m.started_at), clock(m.duration), `${clipCount} clip${clipCount === 1 ? "" : "s"}`]
       .flatMap((t, i) => (i ? [h("span", {}, "·"), h("span", {}, t)] : [h("span", {}, t)]))),

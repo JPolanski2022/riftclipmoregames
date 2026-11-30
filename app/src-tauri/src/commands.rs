@@ -556,6 +556,15 @@ pub fn set_match_title(state: State<AppState>, match_id: i64, title: String) -> 
     Ok(())
 }
 
+/// Say what a match's video is: "full", "highlight" or "clip".
+#[tauri::command]
+pub fn set_video_kind(state: State<AppState>, match_id: i64, kind: String) -> Result<(), String> {
+    if !matches!(kind.as_str(), "full" | "highlight" | "clip") {
+        return Err("Unknown kind of video.".into());
+    }
+    lib(&state)?.set_video_kind(match_id, &kind).map_err(|e| e.to_string())
+}
+
 /// Set my K/D/A in a match by hand.
 #[tauri::command]
 pub fn set_match_kda(state: State<AppState>, match_id: i64, kills: i64, deaths: i64, assists: i64) -> Result<(), String> {

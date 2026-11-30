@@ -473,6 +473,7 @@ fn main() {
             commands::champion_names,
             commands::set_match_title,
             commands::set_match_kda,
+            commands::set_video_kind,
             commands::open_recordings_folder,
             commands::list_trash,
             commands::restore_trash,
