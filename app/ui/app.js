@@ -553,6 +553,17 @@ function gameTag(m) {
   return (words.length > 1 ? words.slice(0, 3).map((w) => w[0]).join("") : words[0].slice(0, 3)).toUpperCase();
 }
 
+/** What a match's video is: the whole game, a highlight reel, a clip, or none left. */
+function videoKind(m) {
+  if (!m.recording_path) return { key: "none", label: "No video" };
+  if (/[\\/]Highlight - [^\\/]*$/.test(m.recording_path)) return { key: "highlight", label: "Highlights" };
+  if (/[\\/]Clip - [^\\/]*$/.test(m.recording_path)) return { key: "clip", label: "Clip" };
+  return { key: "full", label: "Full game" };
+}
+const kindBadge = (m) => { const k = videoKind(m); return h("span", { class: "vk vk-" + k.key, title: k.key === "full" ? "The whole game is recorded" : k.key === "highlight" ? "Only the highlight reel is kept" : k.key === "clip" ? "Only a clip is kept" : "The video was deleted; the timeline and clips remain" }, k.label); };
+/** The queue or mode, without Insights' placeholders (the badge says what the video is). */
+const queueText = (m) => (/^Insights( highlight| clip)?$/.test(m.queue || "") ? "" : m.queue || "");
+
 /** A match's title: its champion (agent, map or game for other games), or
  * what it is when that is unknown. */
 const matchName = (m) => m.champion || (m.game_mode === "OUTPLAYED" ? "Outplayed" : isLeague(m) && !m.source ? "Unknown" : gameName(m));
@@ -581,7 +592,7 @@ function matchRow(m, withDate) {
     : new Date(m.started_at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   return h("div", { class: "wl" + (m.id === state.selectedId ? " selected" : ""), onclick: () => { if (state.tab !== "matches") showTab("matches"); selectMatch(m.id).catch(fail); } },
     av,
-    h("div", { class: "who" }, h("b", {}, matchName(m)), h("span", {}, live ? "Playing now" : [time, isLeague(m) || m.game === "custom" ? "" : gameTag(m), m.queue].filter(Boolean).join(" · "))),
+    h("div", { class: "who" }, h("b", {}, matchName(m), !live && kindBadge(m)), h("span", {}, live ? "Playing now" : [time, isLeague(m) || m.game === "custom" ? "" : gameTag(m), queueText(m)].filter(Boolean).join(" · "))),
     h("div", { class: "r num" },
       h("div", {}, `${m.kills}/${m.deaths}/${m.assists}`),
       h("div", { class: win ? "up" : loss ? "down" : "dim" }, win ? "▲ W" : loss ? "▼ L" : "–")));
@@ -1015,7 +1026,7 @@ function renderHeroInfo() {
   box.replaceChildren(
     h("div", { class: "kicker" },
       result && h("span", { class: m.result === "win" ? "up" : m.result === "loss" ? "down" : "" }, result),
-      result && (m.queue || m.game_mode) ? " · " : "", m.queue || m.game_mode || ""),
+      result && (queueText(m) || m.game_mode) ? " · " : "", queueText(m) || (m.source ? "" : m.game_mode) || "", " ", !live && kindBadge(m)),
     h("h1", {}, matchName(m)),
     h("div", { class: "meta" }, ...[shortDate(m.started_at), clock(m.duration), `${clipCount} clip${clipCount === 1 ? "" : "s"}`]
       .flatMap((t, i) => (i ? [h("span", {}, "·"), h("span", {}, t)] : [h("span", {}, t)]))),
