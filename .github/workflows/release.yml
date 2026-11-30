@@ -1,7 +1,8 @@
 # Builds the RiftClip installer and publishes it as a GitHub release, with
 # the signed update file installed copies check for.
 #
-# Run it by pushing a version tag:   git tag v0.2.0 && git push origin v0.2.0
+# Run it from the Actions tab (Release > Run workflow, enter a version such
+# as 0.2.0), or by pushing a version tag:  git tag v0.2.0 && git push origin v0.2.0
 #
 # Needs three repository secrets (Settings > Secrets and variables > Actions):
 #   TAURI_SIGNING_PRIVATE_KEY           the private key file's text
@@ -13,6 +14,10 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, e.g. 0.2.0 (higher than the last one)"
+        required: true
 
 permissions:
   contents: write
@@ -46,8 +51,9 @@ jobs:
         id: version
         shell: pwsh
         run: |
-          $tag = "${{ github.ref_name }}"
-          $v = if ($tag -match '^v(\d+\.\d+\.\d+)$') { $Matches[1] } else { "0.1.0" }
+          $v = "${{ inputs.version }}"
+          if (-not $v) { $v = "${{ github.ref_name }}" -replace '^v', '' }
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Not a version: '$v' (use three numbers, like 0.2.0)." }
           "version=$v" >> $env:GITHUB_OUTPUT
 
       - name: Build the in-game overlay
@@ -86,7 +92,7 @@ jobs:
           projectPath: app
           tauriScript: npx --yes @tauri-apps/cli@^2
           args: --config src-tauri/tauri.release.conf.json
-          tagName: ${{ github.ref_name }}
+          tagName: v${{ steps.version.outputs.version }}
           releaseName: RiftClip ${{ steps.version.outputs.version }}
           releaseBody: Download the setup .exe below and run it. Installed copies update themselves.
           releaseDraft: false
