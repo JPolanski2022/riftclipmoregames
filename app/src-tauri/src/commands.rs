@@ -12,7 +12,7 @@ fn lib(state: &AppState) -> Result<Library, String> {
     Library::open(&db_path(&state.base_dir)).map_err(|e| e.to_string())
 }
 
-fn now_unix() -> i64 {
+pub fn now_unix() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
@@ -241,6 +241,11 @@ pub fn get_status(state: State<AppState>) -> crate::StatusInfo {
 pub struct AppInfo {
     data_folder: String,
     ffmpeg_found: bool,
+    /// This build's commit (short) and date, empty if unknown.
+    version: String,
+    version_date: String,
+    /// Whether this build can update itself (its source folder is here).
+    can_update: bool,
 }
 
 #[tauri::command]
@@ -249,6 +254,9 @@ pub fn app_info(state: State<AppState>) -> AppInfo {
     AppInfo {
         data_folder: state.base_dir.to_string_lossy().into_owned(),
         ffmpeg_found: Ffmpeg::locate(ffmpeg_path.as_deref()).is_available(),
+        version: crate::update::BUILT_COMMIT.chars().take(7).collect(),
+        version_date: crate::update::BUILT_DATE.to_string(),
+        can_update: crate::update::source_dir().is_some(),
     }
 }
 
@@ -687,4 +695,31 @@ pub fn fill_champions(state: State<AppState>) -> Result<FillResult, String> {
     result.oldest = history.iter().map(|g| g.created).min();
     crate::log(&state.base_dir, &format!("match history: {} games read (oldest {:?}), {} matches filled in, {} still without a champion", result.history, result.oldest, result.filled, result.remaining));
     Ok(result)
+}
+
+// ---------------------------------------------------------------- updates
+
+/// The last update check (made in the background), if any.
+#[tauri::command]
+pub fn update_status(state: State<AppState>) -> Option<Result<crate::update::UpdateInfo, String>> {
+    state.update.lock().unwrap().clone()
+}
+
+/// Check for updates now.
+#[tauri::command(async)]
+pub fn update_check(state: State<AppState>) -> Result<crate::update::UpdateInfo, String> {
+    let result = crate::update::check(now_unix());
+    *state.update.lock().unwrap() = Some(result.clone());
+    result
+}
+
+/// Pull and install the update in a PowerShell window; Riftclip quits and
+/// starts again when it is done. Refused while a match is being recorded.
+#[tauri::command]
+pub fn update_install(state: State<AppState>) -> Result<(), String> {
+    if state.status.lock().unwrap().match_id.is_some() {
+        return Err("A match is being recorded. Update after the game.".into());
+    }
+    crate::log(&state.base_dir, "installing an update (install.ps1 -Pull)");
+    crate::update::install()
 }

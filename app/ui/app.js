@@ -1857,6 +1857,7 @@ async function loadSettings() {
   state.padBefore = settings.auto_clips.pad_before;
   state.padAfter = settings.auto_clips.pad_after;
   renderSettings(info);
+  showUpdate(lastUpdate);
 }
 
 function renderSettings(info) {
@@ -1918,6 +1919,10 @@ function renderSettings(info) {
       field("Champions for imported matches", "Fills in the champion, K/D/A and the kills, deaths and assists on each timeline from Outplayed's own records (keep Outplayed installed until this is done). Anything Outplayed has no record of is looked up in your League match history if the client is open.",
         h("button", { type: "button", id: "op-fill", onclick: () => fillChampions().catch(fail) }, "Fill in champions")),
       h("div", { class: "card-note", id: "op-fill-result" })),
+    card("Updates",
+      field("Version", info.version ? `${info.version}${info.version_date ? " · " + new Date(info.version_date).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" }) : ""}` : "Unknown (built without git)",
+        h("button", { type: "button", id: "upd-check", disabled: !info.can_update, onclick: () => checkUpdates(true).catch(fail) }, "Check for updates")),
+      h("div", { class: "card-note", id: "upd-result" }, info.can_update ? "" : "Updating from here needs the Riftclip source folder this was built from.")),
     card("Storage",
       field("Recordings folder", info.data_folder, h("button", { type: "button", id: "s-folder", onclick: () => invoke("open_data_folder").catch(fail) }, "Open folder")),
       field("Keep full recordings of the last … matches", "Older full recordings are deleted; their clips, moments and players stay. 0 keeps every recording.", num("s-keep", s.keep_recent_recordings, 0, 1000)),
@@ -2049,6 +2054,56 @@ async function outplayedImport(sum) {
   fillChampions().catch(() => { const out = $("op-fill-result"); if (out) out.textContent = "Open the League client and press Fill in champions to add the champion to each imported match."; });
 }
 
+// ================================================================ updates
+
+let lastUpdate = null;
+
+function showUpdate(r) {
+  lastUpdate = r;
+  const pill = $("update-pill");
+  const ok = r && r.Ok;
+  pill.hidden = !(ok && ok.behind > 0);
+  if (ok && ok.behind > 0) pill.textContent = `Update available (${ok.behind})`;
+  const box = $("upd-result");
+  if (!box) return;
+  if (!r) { box.textContent = ""; return; }
+  if (r.Err) { box.replaceChildren(h("span", { class: "down" }, r.Err)); return; }
+  if (!ok.behind) { box.textContent = `Up to date (checked ${new Date(ok.checked_at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}).`; return; }
+  const shown = ok.changes.slice(0, 10);
+  box.replaceChildren(
+    h("div", { class: "upd-head" }, `${ok.behind} update${ok.behind === 1 ? "" : "s"} on ${ok.upstream}:`),
+    h("ul", { class: "upd-list" }, ...shown.map((c) => h("li", {}, c.subject, h("span", { class: "dim" }, `  ${c.when}`))),
+      ok.behind > shown.length ? h("li", { class: "dim" }, `and ${ok.behind - shown.length} more`) : null),
+    h("button", { type: "button", class: "primary", onclick: () => installUpdate().catch(fail) }, "Update now"));
+}
+
+async function checkUpdates(now) {
+  const box = $("upd-result");
+  if (now && box) box.textContent = "Checking …";
+  try {
+    const r = now ? { Ok: await invoke("update_check") } : await invoke("update_status");
+    showUpdate(r);
+  } catch (e) {
+    if (now) showUpdate({ Err: String(e && e.message ? e.message : e) });
+  }
+}
+
+async function installUpdate() {
+  const go = await confirmBox("Install the update?",
+    "Riftclip closes, the new version is downloaded and built in a PowerShell window (a few minutes; you can watch it), and Riftclip starts again on its own. Recordings and settings are kept.",
+    "Update now");
+  if (!go) return;
+  await invoke("update_install");
+  toast("Updating: a PowerShell window shows the progress.");
+}
+
+$("update-pill").addEventListener("click", () => {
+  showTab("settings");
+  setTimeout(() => { const el = $("upd-result"); if (el) { el.scrollIntoView({ block: "center", behavior: "smooth" }); showUpdate(lastUpdate); } }, 300);
+});
+// The app checks in the background; pick up its result now and then.
+setInterval(() => { if (!document.hidden) checkUpdates(false); }, 10 * 60 * 1000);
+
 // ================================================================ start
 
 window.addEventListener("focus", () => {
@@ -2066,6 +2121,7 @@ window.addEventListener("focus", () => {
   await pollStatus();
   await loadMatches().catch(fail);
   await pollChampSelect();
+  checkUpdates(false);
   // Opened for champ select, or switched to it while open.
   try {
     const tab = await invoke("take_start_tab");

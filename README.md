@@ -32,6 +32,12 @@ shortcut and starts it. Riftclip then starts by itself when you sign in to Windo
 Recording turns this off). A green-triangle icon appears in the system tray (it may be under the ^
 arrow). Matches are recorded automatically; "Open library" in the tray menu opens the library window.
 
+**Updates from inside Riftclip:** it checks for new code a minute after starting and every six
+hours (with `git fetch` in the repository it was built from, using your own git login). When there is
+some, "Update available" shows in the sidebar; Settings > Updates lists what changed and **Update now**
+opens a PowerShell window that runs `install.ps1 -Pull`: it quits Riftclip (finishing any recording),
+pulls, builds, installs and starts it again. It refuses while a game is running.
+
 To run a build without installing: quit Riftclip from its tray icon, then `cargo build --release`
 and `target\release\riftclip-app.exe`. Use a full build, not `cargo run -p riftclip-app`: the in-game
 overlay is a separate program, `riftclip-overlay.exe`, that only a full build updates. If it is out

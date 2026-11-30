@@ -1,11 +1,17 @@
 # Builds Riftclip and installs it for this Windows user, then starts it.
 #
 #   powershell -ExecutionPolicy Bypass -File install.ps1
+#   powershell -ExecutionPolicy Bypass -File install.ps1 -Pull   (get the latest code first)
 #
 # Run it from the repository after `git pull` to update. The programs go to
 # %LOCALAPPDATA%\Programs\Riftclip (recordings and settings stay in
 # Videos\Riftclip), a Start menu shortcut is made, and Riftclip registers
 # itself to start when you sign in (switchable in its Settings).
+
+param(
+    # Pull the latest code first (used by "Update now" in Riftclip).
+    [switch]$Pull
+)
 
 $ErrorActionPreference = "Stop"
 $repo = $PSScriptRoot
@@ -32,6 +38,19 @@ if ($running) {
     }
 }
 Get-Process "riftclip-overlay" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
+if ($Pull) {
+    Write-Host "Getting the latest version ..."
+    $ErrorActionPreference = "Continue"
+    git -C $repo pull --ff-only
+    $pulled = $LASTEXITCODE -eq 0
+    $ErrorActionPreference = "Stop"
+    if (-not $pulled) {
+        Write-Host "Could not pull the latest code (see above). If you changed files in $repo, commit or undo those changes and try again." -ForegroundColor Yellow
+        Start-Process (Join-Path $dest "riftclip-app.exe") -ErrorAction SilentlyContinue
+        exit 1
+    }
+}
 
 Write-Host "Building (this takes a while the first time) ..."
 Push-Location $repo

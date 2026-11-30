@@ -6,6 +6,7 @@
 //! library window on demand. No window (and no webview) exists until asked for.
 
 mod autostart;
+mod update;
 mod commands;
 mod overlay_proc;
 mod replay_window;
@@ -50,6 +51,8 @@ pub struct AppState {
     pub start_tab: Mutex<Option<String>>,
     /// An Outplayed import looked at but not yet carried out.
     pub import_plan: Mutex<Option<engine::import::Plan>>,
+    /// The last update check, or why it could not be done.
+    pub update: Mutex<Option<Result<update::UpdateInfo, String>>>,
     commands: Mutex<Sender<Command>>,
     hotkeys: Mutex<Vec<(String, KeySpec, Hotkey)>>,
 }
@@ -411,6 +414,7 @@ fn main() {
         champ_select: Mutex::new(None),
         start_tab: Mutex::new(None),
         import_plan: Mutex::new(None),
+        update: Mutex::new(None),
         commands: Mutex::new(tx),
         hotkeys: Mutex::new(Vec::new()),
     };
@@ -458,6 +462,9 @@ fn main() {
             commands::outplayed_scan,
             commands::outplayed_import,
             commands::fill_champions,
+            commands::update_status,
+            commands::update_check,
+            commands::update_install,
             commands::set_audio_sync,
             commands::get_champ_select,
             commands::take_start_tab,
@@ -519,6 +526,23 @@ fn main() {
                 std::thread::spawn(move || {
                     for tier in RANK_TIERS {
                         let _ = league::ddragon::rank_emblem(&dir, tier);
+                    }
+                });
+            }
+            // Look for updates a little after start, then every few hours.
+            {
+                let (app, base) = (handle.clone(), base_dir.clone());
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(45));
+                    loop {
+                        let result = update::check(commands::now_unix());
+                        match &result {
+                            Ok(u) if u.behind > 0 => log(&base, &format!("update available: {} new change(s) on {}", u.behind, u.upstream)),
+                            Ok(_) => {}
+                            Err(e) => log(&base, &format!("update check: {e}")),
+                        }
+                        *app.state::<AppState>().update.lock().unwrap() = Some(result);
+                        std::thread::sleep(std::time::Duration::from_secs(6 * 3600));
                     }
                 });
             }
