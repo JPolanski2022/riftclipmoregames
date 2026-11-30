@@ -513,9 +513,26 @@ pub fn make_posters(lib: &Library, ffmpeg: &Ffmpeg, base_dir: &Path, ids: &[i64]
 /// Most clip pictures made per run (the rest follow on the next runs).
 const CLIP_PICTURES_PER_RUN: usize = 120;
 
-/// Make pictures for Insights clips that have none: from the moment in the
-/// middle of the clip in its match's full recording when that is there,
-/// else from the middle of the clip's own file. Returns how many were made.
+/// Where in a clip its picture comes from: the last kill, death or assist in
+/// it when the match's timeline has one, else two thirds in. Insights' pieces
+/// end about a second after the kill, so the start only shows the lead-up.
+fn picture_time(lib: &Library, c: &library::ClipRow) -> f64 {
+    let moment = c
+        .match_id
+        .and_then(|m| lib.events(m).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| e.ty == EventType::ChampionKill && matches!(e.involvement, Involvement::Killer | Involvement::Victim | Involvement::Assist))
+        .filter(|e| e.rec_time >= c.start && e.rec_time <= c.end)
+        .map(|e| e.rec_time)
+        .reduce(f64::max);
+    // A moment right at the end can be past the last frame: step back a little.
+    moment.map(|t| t.min(c.end - 0.3).max(c.start)).unwrap_or(c.start + (c.end - c.start) * 2.0 / 3.0)
+}
+
+/// Make pictures for Insights clips that have none, at the clip's kill (see
+/// `picture_time`), from its match's full recording when that is there, else
+/// from the clip's own file. Returns how many were made.
 pub fn make_clip_pictures(lib: &Library, ffmpeg: &Ffmpeg, base_dir: &Path) -> usize {
     let dir = thumbs_dir(base_dir);
     if std::fs::create_dir_all(&dir).is_err() {
@@ -525,9 +542,11 @@ pub fn make_clip_pictures(lib: &Library, ffmpeg: &Ffmpeg, base_dir: &Path) -> us
     let mut done = 0;
     for c in clips.into_iter().filter(|c| !c.source.is_empty() && c.thumbnail_path.is_none()).take(CLIP_PICTURES_PER_RUN) {
         let recording = c.match_id.and_then(|m| lib.get_match(m).ok()).and_then(|m| m.recording_path).filter(|p| p != &c.path && Path::new(p).is_file());
+        let at = picture_time(lib, &c);
         let (src, at) = match recording {
-            Some(rec) => (rec, (c.start + c.end) / 2.0),
-            None => (c.path.clone(), ((c.end - c.start) / 2.0).max(0.0)),
+            Some(rec) => (rec, at),
+            // The clip's own file starts at its start.
+            None => (c.path.clone(), (at - c.start).max(0.0)),
         };
         let thumb = dir.join(format!("insights-clip-{}.jpg", c.id));
         if ffmpeg.thumbnail(Path::new(&src), at, &thumb).is_ok() && lib.set_clip_thumbnail(c.id, &path_string(&thumb)).is_ok() {
