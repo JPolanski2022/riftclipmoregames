@@ -147,6 +147,21 @@ pub fn read_name(path: &str) -> NameInfo {
     info
 }
 
+/// Shorter imported videos are clips, not whole games.
+const SHORTEST_GAME_SECS: f64 = 5.0 * 60.0;
+
+/// What an Insights video is: "full", "highlight" or "clip". Insights' own
+/// recordings are whole games; an imported video is one only if it is long
+/// enough to be.
+pub fn video_kind(v: &Video) -> &'static str {
+    match v.kind.as_str() {
+        "highlight" => "highlight",
+        "clip" | "replay" => "clip",
+        "imported" if v.duration < SHORTEST_GAME_SECS => "clip",
+        _ => "full",
+    }
+}
+
 /// Riftclip's game for an Insights video: by Overwolf's game id, else by the
 /// game named in the file. Unknown games are "custom", listed under their name.
 pub fn game_of(class: Option<i64>, name_game: &str) -> (&'static str, String) {
@@ -304,6 +319,23 @@ pub fn sync(lib: &mut Library, db: &Path, valorant_names: &[String]) -> Result<R
 
     enrich(lib, &reader).map_err(|e| e.to_string())?;
 
+    // Matches added before the kind was kept: set it from Insights' list.
+    let by_uuid: std::collections::HashMap<&str, &Video> = videos.iter().map(|v| (v.uuid.as_str(), v)).collect();
+    for m in lib.list_matches().map_err(|e| e.to_string())? {
+        let row = m.row;
+        if !row.video_kind.is_empty() || !row.source.starts_with("insights:") {
+            continue;
+        }
+        let uuid = row.source.trim_start_matches("insights:");
+        let kind = match by_uuid.get(uuid) {
+            // Its full recording was replaced by its highlight.
+            Some(v) if row.recording_path.as_deref() != Some(v.path.as_str()) => "highlight",
+            Some(v) => video_kind(v),
+            None => continue,
+        };
+        lib.set_video_kind(row.id, kind).map_err(|e| e.to_string())?;
+    }
+
     report.need_posters = lib
         .list_matches()
         .map_err(|e| e.to_string())?
@@ -412,6 +444,7 @@ fn switch_to_highlight(lib: &mut Library, reader: &Reader, match_id: i64, result
     }
     let bytes = std::fs::metadata(&h.path).map(|m| m.len()).unwrap_or(0);
     lib.set_recording(match_id, Some(&h.path), bytes)?;
+    lib.set_video_kind(match_id, "highlight")?;
     lib.finish_match(match_id, h.duration, result)?;
     Ok(())
 }
@@ -462,6 +495,7 @@ fn add_match(lib: &mut Library, v: &Video, events: &[Event], valorant_names: &[S
     let src = source(&v.uuid);
     lib.set_match_source(id, &src)?;
     lib.set_match_game(id, game)?;
+    lib.set_video_kind(id, video_kind(v))?;
     let bytes = std::fs::metadata(&v.path).map(|m| m.len()).unwrap_or(0);
     lib.set_recording(id, Some(&v.path), bytes)?;
     let queue = match (v.kind.as_str(), name.mode.is_empty()) {

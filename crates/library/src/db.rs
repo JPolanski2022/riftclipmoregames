@@ -121,6 +121,9 @@ pub struct MatchRow {
     pub source: String,
     /// My K/D/A was set by hand: nothing overwrites it, and the list shows it.
     pub kda_manual: bool,
+    /// What the video is: "full" (the whole game), "highlight", "clip", or
+    /// empty when not known (then the library guesses from the file).
+    pub video_kind: String,
     /// Which game: "league" (also for older rows), "r6", "cs2", "valorant" or "custom"
     /// (a user-added game; its name is in `champion`).
     pub game: String,
@@ -268,7 +271,7 @@ pub struct Library {
 }
 
 const MATCH_COLS: &str =
-    "m.id, m.started_at, m.duration, m.champion, m.game_mode, m.queue, m.result, m.recording_path, m.recording_bytes, m.thumbnail_path, m.region, m.game, m.source, m.kda_manual";
+    "m.id, m.started_at, m.duration, m.champion, m.game_mode, m.queue, m.result, m.recording_path, m.recording_bytes, m.thumbnail_path, m.region, m.game, m.source, m.kda_manual, m.video_kind";
 
 fn match_row(r: &Row) -> rusqlite::Result<MatchRow> {
     Ok(MatchRow {
@@ -286,6 +289,7 @@ fn match_row(r: &Row) -> rusqlite::Result<MatchRow> {
         game: r.get(11)?,
         source: r.get(12)?,
         kda_manual: r.get(13)?,
+        video_kind: r.get(14)?,
     })
 }
 
@@ -326,6 +330,7 @@ impl Library {
         add_column(&conn, "clips", "source", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "matches", "trashed", "INTEGER NOT NULL DEFAULT 0")?;
         add_column(&conn, "matches", "kda_manual", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column(&conn, "matches", "video_kind", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "trashed", "INTEGER NOT NULL DEFAULT 0")?;
         add_column(&conn, "players", "riot_id", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "favorite", "INTEGER NOT NULL DEFAULT 0")?;
@@ -428,6 +433,11 @@ impl Library {
 
     pub fn set_clip_thumbnail(&self, id: i64, path: &str) -> Result<()> {
         self.changed(self.conn.execute("UPDATE clips SET thumbnail_path = ?2 WHERE id = ?1", params![id, path])?)
+    }
+
+    /// What a match's video is (see `MatchRow::video_kind`).
+    pub fn set_video_kind(&self, id: i64, kind: &str) -> Result<()> {
+        self.changed(self.conn.execute("UPDATE matches SET video_kind = ?2 WHERE id = ?1", params![id, kind])?)
     }
 
     pub fn set_match_source(&self, id: i64, source: &str) -> Result<()> {
@@ -704,11 +714,11 @@ impl Library {
         let rows = stmt.query_map([], |r| {
             Ok(MatchSummary {
                 row: match_row(r)?,
-                kills: r.get(14)?,
-                deaths: r.get(15)?,
-                assists: r.get(16)?,
-                clip_count: r.get(17)?,
-                account: r.get::<_, Option<String>>(18)?.unwrap_or_default(),
+                kills: r.get(15)?,
+                deaths: r.get(16)?,
+                assists: r.get(17)?,
+                clip_count: r.get(18)?,
+                account: r.get::<_, Option<String>>(19)?.unwrap_or_default(),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

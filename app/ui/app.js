@@ -557,12 +557,16 @@ function gameTag(m) {
 
 /** What a match's video is: the whole game, a highlight reel, a clip, or none left. */
 function videoKind(m) {
+  const labels = { full: "Full game", highlight: "Highlights", clip: "Clip" };
   if (!m.recording_path) return { key: "none", label: "No video" };
+  // Kept when the match was added (Insights says what each video is).
+  if (labels[m.video_kind]) return { key: m.video_kind, label: labels[m.video_kind] };
+  // Otherwise guess from the file: Insights' names, and no game lasts under 5 minutes.
   if (/[\\/]Highlight - [^\\/]*$/.test(m.recording_path)) return { key: "highlight", label: "Highlights" };
-  if (/[\\/]Clip - [^\\/]*$/.test(m.recording_path)) return { key: "clip", label: "Clip" };
+  if (/[\\/]Clip - [^\\/]*$/.test(m.recording_path) || (m.source && m.duration > 0 && m.duration < 300)) return { key: "clip", label: "Clip" };
   return { key: "full", label: "Full game" };
 }
-const kindBadge = (m) => { const k = videoKind(m); return h("span", { class: "vk vk-" + k.key, title: k.key === "full" ? "The whole game is recorded" : k.key === "highlight" ? "Only the highlight reel is kept" : k.key === "clip" ? "Only a clip is kept" : "The video was deleted; the timeline and clips remain" }, k.label); };
+const kindBadge = (m) => { const k = videoKind(m); return h("span", { class: "vk vk-" + k.key, title: k.key === "full" ? "The whole game is recorded (or Insights recorded it as one)" : k.key === "highlight" ? "Only the highlight reel is kept" : k.key === "clip" ? "Only a clip is kept" : "The video was deleted; the timeline and clips remain" }, k.label); };
 /** The queue or mode, without Insights' placeholders (the badge says what the video is). */
 const queueText = (m) => (/^Insights( highlight| clip)?$/.test(m.queue || "") ? "" : m.queue || "");
 

@@ -382,3 +382,25 @@ fn old_games_get_their_champion_and_score_from_insights_game_info() {
     let val = ms.iter().find(|m| m.row.game == "valorant").unwrap();
     assert_eq!((val.row.result.as_str(), val.kills, val.deaths, val.assists), ("loss", 14, 11, 0));
 }
+
+#[test]
+fn each_match_says_what_its_video_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = insights_db(
+        dir.path(),
+        &[
+            ("k_rec", "recording", 1_600_000_000.0, 1800.0, "League of Legends - 2026-01-01T00-00-00.mp4", Some(5426)),
+            ("k_imp_short", "imported", 1_600_100_000.0, 30.0, "Checkout my League of Legends gameplay.mp4", None),
+            ("k_imp_long", "imported", 1_600_200_000.0, 1500.0, "League of Legends 10-18-2025_20-47-18-442.mp4", None),
+            ("k_hl", "highlight", 1_600_300_000.0, 60.0, "Highlight - Ahri - 1_2_3 - Ranked Solo.mp4", Some(5426)),
+            ("k_replay", "replay", 1_600_400_000.0, 60.0, "Rainbow 6 Siege - 2026-06-07T17-57-36.mp4", Some(10826)),
+        ],
+    );
+    let lib_dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(&lib_dir.path().join("t.db")).unwrap();
+    sync(&mut lib, &db, &[]).unwrap();
+    let mut kinds: Vec<(i64, String)> = lib.list_matches().unwrap().into_iter().map(|m| (m.row.started_at, m.row.video_kind)).collect();
+    kinds.sort();
+    let kinds: Vec<&str> = kinds.iter().map(|(_, k)| k.as_str()).collect();
+    assert_eq!(kinds, vec!["full", "clip", "full", "highlight"], "replays are not listed");
+}
