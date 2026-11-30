@@ -2262,6 +2262,7 @@ function renderSettings(info) {
       field("League of Legends", "Off: League matches are still added with their moments and the overlay works, but without video.", check("s-rec-league", s.record_games.league), true),
       field("Frame rate", null, fps),
       field("Video quality (Mbps)", "Higher looks better and uses more disk. 20 Mbps is about 9 GB per hour.", num("s-bitrate", s.bitrate_kbps / 1000, 1, 100, 1))),
+    audioCard(card, field, check),
     colorsCard(card, field),
     card("Appearance",
       field("Heading font", "Used for the champion name, page titles and section headings. Shown right away; Save keeps it.",
@@ -2325,7 +2326,49 @@ function renderSettings(info) {
     h("div", { class: "save-bar" }, h("span", { class: "dim" }, "Recording settings apply from the next match."), h("button", { class: "primary", type: "submit" }, "Save settings"))));
   renderCustomGames();
   loadWindows().catch(() => {});
+  loadAudioDevices().catch(() => {});
   markTheme();
+}
+
+// ================================================================ Audio settings
+
+const audioSettings = () => ({ desktop: false, output_device: "", mic: false, mic_device: "", mic_volume: 100, ...(state.settings.audio || {}) });
+
+function audioCard(card, field, check) {
+  const a = audioSettings();
+  const toggle = () => {
+    $("s-au-out").disabled = $("s-au-sound").value !== "desktop";
+    $("s-au-mic-dev").disabled = $("s-au-vol").disabled = !$("s-au-mic").checked;
+  };
+  const el = card("Audio",
+    field("Sound to record", "Game only: just the game's own sound. Whole desktop: everything you hear (game, Discord, music, notifications).",
+      h("select", { id: "s-au-sound", onchange: toggle },
+        h("option", { value: "game", selected: !a.desktop }, "Game only"),
+        h("option", { value: "desktop", selected: a.desktop }, "Whole desktop"))),
+    field("Output device", "The speakers or headset whose sound is recorded for Whole desktop.", h("select", { id: "s-au-out" }, h("option", { value: a.output_device }, "Loading …")), true),
+    field("Record my microphone", "Mixed into the same audio track.", check("s-au-mic", a.mic)),
+    field("Microphone", null, h("select", { id: "s-au-mic-dev" }, h("option", { value: a.mic_device }, "Loading …")), true),
+    field("Microphone volume (%)", "100 is as it comes. Up to 400.", h("input", { type: "number", id: "s-au-vol", value: a.mic_volume, min: 0, max: 400, step: 5 }), true));
+  el.addEventListener("change", (e) => { if (e.target.id === "s-au-mic") toggle(); });
+  queueMicrotask(toggle);
+  return el;
+}
+
+async function loadAudioDevices() {
+  const list = await invoke("audio_devices");
+  const a = audioSettings();
+  const fill = (id, devices, chosen) => {
+    const sel = $(id);
+    if (!sel) return;
+    const def = devices.find((d) => d.default);
+    const opts = [h("option", { value: "" }, "Windows default" + (def ? ` (${def.name})` : ""))];
+    for (const d of devices) opts.push(h("option", { value: d.id }, d.name));
+    if (chosen && !devices.some((d) => d.id === chosen)) opts.push(h("option", { value: chosen }, "Saved device (not connected)"));
+    sel.replaceChildren(...opts);
+    sel.value = chosen || "";
+  };
+  fill("s-au-out", list.outputs, a.output_device);
+  fill("s-au-mic-dev", list.inputs, a.mic_device);
 }
 
 $("settings-form").addEventListener("submit", async (e) => {
@@ -2356,6 +2399,10 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.ffmpeg_path = $("s-ffmpeg").value.trim() || null;
   s.insights = { ...(s.insights || {}), enabled: $("s-ins-on").checked, valorant_names: $("s-ins-val").value.split(/[\n,]/).map((x) => x.trim()).filter(Boolean),
     db_path: $("s-ins-db").value.trim().replace(/^"|"$/g, "") || null };
+  if ($("s-au-sound")) {
+    s.audio = { desktop: $("s-au-sound").value === "desktop", output_device: $("s-au-out").value, mic: $("s-au-mic").checked,
+      mic_device: $("s-au-mic-dev").value, mic_volume: Math.max(0, Math.min(400, Math.round(n("s-au-vol")))) };
+  }
   s.custom_games = state.customGames.map((g, i) => ({ ...g, name: ($(`s-cg-name-${i}`)?.value ?? g.name).trim(), enabled: $(`s-cg-on-${i}`)?.checked ?? g.enabled }));
   try {
     const warning = await invoke("save_settings", { settings: s });

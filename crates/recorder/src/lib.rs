@@ -8,6 +8,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+pub mod mix;
 pub mod sync;
 #[cfg(windows)]
 mod win;
@@ -48,15 +49,61 @@ pub struct Settings {
     pub bitrate_kbps: u32,
     /// Seconds between keyframes. Clips are cut on keyframes, so keep this small.
     pub keyframe_interval_secs: u32,
-    /// Capture the target process's audio. If audio capture cannot start the
-    /// recording continues without it (see `Stats::audio`).
+    /// Record sound. If audio capture cannot start the recording continues
+    /// without it (see `Stats::audio`).
     pub audio: bool,
+    /// What sound: the game's only, or everything a speaker device plays.
+    pub sound: Sound,
+    /// Also record a microphone, mixed in.
+    pub mic: Option<Mic>,
     pub capture_cursor: bool,
+}
+
+/// The sound recorded besides a microphone.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Sound {
+    /// Only what the recorded game plays.
+    #[default]
+    Game,
+    /// Everything an output device plays (the whole desktop): `None` is the
+    /// default device, else a device id from [`audio_devices`].
+    Desktop(Option<String>),
+}
+
+/// A microphone to mix in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mic {
+    /// A device id from [`audio_devices`]; `None` is the default microphone.
+    pub device: Option<String>,
+    /// Volume: 1.0 as it comes.
+    pub gain: f32,
+}
+
+/// An audio device Windows has (a speaker/headset output or a microphone).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct AudioDevice {
+    pub id: String,
+    pub name: String,
+    /// Windows' default device of its kind.
+    pub default: bool,
+}
+
+/// Output (playback) devices and input (recording) devices. Empty outside
+/// Windows or when the audio system cannot be asked.
+pub fn audio_devices() -> (Vec<AudioDevice>, Vec<AudioDevice>) {
+    #[cfg(windows)]
+    {
+        win::devices()
+    }
+    #[cfg(not(windows))]
+    {
+        (Vec::new(), Vec::new())
+    }
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { fps: 60, bitrate_kbps: 20_000, keyframe_interval_secs: 1, audio: true, capture_cursor: true }
+        Settings { fps: 60, bitrate_kbps: 20_000, keyframe_interval_secs: 1, audio: true, sound: Sound::Game, mic: None, capture_cursor: true }
     }
 }
 

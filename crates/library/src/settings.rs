@@ -139,6 +139,29 @@ pub struct InsightsSettings {
     pub valorant_names: Vec<String>,
 }
 
+/// What sound goes into recordings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AudioSettings {
+    /// Record everything an output device plays (the whole desktop: game,
+    /// Discord, music) instead of only the game's sound.
+    pub desktop: bool,
+    /// The output device for desktop sound; empty is Windows' default.
+    pub output_device: String,
+    /// Also record a microphone.
+    pub mic: bool,
+    /// The microphone; empty is Windows' default.
+    pub mic_device: String,
+    /// Microphone volume in percent (100 = as it comes).
+    pub mic_volume: u32,
+}
+
+impl Default for AudioSettings {
+    fn default() -> Self {
+        AudioSettings { desktop: false, output_device: String::new(), mic: false, mic_device: String::new(), mic_volume: 100 }
+    }
+}
+
 /// The library window's colors, as `#rrggbb`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -208,6 +231,8 @@ pub struct AppSettings {
     pub heading_font: String,
     /// Window colors (Settings > Colors).
     pub theme: Theme,
+    /// What sound is recorded (Settings > Audio).
+    pub audio: AudioSettings,
     /// Games added by the user, recorded for the whole session.
     pub custom_games: Vec<CustomGame>,
     pub insights: InsightsSettings,
@@ -246,6 +271,7 @@ impl Default for AppSettings {
             start_with_windows: true,
             heading_font: "inter".into(),
             theme: Theme::default(),
+            audio: AudioSettings::default(),
             custom_games: Vec::new(),
             insights: InsightsSettings::default(),
             trash_days: 30,

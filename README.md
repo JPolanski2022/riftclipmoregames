@@ -8,7 +8,7 @@ comes from Riot's local APIs.
 
 ## Status
 
-Personal-use and in daily use on Windows 11: recording (1440p60, game audio only), the library
+Personal-use and in daily use on Windows 11: recording (1440p60, game audio, or the whole desktop and a microphone), the library
 window, automatic clips, champ select, the in-game rank and gold overlay and instant death replays
 all work. The in-game overlay and replay need the game in Borderless mode and Smart App Control off.
 

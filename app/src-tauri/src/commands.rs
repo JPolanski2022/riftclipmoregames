@@ -281,6 +281,9 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, settings: AppSettin
         std::fs::create_dir_all(dir).map_err(|e| format!("Could not use {} as the recordings folder: {e}", dir.display()))?;
         let _ = app.asset_protocol_scope().allow_directory(dir, true);
     }
+    if settings.audio.mic_volume > 400 {
+        return Err("Microphone volume can be at most 400%.".into());
+    }
     if !settings.theme.is_valid() {
         return Err("Colors must be hex codes like #1a2b3c.".into());
     }
@@ -557,6 +560,19 @@ pub fn set_match_title(state: State<AppState>, match_id: i64, title: String) -> 
         lib.set_players(match_id, &players).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// Speakers/headsets and microphones Windows has, for Settings > Audio.
+#[derive(serde::Serialize)]
+pub struct AudioDevices {
+    outputs: Vec<recorder::AudioDevice>,
+    inputs: Vec<recorder::AudioDevice>,
+}
+
+#[tauri::command(async)]
+pub fn audio_devices() -> AudioDevices {
+    let (outputs, inputs) = recorder::audio_devices();
+    AudioDevices { outputs, inputs }
 }
 
 /// Look for a newer release now. Returns its version, if there is one.

@@ -486,6 +486,7 @@ fn main() {
             commands::set_match_kda,
             commands::set_video_kind,
             commands::check_updates,
+            commands::audio_devices,
             commands::install_update,
             commands::open_recordings_folder,
             commands::list_trash,
