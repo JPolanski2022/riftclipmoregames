@@ -475,6 +475,7 @@ fn main() {
             commands::create_clip,
             commands::rename_clip,
             commands::delete_clip,
+            commands::delete_clips,
             commands::set_favorite,
             commands::delete_recording,
             commands::delete_match,

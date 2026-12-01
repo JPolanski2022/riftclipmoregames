@@ -445,6 +445,7 @@ function showTab(tab) {
   // A font picked in Settings but not saved is only a preview.
   // Leaving Settings without saving puts the saved font and colors back.
   if (tab !== "settings" && state.settings) { applyHeadingFont(state.settings.heading_font); applyTheme(state.settings.theme); }
+  if (state.clipsOnlyFavorites !== (tab === "favorites") || (tab !== "clips" && tab !== "favorites")) { state.selecting = false; if (state.picked) state.picked.clear(); }
   state.clipsOnlyFavorites = tab === "favorites";
   $("clips-title").textContent = tab === "favorites" ? "Favorites" : "All clips";
   if (tab !== "matches" && video) video.pause();
@@ -1726,6 +1727,7 @@ function highlights() {
 function clipCard(c, o) {
   const ev = clipEvent(c, o.events);
   const th = h("div", { class: "th" },
+    o.pickable && h("span", { class: "pick" }),
     ev ? h("span", { class: "ty" }, eventBadge(ev)) : null,
     starButton(c, o.after),
     c.auto && h("span", { class: "auto" }, "auto"),
@@ -1895,16 +1897,99 @@ for (const b of $("clip-filter").children) {
   b.addEventListener("click", () => {
     state.clipFilter = b.dataset.filter;
     for (const x of $("clip-filter").children) x.classList.toggle("active", x === b);
+    state.picked.clear();
     renderClips();
   });
+}
+
+// Selecting several clips to delete at once.
+state.selecting = false;
+state.picked = new Set();
+let lastPicked = null;
+
+function setSelecting(on) {
+  state.selecting = on;
+  state.picked.clear();
+  lastPicked = null;
+  renderClips();
+}
+
+function updateSelectBar() {
+  $("clip-grid").classList.toggle("selecting", state.selecting);
+  $("clip-select-bar").hidden = !state.selecting;
+  $("clip-select").hidden = state.selecting;
+  const n = state.picked.size;
+  $("clip-select-count").textContent = `${n} selected`;
+  $("clip-select-delete").disabled = !n;
+  $("clip-select-delete").textContent = n ? `Delete ${n}` : "Delete";
+  const shown = visibleClips();
+  $("clip-select-all").textContent = shown.length && shown.every((c) => state.picked.has(c.id)) ? "Select none" : `Select all (${shown.length})`;
+  for (const el of $("clip-grid").querySelectorAll(".cc")) el.classList.toggle("picked", state.picked.has(Number(el.dataset.clip)));
+}
+
+function pickClip(c, e) {
+  const shown = visibleClips();
+  if (e.shiftKey && lastPicked !== null) {
+    const a = shown.findIndex((x) => x.id === lastPicked), b = shown.findIndex((x) => x.id === c.id);
+    if (a >= 0 && b >= 0) {
+      const on = !state.picked.has(c.id) || state.picked.has(lastPicked);
+      for (const x of shown.slice(Math.min(a, b), Math.max(a, b) + 1)) on ? state.picked.add(x.id) : state.picked.delete(x.id);
+    }
+  } else if (state.picked.has(c.id)) state.picked.delete(c.id);
+  else state.picked.add(c.id);
+  lastPicked = c.id;
+  updateSelectBar();
+}
+
+async function deletePicked() {
+  const ids = [...state.picked];
+  if (!ids.length) return;
+  const byId = new Map(state.allClips.map((c) => [c.id, c]));
+  const picked = ids.map((id) => byId.get(id)).filter(Boolean);
+  // Insights highlights are one file holding several clips: they go together.
+  const files = new Set(picked.filter((c) => c.source).map((c) => c.path));
+  const extra = state.allClips.filter((c) => c.source && files.has(c.path) && !state.picked.has(c.id)).length;
+  const later = trashDays() > 0 ? ` They go to the Trash; the files are deleted for good after ${trashDays()} days.` : " This cannot be undone.";
+  const ok = await confirmBox(`Delete ${ids.length} clip${ids.length === 1 ? "" : "s"}?`,
+    `The selected clips and their files will be deleted.` +
+    (extra ? ` ${extra} more clip${extra === 1 ? "" : "s"} share${extra === 1 ? "s" : ""} an Insights highlight file with them and will be deleted too.` : "") + later,
+    `Delete ${ids.length}`);
+  if (!ok) return;
+  try {
+    const n = await invoke("delete_clips", { ids });
+    toast(`Deleted ${n} clip${n === 1 ? "" : "s"}`);
+  } catch (e) { fail(e); }
+  state.selecting = false;
+  state.picked.clear();
+  await loadClips();
+}
+
+$("clip-select").addEventListener("click", () => setSelecting(true));
+$("clip-select-cancel").addEventListener("click", () => setSelecting(false));
+$("clip-select-delete").addEventListener("click", () => deletePicked().catch(fail));
+$("clip-select-all").addEventListener("click", () => {
+  const shown = visibleClips();
+  if (shown.length && shown.every((c) => state.picked.has(c.id))) state.picked.clear();
+  else for (const c of shown) state.picked.add(c.id);
+  updateSelectBar();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && state.selecting && !$("view-clips").hidden && $("modal").hidden) setSelecting(false);
+});
+
+function visibleClips() {
+  return state.allClips
+    .filter((c) => !state.clipsOnlyFavorites || c.favorite)
+    .filter((c) => state.clipFilter === "all" || (state.clipFilter === "auto") === !!c.auto);
 }
 
 function renderClips() {
   const grid = $("clip-grid");
   const all = state.allClips;
-  const clips = all
-    .filter((c) => !state.clipsOnlyFavorites || c.favorite)
-    .filter((c) => state.clipFilter === "all" || (state.clipFilter === "auto") === !!c.auto);
+  const clips = visibleClips();
+  const ids = new Set(all.map((c) => c.id));
+  for (const id of state.picked) if (!ids.has(id)) state.picked.delete(id);
+  updateSelectBar();
   if (!clips.length) {
     const msg = state.clipsOnlyFavorites
       ? "No favorites yet. Star a clip to keep it here."
@@ -1916,7 +2001,8 @@ function renderClips() {
   // Drawn in batches: thousands of cards at once would make the tab sluggish.
   const card = (c) => clipCard(c, {
     events: null,
-    open: () => openClipPlayer(c),
+    pickable: true,
+    open: (e) => (state.selecting ? pickClip(c, e) : openClipPlayer(c)),
     after: async () => { await loadClips(); },
     sub: [champ[c.match_id], shortDate(c.created_at)].filter(Boolean).join(" · "),
   });

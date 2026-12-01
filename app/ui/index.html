@@ -45,6 +45,15 @@
         <button data-filter="auto">Automatic</button>
         <button data-filter="manual">Saved by me</button>
       </div>
+      <button id="clip-select" class="ghost" title="Pick several clips to delete at once">Select</button>
+    </div>
+    <div class="select-bar" id="clip-select-bar" hidden>
+      <span id="clip-select-count">0 selected</span>
+      <span class="dim">Click clips to pick them; Shift+click picks a range.</span>
+      <span class="grow"></span>
+      <button id="clip-select-all">Select all</button>
+      <button id="clip-select-delete" class="danger" disabled>Delete</button>
+      <button id="clip-select-cancel">Cancel</button>
     </div>
     <div class="cards" id="clip-grid"></div>
   </section>

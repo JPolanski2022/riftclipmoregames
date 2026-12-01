@@ -159,16 +159,54 @@ pub fn set_favorite(state: State<AppState>, id: i64, favorite: bool) -> Result<(
 #[tauri::command]
 pub fn delete_clip(state: State<AppState>, id: i64, delete_file: Option<bool>) -> Result<(), String> {
     let lib = lib(&state)?;
+    delete_one_clip(&lib, id, delete_file)
+}
+
+/// Delete several clips and their files (to the Trash when it is on).
+/// Pieces of one Insights highlight share a file, so it goes once.
+/// Returns how many clips were deleted.
+#[tauri::command]
+pub fn delete_clips(state: State<AppState>, ids: Vec<i64>) -> Result<usize, String> {
+    let lib = lib(&state)?;
+    let live = lib.clips(None).map_err(|e| e.to_string())?;
+    let mut done = std::collections::HashSet::new();
+    let mut deleted = 0;
+    let mut first_error = None;
+    for id in ids {
+        if done.contains(&id) {
+            continue;
+        }
+        let Some(c) = live.iter().find(|c| c.id == id) else { continue };
+        let group: Vec<i64> = if c.source.is_empty() {
+            vec![c.id]
+        } else {
+            live.iter().filter(|x| !x.source.is_empty() && x.path == c.path).map(|x| x.id).collect()
+        };
+        match delete_one_clip(&lib, id, Some(true)) {
+            Ok(()) => deleted += group.len(),
+            Err(e) => {
+                first_error.get_or_insert(e);
+            }
+        }
+        done.extend(group);
+    }
+    match first_error {
+        Some(e) if deleted == 0 => Err(e),
+        _ => Ok(deleted),
+    }
+}
+
+fn delete_one_clip(lib: &Library, id: i64, delete_file: Option<bool>) -> Result<(), String> {
     let clip = lib.get_clip(id).map_err(|e| e.to_string())?;
     // An Insights clip without delete_file is only removed from the library.
     let deletes_file = clip.source.is_empty() || delete_file == Some(true);
-    if deletes_file && trash_days(&lib) > 0 {
-        return engine::trash::trash_clip(&lib, id, now_unix());
+    if deletes_file && trash_days(lib) > 0 {
+        return engine::trash::trash_clip(lib, id, now_unix());
     }
     if delete_file == Some(true) {
-        return manage::delete_insights_clip_file(&lib, id).map(|_| ());
+        return manage::delete_insights_clip_file(lib, id).map(|_| ());
     }
-    manage::delete_clip(&lib, id)
+    manage::delete_clip(lib, id)
 }
 
 fn trash_days(lib: &Library) -> u32 {
