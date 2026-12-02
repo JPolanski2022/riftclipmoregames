@@ -21,6 +21,12 @@ pub fn list_matches(state: State<AppState>) -> Result<Vec<MatchSummary>, String>
     lib(&state)?.list_matches().map_err(|e| e.to_string())
 }
 
+/// The players of a batch of matches, for the match history page.
+#[tauri::command]
+pub fn match_players(state: State<AppState>, ids: Vec<i64>) -> Result<Vec<(i64, Vec<PlayerRow>)>, String> {
+    lib(&state)?.players_for(&ids).map_err(|e| e.to_string())
+}
+
 #[derive(Serialize)]
 pub struct MatchDetails {
     #[serde(rename = "match")]

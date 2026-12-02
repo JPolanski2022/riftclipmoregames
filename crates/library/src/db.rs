@@ -601,6 +601,19 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The players of several matches at once (the match history page asks
+    /// for one screenful at a time). Matches without players are left out.
+    pub fn players_for(&self, ids: &[i64]) -> Result<Vec<(i64, Vec<PlayerRow>)>> {
+        let mut out = Vec::new();
+        for &id in ids {
+            let players = self.players(id)?;
+            if !players.is_empty() {
+                out.push((id, players));
+            }
+        }
+        Ok(out)
+    }
+
     // ---- events
 
     /// Insert an event. A game event already stored for this match (same

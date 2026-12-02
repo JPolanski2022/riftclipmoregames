@@ -12,7 +12,7 @@
 <aside class="nav">
   <div class="logo"><i id="logo-mark"></i>Riftclip</div>
   <nav class="tabs" id="tabs">
-    <button data-tab="matches" class="active"><span class="ti" data-icon="film"></span>Matches<span class="ct" id="count-matches"></span></button>
+    <button data-tab="history" class="active"><span class="ti" data-icon="film"></span>Matches<span class="ct" id="count-matches"></span></button>
     <button data-tab="clips"><span class="ti" data-icon="grid"></span>Clips<span class="ct" id="count-clips"></span></button>
     <button data-tab="champselect" id="tab-champselect" hidden><span class="ti" data-icon="users"></span>Champ select<span class="ct live-dot" id="cs-live" hidden>Live</span></button>
   </nav>
@@ -27,6 +27,17 @@
 </aside>
 
 <main class="content">
+  <section id="view-history" class="view pad" hidden>
+    <div class="page-head">
+      <h1>Match history</h1>
+      <div class="seg" id="hist-queue"></div>
+      <select id="hist-champ" aria-label="Champion"></select>
+      <select id="hist-acct" aria-label="Account" hidden></select>
+    </div>
+    <div id="hist-summary"></div>
+    <div id="hist-list" class="hist-list"></div>
+  </section>
+
   <section id="view-matches" class="view">
     <div id="match-view"></div>
   </section>

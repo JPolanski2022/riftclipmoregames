@@ -417,10 +417,11 @@ function showTab(tab) {
   document.body.classList.toggle("settings-open", tab === "settings");
   state.tab = tab;
   if (tab === "favorites") { state.clipFilter = "fav"; tab = "clips"; }
-  for (const b of $("tabs").children) b.classList.toggle("active", b.dataset.tab === tab);
+  // A match's page belongs to Matches: the rail keeps Matches lit there.
+  for (const b of $("tabs").children) b.classList.toggle("active", b.dataset.tab === tab || (b.dataset.tab === "history" && tab === "matches"));
   $("tab-champselect").hidden = !champSelect && tab !== "champselect";
   const shown = tab;
-  for (const t of ["matches", "champselect", "clips", "settings"]) $("view-" + t).hidden = t !== shown;
+  for (const t of ["history", "matches", "champselect", "clips", "settings"]) $("view-" + t).hidden = t !== shown;
   if (tab === "champselect") renderChampSelect();
   // A font picked in Settings but not saved is only a preview.
   if (tab !== "settings" && state.settings) applyHeadingFont(state.settings.heading_font);
@@ -428,6 +429,7 @@ function showTab(tab) {
   if (tab !== "matches" && video) video.pause();
   if (tab === "matches") loadMatches().catch(fail);
   if (tab === "clips") loadClips().catch(fail);
+  if (tab === "history") loadMatches().then(renderHistory).catch(fail);
   if (tab === "settings") loadSettings().catch(fail);
 }
 for (const b of $("tabs").children) {
@@ -490,6 +492,7 @@ async function pollStatus() {
     renderStatus();
     if (before.match_id !== state.status.match_id || before.text !== state.status.text) {
       if (state.tab === "matches") await loadMatches();
+      else if (state.tab === "history") { await loadMatches(); renderHistory(); }
     }
   } catch (_) { /* the app is shutting down */ }
 }
@@ -961,7 +964,8 @@ function renderMatchView() {
 
   const player = h("div", { class: "player", id: "player" });
   const hero = h("div", { class: "hero", id: "hero" }, player, h("div", { id: "clip-banner" }));
-  const parts = [h("header", { class: "mhead hero-info", id: "hero-info" }), hero];
+  const back = h("button", { class: "ghost crumb", onclick: () => showTab("history") }, icon("chevl"), "Match history");
+  const parts = [back, h("header", { class: "mhead hero-info", id: "hero-info" }), hero];
 
   setGround(m.thumbnail_path);
   const firstClip = !m.recording_path && !live ? d.clips[0] : null;
@@ -1769,6 +1773,160 @@ document.addEventListener("keydown", (e) => {
   else if (k === "i") setSel("start");
   else if (k === "o") setSel("end");
 });
+
+// ================================================================ match history
+
+const hist = { queue: loadPref("histQueue", "all"), champ: "", acct: "", shown: 0, players: new Map() };
+const HIST_BATCH = 30;
+const queueKey = (m) => m.queue || (m.game_mode === "ARAM" ? "ARAM" : m.game_mode === "OUTPLAYED" ? "Imported" : "Other");
+
+function histMatches() {
+  return state.matches.filter((m) =>
+    (hist.queue === "all" || queueKey(m) === hist.queue) &&
+    (!hist.champ || m.champion === hist.champ) &&
+    (!hist.acct || accountKey(m) === hist.acct));
+}
+
+/** The filters above the list: queues by how often they were played, champions by name. */
+function renderHistoryFilters() {
+  const count = (key) => state.matches.reduce((n, m) => (n.set(key(m), (n.get(key(m)) || 0) + 1), n), new Map());
+  const queues = [...count(queueKey)].sort((x, y) => y[1] - x[1]).slice(0, 4).map(([q]) => q);
+  if (hist.queue !== "all" && !queues.includes(hist.queue)) queues.push(hist.queue);
+  $("hist-queue").replaceChildren(...["all", ...queues].map((q) => h("button", { class: q === hist.queue ? "active" : "", onclick: () => {
+    hist.queue = q; savePref("histQueue", q); renderHistory();
+  } }, q === "all" ? "All queues" : q)));
+  const champs = [...count((m) => m.champion || "")].filter(([c]) => c).sort((x, y) => x[0].localeCompare(y[0]));
+  $("hist-champ").replaceChildren(h("option", { value: "" }, "All champions"),
+    ...champs.map(([c, n]) => h("option", { value: c, selected: c === hist.champ }, `${c} (${n})`)));
+  const accts = [...count(accountKey)].filter(([k]) => k);
+  $("hist-acct").hidden = accts.length < 2;
+  $("hist-acct").replaceChildren(h("option", { value: "" }, "All accounts"),
+    ...accts.map(([k, n]) => h("option", { value: k, selected: k === hist.acct }, `${state.matches.find((m) => accountKey(m) === k).account.split("#")[0]} (${n})`)));
+}
+$("hist-champ").addEventListener("change", (e) => { hist.champ = e.target.value; renderHistory(); });
+$("hist-acct").addEventListener("change", (e) => { hist.acct = e.target.value; renderHistory(); });
+
+/** Win/loss, KDA and the most played champions of the last 20 matches shown. */
+function historySummary(list) {
+  const recent = list.slice(0, 20);
+  if (!recent.length) return null;
+  const t = totals(recent);
+  const decided = t.w + t.l;
+  const pct = decided ? Math.round(100 * t.w / decided) : null;
+  const n = recent.length;
+  const ring = (() => {
+    const r = 26, c = 2 * Math.PI * r, f = decided ? t.w / decided : 0;
+    return `<svg viewBox="0 0 64 64" class="ring" aria-hidden="true"><circle cx="32" cy="32" r="${r}" class="ring-track"/>` +
+      (decided ? `<circle cx="32" cy="32" r="${r}" class="ring-loss" /><circle cx="32" cy="32" r="${r}" class="ring-win" stroke-dasharray="${(f * c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 32 32)"/>` : "") + `</svg>`;
+  })();
+  const byChamp = new Map();
+  for (const m of recent) {
+    if (!m.champion) continue;
+    const e = byChamp.get(m.champion) || { n: 0, w: 0, l: 0, k: 0, d: 0, a: 0 };
+    e.n++; e.w += m.result === "win"; e.l += m.result === "loss"; e.k += m.kills; e.d += m.deaths; e.a += m.assists;
+    byChamp.set(m.champion, e);
+  }
+  const top = [...byChamp].sort((x, y) => y[1].n - x[1].n).slice(0, 3);
+  wantIcons(top.map(([c]) => c));
+  const kda = (k, d, a) => ((k + a) / Math.max(1, d)).toFixed(2);
+  const ringBox = h("div", { class: "hs-ring" });
+  ringBox.innerHTML = ring;
+  ringBox.append(h("b", { class: "num" }, pct === null ? "–" : pct + "%"));
+  return h("div", { class: "card hist-summary" },
+    h("div", { class: "hs-block" },
+      ringBox,
+      h("div", {},
+        h("div", { class: "hs-l" }, `Last ${n} game${n === 1 ? "" : "s"}`),
+        h("div", { class: "hs-v num" }, h("span", { class: "up" }, t.w + "W"), " ", h("span", { class: "down" }, t.l + "L")),
+        h("div", { class: "hs-s num" }, pct === null ? "" : `${pct}% win rate`))),
+    h("div", { class: "hs-block hs-kda" },
+      h("div", { class: "hs-l" }, "Average K / D / A"),
+      h("div", { class: "hs-v num" }, `${(t.k / n).toFixed(1)} / `, h("span", { class: "down" }, (t.d / n).toFixed(1)), ` / ${(t.a / n).toFixed(1)}`),
+      h("div", { class: "hs-s num" }, `${kda(t.k, t.d, t.a)} KDA`)),
+    h("div", { class: "hs-block hs-champs" },
+      h("div", { class: "hs-l" }, "Most played"),
+      top.length ? h("div", { class: "hs-top" }, ...top.map(([c, e]) => h("div", { class: "hs-champ" },
+        champIcon(c, "big"),
+        h("div", {}, h("b", {}, c),
+          h("span", { class: "num" }, h("span", { class: e.w >= e.l ? "up" : "down" }, `${Math.round(100 * e.w / Math.max(1, e.w + e.l))}%`), ` · ${e.n} game${e.n === 1 ? "" : "s"} · ${kda(e.k, e.d, e.a)} KDA`)))))
+        : h("div", { class: "hs-s" }, "No champions recorded yet")));
+}
+
+function renderHistory() {
+  renderHistoryFilters();
+  const list = histMatches();
+  $("hist-summary").replaceChildren(...[historySummary(list)].filter(Boolean));
+  const box = $("hist-list");
+  hist.shown = 0;
+  if (!list.length) {
+    box.replaceChildren(h("div", { class: "empty" }, state.matches.length ? "No matches with these filters." : "No matches yet. Play a game and it shows up here."));
+    return;
+  }
+  const more = h("button", { class: "more-clips", onclick: () => addBatch() });
+  const addBatch = () => {
+    const next = list.slice(hist.shown, hist.shown + HIST_BATCH);
+    hist.shown += next.length;
+    const rows = next.map(historyRow);
+    more.before(...rows);
+    more.hidden = hist.shown >= list.length;
+    more.textContent = `Show more (${(list.length - hist.shown).toLocaleString()} left)`;
+    fillPlayers(next, rows);
+  };
+  box.replaceChildren(more);
+  addBatch();
+}
+
+/** Ask for the players of the rows just drawn, then add teams, CS and kill share to them. */
+async function fillPlayers(matches, rows) {
+  const want = matches.filter((m) => !hist.players.has(m.id)).map((m) => m.id);
+  if (want.length) {
+    for (const id of want) hist.players.set(id, []);
+    try { for (const [id, players] of await invoke("match_players", { ids: want })) hist.players.set(id, players); } catch (e) { fail(e); }
+  }
+  wantIcons(matches.flatMap((m) => hist.players.get(m.id).map((p) => p.champion)));
+  matches.forEach((m, i) => { const r = historyRow(m); rows[i].replaceWith(r); rows[i] = r; });
+}
+
+function historyRow(m) {
+  const players = hist.players.get(m.id) || [];
+  const me = players.find((p) => p.is_me);
+  const win = m.result === "win", loss = m.result === "loss";
+  const mins = m.duration / 60;
+  const kda = ((m.kills + m.assists) / Math.max(1, m.deaths)).toFixed(2);
+  const teamKills = me ? players.filter((p) => p.team === me.team).reduce((a, p) => a + p.kills, 0) : 0;
+  const kp = me && teamKills ? Math.round(100 * (m.kills + m.assists) / teamKills) : null;
+  const ago = (() => {
+    const s = Date.now() / 1000 - m.started_at;
+    if (s < 3600) return Math.max(1, Math.round(s / 60)) + " min ago";
+    if (s < 86400) return Math.round(s / 3600) + " h ago";
+    return dayLabel(m.started_at);
+  })();
+  const team = (side) => h("div", { class: "hr-team" }, ...players.filter((p) => p.team === side).map((p) =>
+    h("div", { class: "hr-p" + (p.is_me ? " me" : "") }, champIcon(p.champion), h("span", {}, (p.riot_id || p.name || p.champion || "").split("#")[0]))));
+  const sides = [...new Set(players.map((p) => p.team))];
+  const live = state.status.match_id === m.id;
+  return h("div", { class: "hrow" + (win ? " win" : loss ? " loss" : ""), role: "button", tabindex: 0, "data-match": m.id,
+    onclick: () => openMatch(m.id), onkeydown: (e) => { if (e.key === "Enter") openMatch(m.id); } },
+    h("div", { class: "hr-res" },
+      h("b", { class: win ? "up" : loss ? "down" : "" }, live ? "Playing" : win ? "Victory" : loss ? "Defeat" : "No result"),
+      h("span", {}, queueKey(m)),
+      h("span", { class: "num" }, ago),
+      h("span", { class: "num" }, clock(m.duration))),
+    h("div", { class: "hr-champ" }, champIcon(m.champion, "hr"), h("b", {}, matchName(m))),
+    h("div", { class: "hr-kda" },
+      h("div", { class: "num hr-k" }, `${m.kills} / `, h("span", { class: "down" }, String(m.deaths)), ` / ${m.assists}`),
+      h("span", { class: "num" }, kda + " KDA")),
+    h("div", { class: "hr-stats" },
+      me && me.cs ? h("span", { class: "num" }, `${me.cs} CS (${(me.cs / Math.max(1, mins)).toFixed(1)})`) : null,
+      kp !== null ? h("span", { class: "num" }, `${kp}% kill share`) : null,
+      m.clip_count ? h("span", { class: "num" }, `${m.clip_count} clip${m.clip_count === 1 ? "" : "s"}`) : null),
+    h("div", { class: "hr-teams" }, ...(sides.length === 2 ? sides.map(team) : [])));
+}
+
+function openMatch(id) {
+  showTab("matches");
+  selectMatch(id).catch(fail);
+}
 
 // ================================================================ clips & favorites tabs
 

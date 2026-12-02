@@ -158,3 +158,13 @@ body.large #ground { display: none; }
 .subtabs button.active .n { color: var(--accent); }
 #clip-search { border-radius: 999px; padding-left: 14px; }
 .status #open-settings { border-radius: 999px; }
+
+/* match history */
+.hrow { background: var(--glass); -webkit-backdrop-filter: blur(var(--blur)); backdrop-filter: blur(var(--blur)); border-radius: var(--r-lg); }
+.hrow.win { background: linear-gradient(90deg, rgba(111, 214, 166, .12), transparent 45%), var(--glass); }
+.hrow.loss { background: linear-gradient(90deg, rgba(242, 128, 140, .12), transparent 45%), var(--glass); }
+.hrow:hover { border-color: rgba(255, 255, 255, .16); }
+.hs-v, .hr-k { font-weight: 300; }
+.hr-k { font-size: 19px; }
+.ring-track { stroke: var(--track); }
+.crumb { border-radius: 999px; }
