@@ -236,6 +236,7 @@ fn main() -> eframe::Result {
             let window = platform::Window::from_creation(cc);
             // Panels grow to fit their text; nothing on the overlay wraps.
             cc.egui_ctx.all_styles_mut(|s| s.wrap_mode = Some(egui::TextWrapMode::Extend));
+            panels::install_fonts(&cc.egui_ctx);
             log(&format!("window created, native handle found: {}", window.is_valid()));
             window.make_overlay();
             log(&format!("window after setup: {}", window.describe()));
