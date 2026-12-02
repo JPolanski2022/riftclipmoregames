@@ -12,7 +12,7 @@ fn lib(state: &AppState) -> Result<Library, String> {
     Library::open(&db_path(&state.base_dir)).map_err(|e| e.to_string())
 }
 
-fn now_unix() -> i64 {
+pub fn now_unix() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
@@ -387,14 +387,17 @@ pub fn get_status(state: State<AppState>) -> crate::StatusInfo {
 pub struct AppInfo {
     data_folder: String,
     ffmpeg_found: bool,
+    /// This build's version, e.g. 0.2.3.
+    version: String,
 }
 
 #[tauri::command]
-pub fn app_info(state: State<AppState>) -> AppInfo {
+pub fn app_info(app: AppHandle, state: State<AppState>) -> AppInfo {
     let ffmpeg_path = lib(&state).ok().and_then(|l| l.settings().ok()).and_then(|s| s.ffmpeg_path);
     AppInfo {
         data_folder: state.base_dir.to_string_lossy().into_owned(),
         ffmpeg_found: Ffmpeg::locate(ffmpeg_path.as_deref()).is_available(),
+        version: app.package_info().version.to_string(),
     }
 }
 
@@ -511,7 +514,7 @@ pub fn opgg_links(state: State<AppState>, match_id: i64) -> Result<OpggLinks, St
 }
 
 /// Sites the window may open links to.
-const LINK_SITES: [&str; 3] = ["https://www.op.gg/", "https://op.gg/", "https://www.onetricks.gg/"];
+const LINK_SITES: [&str; 4] = ["https://www.op.gg/", "https://op.gg/", "https://www.onetricks.gg/", "https://summonerselect.com/"];
 
 /// Open a link in the default browser. Only op.gg and onetricks.gg links are accepted.
 #[tauri::command]
@@ -556,6 +559,99 @@ pub fn set_fullscreen(app: AppHandle, fullscreen: bool) -> Result<(), String> {
 #[tauri::command]
 pub fn match_stats(state: State<AppState>, match_id: i64) -> Result<library::stats::StatsReport, String> {
     library::stats::report(&lib(&state)?, match_id, 20).map_err(|e| e.to_string())
+}
+
+/// My lane lead in a match against my champion's par (Summoner Select).
+#[derive(Serialize)]
+pub struct MatchPar {
+    /// Why there is nothing to show, in plain words (empty when there is).
+    reason: String,
+    champion: String,
+    role: String,
+    patch: String,
+    /// Games the champion's par is based on.
+    games: u64,
+    first_minute: f64,
+    /// Per minute from `first_minute`: par, where its games usually stand,
+    /// and the range half of them stand in.
+    par: Vec<f64>,
+    /// How much a lead is worth (log-odds per million gold), per minute.
+    worth: Vec<f64>,
+    usual: Vec<f64>,
+    low: Vec<f64>,
+    high: Vec<f64>,
+    /// (minute, my lane lead) through the game.
+    lane: Vec<(f64, i64)>,
+    /// My standing at 10, 15 and 20 minutes, where the game got that far.
+    points: Vec<ParPoint>,
+    source: String,
+}
+
+#[derive(Serialize)]
+pub struct ParPoint {
+    minute: f64,
+    lead: i64,
+    par: i64,
+    win_pct: f64,
+}
+
+#[tauri::command(async)]
+pub fn match_par(state: State<AppState>, match_id: i64) -> Result<MatchPar, String> {
+    const ROLES: [&str; 5] = ["Top", "Jungle", "Mid", "Bot", "Support"];
+    let lib = lib(&state)?;
+    let mut out = MatchPar {
+        reason: String::new(), champion: String::new(), role: String::new(), patch: String::new(), games: 0, first_minute: 5.0,
+        par: vec![], worth: vec![], usual: vec![], low: vec![], high: vec![], lane: vec![], points: vec![], source: league::par::SOURCE_URL.into(),
+    };
+    let me = lib.players(match_id).map_err(|e| e.to_string())?.into_iter().find(|p| p.is_me);
+    let Some(me) = me.filter(|p| !p.champion.is_empty()) else {
+        out.reason = "Par needs your champion and role, which this match does not have.".into();
+        return Ok(out);
+    };
+    out.champion = me.champion.clone();
+    let Some(role) = league::par::role_index(&me.position) else {
+        out.reason = "Par is for games with lanes (Summoner's Rift); this match has no role for you.".into();
+        return Ok(out);
+    };
+    out.role = ROLES[role].into();
+    let lane: Vec<(f64, i64)> = lib.lane_samples(match_id).map_err(|e| e.to_string())?.into_iter().map(|(t, d)| (t / 60.0, d)).collect();
+    if lane.is_empty() {
+        out.reason = "Your lane gold lead is recorded for matches played from this version on.".into();
+        return Ok(out);
+    }
+    let Some(table) = league::par::load(&state.base_dir.join("par")) else {
+        out.reason = "Par data could not be downloaded from Summoner Select (no connection?).".into();
+        return Ok(out);
+    };
+    let champs = league::ddragon::load(&state.base_dir.join("ddragon")).map(|d| d.champions);
+    let dd = champs.as_ref().and_then(|c| c.dd_for_name(&me.champion).map(str::to_string)).unwrap_or_else(|| me.champion.replace([' ', '\'', '.'], ""));
+    let Some(entry) = table.get(&dd, role) else {
+        out.reason = format!("Summoner Select has no par for {} in {} (too few games).", me.champion, out.role);
+        return Ok(out);
+    };
+    out.patch = table.patch.clone();
+    out.games = entry.games;
+    out.first_minute = table.first_minute;
+    out.par = entry.par.clone();
+    out.worth = entry.worth.clone();
+    out.usual = entry.usual.clone();
+    out.low = entry.low.clone();
+    out.high = entry.high.clone();
+    for minute in [10.0, 15.0, 20.0] {
+        // The sample nearest that minute, if the game got there.
+        let Some(&(t, lead)) = lane.iter().min_by(|a, b| (a.0 - minute).abs().total_cmp(&(b.0 - minute).abs())) else { continue };
+        if (t - minute).abs() > 0.75 {
+            continue;
+        }
+        out.points.push(ParPoint {
+            minute,
+            lead,
+            par: entry.par_at(table.first_minute, minute).round() as i64,
+            win_pct: (entry.win_chance(table.first_minute, minute, lead as f64) * 1000.0).round() / 10.0,
+        });
+    }
+    out.lane = lane;
+    Ok(out)
 }
 
 /// Local image files for champion portraits, by champion name. Missing ones
@@ -827,3 +923,4 @@ pub fn fill_champions(state: State<AppState>) -> Result<FillResult, String> {
     crate::log(&state.base_dir, &format!("match history: {} games read (oldest {:?}), {} matches filled in, {} still without a champion", result.history, result.oldest, result.filled, result.remaining));
     Ok(result)
 }
+

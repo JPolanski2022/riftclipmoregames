@@ -77,6 +77,12 @@ matches played from this version on, in games with opponents.
   sections, biggest first, each with its games, record (where known) and overall KDA ratio.
 - **Calendar:** above the Recent list (the calendar button hides it). Days you played are marked,
   green or red by more wins or losses; click one to jump to that day's games.
+- **Lane vs par:** for matches played from this version on, your lane gold lead (item gold, you
+  against your lane opponent) is plotted against your champion's **par** for your role from
+  [Summoner Select](https://summonerselect.com/par): the lane lead at which it wins half its games.
+  It shows your win chance (rest of the team even) at 10, 15 and 20 minutes, and at any minute on
+  hover. In game, the Tab scoreboard shows par and that win chance under your lane's gold number.
+  Par data is downloaded at most once a day and cached in the data folder (`par`).
 - **Clips:** every clip, automatic or saved by you; click one to play it, rename, delete or show its file.
 - **Settings:** the heading font (Inter by default, 15 others bundled under the SIL Open Font License), recording quality, which moments become automatic clips and their padding, how many full recordings are kept, and the hotkeys.
 - **Storage:** full recordings of only the **3 most recent matches** are kept (changeable in Settings). Clips are never deleted, and older matches keep their timeline and players.

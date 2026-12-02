@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 /// Raised whenever the messages change, so the app can tell when
 /// `riftclip-overlay` was built from older code (`riftclip-overlay --protocol`
 /// prints it).
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -76,6 +76,21 @@ pub struct Gold {
     pub lanes: Vec<GoldLane>,
     /// My team's item gold minus the enemy team's.
     pub team_diff: i64,
+    /// My lane against par (Summoner Select), when known.
+    #[serde(default)]
+    pub par: Option<LanePar>,
+}
+
+/// Where my lane stands against my champion's par at this minute.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LanePar {
+    /// Scoreboard row of my lane.
+    pub row: u32,
+    /// The lead my champion needs now to be a coin flip.
+    pub par: i64,
+    /// Win chance at my current lane lead, 0 to 100.
+    pub win_pct: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -123,6 +138,7 @@ mod tests {
                 }],
             },
             Message::Gold(Gold {
+            par: None,
                 lanes: vec![GoldLane { position: "MIDDLE".into(), ally_champion: "Ahri".into(), enemy_champion: "Zed".into(), diff: -350, row: 2 }],
                 team_diff: 783,
             }),

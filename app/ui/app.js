@@ -730,13 +730,17 @@ function bySection(matches, keyOf, iconOf, prefix, order, opts = {}) {
     } },
       h("span", { class: "chev" }, "›"), iconOf(k), h("span", { class: "nm" }, opts.labelOf ? opts.labelOf(k) : k),
       h("span", { class: "ct num" }, `${t.n}${record} · ${t.kda.toFixed(1)} KDA`)));
-    if (open) out.push(...ms.map((m) => matchRow(m, true)));
+    if (open) {
+      const { rows, more } = firstRows(id, ms);
+      out.push(...rows.map((m) => matchRow(m, true)));
+      if (more > 0) out.push(moreRow(id, more));
+    }
   }
   return out;
 }
 
 /** The list for the chosen grouping. */
-function grouped(matches) {
+function grouped(matches, listId = "days") {
   if (groupBy === "champion") {
     // One heading per game: League's champions, Valorant's agents, Siege's operators, then other games.
     const key = (m) => `${pickGroup(m)}|${pickOf(m)}`;
@@ -757,7 +761,7 @@ function grouped(matches) {
       { labelOf: (k) => k.slice(k.indexOf("|") + 1), dividerOf: (k) => (game(k) === "custom" ? "Other games" : names.get(game(k)) || game(k)) });
   }
   if (groupBy === "game") return bySection(matches, gameName, () => null, "game:");
-  return byDay(matches);
+  return byDay(matches, listId);
 }
 
 for (const b of $("group-by").children) {
@@ -829,6 +833,8 @@ function goToDay(key) {
   const first = state.matches.find((m) => dayKey(m.started_at) === key);
   if (!first) return;
   if (groupBy !== "date") $("group-by").querySelector('[data-group="date"]').click();
+  ensureDrawn("days", state.matches, first.id);
+  ensureDrawn("acct:" + accountKey(first), state.matches.filter((m) => accountKey(m) === accountKey(first)), first.id);
   // A collapsed account section hides the day: open it.
   const acct = accountKey(first);
   if (collapsedAccounts.has(acct)) { collapsedAccounts.delete(acct); savePref("collapsedAccounts", [...collapsedAccounts]); }
@@ -844,7 +850,45 @@ $("cal-toggle").addEventListener("click", () => { cal.open = !cal.open; savePref
 $("cal-toggle").querySelector(".ti").append(icon("calendar"));
 
 /** Matches under day headers, each with that day's wins and losses. */
-function byDay(matches) {
+// ---------------------------------------------------------------- long lists in batches
+
+/** How many rows of each list are drawn (by list id); more are added near the bottom. */
+const listLimits = new Map();
+const FIRST_ROWS = 150, MORE_ROWS = 300;
+
+/** The first rows of `matches` for list `id`, ending at a day boundary, and
+ * whether there are more. */
+function firstRows(id, matches) {
+  let n = Math.min(matches.length, listLimits.get(id) || FIRST_ROWS);
+  // Finish the day, so a day is never split.
+  while (n < matches.length && n > 0 && dayKey(matches[n].started_at) === dayKey(matches[n - 1].started_at)) n++;
+  return { rows: matches.slice(0, n), more: matches.length - n };
+}
+
+/** A row at the end of a cut list: drawing more when it comes into view. */
+function moreRow(id, more) {
+  const el = h("button", { class: "more-rows", onclick: () => grow() }, `Show older (${more.toLocaleString()} more)`);
+  const grow = () => {
+    listLimits.set(id, (listLimits.get(id) || FIRST_ROWS) + MORE_ROWS);
+    renderMatchList();
+  };
+  if ("IntersectionObserver" in window) {
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { io.disconnect(); grow(); }
+    }, { root: $("match-list"), rootMargin: "300px" });
+    requestAnimationFrame(() => { if (el.isConnected) io.observe(el); });
+  }
+  return el;
+}
+
+/** Make sure match `id` is drawn in list `listId` (whose matches are `matches`). */
+function ensureDrawn(listId, matches, matchId) {
+  const i = matches.findIndex((m) => m.id === matchId);
+  if (i >= (listLimits.get(listId) || FIRST_ROWS)) listLimits.set(listId, i + 50);
+}
+
+function byDay(all, listId = "days") {
+  const { rows: matches, more } = firstRows(listId, all);
   const out = [];
   let day = null, head = null, w = 0, l = 0;
   const close = () => { if (head) head.lastChild.textContent = w || l ? `${w}W ${l}L` : ""; };
@@ -860,6 +904,7 @@ function byDay(matches) {
     out.push(matchRow(m));
   }
   close();
+  if (more > 0) out.push(moreRow(listId, more));
   return out;
 }
 
@@ -868,6 +913,12 @@ const collapsedAccounts = new Set(loadPref("collapsedAccounts", []));
 function renderMatchList() {
   renderCalendar();
   const list = $("match-list");
+  // The match on screen is always drawn, however far down it is.
+  const sel = state.matches.find((m) => m.id === state.selectedId);
+  if (sel) {
+    ensureDrawn("days", state.matches, sel.id);
+    ensureDrawn("acct:" + accountKey(sel), state.matches.filter((m) => accountKey(m) === accountKey(sel)), sel.id);
+  }
   wantIcons(state.matches.filter(isLeague).map((m) => m.champion));
   if (!state.matches.length) {
     list.replaceChildren(h("div", { class: "empty", style: "padding:14px;font-size:12.5px" }, "Matches appear here after you play with Riftclip running."));
@@ -899,20 +950,22 @@ function renderMatchList() {
       renderMatchList();
     } }, h("span", { class: "chev" }, "›"), h("span", { class: "nm" }, name, tag ? h("i", {}, "#" + tag) : null),
       h("span", { class: "ct num" }, `${w}W ${l}L`)));
-    if (open) parts.push(...grouped(g.matches));
+    if (open) parts.push(...grouped(g.matches, "acct:" + key));
   }
   list.replaceChildren(...parts);
 }
 
 async function loadDetails(id) {
-  const [details, stats, links] = await Promise.all([
+  const [details, stats, links, par] = await Promise.all([
     invoke("match_details", { id }),
     invoke("match_stats", { matchId: id }).catch(() => null),
     invoke("opgg_links", { matchId: id }).catch(() => null),
+    invoke("match_par", { matchId: id }).catch(() => null),
   ]);
   state.details = details;
   state.stats = stats;
   state.links = links;
+  state.par = par;
 }
 
 async function selectMatch(id) {
@@ -1595,7 +1648,7 @@ function leadAt(t) {
 function renderBelow() {
   const box = $("below");
   if (!box || !state.details) return;
-  box.replaceChildren(...[performanceRow(), playersCard(), highlights(), moments()].filter(Boolean));
+  box.replaceChildren(...[performanceRow(), parCard(), playersCard(), highlights(), moments()].filter(Boolean));
 }
 
 function sparkline(values, current, goodWhenHigher) {
@@ -1791,6 +1844,63 @@ function moments() {
   return h("div", { class: "card" },
     h("div", { class: "ledger-head" }, h("h3", {}, "Moments"), h("span", { class: "r" }, hasGold ? "gold lead at each moment · swing over the next 15 s" : "choose what shows with the filters under the timeline")),
     ...(rows.length ? rows : [h("div", { class: "empty", style: "padding:16px" }, "Nothing to show. Turn on more categories with the filters.")]));
+}
+
+// ---------------------------------------------------------------- par
+
+/** A per-minute list at `m` (from minute `first`), straight between minutes. */
+function perMinute(list, first, m) {
+  if (!list || !list.length) return 0;
+  const x = clamp(m, first, first + list.length - 1) - first, i = Math.floor(x), f = x - i;
+  return list[i] + ((list[Math.min(i + 1, list.length - 1)]) - list[i]) * f;
+}
+function parWin(p, m, lead) {
+  const worth = perMinute(p.worth, p.first_minute, m) / 1e6;
+  return 1 / (1 + Math.exp(-worth * (lead - perMinute(p.par, p.first_minute, m))));
+}
+
+/** My lane lead against my champion's par, minute by minute (Summoner Select). */
+function parCard() {
+  const p = state.par;
+  if (!p || p.reason || !p.lane.length) return null;
+  const first = p.first_minute, last = first + p.par.length - 1;
+  const lane = p.lane.filter(([m]) => m >= first - 0.5 && m <= last + 0.5);
+  const W = 400, H = 120;
+  const values = [...p.low, ...p.high, ...p.par, ...lane.map(([, d]) => d), 0];
+  const lo = Math.min(...values), hi = Math.max(...values), pad = (hi - lo) * 0.08 || 300;
+  const Y = (v) => H - ((v - (lo - pad)) / ((hi + pad) - (lo - pad))) * H;
+  const X = (m) => ((clamp(m, first, last) - first) / (last - first)) * W;
+  const line = (list) => list.map((v, i) => `${X(first + i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+  const band = [...p.high.map((v, i) => `${X(first + i).toFixed(1)},${Y(v).toFixed(1)}`), ...p.low.map((v, i) => `${X(first + i).toFixed(1)},${Y(v).toFixed(1)}`).reverse()].join(" ");
+  const mine = lane.map(([m, d]) => `${X(m).toFixed(1)},${Y(d).toFixed(1)}`).join(" ");
+  const box = h("div", { class: "chartbox par-chart" });
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="chart">
+    <polygon points="${band}" fill="rgba(255,255,255,.06)"/>
+    <line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="rgba(255,255,255,.18)" stroke-dasharray="2 4" vector-effect="non-scaling-stroke"/>
+    <polyline points="${line(p.par)}" fill="none" stroke="rgba(255,255,255,.75)" stroke-width="1.5" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>
+    <polyline points="${mine}" fill="none" stroke="#00d395" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    ${p.points.map((q) => `<line x1="${X(q.minute)}" x2="${X(q.minute)}" y1="${Y(q.lead)}" y2="${Y(q.lead) + 0.01}" stroke="${q.win_pct >= 50 ? "#00d395" : "#ff5b6e"}" stroke-width="8" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`).join("")}</svg>`;
+  box.addEventListener("mousemove", (e) => {
+    const r = box.getBoundingClientRect();
+    const m = first + clamp((e.clientX - r.left) / r.width, 0, 1) * (last - first);
+    const near = lane.reduce((a, b) => (Math.abs(b[0] - m) < Math.abs(a[0] - m) ? b : a), lane[0]);
+    const lead = near[1], par = perMinute(p.par, first, m);
+    showTip(`${clock(m * 60)}  lane ${signed(lead)} · par ${signed(par)} · ${Math.round(parWin(p, m, lead) * 100)}% win chance`, e.clientX, r.top + 6);
+  });
+  box.addEventListener("mouseleave", hideTip);
+  const chips = p.points.map((q) => h("div", { class: "par-pt" },
+    h("div", { class: "l" }, `At ${q.minute}:00`),
+    h("div", { class: "v num " + (q.lead >= q.par ? "up" : "down") }, `${q.win_pct.toFixed(0)}%`),
+    h("div", { class: "d num" }, `lane ${signed(q.lead)} · par ${signed(q.par)}`)));
+  return h("div", { class: "card" },
+    h("h3", {}, "Lane vs par", h("span", { class: "r" }, `${p.champion} ${p.role}`)),
+    chips.length ? h("div", { class: "par-pts" }, ...chips) : null,
+    box,
+    h("div", { class: "axis num" }, ...[first, (first + last) / 2, last].map((m) => h("span", {}, clock(m * 60)))),
+    h("p", { class: "dim par-note" },
+      "Par is the lane gold lead at which ", p.champion, " wins half its games (dashed line; the shaded band is where half its games stand). Percentages are the win chance for your lane lead with the rest of the team even. Lane lead here is item gold. Data: ",
+      h("a", { href: "#", onclick: (e) => { e.preventDefault(); invoke("open_opgg", { url: p.source }).catch(fail); } }, "Summoner Select"),
+      `, patch ${p.patch}, ${p.games.toLocaleString()} games.`));
 }
 
 function playersCard() {
@@ -2395,6 +2505,10 @@ function renderSettings(info) {
       field("Champions for imported matches", "Fills in the champion, K/D/A and the kills, deaths and assists on each timeline from Outplayed's own records (keep Outplayed installed until this is done). Anything Outplayed has no record of is looked up in your League match history if the client is open.",
         h("button", { type: "button", id: "op-fill", onclick: () => fillChampions().catch(fail) }, "Fill in champions")),
       h("div", { class: "card-note", id: "op-fill-result" })),
+    card("Updates",
+      field("Version", info.version ? `Riftclip ${info.version}. New versions are looked for when Riftclip starts.` : null,
+        h("button", { type: "button", id: "upd-check", onclick: () => checkUpdates().catch(fail) }, "Check for updates")),
+      h("div", { class: "card-note", id: "upd-result" })),
     card("Storage",
       field("Recordings folder", "Where new recordings and clips are saved, e.g. D:\\Riftclip Videos. Leave empty for " + info.data_folder + ". Recordings already made stay where they are.",
         h("div", { class: "cg-add" },
@@ -2585,6 +2699,21 @@ async function outplayedImport(sum) {
   if (state.allClips) await loadClips().catch(() => {});
   // Fill in champions straight away if the League client is open.
   fillChampions().catch(() => { const out = $("op-fill-result"); if (out) out.textContent = "Open the League client and press Fill in champions to add the champion to each imported match."; });
+}
+
+// ================================================================ updates
+
+/** Settings > Updates: look for a newer release now. */
+async function checkUpdates() {
+  const box = $("upd-result");
+  box.textContent = "Checking …";
+  try {
+    const v = await invoke("check_updates");
+    if (!v) { box.textContent = `Up to date (checked ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}).`; return; }
+    box.replaceChildren(h("span", {}, `Version ${v} is available. `),
+      h("button", { type: "button", class: "primary", onclick: () => $("update-btn").click() }, "Install"));
+    if (state.status) { state.status.update = v; renderStatus(); }
+  } catch (e) { box.replaceChildren(h("span", { class: "down" }, String(e && e.message ? e.message : e))); }
 }
 
 // ================================================================ start

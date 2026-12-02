@@ -67,6 +67,7 @@ pub enum Update {
 
 enum Internal {
     Static(Box<StaticData>),
+    Par(Box<league::par::ParTable>),
     Client { players: Vec<ClientPlayer>, my_puuid: String, queue: String, region: String },
     Post(Result<PostReport, String>),
     /// A match whose after-match work was interrupted, finished at start.
@@ -277,6 +278,7 @@ impl Runner {
         let live_client = LiveClient::new();
         let mut overlay = OverlayState::new(self.engine.settings().overlay.clone());
         let mut statics = StaticData::default();
+        let mut par_table: Option<league::par::ParTable> = None;
         let mut client_players: Vec<ClientPlayer> = Vec::new();
         let mut my_puuid = String::new();
         let mut queue = String::new();
@@ -356,10 +358,14 @@ impl Runner {
 
         // Champion names and item prices; the app works without them.
         {
-            let (tx, cache) = (tx.clone(), self.base_dir.join("ddragon"));
+            let (tx, cache, par_dir) = (tx.clone(), self.base_dir.join("ddragon"), self.base_dir.join("par"));
             std::thread::spawn(move || {
                 if let Some(data) = league::ddragon::load(&cache) {
                     let _ = tx.send(Internal::Static(Box::new(data)));
+                }
+                // Par (Summoner Select), cached a day; optional.
+                if let Some(par) = league::par::load(&par_dir) {
+                    let _ = tx.send(Internal::Par(Box::new(par)));
                 }
             });
         }
@@ -393,6 +399,7 @@ impl Runner {
             // ---- results from background threads
             while let Ok(msg) = internal.try_recv() {
                 match msg {
+                    Internal::Par(p) => par_table = Some(*p),
                     Internal::Static(data) => {
                         on_update(Update::Info(format!("Loaded game data for patch {}", data.version)));
                         statics = *data;
@@ -677,7 +684,8 @@ impl Runner {
                     let prices = (!statics.prices.is_empty()).then_some(&statics.prices);
                     if let Some(report) = data.as_ref().and_then(|d| gold_report(d, prices)) {
                         self.engine.record_gold(&report);
-                        overlay_out!(overlay.set_gold(&report, now()));
+                        let par = data.as_ref().zip(par_table.as_ref()).and_then(|(d, t)| lane_par(d, &report, t, &statics));
+                        overlay_out!(overlay.set_gold(&report, par, now()));
                     }
                 }
             }
@@ -707,4 +715,19 @@ impl Runner {
             }
         }
     }
+}
+
+/// Where my lane stands against my champion's par now, for the overlay.
+fn lane_par(data: &league::AllGameData, report: &league::GoldReport, table: &league::par::ParTable, statics: &StaticData) -> Option<proto::LanePar> {
+    let me = data.me()?;
+    let role = league::par::role_index(&me.position)?;
+    let dd = statics.champions.dd_for_name(&me.champion_name)?;
+    let entry = table.get(dd, role)?;
+    let lane = report.lanes.iter().find(|l| l.ally_champion == me.champion_name)?;
+    let minute = data.game_data.game_time / 60.0;
+    Some(proto::LanePar {
+        row: lane.row,
+        par: entry.par_at(table.first_minute, minute).round() as i64,
+        win_pct: (entry.win_chance(table.first_minute, minute, lane.diff as f64) * 100.0).round() as f32,
+    })
 }

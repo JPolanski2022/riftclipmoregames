@@ -32,6 +32,12 @@ impl ChampionNames {
         self.0.get(&id).map(String::as_str)
     }
 
+    /// Data Dragon id for a display name ("Wukong" -> "MonkeyKing").
+    pub fn dd_for_name(&self, name: &str) -> Option<&str> {
+        let (key, _) = self.0.iter().find(|(_, v)| v.eq_ignore_ascii_case(name))?;
+        self.dd_id(*key)
+    }
+
     /// Display name for a Data Dragon id ("MonkeyKing" -> "Wukong"), any case.
     pub fn name_for_dd_id(&self, dd: &str) -> Option<&str> {
         let (key, _) = self.1.iter().find(|(_, v)| v.eq_ignore_ascii_case(dd))?;

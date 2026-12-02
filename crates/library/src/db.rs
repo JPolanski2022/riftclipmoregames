@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS clips (
     auto       INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS clips_match ON clips(match_id);
 CREATE TABLE IF NOT EXISTS gold_samples (
     match_id  INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
     rec_time  REAL    NOT NULL,   -- seconds into the recording
@@ -338,6 +339,8 @@ impl Library {
         // completed. Matches from before this column whose recording is kept
         // but that have no automatic clips are finished once more.
         add_column(&conn, "matches", "audio_shift_ms", "REAL NOT NULL DEFAULT 0")?;
+        // My lead over my lane opponent (item gold), for par; NULL before this.
+        add_column(&conn, "gold_samples", "lane_diff", "INTEGER")?;
         if add_column(&conn, "matches", "post_done", "INTEGER NOT NULL DEFAULT 1")? {
             conn.execute_batch(
                 "UPDATE matches SET post_done = 0 WHERE recording_path IS NOT NULL
@@ -694,21 +697,35 @@ impl Library {
 
     /// Newest first, with my K/D/A (from events) and the number of clips.
     pub fn list_matches(&self) -> Result<Vec<MatchSummary>> {
+        // One pass over each table (grouped), not a lookup per match: with
+        // thousands of matches and moments this is many times faster.
+        // K/D/A counts my kill moments; a match without any uses the score
+        // stored for me (imports).
         let sql = format!(
             "SELECT {MATCH_COLS},
-                COALESCE((SELECT p.kills FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND (m.source <> '' OR m.kda_manual = 1)),
-                         NULLIF((SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'killer'), 0),
-                         (SELECT p.kills FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND NOT EXISTS (SELECT 1 FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill')), 0),
-                COALESCE((SELECT p.deaths FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND (m.source <> '' OR m.kda_manual = 1)),
-                         NULLIF((SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'victim'), 0),
-                         (SELECT p.deaths FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND NOT EXISTS (SELECT 1 FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill')), 0),
-                COALESCE((SELECT p.assists FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND (m.source <> '' OR m.kda_manual = 1)),
-                         NULLIF((SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill' AND e.involvement = 'assist'), 0),
-                         (SELECT p.assists FROM players p WHERE p.match_id = m.id AND p.is_me = 1 AND NOT EXISTS (SELECT 1 FROM events e WHERE e.match_id = m.id AND e.type = 'champion_kill')), 0),
-                (SELECT COUNT(*) FROM clips c WHERE c.match_id = m.id AND c.trashed = 0),
-                (SELECT CASE WHEN p.riot_id <> '' THEN p.riot_id ELSE p.name END FROM players p
-                   WHERE p.match_id = m.id AND p.is_me = 1 LIMIT 1)
-             FROM matches m WHERE m.trashed = 0 ORDER BY m.started_at DESC, m.id DESC"
+                CASE WHEN p.id IS NOT NULL AND (m.source <> '' OR m.kda_manual = 1) THEN p.kills
+                     WHEN COALESCE(e.k, 0) > 0 THEN e.k
+                     WHEN COALESCE(e.any_kill, 0) = 0 THEN COALESCE(p.kills, 0) ELSE 0 END,
+                CASE WHEN p.id IS NOT NULL AND (m.source <> '' OR m.kda_manual = 1) THEN p.deaths
+                     WHEN COALESCE(e.d, 0) > 0 THEN e.d
+                     WHEN COALESCE(e.any_kill, 0) = 0 THEN COALESCE(p.deaths, 0) ELSE 0 END,
+                CASE WHEN p.id IS NOT NULL AND (m.source <> '' OR m.kda_manual = 1) THEN p.assists
+                     WHEN COALESCE(e.a, 0) > 0 THEN e.a
+                     WHEN COALESCE(e.any_kill, 0) = 0 THEN COALESCE(p.assists, 0) ELSE 0 END,
+                COALESCE(c.n, 0),
+                CASE WHEN p.riot_id <> '' THEN p.riot_id ELSE p.name END
+             FROM matches m
+             LEFT JOIN (SELECT match_id,
+                               SUM(type = 'champion_kill' AND involvement = 'killer') AS k,
+                               SUM(type = 'champion_kill' AND involvement = 'victim') AS d,
+                               SUM(type = 'champion_kill' AND involvement = 'assist') AS a,
+                               SUM(type = 'champion_kill') AS any_kill
+                        FROM events GROUP BY match_id) e ON e.match_id = m.id
+             LEFT JOIN (SELECT match_id, COUNT(*) AS n FROM clips WHERE trashed = 0 GROUP BY match_id) c ON c.match_id = m.id
+             LEFT JOIN (SELECT match_id, MIN(id) AS id FROM players WHERE is_me = 1 GROUP BY match_id) me ON me.match_id = m.id
+             LEFT JOIN players p ON p.id = me.id
+             WHERE m.trashed = 0
+             ORDER BY m.started_at DESC, m.id DESC"
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map([], |r| {
@@ -892,11 +909,24 @@ impl Library {
     // ---- gold lead over the game
 
     pub fn insert_gold_sample(&self, match_id: i64, rec_time: f64, game_time: f64, diff: i64) -> Result<()> {
+        self.insert_gold_sample_with_lane(match_id, rec_time, game_time, diff, None)
+    }
+
+    /// A gold sample with my lead over my lane opponent too.
+    pub fn insert_gold_sample_with_lane(&self, match_id: i64, rec_time: f64, game_time: f64, diff: i64, lane: Option<i64>) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO gold_samples (match_id, rec_time, game_time, diff) VALUES (?1, ?2, ?3, ?4)",
-            params![match_id, rec_time, game_time, diff],
+            "INSERT INTO gold_samples (match_id, rec_time, game_time, diff, lane_diff) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![match_id, rec_time, game_time, diff, lane],
         )?;
         Ok(())
+    }
+
+    /// (game time, my lane lead) for a match, oldest first; empty for
+    /// matches recorded before lane leads were kept.
+    pub fn lane_samples(&self, match_id: i64) -> Result<Vec<(f64, i64)>> {
+        let mut stmt = self.conn.prepare("SELECT game_time, lane_diff FROM gold_samples WHERE match_id = ?1 AND lane_diff IS NOT NULL ORDER BY game_time")?;
+        let rows = stmt.query_map([match_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// `(rec_time, game_time, diff)` in time order.
