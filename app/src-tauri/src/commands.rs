@@ -443,9 +443,17 @@ pub fn show_in_folder(state: State<AppState>, path: String) -> Result<(), String
     let target = inside_data_folder(&state, &path)?;
     #[cfg(windows)]
     {
-        // Explorer wants a plain path, not the \\?\ form canonicalize returns.
-        let plain = target.to_string_lossy().trim_start_matches(r"\\?\").to_string();
-        let _ = std::process::Command::new("explorer").arg(format!("/select,{plain}")).spawn();
+        use std::os::windows::process::CommandExt;
+        // Explorer wants a plain path, not the \\?\ form canonicalize returns,
+        // and only the path quoted: `/select,"C:\a b\c.mp4"`. Quoting the whole
+        // argument (as `arg` does when there is a space, e.g. in
+        // "Insights Capture") makes it open Documents instead.
+        let full = target.to_string_lossy();
+        let plain = match full.strip_prefix(r"\\?\UNC\") {
+            Some(rest) => format!(r"\\{rest}"),
+            None => full.trim_start_matches(r"\\?\").to_string(),
+        };
+        let _ = std::process::Command::new("explorer").raw_arg(format!("/select,\"{plain}\"")).spawn();
     }
     #[cfg(not(windows))]
     reveal(target.parent().unwrap_or(&target));
