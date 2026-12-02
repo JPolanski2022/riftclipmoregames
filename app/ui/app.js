@@ -930,6 +930,7 @@ function renderMatchView() {
   const hero = h("div", { class: "hero", id: "hero" }, player, h("div", { id: "clip-banner" }));
   const parts = [h("header", { class: "mhead hero-info", id: "hero-info" }), hero];
 
+  setGround(m.thumbnail_path);
   const firstClip = !m.recording_path && !live ? d.clips[0] : null;
   if (live) {
     player.append(h("div", { class: "poster", style: m.thumbnail_path ? `background-image:url("${fileUrl(m.thumbnail_path)}")` : "" }),
@@ -1001,6 +1002,12 @@ function renderHeroInfo() {
       video && h("button", { class: "primary", id: "hero-play", onclick: () => { clearClipIfFull(); video.play().catch(() => {}); } }, icon("play"), state.clipFile ? "Play clips" : "Play match"),
       video && !state.clipFile && h("button", { id: "make-clip", onclick: startEditing }, icon("scissors"), "Make a clip"),
       matchMenu(m, d, live)));
+}
+
+/** The blurred backdrop behind the glass panels: the open match's own thumbnail. */
+function setGround(path) {
+  const g = document.getElementById("ground");
+  if (g) g.style.backgroundImage = path ? `url("${fileUrl(path)}")` : "";
 }
 
 /** The "More" menu beside the match's buttons: the file actions. */
