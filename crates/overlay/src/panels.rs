@@ -21,17 +21,17 @@ pub fn install_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
-fn semibold() -> FontFamily {
+pub(crate) fn semibold() -> FontFamily {
     FontFamily::Name("semibold".into())
 }
 
 /// Text in Inter SemiBold.
-fn strong(text: impl Into<String>) -> RichText {
+pub(crate) fn strong(text: impl Into<String>) -> RichText {
     RichText::new(text).family(semibold())
 }
 
 /// A Frost Glass panel: dark glass, a hairline edge, soft depth.
-fn panel_frame() -> egui::Frame {
+pub(crate) fn panel_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(Color32::from_rgba_unmultiplied(18, 26, 34, 232))
         .stroke(egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 22)))
@@ -50,7 +50,7 @@ const ROW_H: f32 = 26.0;
 
 /// An image (a rank emblem or mastery crest) fitted inside a fixed slot, or
 /// the empty slot.
-fn emblem(ui: &mut egui::Ui, emblems: &Emblems, key: &str, slot: egui::Vec2) {
+pub(crate) fn emblem(ui: &mut egui::Ui, emblems: &Emblems, key: &str, slot: egui::Vec2) {
     let (rect, _) = ui.allocate_exact_size(slot, egui::Sense::hover());
     if let Some(tex) = emblems.get(key) {
         let [w, h] = tex.size();

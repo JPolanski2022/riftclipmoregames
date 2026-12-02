@@ -65,6 +65,7 @@ enum Hotkey {
     Ranks,
     ReplayFullscreen,
     ReplayClose,
+    Page,
 }
 
 impl Hotkey {
@@ -73,6 +74,7 @@ impl Hotkey {
             Hotkey::Mark => "mark",
             Hotkey::Ranks => "ranks",
             Hotkey::ReplayFullscreen => "replay full screen / replay again",
+            Hotkey::Page => "in-game page",
             Hotkey::ReplayClose => "replay close",
         }
     }
@@ -344,6 +346,14 @@ pub fn register_hotkeys(_app: &AppHandle, state: &AppState) -> Result<(), String
         wanted.push((settings.hotkeys.replay_fullscreen, Hotkey::ReplayFullscreen));
         wanted.push((settings.hotkeys.replay_close, Hotkey::ReplayClose));
     }
+    // Only during a match: Ctrl+X (the default) is Cut everywhere else.
+    if OVERLAY_ENABLED
+        && in_match
+        && settings.overlay.page_enabled
+        && !settings.hotkeys.toggle_page.trim().is_empty()
+    {
+        wanted.push((settings.hotkeys.toggle_page, Hotkey::Page));
+    }
     let mut active = Vec::new();
     let mut problem = None;
     for (text, action) in wanted {
@@ -370,6 +380,7 @@ fn on_hotkey(app: &AppHandle, text: &str, action: Hotkey, pressed: bool) {
         Hotkey::Ranks => state.send(Command::HoldRanks(pressed)),
         Hotkey::ReplayFullscreen if pressed => replay_window::fullscreen_or_replay_last(app, &current_settings(&state)),
         Hotkey::ReplayClose if pressed => replay_window::hide(app),
+        Hotkey::Page if pressed => state.send(Command::TogglePage),
         _ => {}
     }
 }

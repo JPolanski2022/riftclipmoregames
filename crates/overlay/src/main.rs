@@ -8,6 +8,7 @@
 //!   riftclip-overlay          normal mode, driven by the app
 //!   riftclip-overlay --demo        show the rank panel with sample data
 //!   riftclip-overlay --demo-gold   show sample gold numbers where the scoreboard rows are
+//!   riftclip-overlay --demo-page   show the in-game page (Ctrl+X in a game) with sample data
 //!   --transparency colorkey|alpha|none   how the see-through background is made
 //!   --log FILE                           write a diagnostic log
 //!   --protocol                           print the message version and exit
@@ -15,6 +16,7 @@
 
 mod emblem;
 mod format;
+mod page;
 mod panels;
 mod platform;
 
@@ -52,6 +54,10 @@ pub struct State {
     /// Ranked emblem files by tier, and whether they changed since loaded.
     pub emblem_files: Vec<(String, String)>,
     pub emblems_changed: bool,
+    /// Live numbers for the in-game page.
+    pub live: proto::Live,
+    /// The in-game page is open (it takes the mouse while it is).
+    pub page_open: bool,
 }
 
 impl State {
@@ -59,7 +65,7 @@ impl State {
         State { ranks_pos: (0.35, 0.2), gold_pos: (0.01, 0.3), scale: 1.0, scoreboard: proto::Scoreboard::default(), ..Default::default() }
     }
 
-    fn apply(&mut self, msg: Message) {
+    pub(crate) fn apply(&mut self, msg: Message) {
         match msg {
             Message::Ranks { rows } => self.rows = rows,
             Message::Emblems { files } => {
@@ -77,6 +83,8 @@ impl State {
                 self.scoreboard = scoreboard;
                 self.scale = scale.clamp(0.5, 3.0);
             }
+            Message::Live(live) => self.live = live,
+            Message::TogglePage => self.page_open = !self.page_open,
         }
     }
 
@@ -86,7 +94,7 @@ impl State {
     }
 
     fn anything_visible(&self) -> bool {
-        self.show_ranks || self.gold_visible()
+        self.show_ranks || self.gold_visible() || self.page_open
     }
 }
 
@@ -95,6 +103,10 @@ struct Overlay {
     placed: bool,
     frames: u64,
     last_shown: (bool, bool),
+    /// Whether the page was open last frame, to hand the mouse over on change.
+    page_was_open: bool,
+    /// Player cards opened on the page.
+    open_cards: std::collections::HashSet<String>,
     window: platform::Window,
     /// Ranked emblems by tier, loaded on the drawing thread.
     emblems: std::collections::HashMap<String, egui::TextureHandle>,
@@ -151,7 +163,28 @@ impl eframe::App for Overlay {
         if (ctx.zoom_factor() - state.scale).abs() > 0.001 {
             ctx.set_zoom_factor(state.scale);
         }
-        panels::draw(ctx, &state, &self.emblems);
+        if state.page_open != self.page_was_open {
+            self.page_was_open = state.page_open;
+            // The page takes the mouse; the panels never do.
+            ctx.send_viewport_cmd(egui::ViewportCommand::MousePassthrough(!state.page_open));
+            self.window.make_overlay();
+            log(&format!(
+                "page {}",
+                if state.page_open { "opened" } else { "closed" }
+            ));
+        }
+        if state.page_open {
+            if page::draw(ctx, &state, &self.emblems, &mut self.open_cards).close {
+                state.page_open = false;
+                if !state.anything_visible() {
+                    self.window.set_visible(false);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                }
+                ctx.request_repaint();
+            }
+        } else {
+            panels::draw(ctx, &state, &self.emblems);
+        }
     }
 }
 
@@ -183,7 +216,8 @@ fn main() -> eframe::Result {
     // --demo shows the rank panel; --demo-gold shows the scoreboard gold
     // numbers (always, so they can be lined up with the real scoreboard).
     let demo_gold = args.iter().any(|a| a == "--demo-gold");
-    let demo = demo_gold || args.iter().any(|a| a == "--demo");
+    let demo_page = args.iter().any(|a| a == "--demo-page");
+    let demo = demo_gold || demo_page || args.iter().any(|a| a == "--demo");
     if let Some(path) = args.iter().position(|a| a == "--log").and_then(|i| args.get(i + 1)) {
         if let Ok(file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
             let _ = LOG.set(Mutex::new(file));
@@ -207,8 +241,12 @@ fn main() -> eframe::Result {
         if let Some(dir) = args.iter().position(|a| a == "--emblems").and_then(|i| args.get(i + 1)) {
             s.apply(Message::Emblems { files: emblem_files(std::path::Path::new(dir)) });
         }
-        s.show_ranks = !demo_gold;
+        s.show_ranks = !demo_gold && !demo_page;
         s.show_gold = demo_gold;
+        if demo_page {
+            s.live = page::demo_live();
+            s.page_open = true;
+        }
         println!("Showing demo panels. Press Ctrl+C in this window to close the overlay.");
     }
 
@@ -275,6 +313,10 @@ fn main() -> eframe::Result {
                             Message::Gold(g) => log(&format!("received gold: {} lanes, team {}", g.lanes.len(), g.team_diff)),
                             Message::Show { ranks, gold } => log(&format!("received show: ranks {ranks}, gold {gold}")),
                             Message::Config { .. } => log("received config"),
+                            Message::Live(l) => {
+                                log(&format!("received live: {} players", l.players.len()))
+                            }
+                            Message::TogglePage => log("received page toggle"),
                         }
                         let visible = {
                             let mut s = thread_state.lock().unwrap();
@@ -294,7 +336,16 @@ fn main() -> eframe::Result {
                     std::process::exit(0);
                 });
             }
-            Ok(Box::new(Overlay { state, placed: false, frames: 0, last_shown: (false, false), window, emblems: Default::default() }))
+            Ok(Box::new(Overlay {
+                state,
+                placed: false,
+                frames: 0,
+                last_shown: (false, false),
+                page_was_open: false,
+                open_cards: Default::default(),
+                window,
+                emblems: Default::default(),
+            }))
         }),
     )
 }
