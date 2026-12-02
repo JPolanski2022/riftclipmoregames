@@ -2043,7 +2043,8 @@ async function outplayedImport(sum) {
     const v = p.total ? Math.round(100 * p.done / p.total) : 100;
     bar.style.width = v + "%";
     pct.textContent = v + "%";
-    step.textContent = `${p.done.toLocaleString()} of ${p.total.toLocaleString()} clips` + (p.game_start ? ` · game of ${new Date(p.game_start * 1000).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}` : "");
+    const stage = p.stage === "Making thumbnails" ? "Making thumbnails (clips are already in the library)" : "Moving clips";
+    step.textContent = `${stage}: ${p.done.toLocaleString()} of ${p.total.toLocaleString()}` + (p.game_start ? ` · game of ${new Date(p.game_start * 1000).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}` : "");
   };
   const unlisten = tauri.event ? await tauri.event.listen("import-progress", (e) => show(e.payload)).catch(() => null) : null;
   try {

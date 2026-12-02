@@ -292,8 +292,10 @@ pub fn plan_all(lib: &Library, meta: &crate::outplayed::Meta, folders: &[PathBuf
     Ok(plan)
 }
 
-/// Progress of [`run`]: clips done of the total, and the game being done.
+/// Progress of [`run`]: which stage, how far through it, and the game being done.
 pub struct Progress {
+    /// "Moving clips" or "Making thumbnails".
+    pub stage: &'static str,
     pub done: usize,
     pub total: usize,
     pub game_start: i64,
@@ -329,13 +331,17 @@ fn move_with_thumb(from: &Path, thumb: Option<&Path>, dir: &Path) -> std::io::Re
 }
 
 /// Carry out a plan: one match per game, its clips moved into `archive`
-/// (a folder per game) with small thumbnails, and clips imported earlier
-/// gathered there too. Safe to run again after an interruption: moved clips
-/// are not planned again, and a game's match is reused.
+/// (a folder per game), and clips imported earlier gathered there too; then
+/// thumbnails, made several at a time. Safe to run again after an
+/// interruption: moved clips are not planned again, a game's match is
+/// reused, and clips still without a thumbnail get one.
+///
+/// Moving within a drive is a rename (instant); between drives it copies.
 pub fn run(lib: &mut Library, ffmpeg: &Ffmpeg, archive: &Path, plan: &Plan, now_unix: i64, progress: &mut dyn FnMut(Progress)) -> library::Result<Report> {
     let mut report = Report::default();
     let total = plan.clip_count() + plan.relocate.len();
     let mut done = 0;
+    let moving = |done, game_start| Progress { stage: "Moving clips", done, total, game_start };
 
     // Matches that already hold some clip of a game, by clip file name.
     let mut match_of_clip: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
@@ -346,7 +352,7 @@ pub fn run(lib: &mut Library, ffmpeg: &Ffmpeg, archive: &Path, plan: &Plan, now_
     }
 
     for r in &plan.relocate {
-        progress(Progress { done, total, game_start: 0 });
+        progress(moving(done, 0));
         done += 1;
         match move_with_thumb(&r.from, r.thumb.as_deref(), &archive.join(&r.dir)) {
             Ok((path, thumb)) => {
@@ -379,8 +385,10 @@ pub fn run(lib: &mut Library, ffmpeg: &Ffmpeg, archive: &Path, plan: &Plan, now_
         };
         let dir = archive.join(format!("{}_Outplayed", timestamp(game.start)));
         std::fs::create_dir_all(&dir)?;
+        // Move the game's clips, then record them all at once.
+        let mut rows = Vec::with_capacity(game.clips.len());
         for (i, clip) in game.clips.iter().enumerate() {
-            progress(Progress { done, total, game_start: game.start });
+            progress(moving(done, game.start));
             done += 1;
             let name = clip.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| format!("clip_{i}.mp4"));
             let dest = dir.join(&name);
@@ -388,27 +396,80 @@ pub fn run(lib: &mut Library, ffmpeg: &Ffmpeg, archive: &Path, plan: &Plan, now_
                 report.failed.push(format!("{}: {e}", clip.path.display()));
                 continue;
             }
-            let thumb = dest.with_extension("jpg");
-            let thumb_ok = ffmpeg.thumbnail(&dest, clip.length * 0.5, &thumb).is_ok();
             let mins = clip.at as i64 / 60;
-            lib.insert_clip(&NewClip {
+            rows.push(NewClip {
                 match_id: Some(match_id),
                 start: clip.at,
                 end: clip.at + clip.length,
                 path: path_string(&dest),
-                thumbnail_path: thumb_ok.then(|| path_string(&thumb)),
+                thumbnail_path: None,
                 title: format!("Outplayed clip at {mins}:{:02}", clip.at as i64 % 60),
                 auto: true,
                 created_at: game.start + clip.at as i64,
-            })?;
-            report.clips += 1;
+            });
         }
+        report.clips += lib.insert_clips(&rows)?.len();
         // Tidy up the emptied Outplayed folder.
         let _ = std::fs::remove_dir(&game.folder);
     }
-    progress(Progress { done: total, total, game_start: 0 });
+    progress(moving(total, 0));
+
+    make_thumbnails(lib, ffmpeg, progress)?;
     let _ = now_unix;
     Ok(report)
+}
+
+/// Thumbnails for imported clips that have none, made several at a time
+/// (each is one short ffmpeg run) and saved in batches.
+pub fn make_thumbnails(lib: &mut Library, ffmpeg: &Ffmpeg, progress: &mut dyn FnMut(Progress)) -> library::Result<usize> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc;
+    let imported: std::collections::HashSet<i64> = lib.list_matches()?.into_iter().filter(|m| m.row.game_mode == MODE).map(|m| m.row.id).collect();
+    let todo: Vec<(i64, PathBuf, f64)> = lib
+        .clips(None)?
+        .into_iter()
+        .filter(|c| c.thumbnail_path.is_none() && c.match_id.is_some_and(|m| imported.contains(&m)))
+        .map(|c| (c.id, PathBuf::from(c.path), ((c.end - c.start) * 0.5).max(0.0)))
+        .filter(|(_, p, _)| p.is_file())
+        .collect();
+    let total = todo.len();
+    if total == 0 {
+        return Ok(0);
+    }
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 8);
+    let next = AtomicUsize::new(0);
+    let (tx, rx) = mpsc::channel::<(i64, Option<String>)>();
+    let mut made = 0;
+    std::thread::scope(|scope| -> library::Result<()> {
+        for _ in 0..workers {
+            let (tx, todo, next) = (tx.clone(), &todo, &next);
+            scope.spawn(move || loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some((id, path, at)) = todo.get(i) else { break };
+                let thumb = path.with_extension("jpg");
+                let ok = ffmpeg.thumbnail(path, *at, &thumb).is_ok();
+                if tx.send((*id, ok.then(|| path_string(&thumb)))).is_err() {
+                    break;
+                }
+            });
+        }
+        drop(tx);
+        let mut batch = Vec::new();
+        for (n, (id, thumb)) in rx.iter().enumerate() {
+            if let Some(t) = thumb {
+                batch.push((id, t));
+            }
+            if batch.len() >= 200 {
+                made += batch.len();
+                lib.set_thumbnails(&std::mem::take(&mut batch))?;
+            }
+            progress(Progress { stage: "Making thumbnails", done: n + 1, total, game_start: 0 });
+        }
+        made += batch.len();
+        lib.set_thumbnails(&batch)?;
+        Ok(())
+    })?;
+    Ok(made)
 }
 
 #[cfg(test)]

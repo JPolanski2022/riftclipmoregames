@@ -258,16 +258,15 @@ pub fn apply(lib: &mut Library, meta: &Meta, champion_name: &dyn Fn(&str) -> Opt
             lib.set_players(m.id, &[me])?;
             changed = true;
         }
-        for (clip_id, i, at, mo) in events {
-            let Some((ty, involvement, detail)) = moment_event(&mo, &champion) else { continue };
-            // A fixed id per clip and moment, so running again adds nothing.
-            let id = 50_000_000 + clip_id * 100 + i as i64;
-            let before = lib.events(m.id)?.len();
-            lib.insert_event(m.id, &NewEvent { game_event_id: Some(id), ty, involvement, rec_time: at, game_time: at, detail })?;
-            if lib.events(m.id)?.len() > before {
-                applied.moments += 1;
-            }
-        }
+        // A fixed id per clip and moment, so running again adds nothing.
+        let new: Vec<NewEvent> = events
+            .into_iter()
+            .filter_map(|(clip_id, i, at, mo)| {
+                let (ty, involvement, detail) = moment_event(&mo, &champion)?;
+                Some(NewEvent { game_event_id: Some(50_000_000 + clip_id * 100 + i as i64), ty, involvement, rec_time: at, game_time: at, detail })
+            })
+            .collect();
+        applied.moments += lib.insert_events(m.id, &new)?;
         if changed {
             applied.matches += 1;
         }

@@ -614,6 +614,7 @@ pub fn outplayed_scan(app: AppHandle, state: State<AppState>, folder: Option<Str
 
 #[derive(Serialize, Clone)]
 struct ImportProgress {
+    stage: &'static str,
     done: usize,
     total: usize,
     game_start: i64,
@@ -635,9 +636,11 @@ pub fn outplayed_import(app: AppHandle, state: State<AppState>) -> Result<Import
     let mut last = 0usize;
     let archive = archive_dir(&state.base_dir, &lib.settings().map_err(|e| e.to_string())?);
     let report = engine::import::run(&mut lib, &ffmpeg, &archive, &plan, now_unix(), &mut |p| {
-        if p.done == p.total || p.done >= last + 5 || p.done == 0 {
+        // A stage change, every 1% or so, and the end.
+        let step = (p.total / 100).max(5);
+        if p.done == p.total || p.done >= last + step || p.done < last || p.done == 0 {
             last = p.done;
-            let _ = app.emit("import-progress", ImportProgress { done: p.done, total: p.total, game_start: p.game_start });
+            let _ = app.emit("import-progress", ImportProgress { stage: p.stage, done: p.done, total: p.total, game_start: p.game_start });
         }
     })
     .map_err(|e| e.to_string())?;

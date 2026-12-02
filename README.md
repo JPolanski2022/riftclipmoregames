@@ -88,7 +88,9 @@ moved into one **archive folder** (setting, e.g. `E:\RiftclipArchive`; empty mea
 `clips`), a folder per game, as one match per game with Outplayed's own timing. Clips imported
 earlier move there too. "Look for clips" only counts them (and says on which drives they are, and
 how many recorded clips were not found); nothing moves until you press the Move button. Moving
-between drives copies, then deletes the original once the copy is complete. If it is interrupted,
+within a drive is an instant rename (put the archive on the drive the clips are on for big imports);
+between drives it copies, then deletes the original once the copy is complete. Clips are in the
+library as soon as they are moved; thumbnails are made afterwards, several at a time. If it is interrupted,
 run it again: clips already moved are not planned again. Other games' clips stay where they are.
 
 **Champions:** "Fill in champions" (also run right after an import) reads Outplayed's own records

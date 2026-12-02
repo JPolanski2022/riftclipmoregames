@@ -668,6 +668,55 @@ impl Library {
         Ok(self.conn.last_insert_rowid())
     }
 
+    /// Many clips in one transaction (much faster than one at a time).
+    pub fn insert_clips(&mut self, clips: &[NewClip]) -> Result<Vec<i64>> {
+        let tx = self.conn.transaction()?;
+        let mut ids = Vec::with_capacity(clips.len());
+        {
+            let mut st = tx.prepare(
+                "INSERT INTO clips (match_id, start_time, end_time, path, thumbnail_path, title, auto, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            )?;
+            for c in clips {
+                st.execute(params![c.match_id, c.start, c.end, c.path, c.thumbnail_path, c.title, c.auto, c.created_at])?;
+                ids.push(tx.last_insert_rowid());
+            }
+        }
+        tx.commit()?;
+        Ok(ids)
+    }
+
+    /// Set many clips' thumbnails in one transaction.
+    pub fn set_thumbnails(&mut self, thumbs: &[(i64, String)]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        {
+            let mut st = tx.prepare("UPDATE clips SET thumbnail_path = ?2 WHERE id = ?1")?;
+            for (id, t) in thumbs {
+                st.execute(params![id, t])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Insert moments in one transaction; those already stored (same game
+    /// event id) are skipped. Returns how many were new.
+    pub fn insert_events(&mut self, match_id: i64, events: &[NewEvent]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut added = 0;
+        {
+            let mut st = tx.prepare(
+                "INSERT OR IGNORE INTO events (match_id, game_event_id, type, involvement, rec_time, game_time, detail)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            for e in events {
+                added += st.execute(params![match_id, e.game_event_id, e.ty.as_str(), e.involvement.as_str(), e.rec_time, e.game_time, e.detail])?;
+            }
+        }
+        tx.commit()?;
+        Ok(added)
+    }
+
     pub fn get_clip(&self, id: i64) -> Result<ClipRow> {
         self.conn
             .query_row(&format!("SELECT {CLIP_COLS} FROM clips WHERE id = ?1"), [id], clip_row)
