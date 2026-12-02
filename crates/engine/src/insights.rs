@@ -287,9 +287,18 @@ pub fn sync(lib: &mut Library, db: &Path, valorant_names: &[String]) -> Result<R
         if v.kind == "highlight" {
             describe_from_highlight(lib, match_id, v).map_err(|e| e.to_string())?;
         }
+        // The file is its pieces one after another: piece n starts after
+        // all the pieces before it.
+        let mut offset = 0.0;
         for (n, seg) in v.segments.iter().enumerate() {
             let src = format!("{}#{n}", source(&v.uuid));
-            if known.contains(&src) || seg.source != v.segments[0].source {
+            let at = offset;
+            offset += (seg.end - seg.start).max(0.0);
+            if seg.source != v.segments[0].source {
+                continue;
+            }
+            if known.contains(&src) {
+                lib.set_clip_file_offset(&src, at).map_err(|e| e.to_string())?;
                 continue;
             }
             let id = lib
@@ -305,6 +314,7 @@ pub fn sync(lib: &mut Library, db: &Path, valorant_names: &[String]) -> Result<R
                 })
                 .map_err(|e| e.to_string())?;
             lib.set_clip_source(id, &src).map_err(|e| e.to_string())?;
+            lib.set_clip_file_offset(&src, at).map_err(|e| e.to_string())?;
             report.clips += 1;
         }
     }
@@ -723,8 +733,8 @@ pub fn make_clip_pictures(lib: &Library, ffmpeg: &Ffmpeg, base_dir: &Path) -> us
         let at = picture_time(lib, &c);
         let (src, at) = match recording {
             Some(rec) => (rec, at),
-            // The clip's own file starts at its start.
-            None => (c.path.clone(), (at - c.start).max(0.0)),
+            // The clip's own file starts at its start (or at its offset in it).
+            None => (c.path.clone(), c.file_offset.unwrap_or(0.0) + (at - c.start).max(0.0)),
         };
         let thumb = dir.join(format!("insights-clip-{}.jpg", c.id));
         if ffmpeg.thumbnail(Path::new(&src), at, &thumb).is_ok() && lib.set_clip_thumbnail(c.id, &path_string(&thumb)).is_ok() {

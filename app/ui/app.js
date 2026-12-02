@@ -1023,6 +1023,8 @@ function duration() { const [a, b] = domain(); return b - a; }
 function clipBase() {
   const c = state.activeClip;
   if (!c) return 0;
+  // A piece of a longer file (an Insights highlight): its spot in the file is known.
+  if (c.file_offset != null) return c.start - c.file_offset;
   const len = video && isFinite(video.duration) && video.duration > 0 ? video.duration : c.end - c.start;
   return Math.max(0, c.end - len);
 }
@@ -1071,8 +1073,19 @@ function seekToEvent(e) {
 
 /** Without the full recording: switch the player to clip `c`, at match time `at`. */
 function loadClipFile(c, at, play) {
-  state.activeClip = c;
   const wasPlaying = !video.paused;
+  // Another piece of the file already playing: just move to it.
+  if (c.file_offset != null && state.activeClip && state.activeClip.path === c.path && video.readyState >= 1) {
+    state.activeClip = c;
+    video.currentTime = clamp(at - clipBase(), 0, Math.max(0, video.duration - 0.05));
+    if (play || wasPlaying) video.play().catch(() => {});
+    updatePlayhead();
+    renderClipBanner();
+    renderTimeline();
+    markActiveCard();
+    return;
+  }
+  state.activeClip = c;
   video.src = fileUrl(c.path);
   video.addEventListener("loadedmetadata", function go() {
     video.removeEventListener("loadedmetadata", go);
@@ -1089,7 +1102,8 @@ function loadClipFile(c, at, play) {
 function playNextClip() {
   if (!state.clipFile || !state.activeClip) return;
   const cur = state.activeClip;
-  const next = clipsInOrder().find((c) => c.id !== cur.id && (c.start > cur.start || (c.start === cur.start && c.end > cur.end)));
+  // The end of a file of pieces: go on to clips from other files only.
+  const next = clipsInOrder().find((c) => c.id !== cur.id && (c.start > cur.start || (c.start === cur.start && c.end > cur.end)) && !(cur.file_offset != null && c.path === cur.path));
   if (next) loadClipFile(next, next.start, true);
 }
 
@@ -1141,7 +1155,7 @@ function renderMatchView() {
     if (m.thumbnail_path) video.poster = fileUrl(m.thumbnail_path);
     video.addEventListener("click", togglePlay);
     video.addEventListener("dblclick", () => setView(view === "full" ? "normal" : "full"));
-    video.addEventListener("timeupdate", () => { updatePlayhead(); stopAtClipEnd(); });
+    video.addEventListener("timeupdate", () => { followPiece(); updatePlayhead(); stopAtClipEnd(); });
     video.addEventListener("loadedmetadata", () => { renderTimeline(); updatePlayhead(); });
     video.addEventListener("play", updatePlaying);
     video.addEventListener("ended", playNextClip);
@@ -1589,6 +1603,20 @@ function clearClip() {
   renderClipBanner();
   renderTimeline();
   renderBelow();
+}
+
+/** Playing on through a file of several pieces: follow along to the piece now showing. */
+function followPiece() {
+  const c = state.activeClip;
+  if (!c || !state.clipFile || c.file_offset == null) return;
+  const t = video.currentTime;
+  if (t >= c.file_offset - 0.25 && t < c.file_offset + (c.end - c.start)) return;
+  const next = state.details.clips.find((x) => x.path === c.path && x.file_offset != null && t >= x.file_offset - 0.25 && t < x.file_offset + (x.end - x.start));
+  if (!next || next.id === c.id) return;
+  state.activeClip = next;
+  renderClipBanner();
+  renderTimeline();
+  markActiveCard();
 }
 
 function stopAtClipEnd() {
@@ -2142,6 +2170,8 @@ async function openInMatch(c) {
 
 function openClipPlayer(c) {
   const v = h("video", { src: fileUrl(c.path), controls: true, autoplay: true });
+  // A piece of an Insights highlight: start where this piece is in the file.
+  if (c.file_offset) v.addEventListener("loadedmetadata", () => { v.currentTime = Math.min(c.file_offset, Math.max(0, v.duration - 0.1)); }, { once: true });
   keepVolume(v);
   openModal(true, v,
     h("div", { style: "display:flex;align-items:center;gap:10px;padding:0 4px" },

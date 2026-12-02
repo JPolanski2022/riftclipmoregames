@@ -247,6 +247,10 @@ pub struct ClipRow {
     /// Empty for Riftclip's own clips; `insights:<id>` for one from Insights
     /// Capture (its file is never deleted by Riftclip).
     pub source: String,
+    /// Where this clip starts inside its file, in seconds, when the file holds
+    /// more than this clip (an Insights highlight is all its pieces in a row).
+    /// None: the file is just this clip.
+    pub file_offset: Option<f64>,
 }
 
 /// Add a column to an existing table if it is not there yet.
@@ -307,10 +311,11 @@ fn clip_row(r: &Row) -> rusqlite::Result<ClipRow> {
         created_at: r.get(8)?,
         favorite: r.get(9)?,
         source: r.get(10)?,
+        file_offset: r.get(11)?,
     })
 }
 
-const CLIP_COLS: &str = "id, match_id, start_time, end_time, path, thumbnail_path, title, auto, created_at, favorite, source";
+const CLIP_COLS: &str = "id, match_id, start_time, end_time, path, thumbnail_path, title, auto, created_at, favorite, source, file_offset";
 
 impl Library {
     pub fn open(path: &Path) -> Result<Self> {
@@ -329,6 +334,7 @@ impl Library {
         add_column(&conn, "matches", "game", "TEXT NOT NULL DEFAULT 'league'")?;
         add_column(&conn, "matches", "source", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "source", "TEXT NOT NULL DEFAULT ''")?;
+        add_column(&conn, "clips", "file_offset", "REAL")?;
         add_column(&conn, "matches", "trashed", "INTEGER NOT NULL DEFAULT 0")?;
         add_column(&conn, "matches", "kda_manual", "INTEGER NOT NULL DEFAULT 0")?;
         add_column(&conn, "matches", "video_kind", "TEXT NOT NULL DEFAULT ''")?;
@@ -445,6 +451,18 @@ impl Library {
 
     pub fn set_match_source(&self, id: i64, source: &str) -> Result<()> {
         self.changed(self.conn.execute("UPDATE matches SET source = ?2 WHERE id = ?1", params![id, source])?)
+    }
+
+    /// Set where the clip with this source starts inside its file. Changes
+    /// nothing when it is already set to that.
+    pub fn set_clip_file_offset(&self, source: &str, offset: f64) -> Result<()> {
+        self.conn.execute(
+            // Its picture may have come from the wrong place in the file: make it again.
+            "UPDATE clips SET file_offset = ?2, thumbnail_path = CASE WHEN ?2 > 0 THEN NULL ELSE thumbnail_path END
+             WHERE source = ?1 AND (file_offset IS NULL OR abs(file_offset - ?2) > 0.001)",
+            params![source, offset],
+        )?;
+        Ok(())
     }
 
     pub fn set_clip_source(&self, id: i64, source: &str) -> Result<()> {
