@@ -180,6 +180,7 @@ const hideTip = () => { $("tip").hidden = true; };
 // ================================================================ icons
 
 const ICONS = {
+  chev: "M9.3 6.7l1.4-1.4L17.4 12l-6.7 6.7-1.4-1.4 5.3-5.3z",
   sword: "M6.2 3l7.6 7.6-2.2 2.2L4 5.2V3zm11.6 0H20v2.2l-7.6 7.6-2.2-2.2zM3.5 16.9l3.6-3.6 3.6 3.6-1.4 1.4-.7-.7-2.2 2.2.7.7L5.7 22l-3.6-3.6 1.4-1.4.7.7 2.2-2.2zm17 0-1.4 1.4-.7-.7-2.2 2.2.7.7-1.4 1.4-3.6-3.6 1.4-1.4.7.7 2.2-2.2-.7-.7 1.4-1.4z",
   skull: "M12 2C7 2 3.5 5.6 3.5 10.3c0 2.7 1.2 4.9 3.3 6.3V20a1 1 0 0 0 1 1h1.7v-2h1.5v2h2v-2h1.5v2h1.7a1 1 0 0 0 1-1v-3.4c2.1-1.4 3.3-3.6 3.3-6.3C20.5 5.6 17 2 12 2zm-3.3 7.3a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm6.6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM12 14.2l1.3 2.3h-2.6z",
   assist: "M12 3.5l2.4 5 5.4.6-4 3.7 1.1 5.3L12 15.4l-4.9 2.7 1.1-5.3-4-3.7 5.4-.6z",
@@ -556,7 +557,7 @@ function bySection(matches, keyOf, iconOf, prefix) {
       savePref("openGroups", [...openGroups]);
       renderMatchList();
     } },
-      h("span", { class: "chev" }, "›"), iconOf(k), h("span", { class: "nm" }, k),
+      h("span", { class: "chev" }, icon("chev")), iconOf(k), h("span", { class: "nm" }, k),
       h("span", { class: "ct num" }, `${t.n}${record} · ${t.kda.toFixed(1)} KDA`)));
     if (open) {
       const { rows, more } = firstRows(id, ms);
@@ -758,7 +759,7 @@ function renderMatchList() {
       if (open) collapsedAccounts.add(key); else collapsedAccounts.delete(key);
       savePref("collapsedAccounts", [...collapsedAccounts]);
       renderMatchList();
-    } }, h("span", { class: "chev" }, "›"), h("span", { class: "nm" }, name, tag ? h("i", {}, "#" + tag) : null),
+    } }, h("span", { class: "chev" }, icon("chev")), h("span", { class: "nm" }, name, tag ? h("i", {}, "#" + tag) : null),
       h("span", { class: "ct num" }, `${w}W ${l}L`)));
     if (open) parts.push(...grouped(g.matches, "acct:" + key));
   }
@@ -991,7 +992,7 @@ function renderHeroInfo() {
       h("h1", {}, matchName(m)),
       h("div", { class: "meta" },
         result && h("span", { class: "result " + (m.result === "win" ? "up" : m.result === "loss" ? "down" : live ? "live" : "") }, result),
-        ...meta.flatMap((t, i) => (i ? [h("span", { class: "sep" }, "·"), h("span", { class: "num" }, t)] : [h("span", {}, t)])))),
+        ...meta.map((t, i) => h("span", { class: "mi" + (i ? " num" : "") }, i ? h("span", { class: "sep" }, "·") : null, t)))),
     h("div", { class: "hstats" },
       me && stat(`${me.kills}/${me.deaths}/${me.assists}`, "K/D/A"),
       s && s.cs_per_min !== null && s.cs_per_min !== undefined && stat(s.cs_per_min.toFixed(1), "CS / min"),
@@ -1405,7 +1406,7 @@ function sparkline(values, current, goodWhenHigher) {
   const xy = pts.map((v, i) => [i * 100 / (pts.length - 1), 22 - ((v - lo) / span) * 20]);
   const avg = values.reduce((a, b) => a + b, 0) / values.length;
   const good = goodWhenHigher ? current >= avg : current <= avg;
-  const color = good ? "#3fcf8e" : "#f2596b";
+  const color = good ? "var(--up)" : "var(--down)";
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", "0 0 100 24");
@@ -1473,13 +1474,13 @@ function goldChart() {
   const box = h("div", { class: "chartbox", title: "Click to jump to that moment" });
   box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="chart">
     <defs><clipPath id="ab"><rect x="0" y="0" width="${W}" height="${zero}"/></clipPath><clipPath id="be"><rect x="0" y="${zero}" width="${W}" height="${H}"/></clipPath>
-    <linearGradient id="gp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3fcf8e" stop-opacity=".45"/><stop offset="1" stop-color="#3fcf8e" stop-opacity="0"/></linearGradient>
-    <linearGradient id="gn" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#f2596b" stop-opacity=".45"/><stop offset="1" stop-color="#f2596b" stop-opacity="0"/></linearGradient></defs>
+    <linearGradient id="gp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--up)" stop-opacity=".45"/><stop offset="1" style="stop-color:var(--up)" stop-opacity="0"/></linearGradient>
+    <linearGradient id="gn" x1="0" y1="1" x2="0" y2="0"><stop offset="0" style="stop-color:var(--down)" stop-opacity=".45"/><stop offset="1" style="stop-color:var(--down)" stop-opacity="0"/></linearGradient></defs>
     ${[1, 2, 3].map((k) => `<line x1="0" x2="${W}" y1="${H * k / 4}" y2="${H * k / 4}" stroke="rgba(255,255,255,.05)" vector-effect="non-scaling-stroke"/>`).join("")}
     <line x1="0" x2="${W}" y1="${zero}" y2="${zero}" stroke="rgba(255,255,255,.25)" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>
     <polygon points="${area}" fill="url(#gp)" clip-path="url(#ab)"/><polygon points="${area}" fill="url(#gn)" clip-path="url(#be)"/>
-    <polyline points="${line}" fill="none" stroke="#3fcf8e" stroke-width="2" clip-path="url(#ab)" vector-effect="non-scaling-stroke"/>
-    <polyline points="${line}" fill="none" stroke="#f2596b" stroke-width="2" clip-path="url(#be)" vector-effect="non-scaling-stroke"/>
+    <polyline points="${line}" fill="none" style="stroke:var(--up)" stroke-width="2" clip-path="url(#ab)" vector-effect="non-scaling-stroke"/>
+    <polyline points="${line}" fill="none" style="stroke:var(--down)" stroke-width="2" clip-path="url(#be)" vector-effect="non-scaling-stroke"/>
     <line id="chart-cursor" x1="0" x2="0" y1="0" y2="${H}" stroke="rgba(255,255,255,.55)" vector-effect="non-scaling-stroke"/></svg>`;
   box.addEventListener("click", (e) => {
     if (!video) return;
@@ -1507,6 +1508,7 @@ function highlights() {
         open: () => playClip(c),
         after: refreshAfterClipChange,
         sub: [clock(c.start), state.details.match.champion].filter(Boolean).join(" · "),
+        champion: state.details.match.champion,
       })))
     : h("div", { class: "empty", style: "padding:20px" }, video && !state.clipFile ? "No clips yet. Press Make a clip, or Clip on a moment below." : "No clips for this match.");
   const box = h("div", { class: "fold" + (state.highlightsOpen ? " open" : "") });
@@ -1516,7 +1518,7 @@ function highlights() {
     box.classList.toggle("open", state.highlightsOpen);
     head.setAttribute("aria-expanded", String(state.highlightsOpen));
     cards.hidden = !state.highlightsOpen;
-  } }, h("span", { class: "chev" }, "›"), h("h2", {}, "Highlights"), h("small", {}, `${clips.length} clip${clips.length === 1 ? "" : "s"} from this match`));
+  } }, h("span", { class: "chev" }, icon("chev")), h("h2", {}, "Highlights"), h("small", {}, `${clips.length} clip${clips.length === 1 ? "" : "s"} from this match`));
   cards.hidden = !state.highlightsOpen;
   box.append(head, cards);
   return box;
@@ -1531,6 +1533,7 @@ function clipCard(c, o) {
     c.auto && h("span", { class: "auto" }, "auto"),
     h("span", { class: "len num" }, Math.round(c.end - c.start) + " s"));
   if (c.thumbnail_path) th.style.backgroundImage = `url("${fileUrl(c.thumbnail_path)}")`;
+  else { th.classList.add("empty"); const ch = o.champion; if (ch) th.prepend(champIcon(ch, "ph")); }
   const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
   return h("div", { class: "cc" + (o.active ? " on" : ""), "data-clip": c.id, onclick: o.open },
     th,
@@ -1609,8 +1612,8 @@ function parCard() {
     <polygon points="${band}" fill="rgba(255,255,255,.06)"/>
     <line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="rgba(255,255,255,.18)" stroke-dasharray="2 4" vector-effect="non-scaling-stroke"/>
     <polyline points="${line(p.par)}" fill="none" stroke="rgba(255,255,255,.75)" stroke-width="1.5" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>
-    <polyline points="${mine}" fill="none" stroke="#3fcf8e" stroke-width="2" vector-effect="non-scaling-stroke"/>
-    ${p.points.map((q) => `<line x1="${X(q.minute)}" x2="${X(q.minute)}" y1="${Y(q.lead)}" y2="${Y(q.lead) + 0.01}" stroke="${q.win_pct >= 50 ? "#3fcf8e" : "#f2596b"}" stroke-width="8" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`).join("")}</svg>`;
+    <polyline points="${mine}" fill="none" style="stroke:var(--up)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    ${p.points.map((q) => `<line x1="${X(q.minute)}" x2="${X(q.minute)}" y1="${Y(q.lead)}" y2="${Y(q.lead) + 0.01}" style="stroke:var(${q.win_pct >= 50 ? "--up" : "--down"})" stroke-width="8" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`).join("")}</svg>`;
   box.addEventListener("mousemove", (e) => {
     const r = box.getBoundingClientRect();
     const m = first + clamp((e.clientX - r.left) / r.width, 0, 1) * (last - first);
@@ -1748,6 +1751,7 @@ function renderClips() {
     open: () => openClipPlayer(c),
     after: async () => { await loadClips(); },
     sub: [champ[c.match_id], shortDate(c.created_at)].filter(Boolean).join(" · "),
+    champion: champ[c.match_id],
   });
   const BATCH = 120;
   let shown = 0;
@@ -1821,7 +1825,7 @@ function seatRow(seat, enemy) {
     h("div", { class: "rank" }, seat.rank ? rankCell(seat.tier, seat.rank) : h("span", { class: "dim" }, seat.hidden ? "" : "Unranked"),
       seat.rank && seat.wins ? h("div", { class: "sub num" }, seat.losses ? `${seat.wins}W ${seat.losses}L` : `${seat.wins} wins`) : null),
     h("div", { class: "links" },
-      seat.lane_opponent ? h("span", { class: "pill up" }, "Lane opponent") : null,
+      seat.lane_opponent ? h("span", { class: "pill" }, "Lane opponent") : null,
       enemy ? linkButton(seat.matchup, "op.gg matchup") : linkButton(seat.build, "Build"),
       linkButton(seat.onetricks, enemy ? "onetricks matchup" : "onetricks")));
 }
@@ -1844,8 +1848,8 @@ function renderChampSelect() {
   const mine = h("div", { class: "card cs-mine" },
     champIcon(cs.my_champion, "xl"),
     h("div", { class: "who" },
-      h("div", { class: "kicker" }, [POSITION_NAMES[cs.my_position], "Your pick"].filter(Boolean).join(" · ")),
-      h("h2", {}, cs.my_champion || "Pick a champion")),
+      h("h2", {}, cs.my_champion || "Pick a champion"),
+      h("div", { class: "sub dim" }, [POSITION_NAMES[cs.my_position], "You"].filter(Boolean).join(" · "))),
     h("div", { class: "links" },
       linkButton(cs.my_build, "Build on op.gg", "primary"),
       linkButton(cs.my_onetricks, "onetricks.gg")));
@@ -1854,7 +1858,7 @@ function renderChampSelect() {
     ...seats.map((s) => seatRow(s, enemy)));
   const anyHidden = [...cs.allies, ...cs.enemies].some((s) => s.hidden);
   box.replaceChildren(
-    h("div", { class: "page-head" }, h("h1", {}, "Champ select"), h("span", { class: "pill up" }, phase)),
+    h("div", { class: "page-head" }, h("h1", {}, "Champ select"), h("span", { class: "pill" }, phase)),
     mine,
     h("div", { class: "row2 cs-teams" },
       team("Your team", cs.allies, false, cs.allies_opgg),
