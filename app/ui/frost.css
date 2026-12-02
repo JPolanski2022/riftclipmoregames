@@ -23,7 +23,7 @@
 body { background: var(--night); font-feature-settings: "cv11", "ss01", "tnum"; }
 
 /* the ground */
-#ground { position: fixed; inset: -60px; z-index: -1; background: var(--night) center / cover no-repeat; filter: blur(42px) saturate(.55) brightness(.42); transition: background-image .6s; pointer-events: none; }
+#ground { position: fixed; inset: -60px; z-index: -1; background: var(--night) url("img/ground.webp") center / cover no-repeat; filter: blur(36px) saturate(.85) brightness(.6); transition: background-image .6s; pointer-events: none; }
 #ground::after { content: ""; position: absolute; inset: 0; background: radial-gradient(120% 90% at 60% 30%, rgba(47, 111, 158, .22), transparent 60%), linear-gradient(180deg, rgba(11, 18, 24, .25), rgba(11, 18, 24, .7)); }
 
 /* glass surfaces */

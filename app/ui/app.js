@@ -1040,6 +1040,7 @@ function renderHeroInfo() {
 /** The blurred backdrop behind the glass panels: the open match's own thumbnail. */
 function setGround(path) {
   const g = document.getElementById("ground");
+  // Without a thumbnail, a stock shot of the Rift stands in.
   if (g) g.style.backgroundImage = path ? `url("${fileUrl(path)}")` : "";
 }
 
