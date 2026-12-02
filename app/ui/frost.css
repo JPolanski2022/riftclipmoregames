@@ -143,3 +143,10 @@ body.large #ground { display: none; }
 .mhead .meta { flex-wrap: nowrap; overflow: hidden; }
 .mhead .meta .mi:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .hstats > div { padding: 0 16px; }
+
+/* settings page: the section list is a glass panel, like the rail it replaces */
+.set-nav { margin-top: 12px; padding: 12px; border-radius: var(--r-lg); background: var(--glass); border: 1px solid var(--line); box-shadow: var(--shadow); -webkit-backdrop-filter: blur(var(--blur)) saturate(1.2); backdrop-filter: blur(var(--blur)) saturate(1.2); top: 12px; }
+.set-nav nav button { border-radius: 999px; }
+.set-nav nav button:hover:not(:disabled) { background: rgba(255, 255, 255, .05); }
+.set-nav nav button.active { background: var(--accent-soft); color: var(--text); }
+.set-back { margin: 0 0 12px; }

@@ -49,9 +49,18 @@
     <div class="cards" id="clip-grid"></div>
   </section>
 
-  <section id="view-settings" class="view pad" hidden>
-    <div class="page-head"><h1>Settings</h1></div>
-    <form id="settings-form" autocomplete="off"></form>
+  <section id="view-settings" class="view" hidden>
+    <div class="set-wrap">
+      <aside class="set-nav">
+        <button type="button" class="ghost set-back" id="settings-back" title="Back (Esc)"><span class="ti" data-icon="chevl"></span>Back</button>
+        <h5>Settings</h5>
+        <nav id="settings-sections"></nav>
+      </aside>
+      <div class="set-main">
+        <div class="page-head"><h1>Settings</h1><span class="esc-hint dim">Esc to close</span></div>
+        <form id="settings-form" autocomplete="off"></form>
+      </div>
+    </div>
   </section>
 </main>
 

@@ -412,6 +412,9 @@ let view = "normal";   // "normal", "large" or "full"
 
 function showTab(tab) {
   if (view !== "normal") setView("normal");
+  // Settings is a page of its own, without the sidebar; Back returns to where you were.
+  if (tab === "settings" && state.tab !== "settings") { state.backTab = state.tab || "matches"; $("view-settings").scrollTop = 0; }
+  document.body.classList.toggle("settings-open", tab === "settings");
   state.tab = tab;
   for (const b of $("tabs").children) b.classList.toggle("active", b.dataset.tab === tab);
   const shown = tab === "favorites" ? "clips" : tab;
@@ -432,6 +435,33 @@ for (const b of $("tabs").children) {
   if (ti) ti.append(icon(ti.dataset.icon));
 }
 $("logo-mark").append(icon("play"));
+$("settings-back").querySelector(".ti").append(icon("chevl"));
+$("settings-back").addEventListener("click", closeSettings);
+function closeSettings() { showTab(state.backTab && state.backTab !== "settings" ? state.backTab : "matches"); }
+
+/** The section list beside Settings: one entry per card, following the scroll. */
+function buildSettingsNav() {
+  const cards = [...$("settings-form").querySelectorAll(".settings-grid > .card")];
+  let pinned = -1; // the section just jumped to, until the user scrolls themselves
+  const links = cards.map((c, i) => {
+    c.id = "set-" + i;
+    return h("button", { type: "button", onclick: () => { pinned = i; spy(); c.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); } },
+      c.querySelector("h3") ? c.querySelector("h3").firstChild.textContent : "Section");
+  });
+  $("settings-sections").replaceChildren(...links);
+  const box = $("view-settings");
+  function spy() {
+    if (pinned >= 0) { links.forEach((l, i) => l.classList.toggle("active", i === pinned)); return; }
+    const top = box.getBoundingClientRect().top + 90;
+    let on = 0;
+    cards.forEach((c, i) => { if (c.getBoundingClientRect().top <= top) on = i; });
+    if (box.scrollTop + box.clientHeight >= box.scrollHeight - 4) on = cards.length - 1;
+    links.forEach((l, i) => l.classList.toggle("active", i === on));
+  }
+  box.onscroll = spy;
+  box.onwheel = box.onkeydown = box.onpointerdown = () => { pinned = -1; };
+  spy();
+}
 
 function renderCounts() {
   $("count-matches").textContent = state.matches.length || "";
@@ -1710,6 +1740,7 @@ async function deleteMatch() {
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !$("modal").hidden) { closeModal(); return; }
+  if (e.key === "Escape" && state.tab === "settings") { closeSettings(); return; }
   if (e.key === "Escape" && view !== "normal") { setView("normal"); return; }
   if (state.tab !== "matches" || !video || !$("modal").hidden) return;
   if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
@@ -1986,6 +2017,7 @@ function renderSettings(info) {
       field("ffmpeg location", info.ffmpeg_found ? "ffmpeg was found. Leave empty to find it automatically." : "ffmpeg was NOT found: recordings cannot be finalized or cut. Install it or enter the path to ffmpeg.exe.",
         h("input", { type: "text", id: "s-ffmpeg", value: s.ffmpeg_path || "", placeholder: "automatic" }))),
     h("div", { class: "save-bar" }, h("span", { class: "dim" }, "Recording settings apply from the next match."), h("button", { class: "primary", type: "submit" }, "Save settings"))));
+  buildSettingsNav();
 }
 
 $("settings-form").addEventListener("submit", async (e) => {
