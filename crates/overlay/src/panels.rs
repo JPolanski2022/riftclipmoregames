@@ -85,6 +85,9 @@ fn gold_tag(ctx: &egui::Context, id: &str, at: egui::Pos2, label: Option<&str>, 
 /// A gold number, with my lane's par and win chance under it when given.
 fn gold_tag_par(ctx: &egui::Context, id: &str, at: egui::Pos2, label: Option<&str>, diff: i64, par: Option<&proto::LanePar>) {
     egui::Area::new(egui::Id::unique(id)).fixed_pos(at).pivot(egui::Align2::CENTER_CENTER).interactable(false).show(ctx, |ui| {
+        // Never wrap: the box keeps last frame's width, and a number that
+        // grew (0 -> +1,250) would otherwise wrap into a vertical column.
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
         egui::Frame::new()
             .fill(Color32::from_rgba_unmultiplied(8, 10, 14, 235))
             .stroke(egui::Stroke::new(1.0, diff_color(diff).gamma_multiply(0.6)))
@@ -180,4 +183,60 @@ pub fn demo_messages() -> Vec<Message> {
         }),
         Message::Show { ranks: true, gold: true },
     ]
+}
+
+#[cfg(test)]
+mod tag_tests {
+    use super::*;
+
+    /// Lay out one gold tag on a fresh frame and return its box.
+    fn tag_box(par: Option<proto::LanePar>) -> egui::Rect {
+        let ctx = egui::Context::default();
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(2560.0, 1440.0))), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| {
+            let ctx = ui.ctx().clone();
+            gold_tag_par(&ctx, "t", egui::pos2(1280.0, 500.0), None, 1250, par.as_ref());
+        });
+        out.textures_delta.clear(); // no renderer here
+        ctx.memory(|m| m.area_rect(egui::Id::unique("t"))).expect("the tag was drawn")
+    }
+
+    /// Several frames in a row, as in a game: the number grows from 0 and
+    /// the par line arrives later. Returns the box after each frame.
+    fn tag_boxes(frames: &[(i64, Option<proto::LanePar>)], zoom: f32) -> Vec<egui::Rect> {
+        let ctx = egui::Context::default();
+        ctx.set_zoom_factor(zoom);
+        frames
+            .iter()
+            .map(|(diff, par)| {
+                let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(2560.0, 1440.0))), ..Default::default() };
+                let mut out = ctx.run_ui(input, |ui| {
+                    let ctx = ui.ctx().clone();
+                    gold_tag_par(&ctx, "t", egui::pos2(900.0, 500.0), None, *diff, par.as_ref());
+                });
+                out.textures_delta.clear();
+                ctx.memory(|m| m.area_rect(egui::Id::unique("t"))).expect("drawn")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn gold_numbers_stay_flat_as_they_change() {
+        let par = Some(proto::LanePar { row: 2, par: 1450, win_pct: 46.0 });
+        let frames = [(0, None), (0, None), (40, None), (1250, None), (1250, par.clone()), (-12_400, par.clone()), (5, None)];
+        for zoom in [1.0, 1.25, 1.5] {
+            for (i, r) in tag_boxes(&frames, zoom).iter().enumerate() {
+                assert!(r.width() > r.height() && r.height() < 60.0 * zoom, "zoom {zoom}, frame {i} ({:?}): {:.0} wide, {:.0} tall", frames[i].0, r.width(), r.height());
+            }
+        }
+    }
+
+    #[test]
+    fn gold_numbers_lie_flat_from_the_first_frame() {
+        for par in [None, Some(proto::LanePar { row: 2, par: 1450, win_pct: 46.0 })] {
+            let r = tag_box(par.clone());
+            assert!(r.width() > r.height(), "tag is {:.0} wide and {:.0} tall (par line: {})", r.width(), r.height(), par.is_some());
+            assert!(r.height() < 60.0, "one or two lines, not one per character: {:.0} tall", r.height());
+        }
+    }
 }
