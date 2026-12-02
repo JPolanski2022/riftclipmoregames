@@ -13,10 +13,8 @@
   <div class="logo"><i id="logo-mark"></i>Riftclip</div>
   <nav class="tabs" id="tabs">
     <button data-tab="matches" class="active"><span class="ti" data-icon="film"></span>Matches<span class="ct" id="count-matches"></span></button>
-    <button data-tab="champselect" id="tab-champselect"><span class="ti" data-icon="users"></span>Champ select<span class="ct live-dot" id="cs-live" hidden>LIVE</span></button>
     <button data-tab="clips"><span class="ti" data-icon="grid"></span>Clips<span class="ct" id="count-clips"></span></button>
-    <button data-tab="favorites"><span class="ti" data-icon="star"></span>Favorites<span class="ct" id="count-favorites"></span></button>
-    <button data-tab="settings"><span class="ti" data-icon="cog"></span>Settings</button>
+    <button data-tab="champselect" id="tab-champselect" hidden><span class="ti" data-icon="users"></span>Champ select<span class="ct live-dot" id="cs-live" hidden>Live</span></button>
   </nav>
   <div class="recent-head"><h5>Recent</h5><button id="cal-toggle" class="ghost" title="Calendar"><span class="ti" data-icon="calendar"></span></button></div>
   <div class="seg group-by" id="group-by">
@@ -25,7 +23,7 @@
   <div id="calendar"></div>
   <div class="recent" id="match-list"></div>
   <button class="update-pill" id="update-pill" hidden>Update available</button>
-  <div class="status" id="status"><span class="dot"></span><span id="status-text">Starting …</span></div>
+  <div class="status" id="status"><span class="dot"></span><span id="status-text">Starting …</span><button class="ghost icon-only" id="open-settings" data-tab="settings" title="Settings" aria-label="Settings"><span class="ti" data-icon="cog"></span></button></div>
 </aside>
 
 <main class="content">
@@ -39,12 +37,14 @@
 
   <section id="view-clips" class="view pad" hidden>
     <div class="page-head">
-      <h1 id="clips-title">All clips</h1>
+      <h1 id="clips-title">Clips</h1>
       <div class="seg" id="clip-filter">
         <button data-filter="all" class="active">All</button>
+        <button data-filter="fav">Favorites<span class="n num" id="count-favorites"></span></button>
         <button data-filter="auto">Automatic</button>
         <button data-filter="manual">Saved by me</button>
       </div>
+      <input type="search" id="clip-search" placeholder="Search clips by name or champion" aria-label="Search clips">
     </div>
     <div class="cards" id="clip-grid"></div>
   </section>

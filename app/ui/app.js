@@ -390,14 +390,14 @@ const state = {
   details: null,       // match_details of the selected match
   stats: null,         // match_stats of the selected match
   links: null,         // op.gg links of the selected match
-  highlightsOpen: loadPref("highlightsOpen", false),
   filters: loadFilters(),
   activeClip: null,    // the clip being watched: a highlighted range of the match
   clipFile: false,     // true when that clip plays from its own file (full recording deleted)
   sel: null,           // {start, end} selection for a new clip, in match seconds
   editing: false,      // the clip-making bar is open
   clipFilter: "all",
-  clipsOnlyFavorites: false,
+  clipSearch: "",
+  belowTab: loadPref("belowTab", "overview"),
   allClips: [],
   settings: null,
   status: { text: "", match_id: null, recording: false, since: null },
@@ -416,17 +416,18 @@ function showTab(tab) {
   if (tab === "settings" && state.tab !== "settings") { state.backTab = state.tab || "matches"; $("view-settings").scrollTop = 0; }
   document.body.classList.toggle("settings-open", tab === "settings");
   state.tab = tab;
+  if (tab === "favorites") { state.clipFilter = "fav"; tab = "clips"; }
   for (const b of $("tabs").children) b.classList.toggle("active", b.dataset.tab === tab);
-  const shown = tab === "favorites" ? "clips" : tab;
+  $("tab-champselect").hidden = !champSelect && tab !== "champselect";
+  const shown = tab;
   for (const t of ["matches", "champselect", "clips", "settings"]) $("view-" + t).hidden = t !== shown;
   if (tab === "champselect") renderChampSelect();
   // A font picked in Settings but not saved is only a preview.
   if (tab !== "settings" && state.settings) applyHeadingFont(state.settings.heading_font);
-  state.clipsOnlyFavorites = tab === "favorites";
-  $("clips-title").textContent = tab === "favorites" ? "Favorites" : "All clips";
+  for (const x of $("clip-filter").children) x.classList.toggle("active", x.dataset.filter === state.clipFilter);
   if (tab !== "matches" && video) video.pause();
   if (tab === "matches") loadMatches().catch(fail);
-  if (tab === "clips" || tab === "favorites") loadClips().catch(fail);
+  if (tab === "clips") loadClips().catch(fail);
   if (tab === "settings") loadSettings().catch(fail);
 }
 for (const b of $("tabs").children) {
@@ -435,6 +436,8 @@ for (const b of $("tabs").children) {
   if (ti) ti.append(icon(ti.dataset.icon));
 }
 $("logo-mark").append(icon("play"));
+$("open-settings").querySelector(".ti").append(icon("cog"));
+$("open-settings").addEventListener("click", () => showTab("settings"));
 $("settings-back").querySelector(".ti").append(icon("chevl"));
 $("settings-back").addEventListener("click", closeSettings);
 function closeSettings() { showTab(state.backTab && state.backTab !== "settings" ? state.backTab : "matches"); }
@@ -1429,10 +1432,32 @@ function leadAt(t) {
   return null;
 }
 
+/** Under the player: Overview, Moments, Players and Clips as tabs, so each is one click away. */
 function renderBelow() {
   const box = $("below");
   if (!box || !state.details) return;
-  box.replaceChildren(...[performanceRow(), parCard(), playersCard(), highlights(), moments()].filter(Boolean));
+  const d = state.details;
+  const nMoments = visibleEvents(d.events).length;
+  const panes = [
+    ["overview", "Overview", null, [performanceRow(), parCard()]],
+    ["moments", "Moments", nMoments, [moments()]],
+    ["players", "Players", null, [playersCard()]],
+    ["clips", "Clips", d.clips.length, [highlights()]],
+  ];
+  if (!panes.some(([id]) => id === state.belowTab)) state.belowTab = "overview";
+  const bar = h("div", { class: "subtabs", role: "tablist" });
+  const bodies = panes.map(([id, , , parts]) => h("div", { class: "pane", id: "pane-" + id, role: "tabpanel", hidden: id !== state.belowTab }, ...parts.filter(Boolean)));
+  const pick = (id) => {
+    state.belowTab = id;
+    savePref("belowTab", id);
+    for (const b of bar.children) { const on = b.dataset.pane === id; b.classList.toggle("active", on); b.setAttribute("aria-selected", String(on)); }
+    for (const p of bodies) p.hidden = p.id !== "pane-" + id;
+  };
+  for (const [id, label, n] of panes) {
+    bar.append(h("button", { class: id === state.belowTab ? "active" : "", role: "tab", "data-pane": id, "aria-selected": String(id === state.belowTab), onclick: () => pick(id) },
+      label, n ? h("span", { class: "n num" }, n) : null));
+  }
+  box.replaceChildren(bar, ...bodies);
 }
 
 function sparkline(values, current, goodWhenHigher) {
@@ -1547,18 +1572,8 @@ function highlights() {
         sub: [clock(c.start), state.details.match.champion].filter(Boolean).join(" · "),
         champion: state.details.match.champion,
       })))
-    : h("div", { class: "empty", style: "padding:20px" }, video && !state.clipFile ? "No clips yet. Press Make a clip, or Clip on a moment below." : "No clips for this match.");
-  const box = h("div", { class: "fold" + (state.highlightsOpen ? " open" : "") });
-  const head = h("button", { class: "sec fold-head", "aria-expanded": String(state.highlightsOpen), onclick: () => {
-    state.highlightsOpen = !state.highlightsOpen;
-    savePref("highlightsOpen", state.highlightsOpen);
-    box.classList.toggle("open", state.highlightsOpen);
-    head.setAttribute("aria-expanded", String(state.highlightsOpen));
-    cards.hidden = !state.highlightsOpen;
-  } }, h("span", { class: "chev" }, icon("chev")), h("h2", {}, "Highlights"), h("small", {}, `${clips.length} clip${clips.length === 1 ? "" : "s"} from this match`));
-  cards.hidden = !state.highlightsOpen;
-  box.append(head, cards);
-  return box;
+    : h("div", { class: "empty", style: "padding:20px" }, video && !state.clipFile ? "No clips yet. Press Make a clip, or Clip on a row in Moments." : "No clips for this match.");
+  return h("div", { class: "highlights" }, cards);
 }
 
 /** A clip card for Highlights, Clips and Favorites. */
@@ -1769,20 +1784,27 @@ for (const b of $("clip-filter").children) {
   });
 }
 
+let searchTimer = 0;
+$("clip-search").addEventListener("input", (e) => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { state.clipSearch = e.target.value; renderClips(); }, 120);
+});
+
 function renderClips() {
   const grid = $("clip-grid");
   const all = state.allClips;
+  const q = state.clipSearch.trim().toLowerCase();
+  const champ = Object.fromEntries(state.matches.map((m) => [m.id, m.champion]));
   const clips = all
-    .filter((c) => !state.clipsOnlyFavorites || c.favorite)
-    .filter((c) => state.clipFilter === "all" || (state.clipFilter === "auto") === !!c.auto);
+    .filter((c) => state.clipFilter === "all" || (state.clipFilter === "fav" ? c.favorite : (state.clipFilter === "auto") === !!c.auto))
+    .filter((c) => !q || ((c.title || "") + " " + (champ[c.match_id] || "")).toLowerCase().includes(q));
   if (!clips.length) {
-    const msg = state.clipsOnlyFavorites
-      ? "No favorites yet. Star a clip to keep it here."
+    const msg = q ? `No clips match “${state.clipSearch.trim()}”.`
+      : state.clipFilter === "fav" ? "No favorites yet. Star a clip to keep it here."
       : all.length ? "No clips match this filter." : "No clips yet. They appear here after a match, or when you save one from a recording.";
     grid.replaceChildren(h("div", { class: "empty", style: "grid-column:1/-1" }, msg));
     return;
   }
-  const champ = Object.fromEntries(state.matches.map((m) => [m.id, m.champion]));
   // Drawn in batches: thousands of cards at once would make the tab sluggish.
   const card = (c) => clipCard(c, {
     events: null,
@@ -1829,7 +1851,7 @@ function openClipPlayer(c) {
 // ================================================================ champ select
 
 const POSITION_NAMES = { top: "Top", jungle: "Jungle", middle: "Mid", bottom: "Bot", utility: "Support" };
-let champSelect = null;
+var champSelect = null; // var: showTab reads it before this line runs
 
 async function pollChampSelect() {
   try {
@@ -1837,6 +1859,7 @@ async function pollChampSelect() {
     const changed = JSON.stringify(next) !== JSON.stringify(champSelect);
     champSelect = next;
     $("cs-live").hidden = !champSelect;
+    $("tab-champselect").hidden = !champSelect && state.tab !== "champselect";
     if (changed && state.tab === "champselect") renderChampSelect();
   } catch (_) { /* shutting down */ }
 }
@@ -2237,7 +2260,7 @@ setInterval(() => { if (!document.hidden) checkUpdates(false); }, 10 * 60 * 1000
 
 window.addEventListener("focus", () => {
   if (state.tab === "matches") loadMatches().catch(fail);
-  if (state.tab === "clips" || state.tab === "favorites") loadClips().catch(fail);
+  if (state.tab === "clips") loadClips().catch(fail);
 });
 
 (async () => {

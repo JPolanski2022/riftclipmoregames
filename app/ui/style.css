@@ -33,7 +33,7 @@ button.ghost:hover:not(:disabled) { color: var(--text); background: var(--s2); }
 button.icon-only { padding: 6px 7px; }
 button.danger:hover:not(:disabled), .menu button.danger:hover:not(:disabled) { color: var(--down); }
 button .ico { width: 15px; height: 15px; }
-input[type=text], input[type=number], select { background: var(--bg); border: 1px solid var(--line2); border-radius: var(--r); padding: 6px 10px; min-width: 0; user-select: text; line-height: 20px; }
+input[type=text], input[type=search], input[type=number], select { background: var(--bg); border: 1px solid var(--line2); border-radius: var(--r); padding: 6px 10px; min-width: 0; user-select: text; line-height: 20px; }
 input:hover, select:hover { border-color: #3b404b; }
 input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible, .wl:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 input[type=checkbox], input[type=range] { accent-color: var(--accent); }
@@ -506,3 +506,20 @@ body.settings-open .nav { display: none; }
   .set-nav h5, .set-nav nav { display: none; }
   .set-back { margin-bottom: 0; }
 }
+
+/* ---------- UX pass: rail footer, match tabs, clip search ---------- */
+.status #open-settings { margin-left: auto; padding: 4px 6px; color: var(--dim); }
+.status #open-settings:hover:not(:disabled) { color: var(--text); }
+.status #open-settings .ti .ico { width: 16px; height: 16px; }
+.subtabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.subtabs button { background: transparent; border: 0; border-radius: 0; color: var(--dim); padding: 8px 12px 10px; font-size: 13.5px; font-weight: 550; box-shadow: inset 0 -2px 0 transparent; }
+.subtabs button:hover:not(:disabled) { background: transparent; color: var(--text); }
+.subtabs button.active { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+.subtabs .n, .seg .n { color: var(--faint); font-size: 12px; margin-left: 2px; }
+.pane { display: flex; flex-direction: column; gap: 16px; }
+.pane[hidden] { display: none; }
+.highlights { padding-top: 4px; }
+#view-clips .page-head { flex-wrap: wrap; }
+#clip-search { margin-left: auto; width: 280px; }
+.status #status-text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+input[type=search]::-webkit-search-cancel-button { filter: invert(.7); cursor: pointer; }
