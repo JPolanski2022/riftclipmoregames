@@ -13,74 +13,101 @@ fn panel_frame() -> egui::Frame {
         .inner_margin(12.0)
 }
 
-fn heading(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).size(12.0).color(DIM).strong());
-    ui.add_space(4.0);
-}
-
 pub type Emblems = std::collections::HashMap<String, egui::TextureHandle>;
 
-/// The tier's emblem, about as tall as a line of text (nothing until loaded).
-fn emblem(ui: &mut egui::Ui, emblems: &Emblems, tier: &str) {
-    const H: f32 = 20.0;
-    match emblems.get(tier) {
-        Some(tex) => {
-            let [w, h] = tex.size();
-            let width = H * w as f32 / h.max(1) as f32;
-            ui.add(egui::Image::new((tex.id(), egui::vec2(width, H))));
-        }
-        None => {
-            ui.add_space(0.0);
-        }
+/// Size of the slot rank emblems and mastery crests are drawn in. Every row
+/// gets the slot, image or not, so the columns line up.
+const EMBLEM_SLOT: egui::Vec2 = egui::vec2(32.0, 22.0);
+const CREST_SLOT: egui::Vec2 = egui::vec2(28.0, 22.0);
+const ROW_H: f32 = 26.0;
+
+/// An image (a rank emblem or mastery crest) fitted inside a fixed slot, or
+/// the empty slot.
+fn emblem(ui: &mut egui::Ui, emblems: &Emblems, key: &str, slot: egui::Vec2) {
+    let (rect, _) = ui.allocate_exact_size(slot, egui::Sense::hover());
+    if let Some(tex) = emblems.get(key) {
+        let [w, h] = tex.size();
+        let scale = (slot.x / w.max(1) as f32).min(slot.y / h.max(1) as f32);
+        let size = egui::vec2(w as f32 * scale, h as f32 * scale);
+        egui::Image::new((tex.id(), size)).paint_at(ui, egui::Rect::from_center_size(rect.center(), size));
     }
 }
 
-fn rank_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[&RankRow], emblems: &Emblems) {
-    ui.vertical(|ui| {
-        heading(ui, title);
-        egui::Grid::new(id).num_columns(4).spacing([14.0, 5.0]).show(ui, |ui| {
-            for row in rows {
-                let who = match (row.champion.is_empty(), row.name.is_empty()) {
-                    (false, false) => format!("{}  ·  {}", row.champion, row.name),
-                    (false, true) => row.champion.clone(),
-                    (true, false) => row.name.clone(),
-                    (true, true) => "Hidden".to_string(),
-                };
-                let who_color = if row.is_me { Color32::WHITE } else { NEUTRAL };
-                let mut who_text = RichText::new(who).size(14.0).color(who_color);
-                if row.is_me {
-                    who_text = who_text.strong();
-                }
-                ui.label(who_text);
-                let rank = if row.rank.is_empty() { "—" } else { row.rank.as_str() };
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    emblem(ui, emblems, &row.tier);
-                    ui.label(RichText::new(rank).size(14.0).color(tier_color(&row.tier)));
-                });
-                ui.label(RichText::new(win_rate(row.win_rate, row.games, row.wins)).size(13.0).color(win_rate_color(row.win_rate)));
-                // Mastery of the champion being played, with its crest.
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 5.0;
-                    if row.mastery_level > 0 {
-                        emblem(ui, emblems, &format!("MASTERY{}", row.mastery_level.min(10)));
-                    }
-                    ui.label(RichText::new(mastery(row.mastery_level, row.mastery_points)).size(13.0).color(if row.mastery_level >= 7 { NEUTRAL } else { DIM }));
-                });
-                ui.end_row();
-            }
-        });
+/// A grid cell with its contents centred vertically in a full-height row.
+fn cell(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    ui.allocate_ui_with_layout(egui::vec2(0.0, ROW_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.set_min_height(ROW_H);
+        add(ui);
     });
 }
 
+/// One player's cells: name, emblem, rank, wins, crest, mastery.
+fn rank_cells(ui: &mut egui::Ui, row: Option<&RankRow>, emblems: &Emblems) {
+    let Some(row) = row else {
+        for _ in 0..6 {
+            cell(ui, |_| {});
+        }
+        return;
+    };
+    let who = match (row.champion.is_empty(), row.name.is_empty()) {
+        (false, false) => format!("{}  ·  {}", row.champion, row.name),
+        (false, true) => row.champion.clone(),
+        (true, false) => row.name.clone(),
+        (true, true) => "Hidden".to_string(),
+    };
+    let mut who_text = RichText::new(who).size(14.0).color(if row.is_me { Color32::WHITE } else { NEUTRAL });
+    if row.is_me {
+        who_text = who_text.strong();
+    }
+    cell(ui, |ui| {
+        ui.label(who_text);
+    });
+    cell(ui, |ui| emblem(ui, emblems, &row.tier, EMBLEM_SLOT));
+    let rank = if row.rank.is_empty() { "—" } else { row.rank.as_str() };
+    cell(ui, |ui| {
+        ui.label(RichText::new(rank).size(14.0).color(tier_color(&row.tier)));
+    });
+    cell(ui, |ui| {
+        ui.label(RichText::new(win_rate(row.win_rate, row.games, row.wins)).size(13.0).color(win_rate_color(row.win_rate)));
+    });
+    let crest = format!("MASTERY{}", row.mastery_level.clamp(0, 10));
+    cell(ui, |ui| emblem(ui, emblems, &crest, CREST_SLOT));
+    cell(ui, |ui| {
+        let color = if row.mastery_level >= 7 { NEUTRAL } else { DIM };
+        let text = mastery(row.mastery_level, row.mastery_points);
+        ui.label(RichText::new(if text.is_empty() { "—".into() } else { text }).size(13.0).color(color));
+    });
+}
+
+/// Both teams in one table, allies on the left, enemies on the right, so
+/// every column and row lines up.
 fn ranks_panel(ui: &mut egui::Ui, rows: &[RankRow], emblems: &Emblems) {
     let allies: Vec<&RankRow> = rows.iter().filter(|r| r.ally).collect();
     let enemies: Vec<&RankRow> = rows.iter().filter(|r| !r.ally).collect();
-    ui.horizontal_top(|ui| {
-        rank_table(ui, "ranks_allies", "YOUR TEAM", &allies, emblems);
-        if !enemies.is_empty() {
-            ui.add_space(22.0);
-            rank_table(ui, "ranks_enemies", "ENEMY TEAM", &enemies, emblems);
+    let n = allies.len().max(enemies.len());
+    let both = !enemies.is_empty();
+    egui::Grid::new("ranks").num_columns(if both { 13 } else { 6 }).spacing([14.0, 0.0]).show(ui, |ui| {
+        let head = |ui: &mut egui::Ui, title: &str| {
+            cell(ui, |ui| {
+                ui.label(RichText::new(title).size(12.0).color(DIM).strong());
+            });
+            for _ in 0..5 {
+                cell(ui, |_| {});
+            }
+        };
+        head(ui, "YOUR TEAM");
+        if both {
+            cell(ui, |ui| ui.add_space(18.0)); // gap between the teams
+            head(ui, "ENEMY TEAM");
+        }
+        ui.end_row();
+        for i in 0..n {
+            rank_cells(ui, allies.get(i).copied(), emblems);
+            if both {
+                cell(ui, |ui| ui.add_space(18.0));
+                rank_cells(ui, enemies.get(i).copied(), emblems);
+            }
+            ui.end_row();
         }
     });
 }
