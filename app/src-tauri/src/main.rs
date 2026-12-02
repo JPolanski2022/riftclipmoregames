@@ -51,6 +51,8 @@ pub struct AppState {
     pub start_tab: Mutex<Option<String>>,
     /// An Outplayed import looked at but not yet carried out.
     pub import_plan: Mutex<Option<engine::import::Plan>>,
+    /// Set to stop "Recognise from video" early.
+    pub detect_stop: std::sync::atomic::AtomicBool,
     /// The last update check, or why it could not be done.
     pub update: Mutex<Option<Result<update::UpdateInfo, String>>>,
     commands: Mutex<Sender<Command>>,
@@ -417,6 +419,7 @@ fn main() {
         champ_select: Mutex::new(None),
         start_tab: Mutex::new(None),
         import_plan: Mutex::new(None),
+        detect_stop: std::sync::atomic::AtomicBool::new(false),
         update: Mutex::new(None),
         commands: Mutex::new(tx),
         hotkeys: Mutex::new(Vec::new()),
@@ -465,6 +468,8 @@ fn main() {
             commands::outplayed_scan,
             commands::outplayed_import,
             commands::fill_champions,
+            commands::detect_champions,
+            commands::stop_detect,
             commands::update_status,
             commands::update_check,
             commands::update_install,

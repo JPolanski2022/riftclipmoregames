@@ -1931,7 +1931,9 @@ function renderSettings(info) {
       h("div", { class: "import-row" }, h("button", { type: "button", id: "op-scan", onclick: () => outplayedScan().catch(fail) }, "Look for clips"), h("span", { id: "op-summary", class: "dim" })),
       field("Champions for imported matches", "Fills in the champion, K/D/A and the kills, deaths and assists on each timeline from Outplayed's own records (keep Outplayed installed until this is done). Anything Outplayed has no record of is looked up in your League match history if the client is open.",
         h("button", { type: "button", id: "op-fill", onclick: () => fillChampions().catch(fail) }, "Fill in champions")),
-      h("div", { class: "card-note", id: "op-fill-result" })),
+      h("div", { class: "card-note", id: "op-fill-result" }),
+      field("Recognise champions from video", "For imported matches still without a champion: looks at a few frames of each match's clips and recognises the champion from its ability icons. The first run spends a minute finding where your HUD shows them. Uses the whole processor, so run it when you are not playing.",
+        h("button", { type: "button", id: "op-detect", onclick: () => detectChampions().catch(fail) }, "Recognise from video"))),
     card("Updates",
       field("Version", info.version ? `${info.version}${info.version_date ? " · " + new Date(info.version_date).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" }) : ""}` : "Unknown (built without git)",
         h("button", { type: "button", id: "upd-check", disabled: !info.can_update, onclick: () => checkUpdates(true).catch(fail) }, "Check for updates")),
@@ -2029,6 +2031,49 @@ async function fillChampions() {
   } finally {
     if (btn) btn.disabled = false;
   }
+}
+
+async function detectChampions() {
+  const bar = h("div", { class: "progress-fill" });
+  const step = h("div", { class: "dim progress-step" }, "Starting …");
+  const pct = h("span", { class: "num" }, "");
+  const title = h("h3", {}, "Recognising champions", h("span", { class: "r" }, pct));
+  const stop = h("button", { onclick: () => { stop.disabled = true; stop.textContent = "Stopping …"; invoke("stop_detect").catch(() => {}); } }, "Stop");
+  const footer = h("div", { class: "btns" }, stop);
+  modalLocked = true;
+  openModal(false, title, h("div", { class: "progress" }, bar), step, footer);
+  const show = (p) => {
+    const v = p.total ? Math.round(100 * p.done / p.total) : 0;
+    bar.style.width = v + "%";
+    pct.textContent = p.total > 1 ? v + "%" : "";
+    const what = {
+      "Getting the ability icons": "Getting the ability icons from Riot (first time only) …",
+      "Finding the ability bar": `Finding where your HUD shows the abilities: ${p.done} of ${p.total} frames`,
+    }[p.stage] || `Checking matches: ${p.done.toLocaleString()} of ${p.total.toLocaleString()}` +
+      (p.game_start ? ` · game of ${new Date(p.game_start * 1000).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}` : "");
+    step.textContent = what;
+  };
+  const unlisten = tauri.event ? await tauri.event.listen("detect-progress", (e) => show(e.payload)).catch(() => null) : null;
+  try {
+    const r = await invoke("detect_champions");
+    title.firstChild.textContent = r.stopped ? "Stopped" : "Done";
+    const left = r.needed - r.filled;
+    step.textContent = r.needed === 0
+      ? "Every imported match already has its champion."
+      : `Recognised the champion in ${r.filled.toLocaleString()} of ${r.needed.toLocaleString()} matches.` +
+        (r.reason ? ` ${r.reason} Run it again after the game to continue.` : r.stopped ? " Run it again to continue." :
+          left ? ` ${left.toLocaleString()} could not be told for sure (for example clips where you were dead or spectating) and were left empty.` : "");
+    bar.style.width = "100%";
+    pct.textContent = "";
+  } catch (e) {
+    title.firstChild.textContent = "Could not recognise champions";
+    step.textContent = String(e && e.message ? e.message : e);
+    step.classList.add("down");
+  }
+  if (unlisten) unlisten();
+  modalLocked = false;
+  footer.replaceChildren(h("button", { class: "primary", onclick: closeModal }, "OK"));
+  await loadMatches().catch(() => {});
 }
 
 async function outplayedImport(sum) {

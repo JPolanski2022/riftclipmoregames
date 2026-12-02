@@ -106,6 +106,20 @@ pub fn poster_args(src: &Path, at: f64, dst: &Path) -> Vec<OsString> {
     ]
 }
 
+/// Arguments to write one full-resolution frame at `at` seconds to stdout as
+/// an uncompressed-ish PNG (quick to make and to read back).
+pub fn frame_args(src: &Path, at: f64) -> Vec<OsString> {
+    vec![
+        "-v".into(), "error".into(),
+        "-ss".into(), secs(at),
+        "-i".into(), src.into(),
+        "-frames:v".into(), "1".into(),
+        "-an".into(),
+        "-c:v".into(), "png".into(), "-compression_level".into(), "1".into(),
+        "-f".into(), "image2pipe".into(), "-".into(),
+    ]
+}
+
 /// Length of an MP4 file in seconds, read from its movie header (no ffmpeg
 /// needed). `None` if the file has none (e.g. a fragmented one still being
 /// written) or is not an MP4.
@@ -335,6 +349,22 @@ impl Ffmpeg {
 
     pub fn thumbnail(&self, src: &Path, at: f64, dst: &Path) -> Result<()> {
         self.run(thumbnail_args(src, at, dst))
+    }
+
+    /// One full-resolution frame as PNG bytes.
+    pub fn frame_png(&self, src: &Path, at: f64) -> Result<Vec<u8>> {
+        let out = self
+            .command()
+            .args(frame_args(src, at))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|e| Error::Ffmpeg(format!("could not start {}: {e}", self.exe.display())))?;
+        if out.status.success() && out.stdout.starts_with(b"\x89PNG") {
+            Ok(out.stdout)
+        } else {
+            Err(Error::Ffmpeg(String::from_utf8_lossy(&out.stderr).trim().to_string()))
+        }
     }
 
     /// Full-resolution frame, written beside `dst` first so a failure leaves
