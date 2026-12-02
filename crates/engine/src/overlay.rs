@@ -43,6 +43,8 @@ pub fn rank_rows(players: &[RankedPlayer]) -> Vec<RankRow> {
         win_rate: p.rank.win_rate().map(|w| w as f32),
         games: (p.rank.wins + p.rank.losses).max(0) as u32,
         wins: p.rank.wins.max(0) as u32,
+        mastery_level: p.mastery.map_or(0, |m| m.level),
+        mastery_points: p.mastery.map_or(0, |m| m.points),
     };
     // Allies first, each side in the order given.
     let allies = players.iter().filter(|p| p.team == mine).map(row);
@@ -223,6 +225,7 @@ mod tests {
             champion: String::new(),
             position: String::new(),
             rank: Rank { tier: tier.into(), division: if tier.is_empty() { "" } else { "II" }.into(), lp: 10, wins: 6, losses: 4 },
+            mastery: me.then_some(league::lcu::Mastery { level: 7, points: 245_000 }),
         };
         vec![p("ORDER", false, "Foe", "GOLD"), p("CHAOS", true, "Me", "SILVER"), p("ORDER", false, "", "")]
     }

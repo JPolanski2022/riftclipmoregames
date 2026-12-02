@@ -133,6 +133,9 @@ pub struct PlayerRow {
     pub deaths: i64,
     pub assists: i64,
     pub cs: i64,
+    /// Mastery of the champion played (0 when unknown).
+    pub mastery_level: i64,
+    pub mastery_points: i64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -263,6 +266,8 @@ impl Library {
         // completed. Matches from before this column whose recording is kept
         // but that have no automatic clips are finished once more.
         add_column(&conn, "matches", "audio_shift_ms", "REAL NOT NULL DEFAULT 0")?;
+        add_column(&conn, "players", "mastery_level", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column(&conn, "players", "mastery_points", "INTEGER NOT NULL DEFAULT 0")?;
         // My lead over my lane opponent (item gold), for par; NULL before this.
         add_column(&conn, "gold_samples", "lane_diff", "INTEGER")?;
         if add_column(&conn, "matches", "post_done", "INTEGER NOT NULL DEFAULT 1")? {
@@ -554,11 +559,11 @@ impl Library {
         for p in players {
             tx.execute(
                 "INSERT INTO players (match_id, team, is_me, name, champion, position, rank_tier, rank_division,
-                                      rank_lp, wins, losses, kills, deaths, assists, cs, riot_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                                      rank_lp, wins, losses, kills, deaths, assists, cs, riot_id, mastery_level, mastery_points)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
                 params![
                     match_id, p.team, p.is_me, p.name, p.champion, p.position, p.rank_tier, p.rank_division,
-                    p.rank_lp, p.wins, p.losses, p.kills, p.deaths, p.assists, p.cs, p.riot_id
+                    p.rank_lp, p.wins, p.losses, p.kills, p.deaths, p.assists, p.cs, p.riot_id, p.mastery_level, p.mastery_points
                 ],
             )?;
         }
@@ -569,7 +574,7 @@ impl Library {
     pub fn players(&self, match_id: i64) -> Result<Vec<PlayerRow>> {
         let mut stmt = self.conn.prepare(
             "SELECT team, is_me, name, champion, position, rank_tier, rank_division, rank_lp, wins, losses,
-                    kills, deaths, assists, cs, riot_id
+                    kills, deaths, assists, cs, riot_id, mastery_level, mastery_points
              FROM players WHERE match_id = ?1 ORDER BY id",
         )?;
         let rows = stmt.query_map([match_id], |r| {
@@ -589,6 +594,8 @@ impl Library {
                 assists: r.get(12)?,
                 cs: r.get(13)?,
                 riot_id: r.get(14)?,
+                mastery_level: r.get(15)?,
+                mastery_points: r.get(16)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

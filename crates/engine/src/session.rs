@@ -466,12 +466,12 @@ fn player_rows(data: &AllGameData, ranks: &[RankedPlayer]) -> Vec<PlayerRow> {
             // Rank rows made on the loading screen carry the client's names;
             // later ones carry the game's. Match on either, then on team + champion.
             let names = p.names();
-            let rank = ranks
+            let ranked = ranks
                 .iter()
                 .find(|r| names.matches(&r.name))
-                .or_else(|| ranks.iter().find(|r| !r.champion.is_empty() && r.champion == p.champion_name && r.team == p.team))
-                .map(|r| r.rank.clone())
-                .unwrap_or_default();
+                .or_else(|| ranks.iter().find(|r| !r.champion.is_empty() && r.champion == p.champion_name && r.team == p.team));
+            let rank = ranked.map(|r| r.rank.clone()).unwrap_or_default();
+            let mastery = ranked.and_then(|r| r.mastery).unwrap_or_default();
             let riot_id = if p.riot_id.contains('#') {
                 p.riot_id.clone()
             } else if !p.riot_id_game_name.is_empty() && !p.riot_id_tag_line.is_empty() {
@@ -495,6 +495,8 @@ fn player_rows(data: &AllGameData, ranks: &[RankedPlayer]) -> Vec<PlayerRow> {
                 deaths: p.scores.deaths as i64,
                 assists: p.scores.assists as i64,
                 cs: p.scores.creep_score as i64,
+                mastery_level: mastery.level,
+                mastery_points: mastery.points,
             }
         })
         .collect()

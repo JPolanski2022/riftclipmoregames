@@ -38,7 +38,7 @@ fn emblem(ui: &mut egui::Ui, emblems: &Emblems, tier: &str) {
 fn rank_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[&RankRow], emblems: &Emblems) {
     ui.vertical(|ui| {
         heading(ui, title);
-        egui::Grid::new(id).num_columns(3).spacing([14.0, 5.0]).show(ui, |ui| {
+        egui::Grid::new(id).num_columns(4).spacing([14.0, 5.0]).show(ui, |ui| {
             for row in rows {
                 let who = match (row.champion.is_empty(), row.name.is_empty()) {
                     (false, false) => format!("{}  ·  {}", row.champion, row.name),
@@ -59,6 +59,14 @@ fn rank_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[&RankRow], emble
                     ui.label(RichText::new(rank).size(14.0).color(tier_color(&row.tier)));
                 });
                 ui.label(RichText::new(win_rate(row.win_rate, row.games, row.wins)).size(13.0).color(win_rate_color(row.win_rate)));
+                // Mastery of the champion being played, with its crest.
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 5.0;
+                    if row.mastery_level > 0 {
+                        emblem(ui, emblems, &format!("MASTERY{}", row.mastery_level.min(10)));
+                    }
+                    ui.label(RichText::new(mastery(row.mastery_level, row.mastery_points)).size(13.0).color(if row.mastery_level >= 7 { NEUTRAL } else { DIM }));
+                });
                 ui.end_row();
             }
         });
@@ -159,6 +167,9 @@ pub fn demo_messages() -> Vec<Message> {
         win_rate: (me && games > 0).then_some(wr),
         games,
         wins: (games as f32 * wr / 100.0) as u32,
+        // Sample mastery: more games, more points.
+        mastery_level: if games > 0 { (games as i64 / 40 + 1).min(10) } else { 0 },
+        mastery_points: games as i64 * 1_150,
     };
     let lane = |pos: &str, row: u32, diff: i64| GoldLane { position: pos.into(), diff, row, ..Default::default() };
     vec![

@@ -353,6 +353,18 @@ function rankEmblem(tier) {
   return el;
 }
 
+/** "245k" / "1.3M" for mastery points. */
+const shortPoints = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1000 ? Math.floor(n / 1000) + "k" : String(n);
+
+/** Mastery crest and "M7 · 245k" for a player's champion; a dash when unknown. */
+function masteryCell(level, points) {
+  if (!level && !points) return h("span", { class: "dim" }, "—");
+  const url = level ? rankIcons.get("MASTERY" + Math.min(level, 10)) : null;
+  const crest = url ? h("span", { class: "crest", title: `Mastery level ${level}` }) : null;
+  if (crest) crest.style.backgroundImage = `url("${url}")`;
+  return h("span", { class: "rank-cell", title: `Mastery level ${level}, ${points.toLocaleString()} points` }, crest, h("span", { class: level >= 7 ? "" : "dim" }, `M${level} · ${shortPoints(points)}`));
+}
+
 /** Emblem and rank text together. */
 function rankCell(tier, text) {
   return h("span", { class: "rank-cell" }, rankEmblem(tier), h("span", { class: "tier", "data-tier": tier }, text));
@@ -1598,7 +1610,7 @@ function parCard() {
 function playersCard() {
   const d = state.details;
   wantIcons(d.players.map((p) => p.champion));
-  wantRanks(d.players.map((p) => p.rank_tier));
+  wantRanks([...d.players.map((p) => p.rank_tier), ...d.players.filter((p) => p.mastery_level > 0).map((p) => "MASTERY" + Math.min(p.mastery_level, 10))]);
   if (!d.players.length) return h("div", { class: "card", id: "players-card" }, h("h3", {}, "Players"), h("div", { class: "empty" }, "No player information for this match."));
   const myTeam = (d.players.find((p) => p.is_me) || d.players[0]).team;
   const links = (state.links && state.links.players) || [];
@@ -1611,6 +1623,7 @@ function playersCard() {
       ? h("a", { href: "#", class: "opgg", title: "Open on op.gg", onclick: (e) => { e.preventDefault(); invoke("open_opgg", { url: p.opgg }).catch(fail); } }, p.name)
       : p.name),
     h("td", {}, p.rank_tier ? rankCell(p.rank_tier, rankText(p)) : h("span", { class: "dim" }, "—")),
+    h("td", {}, masteryCell(p.mastery_level || 0, p.mastery_points || 0)),
     h("td", { class: "numc" }, `${p.kills}/${p.deaths}/${p.assists}`),
     h("td", { class: "numc" }, String(p.cs))));
   const team = (url, label) => url && h("button", { class: "ghost", onclick: () => invoke("open_opgg", { url }).catch(fail) }, label);
@@ -1619,7 +1632,7 @@ function playersCard() {
       team(state.links && state.links.allies, "Your team on op.gg"),
       team(state.links && state.links.enemies, "Enemy team on op.gg"))),
     h("table", { class: "players" },
-      h("tr", {}, h("th", {}, "Champion"), h("th", {}, "Player"), h("th", {}, "Rank"), h("th", { style: "text-align:right" }, "K/D/A"), h("th", { style: "text-align:right" }, "CS")),
+      h("tr", {}, h("th", {}, "Champion"), h("th", {}, "Player"), h("th", {}, "Rank"), h("th", {}, "Mastery"), h("th", { style: "text-align:right" }, "K/D/A"), h("th", { style: "text-align:right" }, "CS")),
       ...rows));
 }
 

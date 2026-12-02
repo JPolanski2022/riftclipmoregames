@@ -84,11 +84,14 @@ impl AppState {
 
 const RANK_TIERS: [&str; 10] = ["IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND", "MASTER", "GRANDMASTER", "CHALLENGER"];
 
-/// Ranked emblems already downloaded, as (tier, file) for the overlay.
+/// Ranked emblems and mastery crests already downloaded, as (key, file) for
+/// the overlay ("GOLD" …, "MASTERY1" … "MASTERY10").
 fn cached_emblems(base_dir: &Path) -> Vec<(String, String)> {
+    let dir = base_dir.join("ranks");
     RANK_TIERS
         .iter()
-        .map(|t| (t.to_string(), base_dir.join("ranks").join(format!("emblem-{}.png", t.to_ascii_lowercase()))))
+        .map(|t| (t.to_string(), dir.join(format!("emblem-{}.png", t.to_ascii_lowercase()))))
+        .chain((1..=10).map(|l| (format!("MASTERY{l}"), dir.join(format!("mastery-{l}.png")))))
         .filter(|(_, p)| p.is_file())
         .map(|(t, p)| (t, p.to_string_lossy().into_owned()))
         .collect()
@@ -526,6 +529,9 @@ fn main() {
                 std::thread::spawn(move || {
                     for tier in RANK_TIERS {
                         let _ = league::ddragon::rank_emblem(&dir, tier);
+                    }
+                    for level in 1..=10 {
+                        let _ = league::ddragon::rank_emblem(&dir, &format!("MASTERY{level}"));
                     }
                 });
             }

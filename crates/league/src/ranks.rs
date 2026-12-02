@@ -16,6 +16,8 @@ pub struct ClientPlayer {
     pub game_name: String,
     pub tag_line: String,
     pub rank: Rank,
+    /// Champion mastery by champion id (empty if the client gave none).
+    pub mastery: std::collections::HashMap<i64, crate::lcu::Mastery>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -29,6 +31,8 @@ pub struct RankedPlayer {
     pub champion: String,
     pub position: String,
     pub rank: Rank,
+    /// Mastery of the champion being played, when known.
+    pub mastery: Option<crate::lcu::Mastery>,
 }
 
 fn team_name(team: u8) -> &'static str {
@@ -77,6 +81,7 @@ pub fn join(
                         champion: p.champion_name.clone(),
                         position: p.position.clone(),
                         rank: found.map(|c| c.rank.clone()).unwrap_or_default(),
+                        mastery: found.and_then(|c| champions.id_for_name(&p.champion_name).and_then(|id| c.mastery.get(&id).copied())),
                     }
                 })
                 .collect()
@@ -91,6 +96,7 @@ pub fn join(
                 champion: champions.get(c.champion_id).unwrap_or("").to_string(),
                 position: String::new(),
                 rank: c.rank.clone(),
+                mastery: c.mastery.get(&c.champion_id).copied(),
             })
             .collect(),
     }
@@ -111,8 +117,11 @@ mod tests {
 
     fn client() -> Vec<ClientPlayer> {
         vec![
-            ClientPlayer { puuid: "me".into(), team: 1, champion_id: 103, game_name: "mid me".into(), tag_line: "EUW".into(), rank: rank("GOLD", "II", 45) },
-            ClientPlayer { puuid: "foe".into(), team: 2, champion_id: 238, game_name: "MidFoe".into(), tag_line: "KR1".into(), rank: rank("PLATINUM", "IV", 3) },
+            ClientPlayer {
+                puuid: "me".into(), team: 1, champion_id: 103, game_name: "mid me".into(), tag_line: "EUW".into(), rank: rank("GOLD", "II", 45),
+                mastery: [(103, crate::lcu::Mastery { level: 7, points: 245_000 }), (238, crate::lcu::Mastery { level: 1, points: 900 })].into_iter().collect(),
+            },
+            ClientPlayer { puuid: "foe".into(), team: 2, champion_id: 238, game_name: "MidFoe".into(), tag_line: "KR1".into(), rank: rank("PLATINUM", "IV", 3), ..Default::default() },
             ClientPlayer { puuid: "hidden".into(), team: 2, champion_id: 999, ..Default::default() },
         ]
     }
@@ -127,6 +136,8 @@ mod tests {
         assert_eq!(rows[1].rank.label(), "Platinum IV 3 LP");
         assert_eq!(rows[1].riot_id, "MidFoe#KR1");
         assert_eq!(rows[2].riot_id, ""); // hidden player
+        assert_eq!(rows[0].mastery.map(|m| m.points), Some(245_000), "mastery of the champion played");
+        assert_eq!(rows[1].mastery, None, "none known");
         assert_eq!((rows[2].name.as_str(), rows[2].champion.as_str()), ("", "")); // hidden player, unknown champion
         assert_eq!(my_team(&rows), "ORDER");
         // Without knowing who I am nobody is flagged.

@@ -115,6 +115,8 @@ Smart App Control settings); it blocks the overlay program because it is not
 signed. The game must be in **Borderless** mode.
 
 - **Ranks:** on the loading screen and for 10 seconds into the game, then while **F7** is held.
+  Each row also shows the player's mastery of the champion they are on (crest, level, points), from
+  the League client; a match's Players table keeps it too.
 - **op.gg:** the overlay cannot be clicked, so the links are in the tray menu ("Enemy team on op.gg")
   and in the library window's Players panel (each name, plus team buttons), also during a match.
 - **Gold difference:** while **Tab** is held (the scoreboard), between each pair of lane

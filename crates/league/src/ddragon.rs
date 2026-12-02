@@ -32,6 +32,11 @@ impl ChampionNames {
         self.0.get(&id).map(String::as_str)
     }
 
+    /// Champion id for a display name, any case.
+    pub fn id_for_name(&self, name: &str) -> Option<i64> {
+        self.0.iter().find(|(_, v)| v.eq_ignore_ascii_case(name)).map(|(k, _)| *k)
+    }
+
     /// Data Dragon id for a display name ("Wukong" -> "MonkeyKing").
     pub fn dd_for_name(&self, name: &str) -> Option<&str> {
         let (key, _) = self.0.iter().find(|(_, v)| v.eq_ignore_ascii_case(name))?;
@@ -169,17 +174,29 @@ mod fetch {
     /// as `dir/emblem-<tier>.png`, downloaded from Community Dragon (a mirror
     /// of the client's images) the first time it is needed. `None` for an
     /// unknown tier or without a connection and cache.
+    ///
+    /// "MASTERY7" (any level) gives the champion mastery crest instead, as
+    /// `dir/mastery-<1..10>.png` (levels above 10 share the level-10 crest).
     pub fn rank_emblem(dir: &Path, tier: &str) -> Option<PathBuf> {
         const TIERS: [&str; 10] = ["iron", "bronze", "silver", "gold", "platinum", "emerald", "diamond", "master", "grandmaster", "challenger"];
         let tier = tier.trim().to_ascii_lowercase();
-        if !TIERS.contains(&tier.as_str()) {
+        let (path, url) = if let Some(level) = tier.strip_prefix("mastery").and_then(|n| n.parse::<u32>().ok()).filter(|l| *l >= 1) {
+            let level = level.min(10);
+            (
+                dir.join(format!("mastery-{level}.png")),
+                format!("https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-shared-components/global/default/mastery-{level}.png"),
+            )
+        } else if TIERS.contains(&tier.as_str()) {
+            (
+                dir.join(format!("emblem-{tier}.png")),
+                format!("https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-{tier}.png"),
+            )
+        } else {
             return None;
-        }
-        let path = dir.join(format!("emblem-{tier}.png"));
+        };
         if path.is_file() {
             return Some(path);
         }
-        let url = format!("https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-{tier}.png");
         let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(15)).build().ok()?;
         let resp = client.get(url).send().ok()?;
         if !resp.status().is_success() {

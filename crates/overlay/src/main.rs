@@ -155,7 +155,8 @@ impl eframe::App for Overlay {
     }
 }
 
-/// `emblem-<tier>.png` files in a folder, as (TIER, path).
+/// `emblem-<tier>.png` and `mastery-<level>.png` files in a folder, as
+/// ("GOLD" / "MASTERY7", path).
 fn emblem_files(dir: &std::path::Path) -> Vec<(String, String)> {
     std::fs::read_dir(dir)
         .into_iter()
@@ -163,8 +164,12 @@ fn emblem_files(dir: &std::path::Path) -> Vec<(String, String)> {
         .flatten()
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
-            let tier = name.strip_prefix("emblem-")?.strip_suffix(".png")?.to_ascii_uppercase();
-            Some((tier, e.path().to_string_lossy().into_owned()))
+            let stem = name.strip_suffix(".png")?;
+            let key = match stem.strip_prefix("emblem-") {
+                Some(tier) => tier.to_ascii_uppercase(),
+                None => format!("MASTERY{}", stem.strip_prefix("mastery-")?.parse::<u32>().ok()?),
+            };
+            Some((key, e.path().to_string_lossy().into_owned()))
         })
         .collect()
 }

@@ -8,6 +8,21 @@ pub const NEUTRAL: Color32 = Color32::from_rgb(200, 204, 212);
 pub const DIM: Color32 = Color32::from_rgb(140, 146, 158);
 
 /// "+1.2k", "-350", "0".
+/// "M7 · 245k" for a champion mastery; empty when unknown.
+pub fn mastery(level: i64, points: i64) -> String {
+    if level <= 0 && points <= 0 {
+        return String::new();
+    }
+    let pts = if points >= 1_000_000 {
+        format!("{:.1}M", points as f64 / 1e6)
+    } else if points >= 1000 {
+        format!("{}k", points / 1000)
+    } else {
+        points.to_string()
+    };
+    format!("M{level} · {pts}")
+}
+
 pub fn gold_diff(diff: i64) -> String {
     let sign = match diff {
         d if d > 0 => "+",
@@ -66,6 +81,15 @@ pub fn win_rate_color(rate: Option<f32>) -> Color32 {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn mastery_text() {
+        assert_eq!(mastery(7, 245_123), "M7 · 245k");
+        assert_eq!(mastery(10, 1_340_000), "M10 · 1.3M");
+        assert_eq!(mastery(2, 900), "M2 · 900");
+        assert_eq!(mastery(0, 0), "");
+    }
+
     use super::*;
 
     #[test]

@@ -89,6 +89,19 @@ fn main() {
         Err(e) => println!("FAILED: {e}"),
     }
 
+    println!("\n== Champion mastery (for the rank panel and Players)");
+    for path in [format!("/lol-champion-mastery/v1/{my_puuid}/champion-mastery"), "/lol-champion-mastery/v1/local-player/champion-mastery".to_string()] {
+        match client.get(&path) {
+            Ok(v) => {
+                let m = league::lcu::parse_mastery(&v);
+                let top = m.iter().max_by_key(|(_, x)| x.points);
+                println!("  {path}: {} champions, top {:?}", m.len(), top);
+            }
+            Err(e) => println!("  {path}: FAILED {e}"),
+        }
+    }
+    println!("  as used: {} champions", client.mastery(&my_puuid, true).len());
+
     println!("\n== Match history (for filling in imported matches)");
     for (beg, end) in [(0usize, 20usize), (20, 40), (200, 220)] {
         match client.match_history(beg, end) {

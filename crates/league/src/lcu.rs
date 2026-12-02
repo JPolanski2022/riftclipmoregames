@@ -252,6 +252,24 @@ pub fn riot_id_from_summoner(v: &Value) -> Option<(String, String)> {
     (!name.is_empty()).then(|| (name.to_string(), tag.to_string()))
 }
 
+/// A player's mastery of one champion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Mastery {
+    pub level: i64,
+    pub points: i64,
+}
+
+/// Parse a champion mastery list from the League client: an array of
+/// `{championId, championLevel, championPoints}` (or wrapped in an object),
+/// by champion id.
+pub fn parse_mastery(v: &Value) -> std::collections::HashMap<i64, Mastery> {
+    let list = v.as_array().or_else(|| v.as_object().and_then(|o| o.values().find_map(Value::as_array))).cloned().unwrap_or_default();
+    let int = |e: &Value, k: &str| e.get(k).and_then(|x| x.as_i64().or_else(|| x.as_f64().map(|f| f as i64)));
+    list.iter()
+        .filter_map(|e| Some((int(e, "championId")?, Mastery { level: int(e, "championLevel").unwrap_or(0), points: int(e, "championPoints").unwrap_or(0) })))
+        .collect()
+}
+
 /// One of my games from the League client's match history.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HistoryGame {
@@ -464,5 +482,22 @@ mod history_tests {
         assert_eq!(g.len(), 2);
         assert_eq!((g[0].created, g[0].champion_id, g[0].win, g[0].kills, g[0].cs), (1_767_734_400, 103, Some(true), 7, 192));
         assert_eq!((g[1].champion_id, g[1].win, g[1].queue_id), (238, Some(false), 450));
+    }
+}
+
+#[cfg(test)]
+mod mastery_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn mastery_lists() {
+        let plain = json!([{"championId": 103, "championLevel": 7, "championPoints": 245123, "puuid": "x"}, {"championId": 238, "championLevel": 2, "championPoints": 4100}]);
+        let m = parse_mastery(&plain);
+        assert_eq!(m[&103], Mastery { level: 7, points: 245_123 });
+        assert_eq!(m.len(), 2);
+        let wrapped = json!({"masteries": [{"championId": 1, "championLevel": 3, "championPoints": 9000}]});
+        assert_eq!(parse_mastery(&wrapped)[&1].level, 3);
+        assert!(parse_mastery(&json!({"errorCode": "x"})).is_empty());
     }
 }

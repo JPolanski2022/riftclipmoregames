@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 /// Raised whenever the messages change, so the app can tell when
 /// `riftclip-overlay` was built from older code (`riftclip-overlay --protocol`
 /// prints it).
-pub const PROTOCOL: u32 = 3;
+pub const PROTOCOL: u32 = 4;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -68,6 +68,9 @@ pub struct RankRow {
     pub games: u32,
     /// Ranked wins, known for every ranked player.
     pub wins: u32,
+    /// Mastery of the champion played (0 when unknown).
+    pub mastery_level: i64,
+    pub mastery_points: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -135,6 +138,8 @@ mod tests {
                     win_rate: Some(60.0),
                     games: 50,
                     wins: 30,
+                    mastery_level: 7,
+                    mastery_points: 245_000,
                 }],
             },
             Message::Gold(Gold {
