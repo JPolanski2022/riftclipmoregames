@@ -203,6 +203,7 @@ const ICONS = {
   calendar: "M7 2h2v2h6V2h2v2h3v18H4V4h3zm-1 8v10h12V10zm0-4v2h12V6z",
   chevl: "M15 5l-7 7 7 7-1.4 1.4L5.2 12l8.4-8.4z",
   chevr: "M9 5l7 7-7 7 1.4 1.4 8.4-8.4-8.4-8.4z",
+  more: "M5 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm7 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm7 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4z",
   scissors: "M6 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm0 12a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm2.2-6.3L20 18v2h-2l-9.3-8.3zM20 4v2l-6.3 5.6-1.4-1.3L18 4z",
 };
 
@@ -312,6 +313,7 @@ function wantIcons(names) {
       if (state.tab === "champselect") renderChampSelect();
       const pc = $("players-card");
       if (pc) pc.replaceWith(playersCard());
+      if ($("hero-info")) renderHeroInfo();
     }
   }).catch(() => {});
 }
@@ -340,6 +342,7 @@ function wantRanks(tiers) {
       if (state.tab === "champselect") renderChampSelect();
       const pc = $("players-card");
       if (pc) pc.replaceWith(playersCard());
+      if ($("hero-info")) renderHeroInfo();
     }
   }).catch(() => {});
 }
@@ -510,7 +513,7 @@ function matchRow(m, withDate) {
     h("div", { class: "who" }, h("b", {}, matchName(m)), h("span", {}, live ? "Playing now" : [time, m.queue].filter(Boolean).join(" · "))),
     h("div", { class: "r num" },
       h("div", {}, `${m.kills}/${m.deaths}/${m.assists}`),
-      h("div", { class: win ? "up" : loss ? "down" : "dim" }, win ? "▲ W" : loss ? "▼ L" : "–")));
+      h("div", { class: win ? "up" : loss ? "down" : "dim" }, win ? "Win" : loss ? "Loss" : "–")));
 }
 
 // ---------------------------------------------------------------- grouping
@@ -590,7 +593,7 @@ function dayKey(unix) {
 
 // ---------------------------------------------------------------- calendar
 
-const cal = { open: loadPref("calendarOpen", true), month: null }; // month: Date at the 1st
+const cal = { open: loadPref("calendarOpen", false), month: null }; // month: Date at the 1st
 
 function renderCalendar() {
   const box = $("calendar");
@@ -923,18 +926,8 @@ function renderMatchView() {
   const live = state.status.match_id === m.id;
 
   const player = h("div", { class: "player", id: "player" });
-  const hero = h("div", { class: "hero", id: "hero" },
-    h("div", { class: "hero-bg", style: m.thumbnail_path ? `background-image:url("${fileUrl(m.thumbnail_path)}")` : "" }),
-    player,
-    h("div", { class: "shade" }),
-    h("div", { class: "hero-info", id: "hero-info" }),
-    h("div", { class: "hero-acts" },
-      !live && (m.recording_path || d.clips.length) && h("button", { onclick: () => audioSyncDialog(m.id).catch(fail) }, "Audio sync"),
-      m.recording_path && h("button", { onclick: () => invoke("show_in_folder", { path: m.recording_path }).catch(fail) }, "Show file"),
-      m.recording_path && !live && h("button", { class: "danger", onclick: deleteRecording }, "Delete recording"),
-      !live && h("button", { class: "danger", onclick: deleteMatch }, "Delete match")),
-    h("div", { id: "clip-banner" }));
-  const parts = [hero];
+  const hero = h("div", { class: "hero", id: "hero" }, player, h("div", { id: "clip-banner" }));
+  const parts = [h("header", { class: "mhead hero-info", id: "hero-info" }), hero];
 
   const firstClip = !m.recording_path && !live ? d.clips[0] : null;
   if (live) {
@@ -966,7 +959,7 @@ function renderMatchView() {
     player.append(h("div", { class: "poster" }), h("div", { class: "notice" }, "The full recording of this match is no longer kept. Its moments and players are below."));
   }
   parts.push(h("div", { class: "below", id: "below" }));
-  box.replaceChildren(...parts);
+  box.replaceChildren(h("div", { class: "match" }, ...parts));
   box.parentElement.scrollTop = 0;
   renderHeroInfo();
   if (video) {
@@ -981,29 +974,63 @@ function renderMatchView() {
 function renderHeroInfo() {
   const box = $("hero-info");
   if (!box || !state.details) return;
-  const m = state.details.match;
+  const d = state.details, m = d.match;
   const me = myPlayer();
   const s = state.stats && state.stats.stats;
   const live = state.status.match_id === m.id;
   const result = m.result === "win" ? "Victory" : m.result === "loss" ? "Defeat" : live ? "Playing now" : "";
   const gold = s && s.gold_final !== null && s.gold_final !== undefined ? s.gold_final : null;
   const stat = (value, label, cls) => h("div", {}, h("span", { class: "v num " + (cls || "") }, value), h("small", {}, label));
-  const clipCount = state.details.clips.length;
+  const clipCount = d.clips.length;
+  wantIcons([m.champion]);
+  const portrait = champIcon(m.champion, "portrait");
+  const meta = [m.queue || m.game_mode, shortDate(m.started_at), clock(m.duration), `${clipCount} clip${clipCount === 1 ? "" : "s"}`].filter(Boolean);
   box.replaceChildren(
-    h("div", { class: "kicker" },
-      result && h("span", { class: m.result === "win" ? "up" : m.result === "loss" ? "down" : "" }, result),
-      result && (m.queue || m.game_mode) ? " · " : "", m.queue || m.game_mode || ""),
-    h("h1", {}, matchName(m)),
-    h("div", { class: "meta" }, ...[shortDate(m.started_at), clock(m.duration), `${clipCount} clip${clipCount === 1 ? "" : "s"}`]
-      .flatMap((t, i) => (i ? [h("span", {}, "·"), h("span", {}, t)] : [h("span", {}, t)]))),
+    portrait,
+    h("div", { class: "title" },
+      h("h1", {}, matchName(m)),
+      h("div", { class: "meta" },
+        result && h("span", { class: "result " + (m.result === "win" ? "up" : m.result === "loss" ? "down" : live ? "live" : "") }, result),
+        ...meta.flatMap((t, i) => (i ? [h("span", { class: "sep" }, "·"), h("span", { class: "num" }, t)] : [h("span", {}, t)])))),
     h("div", { class: "hstats" },
-      me && stat(`${me.kills}/${me.deaths}/${me.assists}`, "KDA"),
+      me && stat(`${me.kills}/${me.deaths}/${me.assists}`, "K/D/A"),
       s && s.cs_per_min !== null && s.cs_per_min !== undefined && stat(s.cs_per_min.toFixed(1), "CS / min"),
       gold !== null && stat(signed(gold), "Gold lead", sideClass(gold))),
-    video && h("div", { class: "hbtns" },
-      h("button", { class: "white", id: "hero-play", onclick: () => { clearClipIfFull(); video.play().catch(() => {}); } }, icon("play"), state.clipFile ? "Play clips" : "Play match"),
-      !state.clipFile && h("button", { class: "primary", id: "make-clip", onclick: startEditing }, icon("scissors"), "Make a clip"),
-      h("button", { class: "glass", title: "Full screen (F)", onclick: () => setView("full") }, icon("full"))));
+    h("div", { class: "hbtns" },
+      video && h("button", { class: "primary", id: "hero-play", onclick: () => { clearClipIfFull(); video.play().catch(() => {}); } }, icon("play"), state.clipFile ? "Play clips" : "Play match"),
+      video && !state.clipFile && h("button", { id: "make-clip", onclick: startEditing }, icon("scissors"), "Make a clip"),
+      matchMenu(m, d, live)));
+}
+
+/** The "More" menu beside the match's buttons: the file actions. */
+function matchMenu(m, d, live) {
+  const items = [
+    !live && (m.recording_path || d.clips.length) && h("button", { onclick: () => audioSyncDialog(m.id).catch(fail) }, "Audio sync …"),
+    m.recording_path && h("button", { onclick: () => invoke("show_in_folder", { path: m.recording_path }).catch(fail) }, "Show file in Explorer"),
+    !live && h("hr"),
+    m.recording_path && !live && h("button", { class: "danger", onclick: deleteRecording }, "Delete recording …"),
+    !live && h("button", { class: "danger", onclick: deleteMatch }, "Delete match …"),
+  ].filter(Boolean);
+  if (!items.some((x) => x.tagName === "BUTTON")) return null;
+  const menu = h("div", { class: "menu hero-acts", role: "menu", hidden: true }, ...items);
+  const btn = h("button", { class: "icon-only", id: "match-more", title: "More", "aria-label": "More actions", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("more"));
+  const close = (e) => {
+    // Presses inside the menu or on its button are handled by their clicks.
+    if (e && e.target && (menu.contains(e.target) || btn.contains(e.target))) return;
+    menu.hidden = true; btn.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", close, true);
+    document.removeEventListener("keydown", onKey, true);
+  };
+  const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); btn.focus(); } };
+  btn.addEventListener("click", () => {
+    if (!menu.hidden) { close(); return; }
+    menu.hidden = false; btn.setAttribute("aria-expanded", "true");
+    document.addEventListener("pointerdown", close, true);
+    document.addEventListener("keydown", onKey, true);
+  });
+  // Choosing an item closes the menu.
+  menu.addEventListener("click", (e) => { if (e.target.closest("button")) close(null); });
+  return h("div", { class: "menu-wrap" }, btn, menu);
 }
 
 function clearClipIfFull() {
@@ -1378,7 +1405,7 @@ function sparkline(values, current, goodWhenHigher) {
   const xy = pts.map((v, i) => [i * 100 / (pts.length - 1), 22 - ((v - lo) / span) * 20]);
   const avg = values.reduce((a, b) => a + b, 0) / values.length;
   const good = goodWhenHigher ? current >= avg : current <= avg;
-  const color = good ? "#00d395" : "#ff5b6e";
+  const color = good ? "#3fcf8e" : "#f2596b";
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", "0 0 100 24");
@@ -1446,13 +1473,13 @@ function goldChart() {
   const box = h("div", { class: "chartbox", title: "Click to jump to that moment" });
   box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="chart">
     <defs><clipPath id="ab"><rect x="0" y="0" width="${W}" height="${zero}"/></clipPath><clipPath id="be"><rect x="0" y="${zero}" width="${W}" height="${H}"/></clipPath>
-    <linearGradient id="gp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#00d395" stop-opacity=".45"/><stop offset="1" stop-color="#00d395" stop-opacity="0"/></linearGradient>
-    <linearGradient id="gn" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff5b6e" stop-opacity=".45"/><stop offset="1" stop-color="#ff5b6e" stop-opacity="0"/></linearGradient></defs>
+    <linearGradient id="gp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3fcf8e" stop-opacity=".45"/><stop offset="1" stop-color="#3fcf8e" stop-opacity="0"/></linearGradient>
+    <linearGradient id="gn" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#f2596b" stop-opacity=".45"/><stop offset="1" stop-color="#f2596b" stop-opacity="0"/></linearGradient></defs>
     ${[1, 2, 3].map((k) => `<line x1="0" x2="${W}" y1="${H * k / 4}" y2="${H * k / 4}" stroke="rgba(255,255,255,.05)" vector-effect="non-scaling-stroke"/>`).join("")}
     <line x1="0" x2="${W}" y1="${zero}" y2="${zero}" stroke="rgba(255,255,255,.25)" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>
     <polygon points="${area}" fill="url(#gp)" clip-path="url(#ab)"/><polygon points="${area}" fill="url(#gn)" clip-path="url(#be)"/>
-    <polyline points="${line}" fill="none" stroke="#00d395" stroke-width="2" clip-path="url(#ab)" vector-effect="non-scaling-stroke"/>
-    <polyline points="${line}" fill="none" stroke="#ff5b6e" stroke-width="2" clip-path="url(#be)" vector-effect="non-scaling-stroke"/>
+    <polyline points="${line}" fill="none" stroke="#3fcf8e" stroke-width="2" clip-path="url(#ab)" vector-effect="non-scaling-stroke"/>
+    <polyline points="${line}" fill="none" stroke="#f2596b" stroke-width="2" clip-path="url(#be)" vector-effect="non-scaling-stroke"/>
     <line id="chart-cursor" x1="0" x2="0" y1="0" y2="${H}" stroke="rgba(255,255,255,.55)" vector-effect="non-scaling-stroke"/></svg>`;
   box.addEventListener("click", (e) => {
     if (!video) return;
@@ -1582,8 +1609,8 @@ function parCard() {
     <polygon points="${band}" fill="rgba(255,255,255,.06)"/>
     <line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="rgba(255,255,255,.18)" stroke-dasharray="2 4" vector-effect="non-scaling-stroke"/>
     <polyline points="${line(p.par)}" fill="none" stroke="rgba(255,255,255,.75)" stroke-width="1.5" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>
-    <polyline points="${mine}" fill="none" stroke="#00d395" stroke-width="2" vector-effect="non-scaling-stroke"/>
-    ${p.points.map((q) => `<line x1="${X(q.minute)}" x2="${X(q.minute)}" y1="${Y(q.lead)}" y2="${Y(q.lead) + 0.01}" stroke="${q.win_pct >= 50 ? "#00d395" : "#ff5b6e"}" stroke-width="8" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`).join("")}</svg>`;
+    <polyline points="${mine}" fill="none" stroke="#3fcf8e" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    ${p.points.map((q) => `<line x1="${X(q.minute)}" x2="${X(q.minute)}" y1="${Y(q.lead)}" y2="${Y(q.lead) + 0.01}" stroke="${q.win_pct >= 50 ? "#3fcf8e" : "#f2596b"}" stroke-width="8" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`).join("")}</svg>`;
   box.addEventListener("mousemove", (e) => {
     const r = box.getBoundingClientRect();
     const m = first + clamp((e.clientX - r.left) / r.width, 0, 1) * (last - first);
@@ -1617,7 +1644,7 @@ function playersCard() {
   d.players.forEach((p, i) => { p.opgg = links[i] || null; });
   const ordered = [...d.players.filter((p) => p.team === myTeam), ...d.players.filter((p) => p.team !== myTeam)];
   const firstEnemy = ordered.findIndex((p) => p.team !== myTeam);
-  const rows = ordered.map((p, i) => h("tr", { class: i === firstEnemy && i > 0 ? "sep" : "" },
+  const rows = ordered.map((p, i) => h("tr", { class: [i === firstEnemy && i > 0 ? "sep" : "", p.is_me ? "me-row" : ""].filter(Boolean).join(" ") },
     h("td", { class: p.is_me ? "me" : "" }, h("span", { class: "champ-cell" }, champIcon(p.champion), p.champion || "?")),
     h("td", {}, p.opgg
       ? h("a", { href: "#", class: "opgg", title: "Open on op.gg", onclick: (e) => { e.preventDefault(); invoke("open_opgg", { url: p.opgg }).catch(fail); } }, p.name)
@@ -1805,8 +1832,8 @@ function renderChampSelect() {
   if (!cs) {
     box.replaceChildren(
       h("div", { class: "page-head" }, h("h1", {}, "Champ select")),
-      h("div", { class: "card cs-empty" },
-        h("p", {}, "Not in champ select right now."),
+      h("div", { class: "cs-empty" },
+        h("h3", {}, "Not in champ select right now"),
         h("p", { class: "dim" }, "When a champ select starts, this page fills in with both teams' picks, the ranks and op.gg profiles of every player the League client shows, and build and matchup links for your champion against each enemy pick."),
         h("p", { class: "dim" }, "Riftclip can open on this page automatically when champ select starts (Settings > Champ select).")));
     return;
