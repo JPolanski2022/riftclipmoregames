@@ -16,6 +16,7 @@
     <button data-tab="clips"><span class="ti" data-icon="grid"></span>Clips<span class="ct" id="count-clips"></span></button>
     <button data-tab="favorites"><span class="ti" data-icon="star"></span>Favorites<span class="ct" id="count-favorites"></span></button>
     <button data-tab="trash"><span class="ti" data-icon="trash"></span>Trash<span class="ct" id="count-trash"></span></button>
+    <button data-tab="storage"><span class="ti" data-icon="drive"></span>Storage</button>
     <button data-tab="settings"><span class="ti" data-icon="cog"></span>Settings</button>
   </nav>
   <div class="recent-head"><h5>Recent</h5><button id="cal-toggle" class="ghost" title="Calendar"><span class="ti" data-icon="calendar"></span></button></div>
@@ -43,6 +44,7 @@
       <button id="hist-profile" class="ghost" hidden></button>
     </div>
     <div id="hist-summary"></div>
+    <div id="hist-trends"></div>
     <div id="hist-list" class="hist-list"></div>
   </section>
   <section id="view-champselect" class="view pad" hidden>
@@ -71,6 +73,7 @@
     <div class="cards" id="clip-grid"></div>
   </section>
 
+  <section id="view-storage" class="view pad" hidden><div id="storage"></div></section>
   <section id="view-trash" class="view pad" hidden>
     <div class="page-head"><h1>Trash</h1><div class="r" id="trash-acts"></div></div>
     <p class="dim" id="trash-note"></p>
@@ -87,6 +90,7 @@
 <div class="tip" id="tip" hidden></div>
 
 <script src="../links.js"></script>
+<script src="../extras.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

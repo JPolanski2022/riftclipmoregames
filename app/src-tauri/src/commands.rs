@@ -225,15 +225,20 @@ pub fn delete_recording(state: State<AppState>, match_id: i64) -> Result<(), Str
         return Err("This match is still being recorded.".into());
     }
     let mut lib = lib(&state)?;
-    if trash_days(&lib) > 0 {
-        return engine::trash::trash_recording(&mut lib, match_id, now_unix());
+    delete_recording_in(&mut lib, match_id)
+}
+
+/// Delete (or move to the Trash) a match's full recording; its clips stay.
+fn delete_recording_in(lib: &mut Library, match_id: i64) -> Result<(), String> {
+    if trash_days(lib) > 0 {
+        return engine::trash::trash_recording(lib, match_id, now_unix());
     }
     let m = lib.get_match(match_id).map_err(|e| e.to_string())?;
     if m.source.starts_with("insights:") {
         // Insights' full recording, deleted at the user's request: its highlight takes over.
-        return engine::insights::delete_recording_file(&mut lib, match_id);
+        return engine::insights::delete_recording_file(lib, match_id);
     }
-    manage::delete_recording(&lib, match_id)
+    manage::delete_recording(lib, match_id)
 }
 
 #[tauri::command]
@@ -328,6 +333,9 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, mut settings: AppSe
     if !matches!(settings.stats_site.as_str(), "opgg" | "ugg") {
         return Err("Player links open on op.gg or u.gg.".into());
     }
+    if !(1..=500).contains(&settings.discord_limit_mb) {
+        return Err("The Discord upload limit must be between 1 and 500 MB.".into());
+    }
     if settings.audio.mic_volume > 400 {
         return Err("Microphone volume can be at most 400%.".into());
     }
@@ -395,6 +403,271 @@ pub fn reset_rank_panel(state: State<AppState>) -> Result<(), String> {
     lib.save_settings(&s).map_err(|e| e.to_string())?;
     state.send(Command::ReloadSettings);
     Ok(())
+}
+
+// ---------------------------------------------------------------- Discord
+
+#[derive(Serialize)]
+pub struct DiscordCopy {
+    /// The file put on the clipboard.
+    path: String,
+    bytes: u64,
+    /// It was made smaller to fit Discord's limit.
+    shrunk: bool,
+    limit_mb: u32,
+}
+
+/// Put a clip on the clipboard as a file, ready to paste into Discord.
+/// A piece of a longer file (an Insights highlight) is cut out first, and a
+/// clip over the upload limit (Settings) is made smaller with ffmpeg.
+#[tauri::command(async)]
+pub fn copy_clip_for_discord(state: State<AppState>, id: i64) -> Result<DiscordCopy, String> {
+    let (clip, settings) = {
+        let lib = lib(&state)?;
+        (lib.get_clip(id).map_err(|e| e.to_string())?, lib.settings().map_err(|e| e.to_string())?)
+    };
+    let src = Path::new(&clip.path);
+    if !src.is_file() {
+        return Err("The clip's file is missing.".into());
+    }
+    let limit_mb = settings.discord_limit_mb.clamp(1, 500);
+    // Leave room for the container and Discord's own counting.
+    let limit = u64::from(limit_mb) * 1_000_000 * 95 / 100;
+    let length = (clip.end - clip.start).max(0.5);
+    let ffmpeg = Ffmpeg::locate(settings.ffmpeg_path.as_deref());
+    let dir = state.base_dir.join("discord");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // Only the newest copies are kept.
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        let mut files: Vec<_> = entries.flatten().filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
+        files.sort();
+        for (_, p) in files.iter().rev().skip(5) {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+    let out = dir.join(format!("clip-{id}.mp4"));
+    let size = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+    let mut path = src.to_path_buf();
+    let mut shrunk = false;
+    if let Some(offset) = clip.file_offset {
+        // A piece of a highlight: just this piece, as it is.
+        ffmpeg.cut(src, offset, offset + length, &out).map_err(|e| format!("Could not cut the clip out: {e}"))?;
+        path = out.clone();
+    }
+    if size(&path) > limit {
+        if !ffmpeg.is_available() {
+            return Err(format!("The clip is over {limit_mb} MB and ffmpeg was not found to make it smaller."));
+        }
+        let start = clip.file_offset.unwrap_or(0.0);
+        let whole = if clip.file_offset.is_some() { length } else { library::ffmpeg::mp4_duration(src).unwrap_or(length) };
+        let total_kbps = (limit as f64 * 8.0 / 1000.0 / whole.max(1.0)) as u32;
+        let video_kbps = total_kbps.saturating_sub(110).max(150);
+        let height = if video_kbps >= 2500 { 1080 } else if video_kbps >= 1200 { 720 } else { 480 };
+        let tmp = dir.join(format!("clip-{id}-small.mp4"));
+        ffmpeg.shrink(src, start, whole, &tmp, video_kbps, height).map_err(|e| format!("Could not make the clip smaller: {e}"))?;
+        let _ = std::fs::remove_file(&out);
+        std::fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
+        path = out.clone();
+        shrunk = true;
+    }
+    copy_file_to_clipboard(&path)?;
+    Ok(DiscordCopy { path: path.to_string_lossy().into_owned(), bytes: size(&path), shrunk, limit_mb })
+}
+
+#[cfg(windows)]
+fn copy_file_to_clipboard(path: &Path) -> Result<(), String> {
+    let _open = clipboard_win::Clipboard::new_attempts(10).map_err(|e| format!("Could not open the clipboard: {e}"))?;
+    clipboard_win::empty().map_err(|e| e.to_string())?;
+    clipboard_win::raw::set_file_list(&[path.to_string_lossy()]).map_err(|e| format!("Could not copy the file: {e}"))
+}
+
+#[cfg(not(windows))]
+fn copy_file_to_clipboard(_path: &Path) -> Result<(), String> {
+    Err("Copying files works on Windows only.".into())
+}
+
+// ---------------------------------------------------------------- storage
+
+#[derive(Serialize, Default, Clone)]
+pub struct Space {
+    bytes: u64,
+    files: u64,
+}
+
+impl Space {
+    fn add(&mut self, bytes: u64) {
+        self.bytes += bytes;
+        self.files += 1;
+    }
+}
+
+#[derive(Serialize, Default, Clone)]
+pub struct SpaceRow {
+    key: String,
+    recordings: Space,
+    clips: Space,
+}
+
+#[derive(Serialize)]
+pub struct StorageReport {
+    recordings: Space,
+    clips: Space,
+    trash: Space,
+    by_game: Vec<SpaceRow>,
+    by_month: Vec<SpaceRow>,
+    /// Free space on the drive of the recordings folder, when known.
+    free_bytes: Option<u64>,
+    folder: String,
+}
+
+/// How much space the library takes: full recordings, clips and the Trash,
+/// by game and by month. Each file counts once.
+#[tauri::command(async)]
+pub fn storage_report(state: State<AppState>) -> Result<StorageReport, String> {
+    use std::collections::{BTreeMap, HashMap, HashSet};
+    let lib = lib(&state)?;
+    let settings = lib.settings().map_err(|e| e.to_string())?;
+    let matches = lib.list_matches().map_err(|e| e.to_string())?;
+    let clips = lib.clips(None).map_err(|e| e.to_string())?;
+    let trash = lib.trash().map_err(|e| e.to_string())?;
+    let size = |p: &str| std::fs::metadata(p).ok().filter(|m| m.is_file()).map(|m| m.len());
+    let month = |t: i64| {
+        let days = t.div_euclid(86_400);
+        // Civil date from days since 1970 (Howard Hinnant's method).
+        let z = days + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let m = if mp < 10 { mp + 3 } else { mp - 9 };
+        let y = yoe + era * 400 + i64::from(m <= 2);
+        format!("{y:04}-{m:02}")
+    };
+    let game_name = |g: &str| match g {
+        "" | "league" => "League of Legends".to_string(),
+        "r6" => "Rainbow Six Siege".into(),
+        "valorant" => "Valorant".into(),
+        "cs2" => "Counter-Strike 2".into(),
+        "deadlock" => "Deadlock".into(),
+        other => other.to_string(),
+    };
+    let mut seen = HashSet::new();
+    let (mut recordings, mut all_clips) = (Space::default(), Space::default());
+    let mut by_game: BTreeMap<String, SpaceRow> = BTreeMap::new();
+    let mut by_month: BTreeMap<String, SpaceRow> = BTreeMap::new();
+    let mut match_info: HashMap<i64, (String, i64)> = HashMap::new();
+    for m in &matches {
+        let r = &m.row;
+        match_info.insert(r.id, (game_name(&r.game), r.started_at));
+        let Some(p) = r.recording_path.as_deref() else { continue };
+        if !seen.insert(p.to_string()) {
+            continue;
+        }
+        let Some(b) = size(p) else { continue };
+        recordings.add(b);
+        by_game.entry(game_name(&r.game)).or_default().recordings.add(b);
+        by_month.entry(month(r.started_at)).or_default().recordings.add(b);
+    }
+    for c in &clips {
+        if !seen.insert(c.path.clone()) {
+            continue;
+        }
+        let Some(b) = size(&c.path) else { continue };
+        all_clips.add(b);
+        let (game, when) = c.match_id.and_then(|id| match_info.get(&id).cloned()).unwrap_or_else(|| ("Not linked to a match".into(), c.created_at));
+        by_game.entry(game).or_default().clips.add(b);
+        by_month.entry(month(when)).or_default().clips.add(b);
+    }
+    let mut in_trash = Space::default();
+    for t in &trash {
+        for f in &t.files {
+            if seen.insert(f.clone()) {
+                if let Some(b) = size(f) {
+                    in_trash.add(b);
+                }
+            }
+        }
+    }
+    let rows = |m: BTreeMap<String, SpaceRow>| m.into_iter().map(|(key, mut r)| { r.key = key; r }).collect::<Vec<_>>();
+    let mut by_game = rows(by_game);
+    by_game.sort_by_key(|r| std::cmp::Reverse(r.recordings.bytes + r.clips.bytes));
+    let mut by_month = rows(by_month);
+    by_month.reverse();
+    let folder = settings.video_dir(&state.base_dir);
+    Ok(StorageReport {
+        recordings,
+        clips: all_clips,
+        trash: in_trash,
+        by_game,
+        by_month,
+        free_bytes: free_space(&folder),
+        folder: folder.to_string_lossy().into_owned(),
+    })
+}
+
+#[cfg(windows)]
+fn free_space(dir: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let mut dir = dir.to_path_buf();
+    while !dir.exists() {
+        dir = dir.parent()?.to_path_buf();
+    }
+    let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut free = 0u64;
+    unsafe { GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&mut free), None, None).ok()? };
+    Some(free)
+}
+
+#[cfg(not(windows))]
+fn free_space(_dir: &Path) -> Option<u64> {
+    None
+}
+
+#[derive(Serialize)]
+pub struct OldRecordings {
+    count: usize,
+    bytes: u64,
+    deleted: usize,
+}
+
+/// Full recordings of matches older than `days`: how many and how much space
+/// (with `apply` false), or delete them (to the Trash when it is on). Their
+/// clips and the matches stay. Insights highlights standing in for a deleted
+/// recording are left alone.
+#[tauri::command(async)]
+pub fn old_recordings(state: State<AppState>, days: u32, apply: bool) -> Result<OldRecordings, String> {
+    let recording = state.status.lock().unwrap().match_id;
+    let mut lib = lib(&state)?;
+    let cutoff = now_unix() - i64::from(days) * 86_400;
+    let full = |p: &str| {
+        let name = Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        !name.starts_with("Highlight - ") && !name.starts_with("Clip - ")
+    };
+    let old: Vec<(i64, u64)> = lib
+        .list_matches()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|m| m.row)
+        .filter(|r| r.started_at < cutoff && Some(r.id) != recording)
+        .filter_map(|r| {
+            let p = r.recording_path?;
+            let bytes = std::fs::metadata(&p).ok().filter(|m| m.is_file())?.len();
+            (r.source.is_empty() || full(&p)).then_some((r.id, bytes))
+        })
+        .collect();
+    let mut deleted = 0;
+    if apply {
+        for (id, _) in &old {
+            match delete_recording_in(&mut lib, *id) {
+                Ok(()) => deleted += 1,
+                Err(e) => crate::log(&state.base_dir, &format!("cleanup: could not delete the recording of match {id}: {e}")),
+            }
+        }
+    }
+    Ok(OldRecordings { count: old.len(), bytes: old.iter().map(|(_, b)| b).sum(), deleted })
 }
 
 /// Open windows that could be added as games (for Settings > Other games).

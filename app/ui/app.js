@@ -207,6 +207,7 @@ const ICONS = {
   chevl: "M15 5l-7 7 7 7-1.4 1.4L5.2 12l8.4-8.4z",
   chevr: "M9 5l7 7-7 7 1.4 1.4 8.4-8.4-8.4-8.4z",
   trash: "M9 3h6l1 2h4v2H4V5h4zm-3 6h12l-1 12H7zm4 2v8h1.5v-8zm3.5 0v8H15v-8z",
+  drive: "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm0 9v4h16v-4zm13 1.2a1 1 0 1 1 0 2 1 1 0 0 1 0-2zM4 7v5h16V7z",
   more: "M5 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm7 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm7 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4z",
   scissors: "M6 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm0 12a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm2.2-6.3L20 18v2h-2l-9.3-8.3zM20 4v2l-6.3 5.6-1.4-1.3L18 4z",
 };
@@ -472,7 +473,7 @@ function showTab(tab) {
   for (const b of $("tabs").children) b.classList.toggle("active", b.dataset.tab === tab || (b.dataset.tab === "history" && tab === "matches"));
   $("tab-champselect").hidden = !champSelect && tab !== "champselect";
   const shown = tab;
-  for (const t of ["history", "matches", "champselect", "clips", "trash", "settings"]) $("view-" + t).hidden = t !== shown;
+  for (const t of ["history", "matches", "champselect", "clips", "trash", "storage", "settings"]) $("view-" + t).hidden = t !== shown;
   if (tab === "champselect") renderChampSelect();
   // A font picked in Settings but not saved is only a preview.
   // Leaving Settings without saving puts the saved font and colors back.
@@ -485,6 +486,7 @@ function showTab(tab) {
   if (tab === "history") loadMatches().then(renderHistory).catch(fail);
   if (tab === "settings") loadSettings().catch(fail);
   if (tab === "trash") loadTrash().catch(fail);
+  if (tab === "storage") renderStorage().catch(fail);
 }
 
 // ================================================================ trash
@@ -1958,6 +1960,7 @@ function clipCard(c, o) {
         const name = await promptBox("Rename clip", c.title, "Rename");
         if (name) { try { await invoke("rename_clip", { id: c.id, title: name }); await o.after(); } catch (e) { fail(e); } }
       }) }, "Rename"),
+      h("button", { title: "Copy the clip to paste into Discord (made smaller if it is over your upload limit)", onclick: stop(() => copyForDiscord(c)) }, "Discord"),
       h("button", { title: "Show the file in File Explorer", onclick: stop(() => invoke("show_in_folder", { path: c.path }).catch(fail)) }, "File"),
       c.source && h("button", { title: "Remove from Riftclip; Insights keeps the file", onclick: stop(async () => {
         if (await confirmBox("Remove this clip from Riftclip?", "Insights Capture keeps its file; Riftclip will not show it again.", "Remove")) {
@@ -2293,6 +2296,7 @@ function renderHistory() {
   renderProfileButton();
   const list = histMatches();
   $("hist-summary").replaceChildren(...[historySummary(list)].filter(Boolean));
+  $("hist-trends").replaceChildren(trendsCard(list));
   const box = $("hist-list");
   hist.shown = 0;
   if (!list.length) {
@@ -2533,6 +2537,7 @@ function openClipPlayer(c) {
       starButton(c, async () => { await loadClips(); }, true),
       h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-weight:650" }, c.title || "Clip"), h("div", { class: "sub" }, dateText(c.created_at))),
       c.match_id !== null && state.matches.some((m) => m.id === c.match_id) && h("button", { title: "Watch it on the match's timeline", onclick: async () => { closeModal(); await openInMatch(c); } }, "Open in match"),
+      h("button", { title: "Copy the clip to paste into Discord", onclick: () => copyForDiscord(c) }, "Copy for Discord"),
       h("button", { onclick: () => invoke("show_in_folder", { path: c.path }).catch(fail) }, "File"),
       h("button", { onclick: closeModal }, "Close")));
 }
@@ -2941,6 +2946,10 @@ function renderSettings(info) {
       ...colorFields(field)),
     insightsCard(card, field, check),
     otherGamesCard(card, field, check),
+    card("Discord",
+      field("Upload limit", "Clips copied for Discord are made smaller than this when they are bigger.",
+        h("select", { id: "s-discord" }, ...[[10, "10 MB (free)"], [50, "50 MB (Nitro Basic)"], [500, "500 MB (Nitro)"]]
+          .map(([v, l]) => h("option", { value: v, selected: (s.discord_limit_mb || 10) === v }, l))))),
     card("Champ select",
       field("Open Riftclip on the champ select page when champ select starts", "Shows both teams, ranks and op.gg profiles the client reveals, and build and matchup links.", check("s-cs-open", s.open_on_champ_select))),
     card("Automatic clips",
@@ -2987,7 +2996,8 @@ function renderSettings(info) {
         h("button", { type: "button", id: "op-detect", onclick: () => detectChampions().catch(fail) }, "Recognise from video"))),
     card("Updates",
       field("Version", info.version ? `Riftclip ${info.version}. New versions are looked for when Riftclip starts.` : null,
-        h("button", { type: "button", id: "upd-check", onclick: () => checkUpdates().catch(fail) }, "Check for updates")),
+        h("button", { type: "button", id: "upd-check", onclick: () => checkUpdates().catch(fail) }, "Check for updates"),
+        h("button", { type: "button", onclick: () => whatsNewDialog(CHANGELOG) }, "What's new")),
       h("div", { class: "card-note", id: "upd-result" })),
     card("Storage",
       field("Recordings folder", "Where new recordings and clips are saved, e.g. D:\\Riftclip Videos. Leave empty for " + info.data_folder + ". Recordings already made stay where they are.",
@@ -3060,6 +3070,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.record_games = { ...s.record_games, league: $("s-rec-league").checked };
   s.start_with_windows = $("s-autostart").checked;
   s.open_on_champ_select = $("s-cs-open").checked;
+  s.discord_limit_mb = Number($("s-discord").value) || 10;
   s.heading_font = $("s-font").value;
   s.theme = { ...state.theme };
   s.archive_dir = $("s-archive").value.trim().replace(/^"|"$/g, "") || null;
@@ -3260,6 +3271,7 @@ window.addEventListener("focus", () => {
   await pollStatus();
   await loadMatches().catch(fail);
   await pollChampSelect();
+  showWhatsNew().catch(() => {});
   // Opened for champ select, or switched to it while open.
   try {
     const tab = await invoke("take_start_tab");

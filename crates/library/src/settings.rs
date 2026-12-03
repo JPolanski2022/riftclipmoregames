@@ -241,6 +241,9 @@ pub struct AppSettings {
     pub look: String,
     /// Where player links in Match history open: "opgg" or "ugg".
     pub stats_site: String,
+    /// Discord's upload limit in MB: clips copied for Discord are made
+    /// smaller than this (10 free, 50 Nitro Basic, 500 Nitro).
+    pub discord_limit_mb: u32,
     /// Window colors (Settings > Colors).
     pub theme: Theme,
     /// What sound is recorded (Settings > Audio).
@@ -284,6 +287,7 @@ impl Default for AppSettings {
             heading_font: "inter".into(),
             look: "new".into(),
             stats_site: "opgg".into(),
+            discord_limit_mb: 10,
             theme: Theme::default(),
             audio: AudioSettings::default(),
             custom_games: Vec::new(),

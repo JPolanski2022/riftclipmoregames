@@ -61,6 +61,38 @@ pub fn sync_args(src: &Path, dst: &Path, audio_earlier_ms: f64) -> Vec<OsString>
 
 /// Arguments to join recordings end to end without re-encoding. `list` is a
 /// concat list file naming the parts (see [`concat_list`]).
+/// Re-encode `length` seconds from `start` of `src` small enough to share:
+/// H.264 at `video_kbps`, at most `height` pixels tall, AAC sound at 96 kbps.
+pub fn shrink_args(src: &Path, start: f64, length: f64, dst: &Path, video_kbps: u32, height: u32) -> Vec<OsString> {
+    let mut a: Vec<OsString> = vec!["-y".into(), "-ss".into(), format!("{start:.3}").into(), "-i".into(), src.into(), "-t".into(), format!("{length:.3}").into()];
+    for s in [
+        "-c:v".to_string(),
+        "libx264".into(),
+        "-preset".into(),
+        "veryfast".into(),
+        "-b:v".into(),
+        format!("{video_kbps}k"),
+        "-maxrate".into(),
+        format!("{video_kbps}k"),
+        "-bufsize".into(),
+        format!("{}k", video_kbps * 2),
+        "-vf".into(),
+        format!("scale=-2:'min({height},ih)'"),
+        "-pix_fmt".into(),
+        "yuv420p".into(),
+        "-c:a".into(),
+        "aac".into(),
+        "-b:a".into(),
+        "96k".into(),
+        "-movflags".into(),
+        "+faststart".into(),
+    ] {
+        a.push(s.into());
+    }
+    a.push(dst.into());
+    a
+}
+
 pub fn concat_args(list: &Path, dst: &Path) -> Vec<OsString> {
     vec![
         "-y".into(), "-v".into(), "error".into(),
@@ -345,6 +377,11 @@ impl Ffmpeg {
             return Err(Error::Ffmpeg("clip end must be after its start".into()));
         }
         self.run(cut_args(src, start, end, dst))
+    }
+
+    /// Make a smaller copy for sharing (see [`shrink_args`]).
+    pub fn shrink(&self, src: &Path, start: f64, length: f64, dst: &Path, video_kbps: u32, height: u32) -> Result<()> {
+        self.run(shrink_args(src, start, length, dst, video_kbps, height))
     }
 
     pub fn thumbnail(&self, src: &Path, at: f64, dst: &Path) -> Result<()> {

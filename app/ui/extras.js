@@ -1,0 +1,223 @@
+// Parts of the library window shared by both looks: trends in Match history,
+// copying a clip for Discord, the Storage page and "What's new" after an
+// update. They use the helpers each look's app.js defines (h, $, invoke,
+// toast, fail, openModal, closeModal, confirmBox, showTab, trashDays).
+/* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref */
+/* exported trendsCard, copyForDiscord, renderStorage, showWhatsNew, whatsNewDialog */
+"use strict";
+
+// ================================================================ trends
+
+const TREND_METRICS = [
+  { id: "win", label: "Win rate", window: 10, fmt: (v) => Math.round(v) + "%",
+    // Per game: 100 for a win, 0 for a loss; games without a result are skipped.
+    value: (m) => (m.result === "win" ? 100 : m.result === "loss" ? 0 : null) },
+  { id: "kda", label: "KDA", window: 5, fmt: (v) => v.toFixed(2),
+    value: (m) => (m.kills || m.deaths || m.assists ? (m.kills + m.assists) / Math.max(1, m.deaths) : null) },
+  { id: "cs", label: "CS / min", window: 5, fmt: (v) => v.toFixed(1),
+    value: (m) => (m.cs > 0 && m.duration > 60 ? m.cs / (m.duration / 60) : null) },
+];
+
+/** A line chart of how a stat moved over the last games in `list` (newest first). */
+function trendsCard(list) {
+  const metric = TREND_METRICS.find((x) => x.id === loadPref("trendMetric", "win")) || TREND_METRICS[0];
+  const range = Number(loadPref("trendRange", "20")) || 20;
+  const games = list.slice(0, range).reverse().map((m) => ({ m, v: metric.value(m) })).filter((g) => g.v !== null);
+  const seg = (items, current, key) => h("div", { class: "seg" }, ...items.map(([v, label]) =>
+    h("button", { type: "button", class: String(v) === String(current) ? "active" : "", onclick: () => { savePref(key, String(v)); rerenderTrends(list); } }, label)));
+  const head = h("div", { class: "tr-head" },
+    h("b", {}, "Trends"),
+    seg(TREND_METRICS.map((x) => [x.id, x.label]), metric.id, "trendMetric"),
+    seg([[20, "Last 20"], [50, "Last 50"], [100, "Last 100"]], range, "trendRange"));
+  if (games.length < 3) {
+    return h("div", { class: "card trends", id: "trends-card" }, head,
+      h("div", { class: "dim tr-empty" }, metric.id === "cs" ? "Not enough games with a CS count yet." : "Not enough games with this stat yet."));
+  }
+  // Rolling average, so one game does not swing the line.
+  const avg = games.map((_, i) => {
+    const part = games.slice(Math.max(0, i - metric.window + 1), i + 1);
+    return part.reduce((a, g) => a + g.v, 0) / part.length;
+  });
+  const all = games.reduce((a, g) => a + g.v, 0) / games.length;
+  const half = Math.floor(games.length / 2);
+  const first = games.slice(0, half).reduce((a, g) => a + g.v, 0) / Math.max(1, half);
+  const second = games.slice(half).reduce((a, g) => a + g.v, 0) / Math.max(1, games.length - half);
+  const diff = second - first;
+  const W = 640, H = 150, P = 8;
+  const vals = metric.id === "win" ? [0, 100] : [Math.min(...games.map((g) => g.v), ...avg), Math.max(...games.map((g) => g.v), ...avg)];
+  const lo = vals[0], hi = vals[1] === vals[0] ? vals[0] + 1 : vals[1];
+  const x = (i) => P + (i * (W - 2 * P)) / Math.max(1, games.length - 1);
+  const y = (v) => H - P - ((v - lo) * (H - 2 * P)) / (hi - lo);
+  const path = avg.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const svgNS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("class", "tr-chart");
+  svg.setAttribute("preserveAspectRatio", "none");
+  const el = (name, attrs) => {
+    const e = document.createElementNS(svgNS, name);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    svg.append(e);
+    return e;
+  };
+  el("line", { x1: P, x2: W - P, y1: y(all), y2: y(all), class: "tr-mean" });
+  if (metric.id === "win") el("line", { x1: P, x2: W - P, y1: y(50), y2: y(50), class: "tr-fifty" });
+  games.forEach((g, i) => {
+    const dot = el("circle", { cx: x(i), cy: y(metric.id === "win" ? (g.v ? hi - (hi - lo) * 0.04 : lo + (hi - lo) * 0.04) : g.v), r: 3.2,
+      class: "tr-dot" + (g.m.result === "win" ? " w" : g.m.result === "loss" ? " l" : "") });
+    const t = document.createElementNS(svgNS, "title");
+    t.textContent = `${g.m.champion || "?"} · ${new Date(g.m.started_at * 1000).toLocaleDateString()} · ${metric.label}: ${metric.fmt(g.v)}`;
+    dot.append(t);
+  });
+  el("path", { d: path, class: "tr-line" });
+  const better = metric.id === "win" ? diff > 1 : diff > 0.05 * Math.max(1, Math.abs(first));
+  const worse = metric.id === "win" ? diff < -1 : diff < -0.05 * Math.max(1, Math.abs(first));
+  const word = better ? "going up" : worse ? "going down" : "about even";
+  return h("div", { class: "card trends", id: "trends-card" }, head,
+    h("div", { class: "tr-sum" },
+      h("span", {}, `${metric.label} over these ${games.length} games: `, h("b", { class: "num" }, metric.fmt(all))),
+      h("span", { class: better ? "up" : worse ? "down" : "dim" },
+        ` · ${word} (${metric.fmt(first)} in the older half, ${metric.fmt(second)} in the newer)`)),
+    svg,
+    h("div", { class: "tr-axis dim" }, h("span", {}, "Older"), h("span", {}, `Line: average of ${metric.window} games · dots: each game`), h("span", {}, "Newer")));
+}
+
+function rerenderTrends(list) {
+  const old = $("trends-card");
+  if (old) old.replaceWith(trendsCard(list));
+}
+
+// ================================================================ Discord
+
+/** Put a clip on the clipboard as a file, to paste into Discord (made smaller when it is over the limit). */
+async function copyForDiscord(clip) {
+  toast("Getting the clip ready for Discord …");
+  try {
+    const r = await invoke("copy_clip_for_discord", { id: clip.id });
+    const mb = (r.bytes / 1e6).toFixed(1);
+    toast(r.shrunk
+      ? `Copied (made smaller: ${mb} MB, under ${r.limit_mb} MB). Paste it in Discord with Ctrl+V.`
+      : `Copied (${mb} MB). Paste it in Discord with Ctrl+V.`);
+  } catch (e) { fail(e); }
+}
+
+// ================================================================ storage
+
+const bytesText = (b) => (b >= 1e12 ? (b / 1e12).toFixed(2) + " TB" : b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? Math.round(b / 1e6) + " MB" : Math.round(b / 1e3) + " KB");
+
+async function renderStorage() {
+  const box = $("storage");
+  box.replaceChildren(h("div", { class: "page-head" }, h("h1", {}, "Storage")), h("div", { class: "dim" }, "Adding up your files …"));
+  let r;
+  try { r = await invoke("storage_report"); } catch (e) { fail(e); return; }
+  const total = r.recordings.bytes + r.clips.bytes + r.trash.bytes;
+  const tile = (label, space, note) => h("div", { class: "card st-tile" },
+    h("div", { class: "dim" }, label), h("div", { class: "st-big num" }, bytesText(space.bytes)),
+    h("div", { class: "dim" }, note || `${space.files.toLocaleString()} file${space.files === 1 ? "" : "s"}`));
+  const max = Math.max(1, ...r.by_game.map((g) => g.recordings.bytes + g.clips.bytes), ...r.by_month.map((g) => g.recordings.bytes + g.clips.bytes));
+  const table = (title, rows) => h("div", { class: "card" },
+    h("h3", {}, title),
+    rows.length ? h("div", { class: "st-rows" }, ...rows.map((g) => {
+      const sum = g.recordings.bytes + g.clips.bytes;
+      return h("div", { class: "st-row" },
+        h("span", { class: "st-key" }, g.key),
+        h("span", { class: "st-bar" },
+          h("i", { class: "rec", style: `width:${(100 * g.recordings.bytes) / max}%` }),
+          h("i", { class: "clp", style: `width:${(100 * g.clips.bytes) / max}%` })),
+        h("span", { class: "num st-val", title: `Full recordings ${bytesText(g.recordings.bytes)} · clips ${bytesText(g.clips.bytes)}` }, bytesText(sum)));
+    })) : h("div", { class: "dim" }, "Nothing here yet."));
+  // Clean-up: full recordings older than N days, keeping their clips and the matches.
+  const days = h("select", { id: "st-days" }, ...[[14, "2 weeks"], [30, "30 days"], [60, "60 days"], [90, "90 days"], [180, "6 months"], [365, "1 year"]]
+    .map(([v, l]) => h("option", { value: v, selected: v === Number(loadPref("cleanupDays", "30")) }, l)));
+  const result = h("div", { class: "dim st-clean-res" });
+  const run = h("button", { class: "danger", disabled: true }, "Delete them");
+  const check = async () => {
+    savePref("cleanupDays", days.value);
+    run.disabled = true;
+    result.textContent = "Looking …";
+    const o = await invoke("old_recordings", { days: Number(days.value), apply: false });
+    result.textContent = o.count ? `${o.count} full recording${o.count === 1 ? "" : "s"} older than that, ${bytesText(o.bytes)}.` : "No full recordings that old.";
+    run.disabled = !o.count;
+    run.textContent = o.count ? `Delete ${o.count} recording${o.count === 1 ? "" : "s"} (${bytesText(o.bytes)})` : "Delete them";
+    run.onclick = async () => {
+      const later = trashDays() > 0 ? ` They go to the Trash first; files are deleted for good after ${trashDays()} days (empty the Trash to free the space now).` : " This cannot be undone.";
+      if (!(await confirmBox(`Delete ${o.count} full recording${o.count === 1 ? "" : "s"}?`,
+        `The full recordings of matches older than ${days.selectedOptions[0].textContent} will be deleted. The matches, their moments and their clips stay.` + later, "Delete"))) return;
+      try {
+        const done = await invoke("old_recordings", { days: Number(days.value), apply: true });
+        toast(`Deleted ${done.deleted} full recording${done.deleted === 1 ? "" : "s"}`);
+      } catch (e) { fail(e); }
+      renderStorage();
+    };
+  };
+  days.addEventListener("change", () => check().catch(fail));
+  box.replaceChildren(
+    h("div", { class: "page-head" }, h("h1", {}, "Storage"), h("span", { class: "dim" }, r.folder)),
+    h("div", { class: "st-tiles" },
+      tile("Everything", { bytes: total, files: r.recordings.files + r.clips.files + r.trash.files }),
+      tile("Full recordings", r.recordings),
+      tile("Clips", r.clips),
+      tile("In the Trash", r.trash, r.trash.files ? `${r.trash.files} file${r.trash.files === 1 ? "" : "s"} · deleted for good later` : "Empty"),
+      r.free_bytes !== null && r.free_bytes !== undefined ? tile("Free on this drive", { bytes: r.free_bytes, files: 0 }, "Where new recordings go") : null),
+    h("div", { class: "st-legend dim" }, h("i", { class: "rec" }), "Full recordings", h("i", { class: "clp" }), "Clips"),
+    h("div", { class: "row2 st-tables" }, table("By game", r.by_game), table("By month", r.by_month)),
+    h("div", { class: "card st-clean" },
+      h("h3", {}, "Clean up"),
+      h("p", { class: "dim" }, "Delete the full recordings of older matches. The matches, their moments and their clips stay, so you keep your best plays and free most of the space."),
+      h("div", { class: "st-clean-row" }, h("span", {}, "Full recordings older than"), days, run),
+      result,
+      r.trash.files ? h("p", { class: "dim" }, "Deleted files wait in the Trash before they are gone. ",
+        h("a", { href: "#", onclick: (e) => { e.preventDefault(); showTab("trash"); } }, "Open the Trash"), " to empty it now.") : null));
+  check().catch(fail);
+}
+
+// ================================================================ what's new
+
+/** Changes by version, newest first. Add an entry with every release. */
+const CHANGELOG = [
+  { v: "0.2.14", items: [
+    "Trends in Match history: win rate, KDA and CS per minute over your last 20, 50 or 100 games.",
+    "Copy a clip for Discord: puts the clip on the clipboard to paste with Ctrl+V, made smaller if it is over your upload limit (Settings).",
+    "Storage page: how much space recordings, clips and the Trash take, by game and month, and a clean-up for old full recordings.",
+    "One Delete button on a match: pick what to delete (recording, recording and its clips, the whole match) and confirm.",
+    "This window: what changed after each update." ] },
+  { v: "0.2.13", items: ["Onetricks.gg links use its role names (top, jungle, mid, bot, supp)."] },
+  { v: "0.2.11", items: ["u.gg multi-search for a team in champ select.", "Mobalytics for player profiles and champion builds, matchups and counters.", "No stray \"null\" under the teams in champ select."] },
+  { v: "0.2.9", items: ["Look players up on op.gg, u.gg, League of Graphs or Porofessor, picked each time.", "Champ select guides with a site switch: op.gg, u.gg, Lolalytics, Coachless, MOBAFire, Onetricks.gg."] },
+  { v: "0.2.8", items: ["Settings > Appearance: switch between the new look and the classic one; colors are there too.", "Match history and clip search in the classic look."] },
+  { v: "0.2.7", items: ["Drag the rank panel in game; Settings can put it back.", "Your friend's update: new look, match history page, in-game page (Ctrl+X), champion mastery, champions recognised from video."] },
+  { v: "0.2.6", items: ["Insights highlight pieces start at their own moment in the file."] },
+  { v: "0.2.5", items: ["Show file opens the right folder for Insights Capture files."] },
+  { v: "0.2.4", items: ["Your friend's update: lane vs par, overlay gold numbers, faster big libraries.", "Settings > Updates: check for updates."] },
+  { v: "0.2.3", items: ["Select several clips and delete them at once."] },
+  { v: "0.2.2", items: ["Audio: game only or whole desktop, output device, and your microphone."] },
+];
+
+const versionParts = (v) => String(v || "0").split(".").map((n) => parseInt(n, 10) || 0);
+const versionNewer = (a, b) => {
+  const x = versionParts(a), y = versionParts(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+};
+
+function whatsNewDialog(entries, title) {
+  openModal(false,
+    h("h3", {}, title || "What's new"),
+    h("div", { class: "wn-list" }, ...entries.map((e) => h("div", { class: "wn-v" },
+      h("b", {}, "Version " + e.v),
+      h("ul", {}, ...e.items.map((t) => h("li", {}, t)))))),
+    h("div", { class: "btns" }, h("button", { class: "primary", onclick: closeModal }, "Got it")));
+}
+
+/** After an update: what changed since the version last opened (once). */
+async function showWhatsNew() {
+  let current;
+  try { current = (await invoke("app_info")).version; } catch (_) { return; }
+  if (!current) return;
+  let seen = null;
+  try { seen = localStorage.getItem("rc.seenVersion"); } catch (_) { /* no storage */ }
+  try { localStorage.setItem("rc.seenVersion", current); } catch (_) { /* no storage */ }
+  // The first time this runs, show this version's changes.
+  const fresh = CHANGELOG.filter((e) => !versionNewer(e.v, current) && (seen ? versionNewer(e.v, seen) : e.v === current));
+  if (fresh.length && (!seen || versionNewer(current, seen))) whatsNewDialog(fresh, `Updated to ${current}`);
+}

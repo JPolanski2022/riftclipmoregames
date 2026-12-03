@@ -139,6 +139,8 @@ pub struct MatchSummary {
     pub deaths: i64,
     pub assists: i64,
     pub clip_count: i64,
+    /// My creep score, 0 when unknown (for trends).
+    pub cs: i64,
     /// The account that played: my Riot ID ("Name#TAG"), or my name in the
     /// game when the Riot ID is unknown; empty without player information.
     pub account: String,
@@ -736,7 +738,8 @@ impl Library {
                      WHEN COALESCE(e.a, 0) > 0 THEN e.a
                      WHEN COALESCE(e.any_kill, 0) = 0 THEN COALESCE(p.assists, 0) ELSE 0 END,
                 COALESCE(c.n, 0),
-                CASE WHEN p.riot_id <> '' THEN p.riot_id ELSE p.name END
+                CASE WHEN p.riot_id <> '' THEN p.riot_id ELSE p.name END,
+                COALESCE(p.cs, 0)
              FROM matches m
              LEFT JOIN (SELECT match_id,
                                SUM(type = 'champion_kill' AND involvement = 'killer') AS k,
@@ -759,6 +762,7 @@ impl Library {
                 assists: r.get(17)?,
                 clip_count: r.get(18)?,
                 account: r.get::<_, Option<String>>(19)?.unwrap_or_default(),
+                cs: r.get(20)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
