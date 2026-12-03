@@ -340,6 +340,7 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.20", items: ["Match history has a game filter. Champions are listed by game, then by name, and picking a game shows only its own champions, agents or operators and its own queues."] },
   { v: "0.2.19", items: ["Fill from Riot waits longer for slow answers and shows when it is waiting or trying again.", "Fill from Riot saves each game as soon as Riot answers, and the match list updates while it runs."] },
   { v: "0.2.18", items: ["Fill from Riot tries again when a request drops instead of stopping, and skips a game Riot does not answer for (press it again to retry those)."] },
   { v: "0.2.17", items: ["Fill from Riot (Settings > Riot API): fills in old League games' mode, result, champion and score from Riot's official match history, about two years back, with your own API key."] },

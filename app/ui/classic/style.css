@@ -497,7 +497,8 @@ input[type=search]::-webkit-search-cancel-button { filter: invert(.7); cursor: p
 
 /* ---------- match history ---------- */
 #view-history .page-head { flex-wrap: wrap; }
-#hist-champ { margin-left: auto; }
+#hist-game { margin-left: auto; }
+#hist-game[hidden] + #hist-champ { margin-left: auto; }
 .hist-summary { display: grid; grid-template-columns: auto auto 1fr; gap: 0; padding: 16px 20px; margin-bottom: 16px; }
 .hs-block { display: flex; align-items: center; gap: 16px; padding: 0 28px; border-left: 1px solid var(--line); min-width: 0; }
 .hs-block:first-child { padding-left: 0; border-left: 0; }

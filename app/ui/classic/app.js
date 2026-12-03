@@ -2072,33 +2072,61 @@ document.addEventListener("keydown", (e) => {
 
 // ================================================================ match history
 
-const hist = { queue: loadPref("histQueue", "all"), champ: "", acct: "", shown: 0, players: new Map() };
+const hist = { queue: loadPref("histQueue", "all"), game: loadPref("histGame", "all"), champ: "", acct: "", shown: 0, players: new Map() };
 const HIST_BATCH = 30;
 const queueKey = (m) => m.queue || (m.game_mode === "ARAM" ? "ARAM" : m.game_mode === "OUTPLAYED" ? "Imported" : "Other");
 
 function histMatches() {
   return state.matches.filter((m) =>
+    (hist.game === "all" || gameName(m) === hist.game) &&
     (hist.queue === "all" || queueKey(m) === hist.queue) &&
     (!hist.champ || m.champion === hist.champ) &&
     (!hist.acct || accountKey(m) === hist.acct));
 }
 
-/** The filters above the list: queues by how often they were played, champions by name. */
+/** A game's champions, agents or operators; custom games have none. */
+const champOf = (m) => (m.game === "custom" ? "" : m.champion || "");
+const champWord = (g) => (g === "League of Legends" ? "champions" : g === "Valorant" ? "agents" : g === "Rainbow Six Siege" ? "operators" : "characters");
+
+/** The filters above the list: the game first, then its queues by how often they were played and its champions by name. */
 function renderHistoryFilters() {
-  const count = (key) => state.matches.reduce((n, m) => (n.set(key(m), (n.get(key(m)) || 0) + 1), n), new Map());
-  const queues = [...count(queueKey)].sort((x, y) => y[1] - x[1]).slice(0, 4).map(([q]) => q);
+  const count = (list, key) => list.reduce((n, m) => (n.set(key(m), (n.get(key(m)) || 0) + 1), n), new Map());
+  const games = [...count(state.matches, gameName)].sort((x, y) => y[1] - x[1]);
+  if (hist.game !== "all" && !games.some(([g]) => g === hist.game)) { hist.game = "all"; savePref("histGame", "all"); }
+  $("hist-game").hidden = games.length < 2;
+  $("hist-game").replaceChildren(h("option", { value: "all" }, "All games"),
+    ...games.map(([g, n]) => h("option", { value: g, selected: g === hist.game }, `${g} (${n})`)));
+  const inGame = state.matches.filter((m) => hist.game === "all" || gameName(m) === hist.game);
+  const queues = [...count(inGame, queueKey)].sort((x, y) => y[1] - x[1]).slice(0, 4).map(([q]) => q);
+  if (hist.queue !== "all" && !inGame.some((m) => queueKey(m) === hist.queue)) { hist.queue = "all"; savePref("histQueue", "all"); }
   if (hist.queue !== "all" && !queues.includes(hist.queue)) queues.push(hist.queue);
   $("hist-queue").replaceChildren(...["all", ...queues].map((q) => h("button", { class: q === hist.queue ? "active" : "", onclick: () => {
     hist.queue = q; savePref("histQueue", q); renderHistory();
   } }, q === "all" ? "All queues" : q)));
-  const champs = [...count((m) => m.champion || "")].filter(([c]) => c).sort((x, y) => x[0].localeCompare(y[0]));
-  $("hist-champ").replaceChildren(h("option", { value: "" }, "All champions"),
-    ...champs.map(([c, n]) => h("option", { value: c, selected: c === hist.champ }, `${c} (${n})`)));
-  const accts = [...count(accountKey)].filter(([k]) => k);
+  // Champions sorted by game, then by name; one game chosen shows only its own.
+  const byGame = new Map();
+  for (const m of inGame) {
+    const c = champOf(m);
+    if (!c) continue;
+    const g = byGame.get(gameName(m)) || new Map();
+    g.set(c, (g.get(c) || 0) + 1);
+    byGame.set(gameName(m), g);
+  }
+  if (hist.champ && ![...byGame.values()].some((g) => g.has(hist.champ))) hist.champ = "";
+  const opts = (g) => [...g].sort((x, y) => x[0].localeCompare(y[0])).map(([c, n]) => h("option", { value: c, selected: c === hist.champ }, `${c} (${n})`));
+  const names = [...byGame.keys()].sort((x, y) => x.localeCompare(y));
+  $("hist-champ").hidden = !names.length;
+  $("hist-champ").replaceChildren(
+    h("option", { value: "" }, hist.game === "all" ? "All champions" : `All ${champWord(hist.game)}`),
+    ...(hist.game === "all" && names.length > 1
+      ? names.map((g) => h("optgroup", { label: g }, ...opts(byGame.get(g))))
+      : names.flatMap((g) => opts(byGame.get(g)))));
+  const accts = [...count(state.matches, accountKey)].filter(([k]) => k);
   $("hist-acct").hidden = accts.length < 2;
   $("hist-acct").replaceChildren(h("option", { value: "" }, "All accounts"),
     ...accts.map(([k, n]) => h("option", { value: k, selected: k === hist.acct }, `${state.matches.find((m) => accountKey(m) === k).account.split("#")[0]} (${n})`)));
 }
+$("hist-game").addEventListener("change", (e) => { hist.game = e.target.value; savePref("histGame", hist.game); hist.champ = ""; renderHistory(); });
 $("hist-champ").addEventListener("change", (e) => { hist.champ = e.target.value; renderHistory(); });
 
 
