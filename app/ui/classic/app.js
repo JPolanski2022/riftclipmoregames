@@ -1140,9 +1140,7 @@ function renderMatchView() {
     h("div", { class: "hero-acts" },
       !live && (m.recording_path || d.clips.length) && h("button", { onclick: () => audioSyncDialog(m.id).catch(fail) }, "Audio sync"),
       m.recording_path && h("button", { onclick: () => invoke("show_in_folder", { path: m.recording_path }).catch(fail) }, "Show file"),
-      m.recording_path && !live && (!m.source || isFullInsightsVideo(m)) && h("button", { class: "danger", onclick: deleteRecording }, m.source ? "Delete full recording" : "Delete recording"),
-      !live && m.source && h("button", { onclick: () => deleteMatch(false) }, "Remove from library"),
-      !live && h("button", { class: "danger", onclick: () => deleteMatch(!!m.source) }, m.source ? "Delete match files" : "Delete match")),
+      !live && h("button", { class: "danger", onclick: () => deleteDialog().catch(fail) }, "Delete …")),
     h("div", { id: "clip-banner" }));
   const parts = [hero];
 
@@ -1973,40 +1971,78 @@ async function refreshAfterClipChange() {
 /** An Insights match whose video is still the full recording (not its highlight or a clip). */
 const isFullInsightsVideo = (m) => !!m.recording_path && !/[\\/](Highlight|Clip) - [^\\/]*$/.test(m.recording_path);
 
-async function deleteRecording() {
-  const m = state.details.match;
-  const later = trashDays() > 0 ? ` It goes to the Trash; the file is deleted for good after ${trashDays()} days.` : " The file is deleted for good.";
-  const ok = m.source
-    ? await confirmBox("Delete the full recording?", "The match stays: if Insights made a highlight of it, the highlight becomes its video." + later, "Delete full recording")
-    : await confirmBox("Delete the full recording?", "The match, its moments and its clips stay. You will no longer be able to cut new clips from it." + later, "Delete recording");
-  if (!ok) return;
-  try {
-    if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
+/** What can be deleted for the open match: the choices of the Delete box. */
+function deleteChoices(m, clips) {
+  const later = trashDays() > 0 ? ` Everything goes to the Trash first and is deleted for good after ${trashDays()} days.` : " This cannot be undone.";
+  const n = clips.length;
+  const clipWord = `${n} clip${n === 1 ? "" : "s"}`;
+  const fullRecording = m.recording_path && (!m.source || isFullInsightsVideo(m));
+  return [
+    fullRecording && { id: "recording", label: "Full recording only",
+      text: (m.source
+        ? "Deletes the full recording. The match stays: if Insights made a highlight of it, the highlight becomes its video."
+        : `Deletes the full recording. The match, its moments and its ${clipWord} stay; you can no longer cut new clips from it.`) + later },
+    fullRecording && n > 0 && { id: "recording-clips", label: `Full recording and its ${clipWord}`,
+      text: `Deletes the full recording and every clip of this match (${clipWord}, with their files). The match stays in the list with its stats and moments.` + later },
+    m.source && { id: "remove", label: "Remove from library",
+      text: "Riftclip stops showing this match. Nothing is deleted: Insights Capture keeps the video and its clips." },
+    { id: "match", label: m.source ? "Whole match and its files" : "Whole match",
+      text: (m.source
+        ? "Removes the match and deletes its video files from disk (the recording and Insights' highlights and clips of it), also from Insights Capture's folder. Clips you cut in Riftclip are kept."
+        : "Removes the match: its recording and moments. Clips you already have are kept in the Clips tab.") + later },
+    !m.source && n > 0 && { id: "match-clips", label: `Whole match and its ${clipWord}`,
+      text: `Removes the match, its recording, its moments and all ${clipWord}, with their files.` + later },
+  ].filter(Boolean);
+}
+
+/** The match's one Delete button: pick what to delete (hover to read what each does), then confirm. */
+async function deleteDialog() {
+  const d = state.details, m = d.match;
+  const choices = deleteChoices(m, d.clips);
+  let chosen = null;
+  const info = h("div", { class: "sub del-info" }, "Pick what to delete. Point at a choice to see what it does.");
+  const go = h("button", { class: "danger", disabled: true }, "Delete");
+  const show = (c) => { info.textContent = c.text; };
+  const rows = choices.map((c) => {
+    const row = h("button", { type: "button", class: "del-opt", title: c.text,
+      onmouseenter: () => show(c), onfocus: () => show(c),
+      onmouseleave: () => show(chosen || { text: "Pick what to delete. Point at a choice to see what it does." }),
+      onclick: () => {
+        chosen = c;
+        for (const r of rows) r.classList.toggle("on", r === row);
+        show(c);
+        go.disabled = false;
+        go.textContent = `Delete: ${c.label.toLowerCase()}`;
+      } }, h("span", { class: "dot" }), c.label);
+    return row;
+  });
+  const answer = await new Promise((resolve) => {
+    go.onclick = () => { closeModal(); resolve(chosen); };
+    openModal(false,
+      h("h3", {}, "Delete …"),
+      h("div", { class: "del-opts" }, ...rows),
+      info,
+      h("div", { class: "btns" }, h("button", { onclick: () => { closeModal(); resolve(null); } }, "Cancel"), go));
+  });
+  if (answer) await runDelete(answer.id).catch(fail);
+}
+
+async function runDelete(kind) {
+  const d = state.details, m = d.match;
+  if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
+  const ids = d.clips.map((c) => c.id);
+  if ((kind === "recording-clips" || kind === "match-clips") && ids.length) await invoke("delete_clips", { ids });
+  if (kind === "recording" || kind === "recording-clips") {
     await invoke("delete_recording", { matchId: m.id });
     await selectMatch(m.id);
     state.matches = await invoke("list_matches");
     renderMatchList();
-  } catch (e) { fail(e); }
-}
-
-async function deleteMatch(deleteFiles) {
-  const m = state.details.match;
-  const insightsFiles = state.details.clips.filter((c) => c.source).map((c) => c.path);
-  const n = new Set([m.recording_path, ...insightsFiles].filter(Boolean)).size;
-  const later = trashDays() > 0 ? ` It goes to the Trash first; files are deleted for good after ${trashDays()} days.` : " This cannot be undone.";
-  const ok = !m.source
-    ? await confirmBox("Delete this match?", "Its recording and moments will be deleted. Clips you already have are kept in the Clips tab." + later, "Delete match")
-    : deleteFiles
-      ? await confirmBox("Delete this match and its files?", `${n} video file${n === 1 ? "" : "s"} (the recording and Insights' highlights and clips of this match) will be deleted from disk, also from Insights Capture's folder. Clips you cut in Riftclip are kept.` + later, "Delete files")
-      : await confirmBox("Remove this match from Riftclip?", "Insights Capture keeps the video and its clips; Riftclip will not show this match again.", "Remove");
-  if (!ok) return;
-  try {
-    if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
-    await invoke("delete_match", { matchId: m.id, deleteFiles: !!(m.source && deleteFiles) });
-    state.selectedId = null;
-    state.details = null;
-    await loadMatches();
-  } catch (e) { fail(e); }
+    return;
+  }
+  await invoke("delete_match", { matchId: m.id, deleteFiles: kind === "match" && !!m.source });
+  state.selectedId = null;
+  state.details = null;
+  await loadMatches();
 }
 
 // ================================================================ keyboard
