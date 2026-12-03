@@ -123,6 +123,11 @@ mod web {
             RiotApi { http, key: key.trim().to_string(), last: None, on_wait: Box::new(|_| {}), seen: Default::default(), unanswered: 0 }
         }
 
+        /// Every game fetched so far.
+        pub fn fetched(&self) -> impl Iterator<Item = &HistoryGame> {
+            self.seen.values().flatten()
+        }
+
         /// Riot has stopped answering: several requests in a row timed out.
         pub fn unreachable(&self) -> bool {
             self.unanswered >= 3

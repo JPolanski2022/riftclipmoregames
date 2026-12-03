@@ -65,7 +65,9 @@ pub fn fill_from_history(lib: &mut Library, games: &[HistoryGame], champs: &Cham
         let best = games
             .iter()
             .enumerate()
-            .filter(|(i, g)| !used[*i] && gap(g, m.started_at).is_some())
+            // A game whose champion is known can serve several recordings of it
+            // (Insights keeps a full game, a highlight and clips of one game).
+            .filter(|(i, g)| (!used[*i] || !m.champion.is_empty()) && gap(g, m.started_at).is_some())
             .filter(|(_, g)| m.champion.is_empty() || champs.get(g.champion_id).is_some_and(|c| c.eq_ignore_ascii_case(&m.champion)))
             .min_by_key(|(_, g)| gap(g, m.started_at));
         let Some((i, g)) = best else { continue };
@@ -112,7 +114,9 @@ pub fn fill_from_history(lib: &mut Library, games: &[HistoryGame], champs: &Cham
         let best = games
             .iter()
             .enumerate()
-            .filter(|(i, g)| !used[*i] && gap(g, m.started_at).is_some())
+            // A game whose champion is known can serve several recordings of it
+            // (Insights keeps a full game, a highlight and clips of one game).
+            .filter(|(i, g)| (!used[*i] || !m.champion.is_empty()) && gap(g, m.started_at).is_some())
             .filter(|(_, g)| m.champion.is_empty() || champs.get(g.champion_id).is_some_and(|c| c.eq_ignore_ascii_case(&m.champion)))
             .min_by_key(|(_, g)| gap(g, m.started_at));
         let Some((i, g)) = best else { continue };
@@ -264,6 +268,22 @@ mod tests {
         let m = lib.get_match(id).unwrap();
         assert_eq!((m.result.as_str(), m.queue.as_str()), ("loss", "Ranked 5s"));
         assert!(needing_history(&lib).unwrap().is_empty() && needing_queue(&lib).unwrap().is_empty());
+    }
+
+    #[test]
+    fn several_recordings_of_one_game_all_get_it() {
+        let mut lib = Library::open_in_memory().unwrap();
+        let mut ids = Vec::new();
+        for (i, at) in [700_000, 700_000 + 20 * 60, 700_000 + 22 * 60].into_iter().enumerate() {
+            let id = lib.insert_match(&NewMatch { started_at: at, champion: "Zed".into(), game_mode: "INSIGHTS".into(), recording_path: Some("x.mp4".into()) }).unwrap();
+            lib.set_match_source(id, &format!("insights:rec{i}")).unwrap();
+            lib.set_match_queue(id, "Insights").unwrap();
+            ids.push(id);
+        }
+        assert_eq!(fill_from_history(&mut lib, &[game(1, 700_000, 238, true)], &champs()).unwrap(), 3);
+        for id in ids {
+            assert_eq!(lib.get_match(id).unwrap().result, "win");
+        }
     }
 
     #[test]

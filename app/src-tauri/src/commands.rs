@@ -620,6 +620,7 @@ pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill
         queue_names.entry(id).or_insert(name);
     }
     let mut unnamed: HashSet<i64> = HashSet::new();
+    let mut looked_up: Vec<library::MatchRow> = Vec::new();
     let mut name_queues = |batch: &mut Vec<league::lcu::HistoryGame>| {
         for g in batch.iter_mut() {
             if g.queue.is_empty() {
@@ -719,6 +720,7 @@ pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill
             k += 1;
         }
         out.checked += 1;
+        looked_up.push(m.clone());
         if (i + 1) % BATCH == 0 && !batch.is_empty() {
             name_queues(&mut batch);
             out.filled += engine::backfill::fill_from_history(&mut lib, &batch, &champs).map_err(|e| e.to_string())?;
@@ -733,6 +735,34 @@ pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill
     }
     if !unnamed.is_empty() {
         crate::log(&state.base_dir, &format!("Riot match history: queues with no name anywhere: {unnamed:?}"));
+    }
+    // Why the ones looked up but not filled in were not: the nearest game
+    // Riot gave, for the log (to see what is going on).
+    {
+        let still: HashSet<i64> = engine::backfill::needing_history(&lib)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .chain(engine::backfill::needing_queue(&lib).map_err(|e| e.to_string())?)
+            .map(|m| m.id)
+            .collect();
+        for m in looked_up.iter().filter(|m| still.contains(&m.id)).take(60) {
+            let near = api.fetched().min_by_key(|g| {
+                let end = g.created + g.duration as i64;
+                if m.started_at < g.created { g.created - m.started_at } else { (m.started_at - end).max(0) }
+            });
+            let what = match near {
+                Some(g) => format!(
+                    "nearest Riot game started {} min before it, lasted {} min, {} (queue {}), {}",
+                    (m.started_at - g.created) / 60,
+                    (g.duration / 60.0).round(),
+                    champs.get(g.champion_id).unwrap_or("?"),
+                    g.queue_id,
+                    match g.win { Some(true) => "win", Some(false) => "loss", None => "no result" }
+                ),
+                None => "no Riot games read near it".into(),
+            };
+            crate::log(&state.base_dir, &format!("Riot match history: not filled: match {} ({} {}, queue {:?}, result {:?}, {} s video): {what}", m.id, m.started_at, m.champion, m.queue, m.result, m.duration.round()));
+        }
     }
     let mut left = engine::backfill::needing_history(&lib).map_err(|e| e.to_string())?;
     left.extend(engine::backfill::needing_queue(&lib).map_err(|e| e.to_string())?);
