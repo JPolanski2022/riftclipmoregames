@@ -13,6 +13,7 @@ pub mod insights;
 pub mod trash;
 pub mod merge;
 pub mod outplayed;
+pub mod champdetect;
 pub mod champselect;
 mod naming;
 pub mod overlay;

@@ -131,11 +131,23 @@ impl LcuClient {
         Ok(v.get("puuid").and_then(Value::as_str).unwrap_or("").to_string())
     }
 
+    /// A player's champion mastery, by champion id. The client's endpoints for
+    /// this are undocumented; the known forms are tried in turn, and nothing
+    /// is returned if none answers.
+    pub fn mastery(&self, puuid: &str, mine: bool) -> std::collections::HashMap<i64, lcu::Mastery> {
+        let mut paths = vec![format!("/lol-champion-mastery/v1/{puuid}/champion-mastery")];
+        if mine {
+            paths.push("/lol-champion-mastery/v1/local-player/champion-mastery".into());
+        }
+        paths.iter().filter_map(|p| self.get(p).ok()).map(|v| lcu::parse_mastery(&v)).find(|m| !m.is_empty()).unwrap_or_default()
+    }
+
     /// Everything the rank viewer needs: the players of the current game with
     /// their Riot IDs and solo ranks, plus the queue. Players whose details
     /// cannot be read are still listed, with empty fields.
     pub fn game_players(&self) -> Result<(GameflowSession, Vec<crate::ranks::ClientPlayer>)> {
         let session = self.gameflow_session()?;
+        let me = self.my_puuid().unwrap_or_default();
         let players = session
             .players
             .iter()
@@ -148,6 +160,7 @@ impl LcuClient {
                     game_name,
                     tag_line,
                     rank: self.solo_rank(&p.puuid).unwrap_or_default(),
+                    mastery: if p.puuid.is_empty() { Default::default() } else { self.mastery(&p.puuid, p.puuid == me) },
                 }
             })
             .collect();

@@ -32,6 +32,11 @@ impl ChampionNames {
         self.0.get(&id).map(String::as_str)
     }
 
+    /// Champion id for a display name, any case.
+    pub fn id_for_name(&self, name: &str) -> Option<i64> {
+        self.0.iter().find(|(_, v)| v.eq_ignore_ascii_case(name)).map(|(k, _)| *k)
+    }
+
     /// Data Dragon id for a display name ("Wukong" -> "MonkeyKing").
     pub fn dd_for_name(&self, name: &str) -> Option<&str> {
         let (key, _) = self.0.iter().find(|(_, v)| v.eq_ignore_ascii_case(name))?;
@@ -101,6 +106,50 @@ impl ChampionIds {
 pub fn latest_version(json: &str) -> Option<String> {
     let v: Vec<String> = serde_json::from_str(json).ok()?;
     v.into_iter().next().filter(|s| !s.is_empty())
+}
+
+/// One champion's four abilities (Q, W, E, R) from `championFull.json`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Abilities {
+    /// Data Dragon id, e.g. "MonkeyKing".
+    pub id: String,
+    /// Display name, e.g. "Wukong".
+    pub name: String,
+    /// Icon file names under `img/spell/`, in Q, W, E, R order.
+    pub icons: [String; 4],
+}
+
+/// Every champion's ability icons from `championFull.json`, sorted by id.
+pub fn parse_abilities(json: &str) -> serde_json::Result<Vec<Abilities>> {
+    #[derive(serde::Deserialize)]
+    struct File {
+        data: HashMap<String, Champ>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Champ {
+        id: String,
+        name: String,
+        spells: Vec<Spell>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Spell {
+        image: Image,
+    }
+    #[derive(serde::Deserialize)]
+    struct Image {
+        full: String,
+    }
+    let file: File = serde_json::from_str(json)?;
+    let mut out: Vec<Abilities> = file
+        .data
+        .into_values()
+        .filter_map(|c| {
+            let icons: [String; 4] = c.spells.into_iter().map(|s| s.image.full).collect::<Vec<_>>().try_into().ok()?;
+            Some(Abilities { id: c.id, name: c.name, icons })
+        })
+        .collect();
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(out)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -184,17 +233,29 @@ mod fetch {
     /// as `dir/emblem-<tier>.png`, downloaded from Community Dragon (a mirror
     /// of the client's images) the first time it is needed. `None` for an
     /// unknown tier or without a connection and cache.
+    ///
+    /// "MASTERY7" (any level) gives the champion mastery crest instead, as
+    /// `dir/mastery-<1..10>.png` (levels above 10 share the level-10 crest).
     pub fn rank_emblem(dir: &Path, tier: &str) -> Option<PathBuf> {
         const TIERS: [&str; 10] = ["iron", "bronze", "silver", "gold", "platinum", "emerald", "diamond", "master", "grandmaster", "challenger"];
         let tier = tier.trim().to_ascii_lowercase();
-        if !TIERS.contains(&tier.as_str()) {
+        let (path, url) = if let Some(level) = tier.strip_prefix("mastery").and_then(|n| n.parse::<u32>().ok()).filter(|l| *l >= 1) {
+            let level = level.min(10);
+            (
+                dir.join(format!("mastery-{level}.png")),
+                format!("https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-shared-components/global/default/mastery-{level}.png"),
+            )
+        } else if TIERS.contains(&tier.as_str()) {
+            (
+                dir.join(format!("emblem-{tier}.png")),
+                format!("https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-{tier}.png"),
+            )
+        } else {
             return None;
-        }
-        let path = dir.join(format!("emblem-{tier}.png"));
+        };
         if path.is_file() {
             return Some(path);
         }
-        let url = format!("https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-{tier}.png");
         let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(15)).build().ok()?;
         let resp = client.get(url).send().ok()?;
         if !resp.status().is_success() {
@@ -209,6 +270,45 @@ mod fetch {
         std::fs::write(&tmp, &bytes).ok()?;
         std::fs::rename(&tmp, &path).ok()?;
         Some(path)
+    }
+
+    /// Every champion's ability icons for the newest patch, as PNG files under
+    /// `cache/<patch>/spell/`, downloaded the first time (a few hundred small
+    /// images). Champions whose icons could not all be fetched are left out.
+    pub fn ability_icons(cache: &Path) -> Option<Vec<(Abilities, [PathBuf; 4])>> {
+        let version = get(&format!("{BASE}/api/versions.json")).and_then(|j| latest_version(&j)).or_else(|| newest_cached(cache))?;
+        let dir = cache.join(&version);
+        let list = parse_abilities(&cached_or_download(&dir, &version, "championFull.json")?).ok()?;
+        let spell_dir = dir.join("spell");
+        std::fs::create_dir_all(&spell_dir).ok()?;
+        let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(20)).build().ok()?;
+        let wanted: Vec<&String> = list.iter().flat_map(|a| a.icons.iter()).filter(|f| !spell_dir.join(f).is_file()).collect();
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(file) = wanted.get(i) else { break };
+                    let Ok(resp) = client.get(format!("{BASE}/cdn/{version}/img/spell/{file}")).send() else { continue };
+                    let Ok(bytes) = resp.bytes() else { continue };
+                    if bytes.starts_with(b"\x89PNG") {
+                        let path = spell_dir.join(file);
+                        let tmp = path.with_extension("part");
+                        if std::fs::write(&tmp, &bytes).is_ok() {
+                            let _ = std::fs::rename(&tmp, &path);
+                        }
+                    }
+                });
+            }
+        });
+        let out: Vec<_> = list
+            .into_iter()
+            .filter_map(|a| {
+                let files = a.icons.clone().map(|f| spell_dir.join(f));
+                files.iter().all(|p| p.is_file()).then_some((a, files))
+            })
+            .collect();
+        (!out.is_empty()).then_some(out)
     }
 
     /// Load static data for the current patch, downloading it into `cache`
@@ -226,7 +326,7 @@ mod fetch {
 }
 
 #[cfg(feature = "client")]
-pub use fetch::{cached_champion_names, champion_icon, load, rank_emblem};
+pub use fetch::{ability_icons, cached_champion_names, champion_icon, load, rank_emblem};
 
 #[cfg(test)]
 mod tests {
@@ -256,6 +356,18 @@ mod tests {
         assert_eq!(ids.id_for("kaisa"), Some("Kaisa"));
         assert_eq!(ids.id_for("Nunu & Willump"), Some("Nunu"));
         assert_eq!(ids.id_for("Nobody"), None);
+    }
+
+    #[test]
+    fn abilities() {
+        let json = r#"{"data":{"MonkeyKing":{"id":"MonkeyKing","key":"62","name":"Wukong","spells":[
+            {"id":"MonkeyKingDoubleAttack","image":{"full":"MonkeyKingDoubleAttack.png"}},
+            {"image":{"full":"MonkeyKingDecoy.png"}},{"image":{"full":"MonkeyKingNimbus.png"}},{"image":{"full":"MonkeyKingSpinToWin.png"}}]},
+            "Odd":{"id":"Odd","name":"Odd","spells":[{"image":{"full":"a.png"}}]}}}"#;
+        let a = parse_abilities(json).unwrap();
+        assert_eq!(a.len(), 1);
+        assert_eq!(a[0].name, "Wukong");
+        assert_eq!(a[0].icons[3], "MonkeyKingSpinToWin.png");
     }
 
     #[test]

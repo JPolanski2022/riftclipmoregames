@@ -4,3 +4,4 @@ dist/
 *.mp4
 *.db
 *.zip
+.claude/settings.local.json

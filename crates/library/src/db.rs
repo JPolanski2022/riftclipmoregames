@@ -162,6 +162,9 @@ pub struct PlayerRow {
     pub deaths: i64,
     pub assists: i64,
     pub cs: i64,
+    /// Mastery of the champion played (0 when unknown).
+    pub mastery_level: i64,
+    pub mastery_points: i64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -345,6 +348,8 @@ impl Library {
         // completed. Matches from before this column whose recording is kept
         // but that have no automatic clips are finished once more.
         add_column(&conn, "matches", "audio_shift_ms", "REAL NOT NULL DEFAULT 0")?;
+        add_column(&conn, "players", "mastery_level", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column(&conn, "players", "mastery_points", "INTEGER NOT NULL DEFAULT 0")?;
         // My lead over my lane opponent (item gold), for par; NULL before this.
         add_column(&conn, "gold_samples", "lane_diff", "INTEGER")?;
         if add_column(&conn, "matches", "post_done", "INTEGER NOT NULL DEFAULT 1")? {
@@ -784,11 +789,11 @@ impl Library {
         for p in players {
             tx.execute(
                 "INSERT INTO players (match_id, team, is_me, name, champion, position, rank_tier, rank_division,
-                                      rank_lp, wins, losses, kills, deaths, assists, cs, riot_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                                      rank_lp, wins, losses, kills, deaths, assists, cs, riot_id, mastery_level, mastery_points)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
                 params![
                     match_id, p.team, p.is_me, p.name, p.champion, p.position, p.rank_tier, p.rank_division,
-                    p.rank_lp, p.wins, p.losses, p.kills, p.deaths, p.assists, p.cs, p.riot_id
+                    p.rank_lp, p.wins, p.losses, p.kills, p.deaths, p.assists, p.cs, p.riot_id, p.mastery_level, p.mastery_points
                 ],
             )?;
         }
@@ -799,7 +804,7 @@ impl Library {
     pub fn players(&self, match_id: i64) -> Result<Vec<PlayerRow>> {
         let mut stmt = self.conn.prepare(
             "SELECT team, is_me, name, champion, position, rank_tier, rank_division, rank_lp, wins, losses,
-                    kills, deaths, assists, cs, riot_id
+                    kills, deaths, assists, cs, riot_id, mastery_level, mastery_points
              FROM players WHERE match_id = ?1 ORDER BY id",
         )?;
         let rows = stmt.query_map([match_id], |r| {
@@ -819,9 +824,24 @@ impl Library {
                 assists: r.get(12)?,
                 cs: r.get(13)?,
                 riot_id: r.get(14)?,
+                mastery_level: r.get(15)?,
+                mastery_points: r.get(16)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The players of several matches at once (the match history page asks
+    /// for one screenful at a time). Matches without players are left out.
+    pub fn players_for(&self, ids: &[i64]) -> Result<Vec<(i64, Vec<PlayerRow>)>> {
+        let mut out = Vec::new();
+        for &id in ids {
+            let players = self.players(id)?;
+            if !players.is_empty() {
+                out.push((id, players));
+            }
+        }
+        Ok(out)
     }
 
     // ---- events
@@ -889,6 +909,55 @@ impl Library {
             params![c.match_id, c.start, c.end, c.path, c.thumbnail_path, c.title, c.auto, c.created_at],
         )?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    /// Many clips in one transaction (much faster than one at a time).
+    pub fn insert_clips(&mut self, clips: &[NewClip]) -> Result<Vec<i64>> {
+        let tx = self.conn.transaction()?;
+        let mut ids = Vec::with_capacity(clips.len());
+        {
+            let mut st = tx.prepare(
+                "INSERT INTO clips (match_id, start_time, end_time, path, thumbnail_path, title, auto, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            )?;
+            for c in clips {
+                st.execute(params![c.match_id, c.start, c.end, c.path, c.thumbnail_path, c.title, c.auto, c.created_at])?;
+                ids.push(tx.last_insert_rowid());
+            }
+        }
+        tx.commit()?;
+        Ok(ids)
+    }
+
+    /// Set many clips' thumbnails in one transaction.
+    pub fn set_thumbnails(&mut self, thumbs: &[(i64, String)]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        {
+            let mut st = tx.prepare("UPDATE clips SET thumbnail_path = ?2 WHERE id = ?1")?;
+            for (id, t) in thumbs {
+                st.execute(params![id, t])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Insert moments in one transaction; those already stored (same game
+    /// event id) are skipped. Returns how many were new.
+    pub fn insert_events(&mut self, match_id: i64, events: &[NewEvent]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut added = 0;
+        {
+            let mut st = tx.prepare(
+                "INSERT OR IGNORE INTO events (match_id, game_event_id, type, involvement, rec_time, game_time, detail)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            for e in events {
+                added += st.execute(params![match_id, e.game_event_id, e.ty.as_str(), e.involvement.as_str(), e.rec_time, e.game_time, e.detail])?;
+            }
+        }
+        tx.commit()?;
+        Ok(added)
     }
 
     pub fn get_clip(&self, id: i64) -> Result<ClipRow> {

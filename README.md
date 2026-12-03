@@ -143,7 +143,9 @@ moved into one **archive folder** (setting, e.g. `E:\RiftclipArchive`; empty mea
 `clips`), a folder per game, as one match per game with Outplayed's own timing. Clips imported
 earlier move there too. "Look for clips" only counts them (and says on which drives they are, and
 how many recorded clips were not found); nothing moves until you press the Move button. Moving
-between drives copies, then deletes the original once the copy is complete. If it is interrupted,
+within a drive is an instant rename (put the archive on the drive the clips are on for big imports);
+between drives it copies, then deletes the original once the copy is complete. Clips are in the
+library as soon as they are moved; thumbnails are made afterwards, several at a time. If it is interrupted,
 run it again: clips already moved are not planned again. Other games' clips stay where they are.
 
 **Champions:** "Fill in champions" (also run right after an import) reads Outplayed's own records
@@ -151,6 +153,18 @@ run it again: clips already moved are not planned again. Other games' clips stay
 match's champion and K/D/A (not win/loss: Outplayed's is not reliable), and puts the kills, deaths and assists from each clip on the
 timeline. Keep Outplayed installed until this has run. Anything Outplayed has no record of is looked
 up in your League match history when the League client is open.
+
+**Recognise from video:** for imported matches that still have no champion (older clips Outplayed
+kept no record of), "Recognise from video" looks at a few frames from each match's clips and
+recognises the champion from the four ability icons in the HUD (they look the same in almost every
+skin). The first run searches a sample of frames for where your HUD shows the abilities (about a
+minute) and saves it in `champion-layouts.json`; after that each match takes a moment. A match is
+only filled in when its frames agree, so a match with only death or spectator footage stays empty.
+It uses every core and stops by itself if a game starts; "Stop" keeps what it found so far.
+
+To check one clip or screenshot by hand (and see where it looked), run
+`cargo run --release -p engine --example champ_detect -- <clip.mp4|screenshot.png> [seconds]`;
+it saves `<input>.detect.png` with the matched icons boxed.
 
 ## Champ select
 
@@ -170,6 +184,8 @@ Smart App Control settings); it blocks the overlay program because it is not
 signed. The game must be in **Borderless** mode.
 
 - **Ranks:** on the loading screen and for 10 seconds into the game, then while **F7** is held.
+  Each row also shows the player's mastery of the champion they are on (crest, level, points), from
+  the League client; a match's Players table keeps it too.
 - **op.gg:** the overlay cannot be clicked, so the links are in the tray menu ("Enemy team on op.gg")
   and in the library window's Players panel (each name, plus team buttons), also during a match.
 - **Gold difference:** while **Tab** is held (the scoreboard), between each pair of lane

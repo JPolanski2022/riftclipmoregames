@@ -29,6 +29,8 @@ pub enum Command {
     ToggleGold,
     /// Read Insights Capture's library now (e.g. after restoring from the Trash).
     SyncInsights,
+    /// Open or close the in-game page.
+    TogglePage,
     /// Finish any match in progress and return from `run`.
     Quit,
 }
@@ -386,6 +388,7 @@ impl Runner {
                 Ok(Command::HoldRanks(held)) => overlay_out!(overlay.hold_ranks(held, now())),
                 Ok(Command::ToggleGold) => overlay_out!(overlay.toggle_gold(now())),
                 Ok(Command::SyncInsights) => insights_at = None,
+                Ok(Command::TogglePage) => overlay_out!(overlay.toggle_page()),
                 Ok(Command::ReloadSettings) => {
                     if let Err(e) = self.engine.reload_settings() {
                         on_update(Update::Error(format!("could not reload settings: {e}")));
@@ -410,7 +413,7 @@ impl Runner {
                         queue = q;
                         region = r;
                         let rows = ranks::join(&client_players, self.engine.live(), &statics.champions, &my_puuid);
-                        overlay_out!(overlay.set_ranks(&rows, now()));
+                        overlay_out!(overlay.set_ranks(&rows, &region, now()));
                         if let Err(e) = self.engine.set_client_info(rows, queue.clone(), region.clone()) {
                             on_update(Update::Error(format!("could not store ranks: {e}")));
                         }
@@ -654,7 +657,7 @@ impl Runner {
                 if started_now && !client_players.is_empty() {
                     // Now that the game reports champions and positions, rebuild the table.
                     let rows = ranks::join(&client_players, self.engine.live(), &statics.champions, &my_puuid);
-                    overlay_out!(overlay.set_ranks(&rows, now()));
+                    overlay_out!(overlay.set_ranks(&rows, &region, now()));
                     if let Err(e) = self.engine.set_client_info(rows, queue.clone(), region.clone()) {
                         on_update(Update::Error(format!("could not store ranks: {e}")));
                     }
@@ -682,6 +685,9 @@ impl Runner {
                         }
                     }
                     let prices = (!statics.prices.is_empty()).then_some(&statics.prices);
+                    if let Some(d) = data.as_ref() {
+                        overlay_out!(overlay.set_live(crate::overlay::live_message(d, prices)));
+                    }
                     if let Some(report) = data.as_ref().and_then(|d| gold_report(d, prices)) {
                         self.engine.record_gold(&report);
                         let par = data.as_ref().zip(par_table.as_ref()).and_then(|(d, t)| lane_par(d, &report, t, &statics));

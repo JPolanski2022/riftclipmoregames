@@ -21,6 +21,12 @@ pub fn list_matches(state: State<AppState>) -> Result<Vec<MatchSummary>, String>
     lib(&state)?.list_matches().map_err(|e| e.to_string())
 }
 
+/// The players of a batch of matches, for the match history page.
+#[tauri::command]
+pub fn match_players(state: State<AppState>, ids: Vec<i64>) -> Result<Vec<(i64, Vec<PlayerRow>)>, String> {
+    lib(&state)?.players_for(&ids).map_err(|e| e.to_string())
+}
+
 #[derive(Serialize)]
 pub struct MatchDetails {
     #[serde(rename = "match")]
@@ -849,6 +855,7 @@ pub fn outplayed_scan(app: AppHandle, state: State<AppState>, folder: Option<Str
 
 #[derive(Serialize, Clone)]
 struct ImportProgress {
+    stage: &'static str,
     done: usize,
     total: usize,
     game_start: i64,
@@ -870,9 +877,11 @@ pub fn outplayed_import(app: AppHandle, state: State<AppState>) -> Result<Import
     let mut last = 0usize;
     let archive = archive_dir(&state.base_dir, &lib.settings().map_err(|e| e.to_string())?);
     let report = engine::import::run(&mut lib, &ffmpeg, &archive, &plan, now_unix(), &mut |p| {
-        if p.done == p.total || p.done >= last + 5 || p.done == 0 {
+        // A stage change, every 1% or so, and the end.
+        let step = (p.total / 100).max(5);
+        if p.done == p.total || p.done >= last + step || p.done < last || p.done == 0 {
             last = p.done;
-            let _ = app.emit("import-progress", ImportProgress { done: p.done, total: p.total, game_start: p.game_start });
+            let _ = app.emit("import-progress", ImportProgress { stage: p.stage, done: p.done, total: p.total, game_start: p.game_start });
         }
     })
     .map_err(|e| e.to_string())?;
@@ -932,3 +941,69 @@ pub fn fill_champions(state: State<AppState>) -> Result<FillResult, String> {
     Ok(result)
 }
 
+#[derive(Serialize)]
+pub struct DetectResult {
+    filled: usize,
+    needed: usize,
+    stopped: bool,
+    /// Why it stopped by itself (a game started), if it did.
+    reason: Option<String>,
+}
+
+/// Recognise the champion of imported matches that still have none from the
+/// ability icons in their clips, reporting "detect-progress". Matches are
+/// saved as they are recognised; `stop_detect` ends it early.
+#[tauri::command(async)]
+pub fn detect_champions(app: AppHandle, state: State<AppState>) -> Result<DetectResult, String> {
+    use std::sync::atomic::Ordering;
+    let in_game = || state.status.lock().unwrap().match_id.is_some();
+    if in_game() {
+        return Err("A match is being recorded. Recognise champions after the game.".into());
+    }
+    let mut lib = lib(&state)?;
+    let ffmpeg = Ffmpeg::locate(lib.settings().map_err(|e| e.to_string())?.ffmpeg_path.as_deref());
+    if !ffmpeg.is_available() {
+        return Err("ffmpeg was not found (see Settings → Hotkey and tools).".into());
+    }
+    let _ = app.emit("detect-progress", ImportProgress { stage: "Getting the ability icons", done: 0, total: 1, game_start: 0 });
+    let icons = league::ddragon::ability_icons(&state.base_dir.join("ddragon")).ok_or("Could not get the ability icons from Riot's Data Dragon (no internet connection?).")?;
+    let m = engine::champdetect::matcher(&icons);
+    // Places found by earlier versions could be in the scenery: start afresh.
+    let _ = std::fs::remove_file(state.base_dir.join("champion-layouts.json"));
+    let layouts_file = state.base_dir.join("champion-layouts-2.json");
+    let mut layouts = engine::champdetect::Layouts::load(&layouts_file);
+    state.detect_stop.store(false, Ordering::Relaxed);
+    let mut last = (0usize, "");
+    let mut game_started = false;
+    let report = engine::champdetect::run(&mut lib, &ffmpeg, &m, &mut layouts, &layouts_file, &state.detect_stop, &mut |p| {
+        // It uses every core, so give way to a game.
+        if in_game() {
+            game_started = true;
+            state.detect_stop.store(true, Ordering::Relaxed);
+        }
+        let step = (p.total / 200).max(1);
+        if p.stage != last.1 || p.done == p.total || p.done >= last.0 + step || p.done < last.0 {
+            last = (p.done, p.stage);
+            let _ = app.emit("detect-progress", ImportProgress { stage: p.stage, done: p.done, total: p.total, game_start: p.game_start });
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    crate::log(&state.base_dir, &format!(
+        "recognised champions from video: {} of {} matches filled in, {} ability bar layouts known ({} new){}",
+        report.filled, report.needed, layouts.count(), report.layouts_found, if report.stopped { ", stopped early" } else { "" }
+    ));
+    for note in &report.notes {
+        crate::log(&state.base_dir, &format!("  {note}"));
+    }
+    Ok(DetectResult {
+        filled: report.filled,
+        needed: report.needed,
+        stopped: report.stopped,
+        reason: game_started.then(|| "A game started.".to_string()),
+    })
+}
+
+#[tauri::command]
+pub fn stop_detect(state: State<AppState>) {
+    state.detect_stop.store(true, std::sync::atomic::Ordering::Relaxed);
+}

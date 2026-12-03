@@ -56,6 +56,8 @@ pub struct AppState {
     pub start_tab: Mutex<Option<String>>,
     /// An Outplayed import looked at but not yet carried out.
     pub import_plan: Mutex<Option<engine::import::Plan>>,
+    /// Set to stop "Recognise from video" early.
+    pub detect_stop: std::sync::atomic::AtomicBool,
     commands: Mutex<Sender<Command>>,
     hotkeys: Mutex<Vec<(String, KeySpec, Hotkey)>>,
     /// The tray's update item, renamed when an update is found.
@@ -68,6 +70,7 @@ enum Hotkey {
     Ranks,
     ReplayFullscreen,
     ReplayClose,
+    Page,
 }
 
 impl Hotkey {
@@ -76,6 +79,7 @@ impl Hotkey {
             Hotkey::Mark => "mark",
             Hotkey::Ranks => "ranks",
             Hotkey::ReplayFullscreen => "replay full screen / replay again",
+            Hotkey::Page => "in-game page",
             Hotkey::ReplayClose => "replay close",
         }
     }
@@ -89,14 +93,31 @@ impl AppState {
 
 const RANK_TIERS: [&str; 10] = ["IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND", "MASTER", "GRANDMASTER", "CHALLENGER"];
 
-/// Ranked emblems already downloaded, as (tier, file) for the overlay.
+/// Ranked emblems and mastery crests already downloaded, as (key, file) for
+/// the overlay ("GOLD" …, "MASTERY1" … "MASTERY10").
 fn cached_emblems(base_dir: &Path) -> Vec<(String, String)> {
+    let dir = base_dir.join("ranks");
     RANK_TIERS
         .iter()
-        .map(|t| (t.to_string(), base_dir.join("ranks").join(format!("emblem-{}.png", t.to_ascii_lowercase()))))
+        .map(|t| (t.to_string(), dir.join(format!("emblem-{}.png", t.to_ascii_lowercase()))))
+        .chain((1..=10).map(|l| (format!("MASTERY{l}"), dir.join(format!("mastery-{l}.png")))))
         .filter(|(_, p)| p.is_file())
         .map(|(t, p)| (t, p.to_string_lossy().into_owned()))
         .collect()
+}
+
+/// Champion portraits for the overlay's in-game page, looked up (and
+/// downloaded the first time) on their own thread so the runner never waits.
+fn send_portraits(sender: overlay_proc::OverlaySender, cache: PathBuf, champions: Vec<String>) {
+    std::thread::spawn(move || {
+        let files: Vec<(String, String)> = champions
+            .iter()
+            .filter_map(|c| league::ddragon::champion_icon(&cache, c).map(|p| (format!("CHAMP:{c}"), p.to_string_lossy().into_owned())))
+            .collect();
+        if !files.is_empty() {
+            sender.send(&proto::Message::Emblems { files });
+        }
+    });
 }
 
 /// Largest a log file grows before it is moved aside (one older file is kept).
@@ -139,6 +160,10 @@ fn open_library(app: &AppHandle) {
         .title("Riftclip")
         .inner_size(1280.0, 800.0)
         .min_inner_size(900.0, 600.0)
+        // The page draws its own title bar to match the theme; the system
+        // still gives the frameless window its shadow and resize edges.
+        .decorations(false)
+        .shadow(true)
         .build();
     if let Err(e) = built {
         log(&app.state::<AppState>().base_dir, &format!("could not open the library window: {e}"));
@@ -188,6 +213,8 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
         set_status("Idle");
 
         let mut overlay: Option<OverlayProcess> = None;
+        // Champions whose portraits the overlay has been sent (or is being sent).
+        let mut portraits_sent: std::collections::HashSet<String> = Default::default();
 
         // Set when the overlay program is out of date; not retried until restart.
 
@@ -224,6 +251,7 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                                 Ok(mut p) => {
                                     log(&base_dir, "overlay started");
                                     p.send(&proto::Message::Emblems { files: cached_emblems(&base_dir) });
+                                    portraits_sent.clear();
                                     overlay = Some(p)
                                 }
                                 Err(e) => {
@@ -240,6 +268,17 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                 log(&base_dir, &format!("phase: {phase:?}"));
             }
             Update::Overlay(message) => {
+                if let Some(p) = overlay.as_ref() {
+                    let champions: Vec<String> = match &message {
+                        proto::Message::Ranks { rows } => rows.iter().map(|r| r.champion.clone()).collect(),
+                        proto::Message::Live(live) => live.players.iter().map(|p| p.champion.clone()).collect(),
+                        _ => Vec::new(),
+                    };
+                    let new: Vec<String> = champions.into_iter().filter(|c| !c.is_empty() && portraits_sent.insert(c.clone())).collect();
+                    if !new.is_empty() {
+                        send_portraits(p.sender(), base_dir.join("ddragon"), new);
+                    }
+                }
                 if let Some(p) = overlay.as_mut() {
                     if !p.send(&message) {
                         log(&base_dir, "overlay stopped responding");
@@ -371,6 +410,14 @@ pub fn register_hotkeys(_app: &AppHandle, state: &AppState) -> Result<(), String
         wanted.push((settings.hotkeys.replay_fullscreen, Hotkey::ReplayFullscreen));
         wanted.push((settings.hotkeys.replay_close, Hotkey::ReplayClose));
     }
+    // Only during a match: Ctrl+X (the default) is Cut everywhere else.
+    if OVERLAY_ENABLED
+        && in_match
+        && settings.overlay.page_enabled
+        && !settings.hotkeys.toggle_page.trim().is_empty()
+    {
+        wanted.push((settings.hotkeys.toggle_page, Hotkey::Page));
+    }
     let mut active = Vec::new();
     let mut problem = None;
     for (text, action) in wanted {
@@ -397,6 +444,7 @@ fn on_hotkey(app: &AppHandle, text: &str, action: Hotkey, pressed: bool) {
         Hotkey::Ranks => state.send(Command::HoldRanks(pressed)),
         Hotkey::ReplayFullscreen if pressed => replay_window::fullscreen_or_replay_last(app, &current_settings(&state)),
         Hotkey::ReplayClose if pressed => replay_window::hide(app),
+        Hotkey::Page if pressed => state.send(Command::TogglePage),
         _ => {}
     }
 }
@@ -446,6 +494,7 @@ fn main() {
         champ_select: Mutex::new(None),
         start_tab: Mutex::new(None),
         import_plan: Mutex::new(None),
+        detect_stop: std::sync::atomic::AtomicBool::new(false),
         commands: Mutex::new(tx),
         hotkeys: Mutex::new(Vec::new()),
         update_item: Mutex::new(None),
@@ -470,6 +519,7 @@ fn main() {
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             commands::list_matches,
+            commands::match_players,
             commands::match_details,
             commands::list_clips,
             commands::create_clip,
@@ -512,6 +562,8 @@ fn main() {
             commands::outplayed_scan,
             commands::outplayed_import,
             commands::fill_champions,
+            commands::detect_champions,
+            commands::stop_detect,
             commands::set_audio_sync,
             commands::get_champ_select,
             commands::take_start_tab,
@@ -601,6 +653,9 @@ fn main() {
                 std::thread::spawn(move || {
                     for tier in RANK_TIERS {
                         let _ = league::ddragon::rank_emblem(&dir, tier);
+                    }
+                    for level in 1..=10 {
+                        let _ = league::ddragon::rank_emblem(&dir, &format!("MASTERY{level}"));
                     }
                 });
             }

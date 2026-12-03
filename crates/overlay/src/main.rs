@@ -8,13 +8,15 @@
 //!   riftclip-overlay          normal mode, driven by the app
 //!   riftclip-overlay --demo        show the rank panel with sample data
 //!   riftclip-overlay --demo-gold   show sample gold numbers where the scoreboard rows are
+//!   riftclip-overlay --demo-page   show the in-game page (Ctrl+X in a game) with sample data
 //!   --transparency colorkey|alpha|none   how the see-through background is made
 //!   --log FILE                           write a diagnostic log
 //!   --protocol                           print the message version and exit
-//!   --emblems FOLDER                     ranked emblems (emblem-<tier>.png) for the demo
+//!   --emblems FOLDER                     images for the demo: emblem-<tier>.png, mastery-<n>.png, champ-<Name>.png
 
 mod emblem;
 mod format;
+mod page;
 mod panels;
 mod platform;
 
@@ -52,6 +54,10 @@ pub struct State {
     /// Ranked emblem files by tier, and whether they changed since loaded.
     pub emblem_files: Vec<(String, String)>,
     pub emblems_changed: bool,
+    /// Live numbers for the in-game page.
+    pub live: proto::Live,
+    /// The in-game page is open (it takes the mouse while it is).
+    pub page_open: bool,
 }
 
 impl State {
@@ -59,11 +65,13 @@ impl State {
         State { ranks_pos: (0.35, 0.2), gold_pos: (0.01, 0.3), scale: 1.0, scoreboard: proto::Scoreboard::default(), ..Default::default() }
     }
 
-    fn apply(&mut self, msg: Message) {
+    pub(crate) fn apply(&mut self, msg: Message) {
         match msg {
             Message::Ranks { rows } => self.rows = rows,
             Message::Emblems { files } => {
-                self.emblem_files = files;
+                // Added to what came before: champion portraits arrive in
+                // batches, possibly before the last batch was loaded.
+                self.emblem_files.extend(files);
                 self.emblems_changed = true;
             }
             Message::Gold(gold) => self.gold = gold,
@@ -77,6 +85,8 @@ impl State {
                 self.scoreboard = scoreboard;
                 self.scale = scale.clamp(0.5, 3.0);
             }
+            Message::Live(live) => self.live = live,
+            Message::TogglePage => self.page_open = !self.page_open,
         }
     }
 
@@ -86,7 +96,7 @@ impl State {
     }
 
     fn anything_visible(&self) -> bool {
-        self.show_ranks || self.gold_visible()
+        self.show_ranks || self.gold_visible() || self.page_open
     }
 }
 
@@ -95,6 +105,10 @@ struct Overlay {
     placed: bool,
     frames: u64,
     last_shown: (bool, bool),
+    /// Whether the page was open last frame, to hand the mouse over on change.
+    page_was_open: bool,
+    /// Player cards opened on the page.
+    open_cards: std::collections::HashSet<String>,
     window: platform::Window,
     /// Ranked emblems by tier, loaded on the drawing thread.
     emblems: std::collections::HashMap<String, egui::TextureHandle>,
@@ -119,16 +133,16 @@ impl eframe::App for Overlay {
         }
         let mut state = self.state.lock().unwrap();
         if std::mem::take(&mut state.emblems_changed) {
-            for (tier, path) in &state.emblem_files {
-                match emblem::load(std::path::Path::new(path)) {
+            for (key, path) in std::mem::take(&mut state.emblem_files) {
+                match emblem::load(std::path::Path::new(&path)) {
                     Some(img) => {
-                        let tex = ctx.load_texture(format!("emblem-{tier}"), img, egui::TextureOptions::LINEAR);
-                        self.emblems.insert(tier.clone(), tex);
+                        let tex = ctx.load_texture(format!("emblem-{key}"), img, egui::TextureOptions::LINEAR);
+                        self.emblems.insert(key, tex);
                     }
-                    None => log(&format!("could not load the emblem {path}")),
+                    None => log(&format!("could not load the image {path}")),
                 }
             }
-            log(&format!("{} ranked emblems loaded", self.emblems.len()));
+            log(&format!("{} emblems and portraits loaded", self.emblems.len()));
         }
         self.frames += 1;
         let shown = (state.show_ranks, state.gold_visible());
@@ -151,11 +165,40 @@ impl eframe::App for Overlay {
         if (ctx.zoom_factor() - state.scale).abs() > 0.001 {
             ctx.set_zoom_factor(state.scale);
         }
-        panels::draw(ctx, &state, &self.emblems);
+        if state.page_open != self.page_was_open {
+            self.page_was_open = state.page_open;
+            // The page takes the mouse; the panels never do.
+            ctx.send_viewport_cmd(egui::ViewportCommand::MousePassthrough(!state.page_open));
+            self.window.make_overlay();
+            log(&format!(
+                "page {}",
+                if state.page_open { "opened" } else { "closed" }
+            ));
+        }
+        if state.page_open {
+            let outcome = page::draw(ctx, &state, &self.emblems, &mut self.open_cards);
+            if let Some(url) = &outcome.open_url {
+                log(&format!("opening {url}"));
+                page::open_url(url);
+            }
+            // The page closes when a link opens, so the browser is not
+            // hidden behind it.
+            if outcome.close || outcome.open_url.is_some() {
+                state.page_open = false;
+                if !state.anything_visible() {
+                    self.window.set_visible(false);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                }
+                ctx.request_repaint();
+            }
+        } else {
+            panels::draw(ctx, &state, &self.emblems);
+        }
     }
 }
 
-/// `emblem-<tier>.png` files in a folder, as (TIER, path).
+/// `emblem-<tier>.png`, `mastery-<level>.png` and `champ-<Name>.png` files in a folder, as
+/// ("GOLD" / "MASTERY7" / "CHAMP:Ahri", path).
 fn emblem_files(dir: &std::path::Path) -> Vec<(String, String)> {
     std::fs::read_dir(dir)
         .into_iter()
@@ -163,8 +206,15 @@ fn emblem_files(dir: &std::path::Path) -> Vec<(String, String)> {
         .flatten()
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
-            let tier = name.strip_prefix("emblem-")?.strip_suffix(".png")?.to_ascii_uppercase();
-            Some((tier, e.path().to_string_lossy().into_owned()))
+            let stem = name.strip_suffix(".png")?;
+            let key = if let Some(tier) = stem.strip_prefix("emblem-") {
+                tier.to_ascii_uppercase()
+            } else if let Some(champ) = stem.strip_prefix("champ-") {
+                format!("CHAMP:{champ}")
+            } else {
+                format!("MASTERY{}", stem.strip_prefix("mastery-")?.parse::<u32>().ok()?)
+            };
+            Some((key, e.path().to_string_lossy().into_owned()))
         })
         .collect()
 }
@@ -178,7 +228,8 @@ fn main() -> eframe::Result {
     // --demo shows the rank panel; --demo-gold shows the scoreboard gold
     // numbers (always, so they can be lined up with the real scoreboard).
     let demo_gold = args.iter().any(|a| a == "--demo-gold");
-    let demo = demo_gold || args.iter().any(|a| a == "--demo");
+    let demo_page = args.iter().any(|a| a == "--demo-page");
+    let demo = demo_gold || demo_page || args.iter().any(|a| a == "--demo");
     if let Some(path) = args.iter().position(|a| a == "--log").and_then(|i| args.get(i + 1)) {
         if let Ok(file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
             let _ = LOG.set(Mutex::new(file));
@@ -202,8 +253,12 @@ fn main() -> eframe::Result {
         if let Some(dir) = args.iter().position(|a| a == "--emblems").and_then(|i| args.get(i + 1)) {
             s.apply(Message::Emblems { files: emblem_files(std::path::Path::new(dir)) });
         }
-        s.show_ranks = !demo_gold;
+        s.show_ranks = !demo_gold && !demo_page;
         s.show_gold = demo_gold;
+        if demo_page {
+            s.live = page::demo_live();
+            s.page_open = true;
+        }
         println!("Showing demo panels. Press Ctrl+C in this window to close the overlay.");
     }
 
@@ -229,6 +284,9 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             let window = platform::Window::from_creation(cc);
+            // Panels grow to fit their text; nothing on the overlay wraps.
+            cc.egui_ctx.all_styles_mut(|s| s.wrap_mode = Some(egui::TextWrapMode::Extend));
+            panels::install_fonts(&cc.egui_ctx);
             log(&format!("window created, native handle found: {}", window.is_valid()));
             window.make_overlay();
             log(&format!("window after setup: {}", window.describe()));
@@ -267,6 +325,10 @@ fn main() -> eframe::Result {
                             Message::Gold(g) => log(&format!("received gold: {} lanes, team {}", g.lanes.len(), g.team_diff)),
                             Message::Show { ranks, gold } => log(&format!("received show: ranks {ranks}, gold {gold}")),
                             Message::Config { .. } => log("received config"),
+                            Message::Live(l) => {
+                                log(&format!("received live: {} players", l.players.len()))
+                            }
+                            Message::TogglePage => log("received page toggle"),
                         }
                         let visible = {
                             let mut s = thread_state.lock().unwrap();
@@ -286,7 +348,16 @@ fn main() -> eframe::Result {
                     std::process::exit(0);
                 });
             }
-            Ok(Box::new(Overlay { state, placed: false, frames: 0, last_shown: (false, false), window, emblems: Default::default() }))
+            Ok(Box::new(Overlay {
+                state,
+                placed: false,
+                frames: 0,
+                last_shown: (false, false),
+                page_was_open: false,
+                open_cards: Default::default(),
+                window,
+                emblems: Default::default(),
+            }))
         }),
     )
 }

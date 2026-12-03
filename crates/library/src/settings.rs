@@ -48,6 +48,9 @@ pub struct OverlaySettings {
     pub transparency: String,
     /// Where the gold numbers sit on the Tab scoreboard.
     pub scoreboard: ScoreboardLayout,
+    /// The full in-game page (ranks, mastery, live scores), opened and closed
+    /// with its hotkey.
+    pub page_enabled: bool,
 }
 
 /// Fractions of the screen; see `proto::Scoreboard`.
@@ -76,6 +79,7 @@ impl Default for OverlaySettings {
             scale: 1.0,
             transparency: "colorkey".into(),
             scoreboard: ScoreboardLayout::default(),
+            page_enabled: true,
         }
     }
 }
@@ -90,6 +94,8 @@ pub struct Hotkeys {
     pub replay_fullscreen: String,
     /// Close a showing replay.
     pub replay_close: String,
+    /// Open and close the in-game page. Only listened for during a match.
+    pub toggle_page: String,
 }
 
 impl Default for Hotkeys {
@@ -100,6 +106,7 @@ impl Default for Hotkeys {
             toggle_gold: "F8".into(),
             replay_fullscreen: "F10".into(),
             replay_close: "F11".into(),
+            toggle_page: "Ctrl+X".into(),
         }
     }
 }
@@ -174,7 +181,7 @@ pub struct Theme {
 
 impl Default for Theme {
     fn default() -> Self {
-        Theme { background: "#090b10".into(), accent: "#00d395".into() }
+        Theme { background: "#0e0f13".into(), accent: "#6170f5".into() }
     }
 }
 

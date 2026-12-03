@@ -2,77 +2,137 @@
 
 use crate::format::*;
 use crate::State;
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, Color32, FontFamily, RichText};
 use proto::{Gold, GoldLane, Message, RankRow};
 
-fn panel_frame() -> egui::Frame {
-    egui::Frame::new()
-        .fill(Color32::from_rgba_unmultiplied(14, 17, 23, 225))
-        .stroke(egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 28)))
-        .corner_radius(8.0)
-        .inner_margin(12.0)
+/// Inter, regular (the default) and semibold.
+const INTER: &[u8] = include_bytes!("../fonts/Inter-Regular.otf");
+const INTER_SEMIBOLD: &[u8] = include_bytes!("../fonts/Inter-SemiBold.otf");
+
+/// Use Inter like the library window. egui's own fonts stay behind it for
+/// characters Inter's subset lacks (names in other scripts).
+pub fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert("inter".into(), std::sync::Arc::new(egui::FontData::from_static(INTER)));
+    fonts.font_data.insert("inter-semibold".into(), std::sync::Arc::new(egui::FontData::from_static(INTER_SEMIBOLD)));
+    let fallback = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    fonts.families.entry(FontFamily::Proportional).or_default().insert(0, "inter".into());
+    fonts.families.insert(semibold(), std::iter::once("inter-semibold".to_string()).chain(fallback).collect());
+    ctx.set_fonts(fonts);
 }
 
-fn heading(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).size(12.0).color(DIM).strong());
-    ui.add_space(4.0);
+pub(crate) fn semibold() -> FontFamily {
+    FontFamily::Name("semibold".into())
+}
+
+/// Text in Inter SemiBold.
+pub(crate) fn strong(text: impl Into<String>) -> RichText {
+    RichText::new(text).family(semibold())
+}
+
+/// A Frost Glass panel: dark glass, a hairline edge, soft depth.
+pub(crate) fn panel_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(Color32::from_rgba_unmultiplied(18, 26, 34, 232))
+        .stroke(egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 22)))
+        .corner_radius(18.0)
+        .inner_margin(egui::Margin::symmetric(18, 14))
+        .shadow(egui::Shadow { offset: [0, 14], blur: 36, spread: 0, color: Color32::from_black_alpha(110) })
 }
 
 pub type Emblems = std::collections::HashMap<String, egui::TextureHandle>;
 
-/// The tier's emblem, about as tall as a line of text (nothing until loaded).
-fn emblem(ui: &mut egui::Ui, emblems: &Emblems, tier: &str) {
-    const H: f32 = 20.0;
-    match emblems.get(tier) {
-        Some(tex) => {
-            let [w, h] = tex.size();
-            let width = H * w as f32 / h.max(1) as f32;
-            ui.add(egui::Image::new((tex.id(), egui::vec2(width, H))));
-        }
-        None => {
-            ui.add_space(0.0);
-        }
+/// Size of the slot rank emblems and mastery crests are drawn in. Every row
+/// gets the slot, image or not, so the columns line up.
+const EMBLEM_SLOT: egui::Vec2 = egui::vec2(32.0, 22.0);
+const CREST_SLOT: egui::Vec2 = egui::vec2(28.0, 22.0);
+const ROW_H: f32 = 26.0;
+
+/// An image (a rank emblem or mastery crest) fitted inside a fixed slot, or
+/// the empty slot.
+pub(crate) fn emblem(ui: &mut egui::Ui, emblems: &Emblems, key: &str, slot: egui::Vec2) {
+    let (rect, _) = ui.allocate_exact_size(slot, egui::Sense::hover());
+    if let Some(tex) = emblems.get(key) {
+        let [w, h] = tex.size();
+        let scale = (slot.x / w.max(1) as f32).min(slot.y / h.max(1) as f32);
+        let size = egui::vec2(w as f32 * scale, h as f32 * scale);
+        egui::Image::new((tex.id(), size)).paint_at(ui, egui::Rect::from_center_size(rect.center(), size));
     }
 }
 
-fn rank_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[&RankRow], emblems: &Emblems) {
-    ui.vertical(|ui| {
-        heading(ui, title);
-        egui::Grid::new(id).num_columns(3).spacing([14.0, 5.0]).show(ui, |ui| {
-            for row in rows {
-                let who = match (row.champion.is_empty(), row.name.is_empty()) {
-                    (false, false) => format!("{}  ·  {}", row.champion, row.name),
-                    (false, true) => row.champion.clone(),
-                    (true, false) => row.name.clone(),
-                    (true, true) => "Hidden".to_string(),
-                };
-                let who_color = if row.is_me { Color32::WHITE } else { NEUTRAL };
-                let mut who_text = RichText::new(who).size(14.0).color(who_color);
-                if row.is_me {
-                    who_text = who_text.strong();
-                }
-                ui.label(who_text);
-                let rank = if row.rank.is_empty() { "—" } else { row.rank.as_str() };
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    emblem(ui, emblems, &row.tier);
-                    ui.label(RichText::new(rank).size(14.0).color(tier_color(&row.tier)));
-                });
-                ui.label(RichText::new(win_rate(row.win_rate, row.games, row.wins)).size(13.0).color(win_rate_color(row.win_rate)));
-                ui.end_row();
-            }
-        });
+/// A grid cell with its contents centred vertically in a full-height row.
+fn cell(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    ui.allocate_ui_with_layout(egui::vec2(0.0, ROW_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.set_min_height(ROW_H);
+        add(ui);
     });
 }
 
+/// One player's cells: name, emblem, rank, wins, crest, mastery.
+fn rank_cells(ui: &mut egui::Ui, row: Option<&RankRow>, emblems: &Emblems) {
+    let Some(row) = row else {
+        for _ in 0..6 {
+            cell(ui, |_| {});
+        }
+        return;
+    };
+    let who = match (row.champion.is_empty(), row.name.is_empty()) {
+        (false, false) => format!("{}  ·  {}", row.champion, row.name),
+        (false, true) => row.champion.clone(),
+        (true, false) => row.name.clone(),
+        (true, true) => "Hidden".to_string(),
+    };
+    // You are the one thing in frost.
+    let who_text = if row.is_me { strong(who).size(14.0).color(FROST) } else { RichText::new(who).size(14.0).color(INK) };
+    cell(ui, |ui| {
+        ui.label(who_text);
+    });
+    cell(ui, |ui| emblem(ui, emblems, &row.tier, EMBLEM_SLOT));
+    let rank = if row.rank.is_empty() { "—" } else { row.rank.as_str() };
+    cell(ui, |ui| {
+        ui.label(RichText::new(rank).size(14.0).color(tier_color(&row.tier)));
+    });
+    cell(ui, |ui| {
+        ui.label(RichText::new(win_rate(row.win_rate, row.games, row.wins)).size(13.0).color(win_rate_color(row.win_rate)));
+    });
+    let crest = format!("MASTERY{}", row.mastery_level.clamp(0, 10));
+    cell(ui, |ui| emblem(ui, emblems, &crest, CREST_SLOT));
+    cell(ui, |ui| {
+        let color = if row.mastery_level >= 7 { NEUTRAL } else { DIM };
+        let text = mastery(row.mastery_level, row.mastery_points);
+        ui.label(RichText::new(if text.is_empty() { "—".into() } else { text }).size(13.0).color(color));
+    });
+}
+
+/// Both teams in one table, allies on the left, enemies on the right, so
+/// every column and row lines up.
 fn ranks_panel(ui: &mut egui::Ui, rows: &[RankRow], emblems: &Emblems) {
     let allies: Vec<&RankRow> = rows.iter().filter(|r| r.ally).collect();
     let enemies: Vec<&RankRow> = rows.iter().filter(|r| !r.ally).collect();
-    ui.horizontal_top(|ui| {
-        rank_table(ui, "ranks_allies", "YOUR TEAM", &allies, emblems);
-        if !enemies.is_empty() {
-            ui.add_space(22.0);
-            rank_table(ui, "ranks_enemies", "ENEMY TEAM", &enemies, emblems);
+    let n = allies.len().max(enemies.len());
+    let both = !enemies.is_empty();
+    egui::Grid::new("ranks").num_columns(if both { 13 } else { 6 }).spacing([14.0, 0.0]).show(ui, |ui| {
+        let head = |ui: &mut egui::Ui, title: &str| {
+            cell(ui, |ui| {
+                ui.label(strong(title).size(13.0).color(DIM));
+            });
+            for _ in 0..5 {
+                cell(ui, |_| {});
+            }
+        };
+        head(ui, "Your team");
+        if both {
+            cell(ui, |ui| ui.add_space(18.0)); // gap between the teams
+            head(ui, "Enemy team");
+        }
+        ui.end_row();
+        for i in 0..n {
+            rank_cells(ui, allies.get(i).copied(), emblems);
+            if both {
+                cell(ui, |ui| ui.add_space(18.0));
+                rank_cells(ui, enemies.get(i).copied(), emblems);
+            }
+            ui.end_row();
         }
     });
 }
@@ -85,14 +145,17 @@ fn gold_tag(ctx: &egui::Context, id: &str, at: egui::Pos2, label: Option<&str>, 
 /// A gold number, with my lane's par and win chance under it when given.
 fn gold_tag_par(ctx: &egui::Context, id: &str, at: egui::Pos2, label: Option<&str>, diff: i64, par: Option<&proto::LanePar>) {
     egui::Area::new(egui::Id::unique(id)).fixed_pos(at).pivot(egui::Align2::CENTER_CENTER).interactable(false).show(ctx, |ui| {
+        // Never wrap: the box keeps last frame's width, and a number that
+        // grew (0 -> +1,250) would otherwise wrap into a vertical column.
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
         egui::Frame::new()
-            .fill(Color32::from_rgba_unmultiplied(8, 10, 14, 235))
-            .stroke(egui::Stroke::new(1.0, diff_color(diff).gamma_multiply(0.6)))
-            .corner_radius(4.0)
-            .inner_margin(egui::Margin::symmetric(7, 2))
+            .fill(Color32::from_rgba_unmultiplied(11, 18, 24, 236))
+            .stroke(egui::Stroke::new(1.0, diff_color(diff).gamma_multiply(0.45)))
+            .corner_radius(if par.is_some() { 12.0 } else { 14.0 })
+            .inner_margin(egui::Margin::symmetric(10, 3))
             .show(ui, |ui| {
                 ui.vertical_centered(|ui| {
-                    let number = RichText::new(gold_diff(diff)).size(14.0).strong().color(diff_color(diff));
+                    let number = strong(gold_diff(diff)).size(14.0).color(diff_color(diff));
                     match label {
                         Some(l) => {
                             ui.horizontal(|ui| {
@@ -156,6 +219,10 @@ pub fn demo_messages() -> Vec<Message> {
         win_rate: (me && games > 0).then_some(wr),
         games,
         wins: (games as f32 * wr / 100.0) as u32,
+        // Sample mastery: more games, more points.
+        mastery_level: if games > 0 { (games as i64 / 40 + 1).min(10) } else { 0 },
+        mastery_points: games as i64 * 1_150,
+        opgg: if name.is_empty() { String::new() } else { format!("https://www.op.gg/summoners/na/{name}-NA1") },
     };
     let lane = |pos: &str, row: u32, diff: i64| GoldLane { position: pos.into(), diff, row, ..Default::default() };
     vec![
@@ -180,4 +247,62 @@ pub fn demo_messages() -> Vec<Message> {
         }),
         Message::Show { ranks: true, gold: true },
     ]
+}
+
+#[cfg(test)]
+mod tag_tests {
+    use super::*;
+
+    /// Lay out one gold tag on a fresh frame and return its box.
+    fn tag_box(par: Option<proto::LanePar>) -> egui::Rect {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(2560.0, 1440.0))), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| {
+            let ctx = ui.ctx().clone();
+            gold_tag_par(&ctx, "t", egui::pos2(1280.0, 500.0), None, 1250, par.as_ref());
+        });
+        out.textures_delta.clear(); // no renderer here
+        ctx.memory(|m| m.area_rect(egui::Id::unique("t"))).expect("the tag was drawn")
+    }
+
+    /// Several frames in a row, as in a game: the number grows from 0 and
+    /// the par line arrives later. Returns the box after each frame.
+    fn tag_boxes(frames: &[(i64, Option<proto::LanePar>)], zoom: f32) -> Vec<egui::Rect> {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        ctx.set_zoom_factor(zoom);
+        frames
+            .iter()
+            .map(|(diff, par)| {
+                let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(2560.0, 1440.0))), ..Default::default() };
+                let mut out = ctx.run_ui(input, |ui| {
+                    let ctx = ui.ctx().clone();
+                    gold_tag_par(&ctx, "t", egui::pos2(900.0, 500.0), None, *diff, par.as_ref());
+                });
+                out.textures_delta.clear();
+                ctx.memory(|m| m.area_rect(egui::Id::unique("t"))).expect("drawn")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn gold_numbers_stay_flat_as_they_change() {
+        let par = Some(proto::LanePar { row: 2, par: 1450, win_pct: 46.0 });
+        let frames = [(0, None), (0, None), (40, None), (1250, None), (1250, par.clone()), (-12_400, par.clone()), (5, None)];
+        for zoom in [1.0, 1.25, 1.5] {
+            for (i, r) in tag_boxes(&frames, zoom).iter().enumerate() {
+                assert!(r.width() > r.height() && r.height() < 60.0 * zoom, "zoom {zoom}, frame {i} ({:?}): {:.0} wide, {:.0} tall", frames[i].0, r.width(), r.height());
+            }
+        }
+    }
+
+    #[test]
+    fn gold_numbers_lie_flat_from_the_first_frame() {
+        for par in [None, Some(proto::LanePar { row: 2, par: 1450, win_pct: 46.0 })] {
+            let r = tag_box(par.clone());
+            assert!(r.width() > r.height(), "tag is {:.0} wide and {:.0} tall (par line: {})", r.width(), r.height(), par.is_some());
+            assert!(r.height() < 60.0, "one or two lines, not one per character: {:.0} tall", r.height());
+        }
+    }
 }
