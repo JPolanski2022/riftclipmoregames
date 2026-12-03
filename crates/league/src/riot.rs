@@ -185,6 +185,21 @@ mod web {
             v.get("puuid").and_then(Value::as_str).map(str::to_string).ok_or_else(|| RiotError::NoAccount(riot_id.to_string()))
         }
 
+        /// Queue names from Riot's public list (no key needed), by queue id.
+        pub fn public_queue_names(&self) -> std::collections::HashMap<i64, String> {
+            let v: Value = self.http.get("https://static.developer.riotgames.com/docs/lol/queues.json").send().and_then(|r| r.json()).unwrap_or(Value::Null);
+            v.as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|q| {
+                    let id = q.get("queueId")?.as_i64()?;
+                    let d = q.get("description")?.as_str()?.trim();
+                    let d = d.strip_suffix(" games").unwrap_or(d).trim();
+                    (!d.is_empty()).then(|| (id, d.to_string()))
+                })
+                .collect()
+        }
+
         /// A page of a player's match ids, newest first (no date filter:
         /// Riot answers these quickly, unlike searches between two times).
         pub fn match_ids(&mut self, puuid: &str, client_region: &str, start: usize, count: usize) -> Result<Vec<String>, RiotError> {

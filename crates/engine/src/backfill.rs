@@ -27,7 +27,9 @@ pub fn needing_history(lib: &Library) -> library::Result<Vec<library::MatchRow>>
             continue;
         }
         let no_kda = m.kills == 0 && m.deaths == 0 && m.assists == 0;
-        if m.row.champion.is_empty() || no_kda {
+        // Insights often leaves out who won.
+        let no_result = m.row.result.is_empty() && m.row.source.starts_with("insights:");
+        if m.row.champion.is_empty() || no_kda || no_result {
             out.push(m.row);
         }
     }
@@ -44,8 +46,8 @@ pub fn needing_queue(lib: &Library) -> library::Result<Vec<library::MatchRow>> {
         .map(|m| m.row)
         .filter(|m| m.game == "league" || m.game.is_empty())
         // "Other": a queue older versions of Riftclip had no name for.
-        .filter(|m| m.queue.trim().is_empty() || m.queue.starts_with("Insights") || m.queue == "Other")
-        .filter(|m| m.queue == "Other" || !m.source.is_empty() || m.game_mode.trim().is_empty() || m.game_mode == crate::import::MODE)
+        .filter(|m| m.queue.trim().is_empty() || m.queue.starts_with("Insights") || m.queue == "Other" || m.queue == "Other Game Modes")
+        .filter(|m| m.queue.starts_with("Other") || !m.source.is_empty() || m.game_mode.trim().is_empty() || m.game_mode == crate::import::MODE)
         .collect();
     out.sort_by_key(|m| m.started_at);
     Ok(out)
@@ -77,7 +79,7 @@ pub fn fill_from_history(lib: &mut Library, games: &[HistoryGame], champs: &Cham
         if let (Some(r), true) = (result, m.result.is_empty()) {
             lib.set_match_result(m.id, r)?;
         }
-        if m.queue.is_empty() || m.queue.starts_with("Insights") || m.queue == "Other" {
+        if m.queue.is_empty() || m.queue.starts_with("Insights") || m.queue == "Other" || m.queue == "Other Game Modes" {
             lib.set_match_queue(m.id, &history_queue(g))?;
         }
         // The length is the video's: only an import without one takes the game's.
@@ -247,6 +249,21 @@ mod tests {
         assert_eq!(fill_from_history(&mut lib, &games, &champs()).unwrap(), 1);
         let m = lib.get_match(id).unwrap();
         assert_eq!((m.result.as_str(), m.queue.as_str()), ("win", "Ranked Solo/Duo"));
+    }
+
+    #[test]
+    fn insights_games_without_a_winner_get_one() {
+        let mut lib = Library::open_in_memory().unwrap();
+        let id = lib.insert_match(&NewMatch { started_at: 600_000, champion: "Ahri".into(), game_mode: "INSIGHTS".into(), recording_path: Some("x.mp4".into()) }).unwrap();
+        lib.set_match_source(id, "insights:nowin").unwrap();
+        lib.set_match_queue(id, "Other Game Modes").unwrap();
+        lib.set_players(id, &[PlayerRow { is_me: true, name: "You".into(), champion: "Ahri".into(), kills: 4, deaths: 1, assists: 9, ..Default::default() }]).unwrap();
+        assert_eq!(needing_history(&lib).unwrap().len(), 1);
+        let games = [HistoryGame { queue_id: 9999, queue: "Ranked 5s".into(), ..game(1, 600_030, 103, false) }];
+        assert_eq!(fill_from_history(&mut lib, &games, &champs()).unwrap(), 1);
+        let m = lib.get_match(id).unwrap();
+        assert_eq!((m.result.as_str(), m.queue.as_str()), ("loss", "Ranked 5s"));
+        assert!(needing_history(&lib).unwrap().is_empty() && needing_queue(&lib).unwrap().is_empty());
     }
 
     #[test]

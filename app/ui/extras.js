@@ -340,6 +340,7 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.22", items: ["Fill from Riot fills in who won for Insights games that had no result, and the real mode for games shown as \"Other\" or \"Other Game Modes\" (taking the League client's queue names, or Riot's public list, for queues Riftclip had no name for)."] },
   { v: "0.2.21", items: ["Fill from Riot reads your game list from Riot 100 at a time instead of searching between two times (the search Riot kept timing out on), and saves what it found every 10 games."] },
   { v: "0.2.20", items: ["Match history has a game filter. Champions are listed by game, then by name, and picking a game shows only its own champions, agents or operators and its own queues.",
     "Fill from Riot and the client's match history now find Insights games: Insights dates its highlights near the end of a game, so they never lined up with the game's start before. Games shown as \"Other\" get their real mode too.",
