@@ -2213,9 +2213,9 @@ document.addEventListener("keydown", (e) => {
 const hist = { queue: loadPref("histQueue", "all"), game: loadPref("histGame", "all"), champ: "", acct: "", shown: 0, players: new Map() };
 const HIST_BATCH = 30;
 /** One name per queue: Insights and Riot spell some differently ("Ranked Solo", "ARAM_ Mayhem"). */
-const QUEUE_ALIASES = { "Ranked Solo": "Ranked Solo/Duo", "Ranked Solo/Duo 5v5": "Ranked Solo/Duo", "Ranked Flex 5v5": "Ranked Flex", "ARAM Mayhem": "ARAM: Mayhem", "Other Game Modes": "Other" };
+const QUEUE_ALIASES = { "Ranked Solo": "Ranked Solo/Duo", "Ranked Solo/Duo 5v5": "Ranked Solo/Duo", "Ranked Flex 5v5": "Ranked Flex", "ARAM Mayhem": "ARAM: Mayhem", "League Classic": "Classic", "CLASSIC": "Classic", "classic": "Classic", "Other Game Modes": "Other" };
 const tidyQueue = (q) => { const t = q.replace(/_ /g, ": ").trim(); return QUEUE_ALIASES[t] || t; };
-const queueKey = (m) => (m.queue ? tidyQueue(m.queue) : m.game_mode === "ARAM" ? "ARAM" : m.game_mode === "OUTPLAYED" ? "Imported" : "Other");
+const queueKey = (m) => (m.queue ? tidyQueue(m.queue) : m.game_mode === "ARAM" ? "ARAM" : m.game_mode === "CLASSIC" ? "Classic" : m.game_mode === "OUTPLAYED" ? "Imported" : "Other");
 
 function histMatches() {
   return state.matches.filter((m) =>
