@@ -185,6 +185,36 @@ mod web {
             v.get("puuid").and_then(Value::as_str).map(str::to_string).ok_or_else(|| RiotError::NoAccount(riot_id.to_string()))
         }
 
+        /// A page of a player's match ids, newest first (no date filter:
+        /// Riot answers these quickly, unlike searches between two times).
+        pub fn match_ids(&mut self, puuid: &str, client_region: &str, start: usize, count: usize) -> Result<Vec<String>, RiotError> {
+            let host = match_routing(client_region);
+            let v = self.get(&format!("https://{host}.api.riotgames.com/lol/match/v5/matches/by-puuid/{puuid}/ids?start={start}&count={count}"))?;
+            Ok(v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect())
+        }
+
+        /// One game by match id (fetched once). None when the player is not
+        /// in it or Riot has no record of it; a game Riot did not answer for
+        /// gives the error once and None after that.
+        pub fn game(&mut self, id: &str, puuid: &str, client_region: &str) -> Result<Option<HistoryGame>, RiotError> {
+            if let Some(g) = self.seen.get(id) {
+                return Ok(g.clone());
+            }
+            let host = match_routing(client_region);
+            match self.get(&format!("https://{host}.api.riotgames.com/lol/match/v5/matches/{id}")) {
+                Ok(v) => {
+                    let g = parse_match(&v, puuid);
+                    self.seen.insert(id.to_string(), g.clone());
+                    Ok(g)
+                }
+                Err(e @ RiotError::Net(_)) => {
+                    self.seen.insert(id.to_string(), None);
+                    Err(e)
+                }
+                Err(e) => Err(e),
+            }
+        }
+
         /// The games a player started between two times (Unix seconds).
         pub fn games_between(&mut self, puuid: &str, client_region: &str, from: i64, to: i64) -> Result<Vec<HistoryGame>, RiotError> {
             let host = match_routing(client_region);

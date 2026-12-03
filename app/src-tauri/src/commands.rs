@@ -508,6 +508,51 @@ pub struct RiotFill {
 /// Fill in League matches missing their mode, champion or score from Riot's
 /// match history (match-v5, about two years back), with the key in
 /// Settings. Each match is looked up by its start time, under its account.
+/// One account's games on Riot, newest first, read a page at a time.
+struct Walk {
+    puuid: String,
+    region: String,
+    ids: Vec<String>,
+    /// Riot has no more.
+    end: bool,
+    /// Where the last match's games were found.
+    at: usize,
+}
+
+impl Walk {
+    fn id(&mut self, api: &mut league::riot::RiotApi, i: usize) -> Result<Option<String>, league::riot::RiotError> {
+        while i >= self.ids.len() && !self.end {
+            let page = api.match_ids(&self.puuid, &self.region, self.ids.len(), 100)?;
+            self.end = page.len() < 100;
+            self.ids.extend(page);
+        }
+        Ok(self.ids.get(i).cloned())
+    }
+
+    fn game(&mut self, api: &mut league::riot::RiotApi, i: usize) -> Result<Option<league::lcu::HistoryGame>, league::riot::RiotError> {
+        match self.id(api, i)? {
+            Some(id) => api.game(&id, &self.puuid, &self.region),
+            None => Ok(None),
+        }
+    }
+
+    /// When game `i` started; None past the end of the list. A game Riot
+    /// has no details for takes the start of the one before it.
+    fn created(&mut self, api: &mut league::riot::RiotApi, i: usize) -> Result<Option<i64>, league::riot::RiotError> {
+        if self.id(api, i)?.is_none() {
+            return Ok(None);
+        }
+        let mut j = i;
+        loop {
+            match self.game(api, j)? {
+                Some(g) => return Ok(Some(g.created)),
+                None if j == 0 => return Ok(Some(i64::MAX)),
+                None => j -= 1,
+            }
+        }
+    }
+}
+
 #[tauri::command(async)]
 pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill, String> {
     use std::collections::{HashMap, HashSet};
@@ -550,12 +595,18 @@ pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill
         let _ = notes.emit("riot-progress", RiotProgress { done, total, filled, note: note.to_string() });
     });
     let mut puuids: HashMap<String, Option<String>> = HashMap::new();
+    let mut walks: HashMap<String, Walk> = HashMap::new();
     let mut out = RiotFill::default();
     let mut batch = Vec::new();
     let total = wanted.len();
     let mut failed_in_a_row = 0;
     let _ = app.emit("riot-progress", RiotProgress { done: 0, total, filled: 0, note: String::new() });
-    for (i, m) in wanted.iter().enumerate() {
+    // Games within this long of a match are read for it (Insights dates its
+    // highlights near the end of a game, Riftclip at the start).
+    const NEAR: i64 = 2 * 3600;
+    // Saved every so many matches: the list fills in while the rest are looked up.
+    const BATCH: usize = 10;
+    'matches: for (i, m) in wanted.iter().enumerate() {
         if state.riot_stop.load(Ordering::Relaxed) || state.status.lock().unwrap().match_id.is_some() {
             out.stopped = true;
             break;
@@ -579,28 +630,56 @@ pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill
             puuids.insert(account.clone(), id);
         }
         let Some(Some(puuid)) = puuids.get(&account) else { continue };
-        // Insights stamps highlights near the end of a game: look back far enough for its start.
-        match api.games_between(puuid, &region, m.started_at - 75 * 60, m.started_at + 15 * 60) {
-            Ok(games) => {
-                batch.extend(games);
-                out.checked += 1;
-                failed_in_a_row = 0;
+        let walk = walks.entry(account.clone()).or_insert_with(|| Walk { puuid: puuid.clone(), region: region.clone(), ids: Vec::new(), end: false, at: 0 });
+        // Matches go newest first, like Riot's list: skip ahead (in growing
+        // steps) past games newer than this match, then read the ones near it.
+        let newest = m.started_at + NEAR;
+        let mut step = 1;
+        loop {
+            let here = match walk.created(&mut api, walk.at) {
+                Ok(Some(c)) => c,
+                Ok(None) => break,
+                Err(e) => match e {
+                    league::riot::RiotError::Net(e) => {
+                        out.failed += 1;
+                        failed_in_a_row += 1;
+                        crate::log(&state.base_dir, &format!("Riot match history: skipped a game, Riot did not answer: {e}"));
+                        if failed_in_a_row >= 5 {
+                            out.connection_lost = true;
+                            out.stopped = true;
+                            break 'matches;
+                        }
+                        walk.at += 1;
+                        continue;
+                    }
+                    e => return Err(e.to_string()),
+                },
+            };
+            failed_in_a_row = 0;
+            if here <= newest {
+                break;
             }
-            // Riot did not answer for this one (after retries): skip it, try the next.
-            Err(league::riot::RiotError::Net(e)) => {
-                out.failed += 1;
-                failed_in_a_row += 1;
-                crate::log(&state.base_dir, &format!("Riot match history: skipped the match of {} (Unix), Riot did not answer: {e}", m.started_at));
-                if failed_in_a_row >= 5 {
-                    out.connection_lost = true;
-                    out.stopped = true;
-                    break;
-                }
+            let ahead = walk.created(&mut api, walk.at + step).ok().flatten();
+            if ahead.is_some_and(|c| c > newest) {
+                walk.at += step;
+                step = (step * 2).min(64);
+            } else {
+                walk.at += 1;
+                step = 1;
             }
-            Err(e) => return Err(e.to_string()),
         }
-        // Saved right away, game by game: the list shows it while the rest are looked up.
-        if !batch.is_empty() {
+        let mut k = walk.at;
+        while let Ok(Some(c)) = walk.created(&mut api, k) {
+            if c < m.started_at - NEAR {
+                break;
+            }
+            if let Ok(Some(g)) = walk.game(&mut api, k) {
+                batch.push(g);
+            }
+            k += 1;
+        }
+        out.checked += 1;
+        if (i + 1) % BATCH == 0 && !batch.is_empty() {
             out.filled += engine::backfill::fill_from_history(&mut lib, &batch, &champs).map_err(|e| e.to_string())?;
             batch.clear();
         }
