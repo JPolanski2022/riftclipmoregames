@@ -122,7 +122,7 @@ async function moveToAccount(matches, accounts) {
 const NO_MODE = "Mode not known";
 /** Modes that say nothing: worth fixing. */
 const vague = (x) => x === NO_MODE || x === "Other modes";
-const LEAGUE_MODES = ["Ranked Solo/Duo", "Ranked Flex", "Normal Draft", "Normal Blind", "Classic", "League Classic", "Swiftplay", "Quickplay", "ARAM", "ARAM: Mayhem", "Arena", "URF", "ARURF",
+const LEAGUE_MODES = ["Ranked Solo/Duo", "Ranked Flex", "Normal Draft", "Normal Blind", "League Classic", "Swiftplay", "Quickplay", "ARAM", "ARAM: Mayhem", "Arena", "URF", "ARURF",
   "One for All", "Nexus Blitz", "Ultimate Spellbook", "Brawl", "Swarm", "Doom Bots", "Co-op vs AI", "Clash", "ARAM Clash", "Custom", "Practice Tool"];
 
 /** Under a "Mode not known" heading: fill League modes from the client's history, or set them by hand. */
@@ -342,7 +342,7 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
-  { v: "0.2.26", items: ["Match history lists every queue you played: the most played as buttons, the rest under More. Queues Insights and Riot name differently (Ranked Solo, ARAM_ Mayhem) count as one. Classic and League Classic are queues of their own, and in the list of modes you can set by hand."] },
+  { v: "0.2.26", items: ["Match history lists every queue you played: the most played as buttons, the rest under More. Queues Insights and Riot name differently (Ranked Solo, ARAM_ Mayhem) count as one. League Classic (also shown as Classic) is one queue of its own, and in the list of modes you can set by hand."] },
   { v: "0.2.25", items: ["Champions page: win rate, KDA, CS per minute and your latest games on each champion.",
     "LP tracking: Riftclip keeps your rank while the League client is open and draws your LP in Match history, with the LP won or lost on each ranked game.",
     "Last session: games, wins and losses, KDA, LP and your best clip of your latest session, at the top of Match history.",
