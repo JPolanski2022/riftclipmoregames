@@ -216,8 +216,17 @@ async function fillFromRiot() {
   const stop = h("button", { onclick: () => { stop.disabled = true; stop.textContent = "Stopping …"; invoke("stop_riot").catch(() => {}); } }, "Stop");
   const footer = h("div", { class: "btns" }, stop);
   openModal(false, title, h("div", { class: "progress" }, bar), step, footer);
+  // The match list follows along as games are filled in (at most every few seconds).
+  let shownFilled = 0, refreshing = false, lastRefresh = 0;
+  const refresh = (filled) => {
+    if (filled <= shownFilled || refreshing || Date.now() - lastRefresh < 3000) return;
+    refreshing = true;
+    lastRefresh = Date.now();
+    loadMatches().catch(() => {}).finally(() => { refreshing = false; shownFilled = filled; });
+  };
   const unlisten = tauri.event ? await tauri.event.listen("riot-progress", (e) => {
     const p = e.payload;
+    refresh(p.filled);
     bar.style.width = (p.total ? Math.round((100 * p.done) / p.total) : 0) + "%";
     step.textContent = `Looked up ${p.done.toLocaleString()} of ${p.total.toLocaleString()} games · ${p.filled.toLocaleString()} filled in` + (p.note ? ` · ${p.note}` : "");
   }).catch(() => null) : null;
@@ -331,7 +340,7 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
-  { v: "0.2.19", items: ["Fill from Riot waits longer for slow answers and shows when it is waiting or trying again."] },
+  { v: "0.2.19", items: ["Fill from Riot waits longer for slow answers and shows when it is waiting or trying again.", "Fill from Riot saves each game as soon as Riot answers, and the match list updates while it runs."] },
   { v: "0.2.18", items: ["Fill from Riot tries again when a request drops instead of stopping, and skips a game Riot does not answer for (press it again to retry those)."] },
   { v: "0.2.17", items: ["Fill from Riot (Settings > Riot API): fills in old League games' mode, result, champion and score from Riot's official match history, about two years back, with your own API key."] },
   { v: "0.2.16", items: ["Games with \"Mode not known\" or in \"Other modes\": look League modes up in the client's match history, or set any game's mode by hand (one game, or several at once from the Mode grouping).",

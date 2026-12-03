@@ -598,8 +598,8 @@ pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill
             }
             Err(e) => return Err(e.to_string()),
         }
-        // Saved as it goes, so stopping keeps what was found.
-        if batch.len() >= 10 || i + 1 == total {
+        // Saved right away, game by game: the list shows it while the rest are looked up.
+        if !batch.is_empty() {
             out.filled += engine::backfill::fill_from_history(&mut lib, &batch, &champs).map_err(|e| e.to_string())?;
             batch.clear();
         }
