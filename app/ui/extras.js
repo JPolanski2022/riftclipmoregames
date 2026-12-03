@@ -239,7 +239,9 @@ async function fillFromRiot() {
     if (r.unknown_accounts.length) parts.push(`Riot has no account ${r.unknown_accounts.join(", ")}.`);
     if (r.no_account) parts.push(`${r.no_account} game${r.no_account === 1 ? " has" : "s have"} no account to look up: use Move to account in the match list first.`);
     if (r.failed && !r.connection_lost) parts.push(`${r.failed} game${r.failed === 1 ? " was" : "s were"} skipped because Riot did not answer; press Fill from Riot again to try ${r.failed === 1 ? "it" : "them"}.`);
-    if (r.connection_lost) parts.push("Riot stopped answering (internet connection?), so it stopped; everything found so far is saved.");
+    if (r.connection_lost) parts.push(r.stopped_at
+      ? `Riot stopped answering for games from around ${new Date(r.stopped_at * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })} and older, so it stopped there; everything newer is saved. Riot may answer for those later.`
+      : "Riot stopped answering (internet connection?), so it stopped; everything found so far is saved.");
     if (r.stopped) parts.push("Press Fill from Riot again to continue.");
     step.textContent = parts.join(" ");
   } catch (e) {
@@ -340,7 +342,7 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
-  { v: "0.2.22", items: ["Fill from Riot fills in who won for Insights games that had no result, and the real mode for games shown as \"Other\" or \"Other Game Modes\" (taking the League client's queue names, or Riot's public list, for queues Riftclip had no name for)."] },
+  { v: "0.2.22", items: ["League games moved to an account stay there (an Insights full game kept going back to \"You\").", "Fill from Riot stops when Riot stops answering for older games instead of waiting a minute and a half on each, and says from which date.", "Fill from Riot fills in who won for Insights games that had no result, and the real mode for games shown as \"Other\" or \"Other Game Modes\" (taking the League client's queue names, or Riot's public list, for queues Riftclip had no name for)."] },
   { v: "0.2.21", items: ["Fill from Riot reads your game list from Riot 100 at a time instead of searching between two times (the search Riot kept timing out on), and saves what it found every 10 games."] },
   { v: "0.2.20", items: ["Match history has a game filter. Champions are listed by game, then by name, and picking a game shows only its own champions, agents or operators and its own queues.",
     "Fill from Riot and the client's match history now find Insights games: Insights dates its highlights near the end of a game, so they never lined up with the game's start before. Games shown as \"Other\" get their real mode too.",

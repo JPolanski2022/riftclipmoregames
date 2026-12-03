@@ -93,6 +93,8 @@ mod web {
         on_wait: Box<dyn FnMut(&str) + Send>,
         /// Games already fetched, by match id (nearby matches share them).
         seen: std::collections::HashMap<String, Option<HistoryGame>>,
+        /// Requests in a row Riot did not answer.
+        unanswered: u32,
     }
 
     /// An error with the reasons under it ("error sending request: operation
@@ -115,10 +117,15 @@ mod web {
         pub fn new(key: &str) -> Self {
             let http = reqwest::blocking::Client::builder()
                 .connect_timeout(Duration::from_secs(10))
-                .timeout(Duration::from_secs(25))
+                .timeout(Duration::from_secs(20))
                 .build()
                 .expect("building an HTTP client cannot fail");
-            RiotApi { http, key: key.trim().to_string(), last: None, on_wait: Box::new(|_| {}), seen: Default::default() }
+            RiotApi { http, key: key.trim().to_string(), last: None, on_wait: Box::new(|_| {}), seen: Default::default(), unanswered: 0 }
+        }
+
+        /// Riot has stopped answering: several requests in a row timed out.
+        pub fn unreachable(&self) -> bool {
+            self.unanswered >= 3
         }
 
         /// Be told (in plain words) when Riftclip waits for Riot or tries again.
@@ -144,12 +151,19 @@ mod web {
                 let resp = match self.http.get(url).header("X-Riot-Token", &self.key).send() {
                     Ok(r) => r,
                     // A dropped connection or timeout: wait a little longer each time and try again.
+                    // A timeout: Riot is not answering for this one, and asking
+                    // again only waits as long again.
+                    Err(e) if e.is_timeout() => {
+                        self.unanswered += 1;
+                        return Err(RiotError::Net(chain(&e)));
+                    }
                     Err(e) => {
                         net_error = Some(chain(&e));
                         std::thread::sleep(Duration::from_secs(2 + attempt * 3));
                         continue;
                     }
                 };
+                self.unanswered = 0;
                 let status = resp.status().as_u16();
                 match status {
                     200 => match resp.json() {

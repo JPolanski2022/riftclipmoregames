@@ -432,7 +432,19 @@ fn describe_from_highlight(lib: &mut Library, match_id: i64, h: &Video) -> libra
     }
     if let (Some((k, d, a)), false) = (name.kda, m.kda_manual) {
         let pick = if m.champion.is_empty() { name.pick.clone() } else { m.champion.clone() };
-        lib.set_players(match_id, &[PlayerRow { is_me: true, name: "You".into(), champion: pick, kills: k, deaths: d, assists: a, ..PlayerRow::default() }])?;
+        // Only the score: the account and anything else already known stay.
+        let mut players = lib.players(match_id)?;
+        match players.iter_mut().find(|p| p.is_me) {
+            Some(p) if (p.kills, p.deaths, p.assists) == (k, d, a) => return Ok(()),
+            Some(p) => {
+                (p.kills, p.deaths, p.assists) = (k, d, a);
+                if p.champion.is_empty() {
+                    p.champion = pick;
+                }
+            }
+            None => players.push(PlayerRow { is_me: true, name: "You".into(), champion: pick, kills: k, deaths: d, assists: a, ..PlayerRow::default() }),
+        }
+        lib.set_players(match_id, &players)?;
     }
     Ok(())
 }

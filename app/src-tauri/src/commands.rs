@@ -503,6 +503,9 @@ pub struct RiotFill {
     failed: usize,
     /// Stopped because Riot could not be reached several times in a row.
     connection_lost: bool,
+    /// Riot stopped answering at the games of this match (Unix seconds):
+    /// the ones before it were not looked up.
+    stopped_at: Option<i64>,
 }
 
 /// Fill in League matches missing their mode, champion or score from Riot's
@@ -635,6 +638,15 @@ pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill
             out.stopped = true;
             break;
         }
+        // Riot answers for recent games but can stop answering for older ones:
+        // stop there instead of waiting on each of them.
+        if api.unreachable() {
+            out.connection_lost = true;
+            out.stopped = true;
+            out.stopped_at = Some(m.started_at);
+            crate::log(&state.base_dir, &format!("Riot match history: Riot stopped answering around the games of {} (Unix); stopped there", m.started_at));
+            break;
+        }
         let summary = by_id.get(&m.id);
         let account = summary.map(|s| s.account.clone()).filter(|a| a.contains('#')).or_else(|| main_account.clone());
         let Some(account) = account else {
@@ -670,6 +682,7 @@ pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill
                         crate::log(&state.base_dir, &format!("Riot match history: skipped a game, Riot did not answer: {e}"));
                         if failed_in_a_row >= 5 {
                             out.connection_lost = true;
+                            out.stopped_at = Some(m.started_at);
                             out.stopped = true;
                             break 'matches;
                         }
@@ -683,6 +696,9 @@ pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill
             if here <= newest {
                 break;
             }
+            if api.unreachable() {
+                break;
+            }
             let ahead = walk.created(&mut api, walk.at + step).ok().flatten();
             if ahead.is_some_and(|c| c > newest) {
                 walk.at += step;
@@ -694,7 +710,7 @@ pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill
         }
         let mut k = walk.at;
         while let Ok(Some(c)) = walk.created(&mut api, k) {
-            if c < m.started_at - NEAR {
+            if c < m.started_at - NEAR || api.unreachable() {
                 break;
             }
             if let Ok(Some(g)) = walk.game(&mut api, k) {
