@@ -51,6 +51,42 @@ pub fn profile_url(region: &str, riot_id: &str) -> Option<String> {
     Some(format!("https://www.op.gg/summoners/{}/{}-{}", region_code(region), encode(name), encode(tag)))
 }
 
+/// u.gg's platform code for the League client's region (u.gg uses Riot's
+/// platform ids: "na1", "euw1", "kr", ...). Unknown regions fall back to "na1".
+pub fn ugg_platform(client_region: &str) -> &'static str {
+    match region_code(client_region) {
+        "na" => "na1",
+        "euw" => "euw1",
+        "eune" => "eun1",
+        "kr" => "kr",
+        "jp" => "jp1",
+        "br" => "br1",
+        "lan" => "la1",
+        "las" => "la2",
+        "oce" => "oc1",
+        "tr" => "tr1",
+        "ru" => "ru",
+        "me" => "me1",
+        "sg" => "sg2",
+        "tw" => "tw2",
+        "vn" => "vn2",
+        "ph" => "ph2",
+        "th" => "th2",
+        _ => "na1",
+    }
+}
+
+/// A player's u.gg profile, from their full Riot ID ("Name#TAG").
+pub fn ugg_profile_url(region: &str, riot_id: &str) -> Option<String> {
+    let (name, tag) = split_riot_id(riot_id)?;
+    Some(format!(
+        "https://u.gg/lol/profile/{}/{}-{}/overview",
+        ugg_platform(region),
+        encode(&name.to_lowercase()),
+        encode(&tag.to_lowercase())
+    ))
+}
+
 /// op.gg's multi-search for several players at once. Players without a
 /// full Riot ID are left out; `None` if none are left.
 pub fn multisearch_url(region: &str, riot_ids: &[&str]) -> Option<String> {
@@ -161,6 +197,9 @@ mod tests {
     #[test]
     fn urls() {
         assert_eq!(profile_url("NA", "Ice Creamed#Cream").unwrap(), "https://www.op.gg/summoners/na/Ice%20Creamed-Cream");
+        assert_eq!(ugg_profile_url("NA", "Ice Creamed#Cream").unwrap(), "https://u.gg/lol/profile/na1/ice%20creamed-cream/overview");
+        assert_eq!(ugg_profile_url("EUW1", "Me#EUW").unwrap(), "https://u.gg/lol/profile/euw1/me-euw/overview");
+        assert!(ugg_profile_url("NA", "NoTag").is_none());
         assert_eq!(profile_url("KR", "도란#KR1").unwrap(), "https://www.op.gg/summoners/kr/%EB%8F%84%EB%9E%80-KR1");
         assert_eq!(profile_url("NA", "NoTag"), None);
         assert_eq!(profile_url("NA", "#TAG"), None);

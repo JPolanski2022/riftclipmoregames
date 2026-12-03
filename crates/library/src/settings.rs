@@ -239,6 +239,8 @@ pub struct AppSettings {
     /// The library window's look: "new" (Frost Glass) or "classic" (as
     /// before the redesign). Settings > Appearance.
     pub look: String,
+    /// Where player links in Match history open: "opgg" or "ugg".
+    pub stats_site: String,
     /// Window colors (Settings > Colors).
     pub theme: Theme,
     /// What sound is recorded (Settings > Audio).
@@ -281,6 +283,7 @@ impl Default for AppSettings {
             start_with_windows: true,
             heading_font: "inter".into(),
             look: "new".into(),
+            stats_site: "opgg".into(),
             theme: Theme::default(),
             audio: AudioSettings::default(),
             custom_games: Vec::new(),

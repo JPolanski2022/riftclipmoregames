@@ -2056,6 +2056,24 @@ function renderHistoryFilters() {
     ...accts.map(([k, n]) => h("option", { value: k, selected: k === hist.acct }, `${state.matches.find((m) => accountKey(m) === k).account.split("#")[0]} (${n})`)));
 }
 $("hist-champ").addEventListener("change", (e) => { hist.champ = e.target.value; renderHistory(); });
+
+/** Where player links open (Settings > Player links). */
+const statsSite = () => (state.settings && state.settings.stats_site === "ugg" ? "u.gg" : "op.gg");
+/** Open a player's op.gg or u.gg page (Riot ID "Name#TAG", the match's region). */
+function openProfile(region, riotId) {
+  invoke("open_profile", { region: region || "", riotId }).catch(fail);
+}
+
+/** "My profile" above the list: the chosen account, else the latest match's. */
+function renderProfileButton() {
+  const btn = $("hist-profile");
+  const m = state.matches.find((x) => (!hist.acct || accountKey(x) === hist.acct) && (x.account || "").includes("#"));
+  btn.hidden = !m;
+  if (!m) return;
+  btn.replaceChildren(icon("link"), `${m.account.split("#")[0]} on ${statsSite()}`);
+  btn.title = `Open ${m.account} on ${statsSite()}`;
+  btn.onclick = () => openProfile(m.region, m.account);
+}
 $("hist-acct").addEventListener("change", (e) => { hist.acct = e.target.value; renderHistory(); });
 
 /** Win/loss, KDA and the most played champions of the last 20 matches shown. */
@@ -2106,6 +2124,8 @@ function historySummary(list) {
 
 function renderHistory() {
   renderHistoryFilters();
+  if (!state.settings) invoke("get_settings").then((s) => { state.settings = state.settings || s; renderProfileButton(); }).catch(() => {});
+  renderProfileButton();
   const list = histMatches();
   $("hist-summary").replaceChildren(...[historySummary(list)].filter(Boolean));
   const box = $("hist-list");
@@ -2154,7 +2174,10 @@ function historyRow(m) {
     return dayLabel(m.started_at);
   })();
   const team = (side) => h("div", { class: "hr-team" }, ...players.filter((p) => p.team === side).map((p) =>
-    h("div", { class: "hr-p" + (p.is_me ? " me" : "") }, champIcon(p.champion), h("span", {}, (p.riot_id || p.name || p.champion || "").split("#")[0]))));
+    h("div", { class: "hr-p" + (p.is_me ? " me" : "") }, champIcon(p.champion),
+      (p.riot_id || "").includes("#")
+        ? h("a", { href: "#", class: "hr-link", title: `${p.riot_id} on ${statsSite()}`, onclick: (e) => { e.preventDefault(); e.stopPropagation(); openProfile(m.region, p.riot_id); } }, p.riot_id.split("#")[0])
+        : h("span", {}, (p.riot_id || p.name || p.champion || "").split("#")[0]))));
   const sides = [...new Set(players.map((p) => p.team))];
   const live = state.status.match_id === m.id;
   return h("div", { class: "hrow" + (win ? " win" : loss ? " loss" : ""), role: "button", tabindex: 0, "data-match": m.id,
@@ -2666,6 +2689,11 @@ function renderSettings(info) {
         h("select", { id: "s-font", onchange: (e) => applyHeadingFont(e.target.value) },
           ...HEADING_FONTS.map(([v, l]) => h("option", { value: v, selected: (s.heading_font || "inter") === v }, l)))),
       ...colorFields(field)),
+    card("Player links",
+      field("Open player profiles on", "Where your profile button and the player names in Match history take you.",
+        h("select", { id: "s-stats-site" },
+          h("option", { value: "opgg", selected: s.stats_site !== "ugg" }, "op.gg"),
+          h("option", { value: "ugg", selected: s.stats_site === "ugg" }, "u.gg")))),
     insightsCard(card, field, check),
     otherGamesCard(card, field, check),
     card("Champ select",
@@ -2800,6 +2828,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.hotkeys = { ...s.hotkeys, mark: $("s-mark").value.trim() || "F9",
     replay_fullscreen: $("s-replay-full").value.trim() || "F10", replay_close: $("s-replay-close").value.trim() || "F11" };
   s.hotkeys.show_ranks = $("s-ov-ranks-key").value.trim() || "F7";
+  s.stats_site = $("s-stats-site").value;
   s.hotkeys.toggle_page = $("s-ov-page-key").value.trim() || "Ctrl+X";
   s.overlay = { ...s.overlay, ranks_enabled: $("s-ov-ranks").checked, gold_enabled: $("s-ov-gold").checked, page_enabled: $("s-ov-page").checked, scale: n("s-ov-scale"),
     scoreboard: { x: n("s-sb-x") / 100, first_row: n("s-sb-first") / 100, row_step: n("s-sb-step") / 100, total_y: n("s-sb-total") / 100 } };

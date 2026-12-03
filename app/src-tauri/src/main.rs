@@ -563,6 +563,7 @@ fn main() {
             commands::audio_devices,
             commands::reset_rank_panel,
             commands::set_look,
+            commands::open_profile,
             commands::install_update,
             commands::open_recordings_folder,
             commands::list_trash,

@@ -325,6 +325,9 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, mut settings: AppSe
         std::fs::create_dir_all(dir).map_err(|e| format!("Could not use {} as the recordings folder: {e}", dir.display()))?;
         let _ = app.asset_protocol_scope().allow_directory(dir, true);
     }
+    if !matches!(settings.stats_site.as_str(), "opgg" | "ugg") {
+        return Err("Player links open on op.gg or u.gg.".into());
+    }
     if settings.audio.mic_volume > 400 {
         return Err("Microphone volume can be at most 400%.".into());
     }
@@ -545,7 +548,7 @@ pub fn opgg_links(state: State<AppState>, match_id: i64) -> Result<OpggLinks, St
 }
 
 /// Sites the window may open links to.
-const LINK_SITES: [&str; 4] = ["https://www.op.gg/", "https://op.gg/", "https://www.onetricks.gg/", "https://summonerselect.com/"];
+const LINK_SITES: [&str; 5] = ["https://www.op.gg/", "https://op.gg/", "https://u.gg/", "https://www.onetricks.gg/", "https://summonerselect.com/"];
 
 /// Open a link in the default browser. Only op.gg and onetricks.gg links are accepted.
 #[tauri::command]
@@ -562,6 +565,17 @@ fn open_url(url: &str) {
     let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
     #[cfg(not(windows))]
     let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+}
+
+/// Open a player's profile on the site chosen in Settings (op.gg or u.gg).
+/// `riot_id` is "Name#TAG"; `region` the match's client region.
+#[tauri::command]
+pub fn open_profile(state: State<AppState>, region: String, riot_id: String) -> Result<(), String> {
+    let site = lib(&state)?.settings().map_err(|e| e.to_string())?.stats_site;
+    let url = if site == "ugg" { league::opgg::ugg_profile_url(&region, &riot_id) } else { league::opgg::profile_url(&region, &riot_id) };
+    let url = url.ok_or("This player's full Riot ID (Name#TAG) is not known, so there is no profile to open.")?;
+    open_url(&url);
+    Ok(())
 }
 
 /// Tray menu: the enemy team of the current match (or the latest one) on op.gg.

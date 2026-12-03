@@ -635,3 +635,7 @@ input[type=search]::-webkit-search-cancel-button { filter: invert(.7); cursor: p
 .hr-p { line-height: 16px; font-size: 11.5px; }
 .hr-p .champ { width: 14px; height: 14px; }
 .hr-res { line-height: 1.4; }
+
+.hr-p a.hr-link { color: inherit; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hr-p a.hr-link:hover { color: var(--text); text-decoration: underline; }
+#hist-profile .ico { width: 14px; height: 14px; }
