@@ -104,6 +104,35 @@ fn gold_k(g: u32) -> String {
 #[derive(Default)]
 pub struct Outcome {
     pub close: bool,
+    /// An op.gg page to open in the browser.
+    pub open_url: Option<String>,
+}
+
+/// Open an op.gg link in the default browser; anything else is refused.
+pub fn open_url(url: &str) {
+    if !url.starts_with("https://www.op.gg/") || url.chars().any(|c| c.is_whitespace() || c == '"') {
+        return;
+    }
+    #[cfg(windows)]
+    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+    #[cfg(not(windows))]
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+}
+
+/// A champion's square portrait with rounded corners, or its first letter.
+fn champ_icon(ui: &mut egui::Ui, emblems: &Emblems, champion: &str, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+    let radius = (size * 0.22) as u8;
+    match emblems.get(&format!("CHAMP:{champion}")) {
+        Some(tex) => {
+            egui::Image::new((tex.id(), rect.size())).corner_radius(radius).paint_at(ui, rect);
+        }
+        None => {
+            ui.painter().rect_filled(rect, radius, Color32::from_rgb(44, 56, 68));
+            let letter: String = champion.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_else(|| "?".into());
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, letter, egui::FontId::new(size * 0.42, crate::panels::semibold()), DIM);
+        }
+    }
 }
 
 pub fn draw(
@@ -113,13 +142,10 @@ pub fn draw(
     open_cards: &mut std::collections::HashSet<String>,
 ) -> Outcome {
     let mut outcome = Outcome::default();
+    // Nothing is drawn around the page: with the colour-key see-through
+    // mode a dimmed backdrop would turn the whole screen black, and the
+    // game outside the page stays clickable.
     let screen = ctx.viewport_rect();
-    // Dim the game behind the page; clicks there are the page's too.
-    ctx.layer_painter(egui::LayerId::new(
-        egui::Order::Middle,
-        egui::Id::unique("page-dim"),
-    ))
-    .rect_filled(screen, 0.0, Color32::from_rgba_unmultiplied(5, 9, 13, 170));
 
     let width = (screen.width() * 0.9).min(1900.0);
     egui::Area::new(egui::Id::unique("page"))
@@ -142,18 +168,12 @@ pub fn draw(
                         for ally in [true, false] {
                             ui.vertical(|ui| {
                                 ui.set_width(col);
-                                team(ui, state, ally, emblems, open_cards);
+                                team(ui, state, ally, emblems, open_cards, &mut outcome);
                             });
                         }
                     });
                 });
         });
-    // A click on the dimmed game around the page closes it.
-    let page = ctx.memory(|m| m.area_rect(egui::Id::unique("page")));
-    let (clicked, at) = ctx.input(|i| (i.pointer.primary_clicked(), i.pointer.interact_pos()));
-    if clicked && page.zip(at).is_some_and(|(r, p)| !r.contains(p)) {
-        outcome.close = true;
-    }
     outcome
 }
 
@@ -206,7 +226,7 @@ fn header(ui: &mut egui::Ui, state: &State, outcome: &mut Outcome) {
             }
             ui.add_space(8.0);
             ui.label(
-                RichText::new("Click a player for their items · click outside to close")
+                RichText::new("Click a player for their items, or their name for op.gg")
                     .size(14.0)
                     .color(DIM),
             );
@@ -220,6 +240,7 @@ fn team(
     ally: bool,
     emblems: &Emblems,
     open_cards: &mut std::collections::HashSet<String>,
+    outcome: &mut Outcome,
 ) {
     let list = cards(state, ally);
     let gold: u32 = list
@@ -252,7 +273,7 @@ fn team(
         );
     }
     for c in &list {
-        card(ui, c, emblems, open_cards);
+        card(ui, c, emblems, open_cards, outcome);
         ui.add_space(10.0);
     }
 }
@@ -262,8 +283,11 @@ fn card(
     c: &Card,
     emblems: &Emblems,
     open_cards: &mut std::collections::HashSet<String>,
+    outcome: &mut Outcome,
 ) {
     let key = c.key();
+    let opgg = c.rank.map(|r| r.opgg.as_str()).unwrap_or("");
+    let mut name_rect = egui::Rect::NOTHING;
     let open = open_cards.contains(&key);
     let me = c.is_me();
     let width = ui.available_width();
@@ -289,9 +313,11 @@ fn card(
         .show(ui, |ui| {
             ui.set_width(width - 38.0);
             ui.horizontal(|ui| {
+                champ_icon(ui, emblems, c.champion(), 56.0);
+                ui.add_space(4.0);
                 // Who
                 ui.vertical(|ui| {
-                    ui.set_width(230.0);
+                    ui.set_width(200.0);
                     ui.horizontal(|ui| {
                         let champ = if c.champion().is_empty() {
                             "Unknown"
@@ -315,13 +341,21 @@ fn card(
                     } else {
                         c.name()
                     };
-                    ui.label(RichText::new(name).size(16.0).color(DIM));
+                    let resp = ui.label(RichText::new(name).size(16.0).color(DIM));
+                    if !opgg.is_empty() {
+                        name_rect = resp.rect;
+                        // Underlined while the pointer is on it: a link.
+                        if ui.rect_contains_pointer(name_rect) {
+                            let y = name_rect.bottom() - 1.0;
+                            ui.painter().hline(name_rect.x_range(), y, egui::Stroke::new(1.0, FROST));
+                        }
+                    }
                 });
                 // Rank
                 ui.horizontal(|ui| {
-                    ui.set_width(280.0);
+                    ui.set_width(260.0);
                     let tier = c.rank.map(|r| r.tier.as_str()).unwrap_or("");
-                    emblem_in(ui, emblems, tier, egui::vec2(72.0, 54.0));
+                    emblem_in(ui, emblems, tier, egui::vec2(64.0, 50.0));
                     ui.vertical(|ui| {
                         let rank = c
                             .rank
@@ -343,7 +377,7 @@ fn card(
                 });
                 // Mastery
                 ui.horizontal(|ui| {
-                    ui.set_width(170.0);
+                    ui.set_width(160.0);
                     let (level, points) = c
                         .rank
                         .map_or((0, 0), |r| (r.mastery_level, r.mastery_points));
@@ -398,7 +432,10 @@ fn card(
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    if resp.clicked() {
+    let on_name = resp.interact_pointer_pos().is_some_and(|p| name_rect.contains(p));
+    if resp.clicked() && on_name {
+        outcome.open_url = Some(opgg.to_string());
+    } else if resp.clicked() {
         if open {
             open_cards.remove(&key);
         } else {

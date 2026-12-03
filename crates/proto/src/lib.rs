@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 /// Raised whenever the messages change, so the app can tell when
 /// `riftclip-overlay` was built from older code (`riftclip-overlay --protocol`
 /// prints it).
-pub const PROTOCOL: u32 = 5;
+pub const PROTOCOL: u32 = 6;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -75,6 +75,8 @@ pub struct RankRow {
     /// Mastery of the champion played (0 when unknown).
     pub mastery_level: i64,
     pub mastery_points: i64,
+    /// The player's op.gg page; empty without a full Riot ID.
+    pub opgg: String,
 }
 
 /// The live game, as the in-game page shows it.
@@ -176,6 +178,7 @@ mod tests {
                     wins: 30,
                     mastery_level: 7,
                     mastery_points: 245_000,
+                    opgg: "https://www.op.gg/summoners/na/Mid%20Me-NA1".into(),
                 }],
             },
             Message::Gold(Gold {

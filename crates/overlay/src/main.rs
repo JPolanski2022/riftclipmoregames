@@ -12,7 +12,7 @@
 //!   --transparency colorkey|alpha|none   how the see-through background is made
 //!   --log FILE                           write a diagnostic log
 //!   --protocol                           print the message version and exit
-//!   --emblems FOLDER                     ranked emblems (emblem-<tier>.png) for the demo
+//!   --emblems FOLDER                     images for the demo: emblem-<tier>.png, mastery-<n>.png, champ-<Name>.png
 
 mod emblem;
 mod format;
@@ -69,7 +69,9 @@ impl State {
         match msg {
             Message::Ranks { rows } => self.rows = rows,
             Message::Emblems { files } => {
-                self.emblem_files = files;
+                // Added to what came before: champion portraits arrive in
+                // batches, possibly before the last batch was loaded.
+                self.emblem_files.extend(files);
                 self.emblems_changed = true;
             }
             Message::Gold(gold) => self.gold = gold,
@@ -131,16 +133,16 @@ impl eframe::App for Overlay {
         }
         let mut state = self.state.lock().unwrap();
         if std::mem::take(&mut state.emblems_changed) {
-            for (tier, path) in &state.emblem_files {
-                match emblem::load(std::path::Path::new(path)) {
+            for (key, path) in std::mem::take(&mut state.emblem_files) {
+                match emblem::load(std::path::Path::new(&path)) {
                     Some(img) => {
-                        let tex = ctx.load_texture(format!("emblem-{tier}"), img, egui::TextureOptions::LINEAR);
-                        self.emblems.insert(tier.clone(), tex);
+                        let tex = ctx.load_texture(format!("emblem-{key}"), img, egui::TextureOptions::LINEAR);
+                        self.emblems.insert(key, tex);
                     }
-                    None => log(&format!("could not load the emblem {path}")),
+                    None => log(&format!("could not load the image {path}")),
                 }
             }
-            log(&format!("{} ranked emblems loaded", self.emblems.len()));
+            log(&format!("{} emblems and portraits loaded", self.emblems.len()));
         }
         self.frames += 1;
         let shown = (state.show_ranks, state.gold_visible());
@@ -174,7 +176,14 @@ impl eframe::App for Overlay {
             ));
         }
         if state.page_open {
-            if page::draw(ctx, &state, &self.emblems, &mut self.open_cards).close {
+            let outcome = page::draw(ctx, &state, &self.emblems, &mut self.open_cards);
+            if let Some(url) = &outcome.open_url {
+                log(&format!("opening {url}"));
+                page::open_url(url);
+            }
+            // The page closes when a link opens, so the browser is not
+            // hidden behind it.
+            if outcome.close || outcome.open_url.is_some() {
                 state.page_open = false;
                 if !state.anything_visible() {
                     self.window.set_visible(false);
@@ -188,8 +197,8 @@ impl eframe::App for Overlay {
     }
 }
 
-/// `emblem-<tier>.png` and `mastery-<level>.png` files in a folder, as
-/// ("GOLD" / "MASTERY7", path).
+/// `emblem-<tier>.png`, `mastery-<level>.png` and `champ-<Name>.png` files in a folder, as
+/// ("GOLD" / "MASTERY7" / "CHAMP:Ahri", path).
 fn emblem_files(dir: &std::path::Path) -> Vec<(String, String)> {
     std::fs::read_dir(dir)
         .into_iter()
@@ -198,9 +207,12 @@ fn emblem_files(dir: &std::path::Path) -> Vec<(String, String)> {
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
             let stem = name.strip_suffix(".png")?;
-            let key = match stem.strip_prefix("emblem-") {
-                Some(tier) => tier.to_ascii_uppercase(),
-                None => format!("MASTERY{}", stem.strip_prefix("mastery-")?.parse::<u32>().ok()?),
+            let key = if let Some(tier) = stem.strip_prefix("emblem-") {
+                tier.to_ascii_uppercase()
+            } else if let Some(champ) = stem.strip_prefix("champ-") {
+                format!("CHAMP:{champ}")
+            } else {
+                format!("MASTERY{}", stem.strip_prefix("mastery-")?.parse::<u32>().ok()?)
             };
             Some((key, e.path().to_string_lossy().into_owned()))
         })

@@ -32,7 +32,7 @@ pub struct OverlayState {
     shown: (bool, bool),
 }
 
-pub fn rank_rows(players: &[RankedPlayer]) -> Vec<RankRow> {
+pub fn rank_rows(players: &[RankedPlayer], region: &str) -> Vec<RankRow> {
     let mine = my_team(players).to_string();
     let row = |p: &RankedPlayer| RankRow {
         ally: p.team == mine,
@@ -47,6 +47,7 @@ pub fn rank_rows(players: &[RankedPlayer]) -> Vec<RankRow> {
         wins: p.rank.wins.max(0) as u32,
         mastery_level: p.mastery.map_or(0, |m| m.level),
         mastery_points: p.mastery.map_or(0, |m| m.points),
+        opgg: league::opgg::profile_url(region, &p.riot_id).unwrap_or_default(),
     };
     // Allies first, each side in the order given.
     let allies = players.iter().filter(|p| p.team == mine).map(row);
@@ -191,8 +192,8 @@ impl OverlayState {
         out
     }
 
-    pub fn set_ranks(&mut self, players: &[RankedPlayer], now: f64) -> Vec<Message> {
-        let rows = rank_rows(players);
+    pub fn set_ranks(&mut self, players: &[RankedPlayer], region: &str, now: f64) -> Vec<Message> {
+        let rows = rank_rows(players, region);
         let mut out = Vec::new();
         if rows != self.rows && self.phase != Phase::Idle {
             self.rows = rows.clone();
@@ -304,7 +305,11 @@ mod tests {
 
     #[test]
     fn rows_put_my_team_first_and_blank_hidden_players() {
-        let rows = rank_rows(&players());
+        let mut ps = players();
+        ps[1].riot_id = "Me#EUW".into();
+        let rows = rank_rows(&ps, "EUW1");
+        assert_eq!(rows[0].opgg, "https://www.op.gg/summoners/euw/Me-EUW");
+        assert_eq!(rows[1].opgg, ""); // no Riot ID, no link
         assert_eq!(rows.iter().map(|r| (r.name.as_str(), r.ally)).collect::<Vec<_>>(), vec![("Me", true), ("Foe", false), ("", false)]);
         assert_eq!(rows[0].rank, "Silver II 10 LP");
         assert_eq!((rows[0].win_rate, rows[0].games, rows[0].wins), (Some(60.0), 10, 6));
@@ -315,17 +320,17 @@ mod tests {
     fn a_whole_game() {
         let mut o = OverlayState::new(OverlaySettings::default());
         // Nothing happens while idle.
-        assert!(o.set_ranks(&players(), 0.0).is_empty());
+        assert!(o.set_ranks(&players(), "", 0.0).is_empty());
         assert!(o.toggle_gold(0.0).is_empty());
         o.toggle_gold(0.0);
 
         // Loading screen: config first; ranks show as soon as they arrive.
         let m = o.set_phase(Phase::Loading, 1.0);
         assert!(matches!(m[..], [Message::Config { .. }]));
-        let m = o.set_ranks(&players(), 2.0);
+        let m = o.set_ranks(&players(), "", 2.0);
         assert!(matches!(m[0], Message::Ranks { .. }));
         assert_eq!(m[1], show(true, false));
-        assert!(o.set_ranks(&players(), 3.0).is_empty()); // unchanged rows are not resent
+        assert!(o.set_ranks(&players(), "", 3.0).is_empty()); // unchanged rows are not resent
 
         // Game starts at t=20: ranks linger, gold appears with its first data.
         assert!(o.set_phase(Phase::InGame, 20.0).is_empty());
@@ -383,7 +388,7 @@ mod tests {
     fn pressing_the_key_during_the_linger_ends_it() {
         let mut o = OverlayState::new(OverlaySettings::default());
         o.set_phase(Phase::Loading, 0.0);
-        o.set_ranks(&players(), 0.0);
+        o.set_ranks(&players(), "", 0.0);
         o.set_phase(Phase::InGame, 5.0);
         assert!(o.hold_ranks(true, 6.0).is_empty()); // already visible
         assert_eq!(o.hold_ranks(false, 7.0), vec![show(false, false)]);
@@ -394,7 +399,7 @@ mod tests {
         let cfg = OverlaySettings { ranks_enabled: false, gold_enabled: false, ..Default::default() };
         let mut o = OverlayState::new(cfg);
         o.set_phase(Phase::InGame, 0.0);
-        let m = o.set_ranks(&players(), 0.0);
+        let m = o.set_ranks(&players(), "", 0.0);
         assert!(matches!(m[..], [Message::Ranks { .. }]));
         assert!(matches!(o.set_gold(&report(), None, 0.0)[..], [Message::Gold(_)]));
         assert!(o.hold_ranks(true, 1.0).is_empty());

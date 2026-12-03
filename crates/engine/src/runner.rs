@@ -358,7 +358,7 @@ impl Runner {
                         queue = q;
                         region = r;
                         let rows = ranks::join(&client_players, self.engine.live(), &statics.champions, &my_puuid);
-                        overlay_out!(overlay.set_ranks(&rows, now()));
+                        overlay_out!(overlay.set_ranks(&rows, &region, now()));
                         if let Err(e) = self.engine.set_client_info(rows, queue.clone(), region.clone()) {
                             on_update(Update::Error(format!("could not store ranks: {e}")));
                         }
@@ -480,7 +480,7 @@ impl Runner {
                 if started_now && !client_players.is_empty() {
                     // Now that the game reports champions and positions, rebuild the table.
                     let rows = ranks::join(&client_players, self.engine.live(), &statics.champions, &my_puuid);
-                    overlay_out!(overlay.set_ranks(&rows, now()));
+                    overlay_out!(overlay.set_ranks(&rows, &region, now()));
                     if let Err(e) = self.engine.set_client_info(rows, queue.clone(), region.clone()) {
                         on_update(Update::Error(format!("could not store ranks: {e}")));
                     }

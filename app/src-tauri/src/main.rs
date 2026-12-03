@@ -101,6 +101,20 @@ fn cached_emblems(base_dir: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Champion portraits for the overlay's in-game page, looked up (and
+/// downloaded the first time) on their own thread so the runner never waits.
+fn send_portraits(sender: overlay_proc::OverlaySender, cache: PathBuf, champions: Vec<String>) {
+    std::thread::spawn(move || {
+        let files: Vec<(String, String)> = champions
+            .iter()
+            .filter_map(|c| league::ddragon::champion_icon(&cache, c).map(|p| (format!("CHAMP:{c}"), p.to_string_lossy().into_owned())))
+            .collect();
+        if !files.is_empty() {
+            sender.send(&proto::Message::Emblems { files });
+        }
+    });
+}
+
 /// Largest a log file grows before it is moved aside (one older file is kept).
 const LOG_LIMIT: u64 = 5 * 1024 * 1024;
 
@@ -194,6 +208,8 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
         set_status("Idle");
 
         let mut overlay: Option<OverlayProcess> = None;
+        // Champions whose portraits the overlay has been sent (or is being sent).
+        let mut portraits_sent: std::collections::HashSet<String> = Default::default();
 
         // Set when the overlay program is out of date; not retried until restart.
 
@@ -230,6 +246,7 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                                 Ok(mut p) => {
                                     log(&base_dir, "overlay started");
                                     p.send(&proto::Message::Emblems { files: cached_emblems(&base_dir) });
+                                    portraits_sent.clear();
                                     overlay = Some(p)
                                 }
                                 Err(e) => {
@@ -246,6 +263,17 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                 log(&base_dir, &format!("phase: {phase:?}"));
             }
             Update::Overlay(message) => {
+                if let Some(p) = overlay.as_ref() {
+                    let champions: Vec<String> = match &message {
+                        proto::Message::Ranks { rows } => rows.iter().map(|r| r.champion.clone()).collect(),
+                        proto::Message::Live(live) => live.players.iter().map(|p| p.champion.clone()).collect(),
+                        _ => Vec::new(),
+                    };
+                    let new: Vec<String> = champions.into_iter().filter(|c| !c.is_empty() && portraits_sent.insert(c.clone())).collect();
+                    if !new.is_empty() {
+                        send_portraits(p.sender(), base_dir.join("ddragon"), new);
+                    }
+                }
                 if let Some(p) = overlay.as_mut() {
                     if !p.send(&message) {
                         log(&base_dir, "overlay stopped responding");

@@ -302,21 +302,36 @@ function rankText(p) {
 const champIcons = new Map(); // champion name -> image URL, or null when there is none
 
 /** Make sure icons for these champions are known; re-render when new ones arrive. */
+const iconMissAt = new Map(); // name -> when the app last found no icon for it
+
 function wantIcons(names) {
-  const missing = [...new Set(names.filter((n) => n && !champIcons.has(n)))];
+  const now = Date.now();
+  // Names asked for before and not found (e.g. a failed download) are asked
+  // for again after a minute.
+  const missing = [...new Set(names.filter((n) => n && (!champIcons.has(n) || (champIcons.get(n) === null && now - (iconMissAt.get(n) || now) > 60000))))];
   if (!missing.length) return;
-  for (const n of missing) champIcons.set(n, null); // asked for; don't ask again
-  invoke("champion_icons", { names: missing }).then((found) => {
-    let any = false;
-    for (const [name, path] of Object.entries(found || {})) { champIcons.set(name, fileUrl(path)); any = true; }
-    if (any) {
+  for (const n of missing) { champIcons.set(n, null); iconMissAt.delete(n); } // asked for; don't ask again meanwhile
+  // The app looks up at most 64 names per call.
+  for (let i = 0; i < missing.length; i += 60) {
+    const batch = missing.slice(i, i + 60);
+    invoke("champion_icons", { names: batch }).then((found) => {
+      found = found || {};
+      for (const n of batch) if (!found[n]) iconMissAt.set(n, Date.now());
+      const names = Object.keys(found);
+      if (!names.length) return;
+      for (const name of names) champIcons.set(name, fileUrl(found[name]));
+      // Fill in portraits already on screen, wherever they are.
+      for (const el of document.querySelectorAll("span.champ")) {
+        const url = champIcons.get(el.title);
+        if (url && !el.style.backgroundImage) { el.style.backgroundImage = `url("${url}")`; el.textContent = ""; }
+      }
       renderMatchList();
       if (state.tab === "champselect") renderChampSelect();
       const pc = $("players-card");
       if (pc) pc.replaceWith(playersCard());
       if ($("hero-info")) renderHeroInfo();
-    }
-  }).catch(() => {});
+    }).catch(() => { for (const n of batch) iconMissAt.set(n, Date.now()); });
+  }
 }
 
 /** A round champion portrait, falling back to the first letter. */
