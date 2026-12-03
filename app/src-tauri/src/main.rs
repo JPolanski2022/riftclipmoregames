@@ -570,6 +570,7 @@ fn main() {
             commands::copy_clip_for_discord,
             commands::assign_account,
             commands::set_match_mode,
+            commands::set_match_result,
             commands::fill_modes,
             commands::fill_from_riot,
             commands::stop_riot,

@@ -2,7 +2,7 @@
 // copying a clip for Discord, the Storage page and "What's new" after an
 // update. They use the helpers each look's app.js defines (h, $, invoke,
 // toast, fail, openModal, closeModal, confirmBox, showTab, trashDays).
-/* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state, tauri, champIcon, wantIcons, openMatch, openClipPlayer, playerMenu, queueKey, hist, accountKey */
+/* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state, tauri, champIcon, wantIcons, openMatch, openClipPlayer, playerMenu, queueKey, hist, accountKey, renderHistory */
 /* exported trendsCard, copyForDiscord, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
 "use strict";
 
@@ -144,6 +144,42 @@ function modeButton(m) {
   if (m.game === "custom") return null;
   return h("button", { type: "button", class: "ghost vk-btn mode-btn", title: "Click to set this game's mode", onclick: () => setModeDialog([m]).catch(fail) },
     vague(mode) ? "Set mode" : "Mode", " ✎");
+}
+
+/** "W ✎" / "Set result" on a match page: set whether I won or lost by hand. */
+function resultButton(m) {
+  if (m.game === "custom") return null;
+  return h("button", { type: "button", class: "ghost vk-btn", title: "Click to set whether you won or lost", onclick: () => setResultDialog([m]).catch(fail) },
+    m.result === "win" ? "Won" : m.result === "loss" ? "Lost" : "Set result", " ✎");
+}
+
+const RESULTS = [["win", "Won"], ["loss", "Lost"], ["", "Not known"]];
+
+async function setResultDialog(matches) {
+  let pick = matches.length === 1 ? matches[0].result || "" : "win";
+  const seg = h("div", { class: "seg" });
+  const draw = () => seg.replaceChildren(...RESULTS.map(([v, label]) =>
+    h("button", { type: "button", class: v === pick ? "active" : "", onclick: () => { pick = v; draw(); } }, label)));
+  draw();
+  const ticks = matches.map(() => h("input", { type: "checkbox", checked: true }));
+  const rows = matches.length > 1 ? h("div", { class: "mode-games" }, ...matches.map((m, i) => h("label", { class: "mode-game" }, ticks[i],
+    h("span", {}, [shortDate(m.started_at), m.champion, modeOf(m)].filter(Boolean).join(" · "))))) : null;
+  const done = await new Promise((resolve) => {
+    openModal(false,
+      h("h3", {}, matches.length > 1 ? `Set the result of ${matches.length} games` : "Did you win?"),
+      h("div", { class: "sub" }, "Saved on the game: it counts in your win rate, trends and champion stats. Fill from Riot does not change a result already set."),
+      h("div", { class: "field-row" }, seg),
+      rows,
+      h("div", { class: "btns" }, h("button", { onclick: () => resolve(false) }, "Cancel"), h("button", { class: "primary", onclick: () => resolve(true) }, "Save")));
+  });
+  closeModal();
+  if (!done) return;
+  const ids = matches.filter((_, i) => ticks[i].checked).map((m) => m.id);
+  if (!ids.length) return;
+  const n = await invoke("set_match_result", { matchIds: ids, result: pick });
+  toast(pick ? `Set ${n} game${n === 1 ? "" : "s"} to ${pick === "win" ? "won" : "lost"}` : `Cleared the result of ${n} game${n === 1 ? "" : "s"}`);
+  await loadMatches();
+  if (state.tab === "history" && typeof renderHistory === "function") renderHistory();
 }
 
 async function fillModesNow() {
@@ -342,6 +378,7 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.27", items: ["Set whether you won or lost a game by hand: the Won / Lost / Set result ✎ button on a match's page."] },
   { v: "0.2.26", items: ["Match history lists every queue you played: the most played as buttons, the rest under More. Queues Insights and Riot name differently (Ranked Solo, ARAM_ Mayhem) count as one. League Classic (also shown as Classic) is one queue of its own, and in the list of modes you can set by hand."] },
   { v: "0.2.25", items: ["Champions page: win rate, KDA, CS per minute and your latest games on each champion.",
     "LP tracking: Riftclip keeps your rank while the League client is open and draws your LP in Match history, with the LP won or lost on each ranked game.",

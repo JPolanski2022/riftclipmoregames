@@ -448,6 +448,19 @@ pub fn set_match_mode(state: State<AppState>, match_ids: Vec<i64>, mode: String)
     Ok(n)
 }
 
+/// Set whether I won or lost games by hand ("win", "loss", or "" for not known).
+#[tauri::command]
+pub fn set_match_result(state: State<AppState>, match_ids: Vec<i64>, result: String) -> Result<usize, String> {
+    if !matches!(result.as_str(), "win" | "loss" | "") {
+        return Err("A result is a win, a loss or not known.".into());
+    }
+    let lib = lib(&state)?;
+    for id in &match_ids {
+        lib.set_match_result(*id, &result).map_err(|e| e.to_string())?;
+    }
+    Ok(match_ids.len())
+}
+
 #[derive(Serialize)]
 pub struct ModeFill {
     /// The League client was open to ask.
