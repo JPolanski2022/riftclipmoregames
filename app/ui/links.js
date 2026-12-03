@@ -61,7 +61,6 @@ const RC_LINKS = (() => {
   const UGG_ROLE = { top: "top", jungle: "jungle", middle: "mid", bottom: "adc", utility: "support" };
   const OPGG_ROLE = { top: "top", jungle: "jungle", middle: "mid", bottom: "adc", utility: "support" };
   const LOLA_LANE = { top: "top", jungle: "jungle", middle: "middle", bottom: "bottom", utility: "support" };
-  const ONETRICKS_ROLE = { top: "top", jungle: "jungle", middle: "mid", bottom: "bot", utility: "support" };
   // A champion is its display name, or { name, key } with Riot's id
   // ("Kaisa", "MonkeyKing"), which op.gg and Onetricks.gg use in links.
   const nameOf = (c) => (c && typeof c === "object" ? c.name : c) || "";
@@ -98,10 +97,11 @@ const RC_LINKS = (() => {
     { id: "mobafire", name: "MOBAFire",
       build: (c) => `https://www.mobafire.com/league-of-legends/${slug(c)}-guide`,
       matchup: null, counters: null },
+    // Onetricks.gg answers 404 when a role is added, so links leave it out.
     { id: "onetricks", name: "Onetricks.gg",
-      build: (c, pos) => `https://www.onetricks.gg/champions/builds/${onetricksName(c)}${ONETRICKS_ROLE[pos] ? "?role=" + ONETRICKS_ROLE[pos] : ""}`,
-      matchup: (c, o, pos) => `https://www.onetricks.gg/champions/builds/${onetricksName(c)}?matchup=${onetricksName(o)}${ONETRICKS_ROLE[pos] ? "&role=" + ONETRICKS_ROLE[pos] : ""}`,
-      counters: (c, pos) => `https://www.onetricks.gg/champions/counter/${onetricksName(c)}${ONETRICKS_ROLE[pos] ? "?role=" + ONETRICKS_ROLE[pos] : ""}` },
+      build: (c) => `https://www.onetricks.gg/champions/builds/${onetricksName(c)}`,
+      matchup: (c, o) => `https://www.onetricks.gg/champions/builds/${onetricksName(c)}?matchup=${onetricksName(o)}`,
+      counters: (c) => `https://www.onetricks.gg/champions/counter/${onetricksName(c)}` },
   ];
 
   /** `kind` is "build", "matchup" or "counters"; null when the site has no such page. */
