@@ -36,17 +36,23 @@ fn recognises_imported_matches_from_their_clips() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
-    // A few seconds of video of the frame, as an H.264 clip like Outplayed's.
-    let clip = dir.path().join("clip.mp4");
-    let ok = std::process::Command::new("ffmpeg")
-        .args(["-v", "error", "-loop", "1", "-i"])
-        .arg(fixtures().join("kalista-1000x563.jpg"))
-        .args(["-t", "4", "-r", "10", "-vf", "scale=1000:564", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-y"])
-        .arg(&clip)
-        .status()
-        .unwrap()
-        .success();
-    assert!(ok, "could not make the test clip");
+    // A few seconds of video of the frame, as H.264 clips like Outplayed's,
+    // saved at a different resolution for each game (as in a real library:
+    // 720p, 1080p and 1440p), so no two games share a frame size.
+    let make_clip = |w: u32, h: u32| {
+        let clip = dir.path().join(format!("clip{w}.mp4"));
+        let ok = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-loop", "1", "-i"])
+            .arg(fixtures().join("kalista-1000x563.jpg"))
+            .args(["-t", "4", "-r", "10", "-vf", &format!("scale={w}:{h}"), "-pix_fmt", "yuv420p", "-c:v", "libx264", "-y"])
+            .arg(&clip)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "could not make the test clip");
+        clip
+    };
+    let clips = [make_clip(1280, 720), make_clip(1920, 1080), make_clip(2560, 1440)];
 
     let mut lib = Library::open_in_memory().unwrap();
     let mut ids = Vec::new();
@@ -54,7 +60,7 @@ fn recognises_imported_matches_from_their_clips() {
         let id = lib.insert_match(&NewMatch { started_at: 1_700_000_000 + g * 3600, champion: String::new(), game_mode: engine::import::MODE.into(), recording_path: None }).unwrap();
         for c in 0..2 {
             let path = dir.path().join(format!("g{g}c{c}.mp4"));
-            std::fs::copy(&clip, &path).unwrap();
+            std::fs::copy(&clips[g as usize], &path).unwrap();
             lib.insert_clip(&NewClip { match_id: Some(id), start: c as f64 * 60.0, end: c as f64 * 60.0 + 4.0, path: path.to_string_lossy().into(), thumbnail_path: None, title: String::new(), auto: true, created_at: 0 }).unwrap();
         }
         ids.push(id);

@@ -18,7 +18,7 @@ use vision::{Detection, Layout, Matcher};
 const CLIPS_PER_GAME: usize = 4;
 const MOMENTS: [f64; 2] = [0.35, 0.75];
 /// Games sampled to find the ability bar each round.
-const SAMPLE: usize = 12;
+const SAMPLE: usize = 30;
 const ROUNDS: usize = 4;
 
 /// The icon matcher from Data Dragon's ability icons (see
@@ -61,23 +61,42 @@ impl Layouts {
         std::fs::write(path, serde_json::to_string_pretty(&map).unwrap_or_default())
     }
 
-    pub fn get(&self, size: (u32, u32)) -> &[Layout] {
-        self.0.get(&size).map_or(&[], |v| v.as_slice())
+    /// The places known for frames of this shape (the HUD sits at the same
+    /// share of the frame at any resolution, so 720p, 1080p and 1440p clips
+    /// share their places).
+    pub fn get(&self, size: (u32, u32)) -> Vec<Layout> {
+        let want = shape(size);
+        let mut out: Vec<Layout> = Vec::new();
+        for (s, ls) in &self.0 {
+            if want.abs_diff(shape(*s)) <= 8 {
+                for l in ls {
+                    if !out.iter().any(|o| vision::same_place(o, l)) {
+                        out.push(*l);
+                    }
+                }
+            }
+        }
+        out
     }
 
-    /// Add a layout unless one in the same place is known; true if added.
+    /// Add a layout unless one in the same place is known for this shape;
+    /// true if added.
     pub fn add(&mut self, size: (u32, u32), layout: Layout) -> bool {
-        let list = self.0.entry(size).or_default();
-        if list.iter().any(|l| vision::same_place(l, &layout)) {
+        if self.get(size).iter().any(|l| vision::same_place(l, &layout)) {
             return false;
         }
-        list.push(layout);
+        self.0.entry(size).or_default().push(layout);
         true
     }
 
     pub fn count(&self) -> usize {
         self.0.values().map(Vec::len).sum()
     }
+}
+
+/// Width over height in thousandths (1777 for 16:9).
+fn shape((w, h): (u32, u32)) -> u32 {
+    w * 1000 / h.max(1)
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -188,7 +207,7 @@ fn read_game(game: &Game, ffmpeg: &Ffmpeg, layouts: &Layouts, m: &Matcher, tally
             tally.no_layout.fetch_add(1, Ordering::Relaxed);
             return None;
         }
-        if let Some(d) = judge(&frame, known, m) {
+        if let Some(d) = judge(&frame, &known, m) {
             votes.push(d.champion);
             if settled(&votes) {
                 break;
@@ -343,38 +362,44 @@ fn calibrate(todo: &[Game], round: usize, ffmpeg: &Ffmpeg, m: &Matcher, layouts:
     }
     notes.push(note);
     let frames: Vec<RgbImage> = frames.into_iter().flatten().collect();
-    let mut by_size: HashMap<(u32, u32), Vec<RgbImage>> = HashMap::new();
+    // Grouped by shape, not size: clips saved at 720p, 1080p and 1440p of
+    // the same game setup show the bar at the same share of the frame.
+    let mut by_shape: HashMap<u32, Vec<RgbImage>> = HashMap::new();
     for f in frames {
-        by_size.entry(f.dimensions()).or_default().push(f);
+        by_shape.entry(shape(f.dimensions()) / 10).or_default().push(f);
     }
     let mut found = 0;
     let mut done = 0;
-    for (size, group) in by_size {
+    for (_, group) in by_shape {
         if stop.load(Ordering::Relaxed) {
             break;
         }
+        let size = group[0].dimensions();
         // Frames the saved places already read need no search.
-        let known = layouts.get(size).to_vec();
+        let known = layouts.get(size);
         let total_frames = group.len();
         let unread: Vec<RgbImage> = group.into_iter().filter(|f| judge(f, &known, m).is_none()).collect();
-        // What a search finds on each frame, for the log.
-        let looks: Vec<String> = unread
-            .iter()
-            .take(6)
-            .map(|f| match vision::find_layout(f, m) {
-                Some(d) => format!("{} {:.2}/{:.2} at y {:.3} size {:.3}", m.champions[d.champion].name, d.score, d.margin, d.layout.slots[3].y, d.layout.slots[3].h),
-                None => "nothing".into(),
-            })
-            .collect();
-        let mut agreed = None;
-        if unread.len() >= 2 {
-            agreed = vision::calibrate_with(&unread, m, &mut |n| progress(Progress { stage: "Finding the ability bar", done: done + n, total, game_start: 0 }));
-            if let Some(l) = agreed {
-                found += usize::from(layouts.add(size, l));
+        let mut searches = Vec::new();
+        for f in &unread {
+            if stop.load(Ordering::Relaxed) {
+                break;
             }
+            searches.extend(vision::find_layout(f, m));
+            done += 1;
+            progress(Progress { stage: "Finding the ability bar", done, total, game_start: 0 });
         }
+        let agreed = vision::agree(&searches);
+        if let Some(l) = agreed {
+            found += usize::from(layouts.add(size, l));
+        }
+        // What the searches found, for the log.
+        let looks: Vec<String> = searches
+            .iter()
+            .take(8)
+            .map(|d| format!("{} {:.2}/{:.2} at x {:.3} y {:.3} size {:.3}", m.champions[d.champion].name, d.score, d.margin, d.layout.slots[3].x, d.layout.slots[3].y, d.layout.slots[3].h))
+            .collect();
         notes.push(format!(
-            "  {}x{}: {} frames, {} not read by known places; ability bar {}; searches found: {}",
+            "  shape of {}x{}: {} frames, {} not read by known places; ability bar {}; searches found: {}",
             size.0,
             size.1,
             total_frames,
@@ -382,7 +407,6 @@ fn calibrate(todo: &[Game], round: usize, ffmpeg: &Ffmpeg, m: &Matcher, layouts:
             if agreed.is_some() { "found" } else { "not agreed on" },
             looks.join(" | ")
         ));
-        done += unread.len();
     }
     progress(Progress { stage: "Finding the ability bar", done: total, total, game_start: 0 });
     found
@@ -414,8 +438,12 @@ mod tests {
         assert!(!ls.add((2560, 1440), l), "same place twice");
         ls.save(&file).unwrap();
         let back = Layouts::load(&file);
-        assert_eq!(back.get((2560, 1440)), &[l]);
-        assert!(back.get((1920, 1080)).is_empty());
+        assert_eq!(back.get((2560, 1440)), vec![l]);
+        // Same shape, other size: the same place.
+        assert_eq!(back.get((1280, 720)), vec![l]);
+        assert!(back.get((1280, 1024)).is_empty());
+        let mut back = back;
+        assert!(!back.add((1920, 1080), l), "same place, same shape");
         assert_eq!(back.count(), 1);
     }
 

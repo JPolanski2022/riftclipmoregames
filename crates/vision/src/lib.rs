@@ -384,12 +384,21 @@ pub fn calibrate(frames: &[RgbImage], m: &Matcher) -> Option<Layout> {
 pub fn calibrate_with(frames: &[RgbImage], m: &Matcher, progress: &mut dyn FnMut(usize)) -> Option<Layout> {
     let mut found = Vec::new();
     for (n, f) in frames.iter().enumerate() {
-        found.extend(find_layout(f, m).filter(|d| d.margin >= 0.05));
+        found.extend(find_layout(f, m));
         progress(n + 1);
     }
+    agree(&found)
+}
+
+/// The place most of the searches agree on (at least two), refined on the
+/// one that matched most clearly; searches that matched no champion clearly
+/// are left out. Searches are given as fractions of the frame, so frames of
+/// different sizes with the same shape and HUD scale can agree.
+pub fn agree(found: &[Detection]) -> Option<Layout> {
+    let found: Vec<&Detection> = found.iter().filter(|d| d.margin >= 0.05).collect();
     let mut best: Option<(Layout, usize, f32)> = None;
     for d in &found {
-        let agree: Vec<&Detection> = found.iter().filter(|e| same_place(&d.layout, &e.layout)).collect();
+        let agree: Vec<&Detection> = found.iter().copied().filter(|e| same_place(&d.layout, &e.layout)).collect();
         if agree.len() < 2 {
             continue;
         }
