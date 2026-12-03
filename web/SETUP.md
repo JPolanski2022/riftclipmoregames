@@ -36,7 +36,19 @@ from the Supabase dashboard.
 
 ## 2. Vercel
 
-Coming with the website step.
+1. Sign in at https://vercel.com with GitHub → **Add New → Project** →
+   import the `riftclip` repository.
+2. **Root Directory**: `web`. Framework preset: **Other** (the build command
+   and output folder come from `web/vercel.json`).
+3. **Environment Variables**: `SUPABASE_URL` = the Project URL, and
+   `SUPABASE_ANON_KEY` = the anon / publishable key. → **Deploy**.
+4. Copy the address it gives you (e.g. `https://riftclip-xyz.vercel.app`) into
+   Supabase step 6 (Site URL and Redirect URLs).
+5. On your phone: open the address, sign in with the emailed link (or type the
+   code), then Share → **Add to Home Screen** for an app-like icon.
+
+Every push to `main` redeploys the site by itself. The site only reads; it
+never changes your matches.
 
 ## 3. Riftclip
 
