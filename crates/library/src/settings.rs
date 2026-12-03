@@ -131,6 +131,25 @@ impl Default for ReplaySettings {
     }
 }
 
+/// The online match history (a Supabase project the user set up). The
+/// sign-in itself is stored apart from the settings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CloudSettings {
+    /// Project URL, e.g. `https://abcd.supabase.co`.
+    pub url: String,
+    /// The project's public (anon) key.
+    pub anon_key: String,
+    /// Upload new and changed matches by itself.
+    pub auto_upload: bool,
+}
+
+impl Default for CloudSettings {
+    fn default() -> Self {
+        CloudSettings { url: String::new(), anon_key: String::new(), auto_upload: true }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -166,6 +185,7 @@ pub struct AppSettings {
     pub hotkeys: Hotkeys,
     pub overlay: OverlaySettings,
     pub replay: ReplaySettings,
+    pub cloud: CloudSettings,
 }
 
 impl Default for AppSettings {
@@ -188,6 +208,7 @@ impl Default for AppSettings {
             hotkeys: Hotkeys::default(),
             overlay: OverlaySettings::default(),
             replay: ReplaySettings::default(),
+            cloud: CloudSettings::default(),
         }
     }
 }

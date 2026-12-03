@@ -2230,6 +2230,12 @@ function renderSettings(info) {
       h("div", { class: "card-note", id: "op-fill-result" }),
       field("Recognise champions from video", "For imported matches still without a champion: looks at a few frames of each match's clips and recognises the champion from its ability icons. The first run spends a minute finding where your HUD shows them. Uses the whole processor, so run it when you are not playing.",
         h("button", { type: "button", id: "op-detect", onclick: () => detectChampions().catch(fail) }, "Recognise from video"))),
+    card("Online history",
+      h("p", { class: "dim card-note" }, "Uploads your match history (no videos) to your own Supabase project, so the Riftclip website can show it on your phone or any browser while this PC is off. See web/SETUP.md for setting up the project."),
+      field("Project URL", "From Supabase: Project Settings > API.", h("input", { type: "text", id: "s-cloud-url", value: s.cloud?.url || "", placeholder: "https://abcd.supabase.co", style: "width:260px" })),
+      field("Public key", "The anon or publishable key from Project Settings > API Keys (never the service role or secret key).", h("input", { type: "text", id: "s-cloud-key", value: s.cloud?.anon_key || "", style: "width:260px" })),
+      field("Upload new matches automatically", "After each match, and every 15 minutes if anything changed. Never during a game.", check("s-cloud-auto", s.cloud?.auto_upload !== false)),
+      h("div", { id: "cloud-box", class: "cloud-box" })),
     card("Updates",
       field("Version", info.version ? `${info.version}${info.version_date ? " · " + new Date(info.version_date).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" }) : ""}` : "Unknown (built without git)",
         h("button", { type: "button", id: "upd-check", disabled: !info.can_update, onclick: () => checkUpdates(true).catch(fail) }, "Check for updates")),
@@ -2245,6 +2251,7 @@ function renderSettings(info) {
         h("input", { type: "text", id: "s-ffmpeg", value: s.ffmpeg_path || "", placeholder: "automatic" }))),
     h("div", { class: "save-bar" }, h("span", { class: "dim" }, "Recording settings apply from the next match."), h("button", { class: "primary", type: "submit" }, "Save settings"))));
   buildSettingsNav();
+  cloudRefresh();
 }
 
 $("settings-form").addEventListener("submit", async (e) => {
@@ -2270,12 +2277,84 @@ $("settings-form").addEventListener("submit", async (e) => {
     scoreboard: { x: n("s-sb-x") / 100, first_row: n("s-sb-first") / 100, row_step: n("s-sb-step") / 100, total_y: n("s-sb-total") / 100 } };
   s.replay = { ...s.replay, enabled: $("s-replay").checked, length_secs: n("s-replay-len"), corner: $("s-replay-corner").value, size_pct: n("s-replay-size") };
   s.ffmpeg_path = $("s-ffmpeg").value.trim() || null;
+  s.cloud = { ...s.cloud, url: $("s-cloud-url").value.trim(), anon_key: $("s-cloud-key").value.trim(), auto_upload: $("s-cloud-auto").checked };
   try {
     const warning = await invoke("save_settings", { settings: s });
     if (warning) toast(warning, true); else toast("Settings saved");
     await loadSettings();
   } catch (err) { fail(err); }
 });
+
+// ================================================================ online history
+
+/** The sign-in step shown while signed out: "email" or "code". */
+let cloudStep = "email";
+let cloudEmail = "";
+let cloudTimer = null;
+
+async function cloudRefresh() {
+  const box = $("cloud-box");
+  clearTimeout(cloudTimer);
+  if (!box || !document.contains(box)) return;
+  let st;
+  try { st = await invoke("cloud_status"); } catch (e) { box.textContent = String(e); return; }
+  renderCloud(box, st);
+  // Follow an upload closely; otherwise look again now and then.
+  cloudTimer = setTimeout(cloudRefresh, st.busy ? 1000 : 10000);
+}
+
+function renderCloud(box, st) {
+  const n = (x) => x.toLocaleString();
+  const act = (label, fn, cls) => h("button", { type: "button", class: cls || "", onclick: () => fn().catch(fail) }, label);
+  if (!st.signed_in) {
+    const err = st.last_error ? [h("div", { class: "card-note" }, st.last_error)] : [];
+    if (cloudStep === "code") {
+      box.replaceChildren(
+        h("div", { class: "card-note" }, `A sign-in email went to ${cloudEmail}. Enter the code from it here (the link in it signs you in on the website instead).`),
+        h("div", { class: "import-row" },
+          h("input", { type: "text", id: "cloud-code", inputmode: "numeric", autocomplete: "one-time-code", placeholder: "Code", style: "width:120px" }),
+          act("Sign in", async () => {
+            await invoke("cloud_verify", { email: cloudEmail, code: $("cloud-code").value });
+            cloudStep = "email";
+            toast("Signed in. Uploading your matches …");
+            cloudRefresh();
+          }, "primary"),
+          act("Use another email", async () => { cloudStep = "email"; cloudRefresh(); })),
+        ...err);
+      return;
+    }
+    box.replaceChildren(
+      h("div", { class: "import-row" },
+        h("input", { type: "email", id: "cloud-email", value: cloudEmail, placeholder: "Your email", style: "width:220px" }),
+        act("Email me a code", async () => {
+          const email = $("cloud-email").value.trim();
+          await invoke("cloud_send_code", { url: $("s-cloud-url").value, anonKey: $("s-cloud-key").value, email });
+          cloudEmail = email;
+          cloudStep = "code";
+          cloudRefresh();
+        }, "primary")),
+      ...err);
+    return;
+  }
+  let line;
+  if (st.busy) line = st.total ? `Uploading … ${n(st.done)} of ${n(st.total)}` : "Looking for changes …";
+  else if (st.last_error) line = st.last_error;
+  else if (st.last_sync) line = `${st.last_result}, ${new Date(st.last_sync * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`;
+  else line = "";
+  box.replaceChildren(
+    h("div", { class: "card-note" }, `Signed in as ${st.email}. ${n(st.uploaded)} match${st.uploaded === 1 ? "" : "es"} online.`),
+    ...(line ? [h("div", { class: "card-note dim" }, line)] : []),
+    h("div", { class: "import-row" },
+      ...(st.busy
+        ? [act("Stop", async () => { await invoke("cloud_stop"); cloudRefresh(); })]
+        : [act("Upload now", async () => { await invoke("cloud_upload", { full: false }); setTimeout(cloudRefresh, 1500); }, "primary"),
+          act("Upload everything again", async () => { await invoke("cloud_upload", { full: true }); setTimeout(cloudRefresh, 1500); })]),
+      act("Sign out", async () => {
+        await invoke("cloud_sign_out");
+        toast("Signed out. Your matches stay online.");
+        cloudRefresh();
+      })));
+}
 
 // ================================================================ Outplayed import
 
