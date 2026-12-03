@@ -586,6 +586,9 @@ pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill
     let mut seen = HashSet::new();
     let mut wanted: Vec<library::MatchRow> = engine::backfill::needing_history(&lib).map_err(|e| e.to_string())?;
     wanted.extend(engine::backfill::needing_queue(&lib).map_err(|e| e.to_string())?);
+    // Also games missing only their length or the other players (for CS per
+    // minute and the people played with), when the champion is known.
+    wanted.extend(engine::backfill::needing_details(&lib).map_err(|e| e.to_string())?.into_iter().filter(|m| !m.champion.is_empty()));
     wanted.retain(|m| seen.insert(m.id));
     wanted.sort_by_key(|m| std::cmp::Reverse(m.started_at));
 
@@ -779,6 +782,18 @@ pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill
     out.remaining = left.iter().map(|m| m.id).collect::<HashSet<_>>().len();
     crate::log(&state.base_dir, &format!("Riot match history: {} matches looked up, {} filled in, {} still missing something{}", out.checked, out.filled, out.remaining, if out.stopped { ", stopped early" } else { "" }));
     Ok(out)
+}
+
+/// Every rank of mine Riftclip kept (for LP over time), oldest first.
+#[tauri::command]
+pub fn rank_history(state: State<AppState>) -> Result<Vec<library::RankSnapshot>, String> {
+    lib(&state)?.rank_history().map_err(|e| e.to_string())
+}
+
+/// The people I played on a team with most often.
+#[tauri::command]
+pub fn teammates(state: State<AppState>) -> Result<Vec<library::Teammate>, String> {
+    lib(&state)?.teammates(12).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

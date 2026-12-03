@@ -113,6 +113,7 @@ pub fn fill_from_history(lib: &mut Library, games: &[HistoryGame], champs: &Cham
             None => players.push(me),
         }
         lib.set_players(m.id, &players)?;
+        add_details(lib, &m, g, champs)?;
         done.insert(m.id);
         filled += 1;
     }
@@ -136,9 +137,95 @@ pub fn fill_from_history(lib: &mut Library, games: &[HistoryGame], champs: &Cham
         }
         used[i] = true;
         lib.set_match_queue(m.id, &queue)?;
+        add_details(lib, &m, g, champs)?;
+        done.insert(m.id);
         filled += 1;
     }
+    // Matches complete otherwise that miss the game's length or the other
+    // players (for CS per minute and the people played with). Only by
+    // champion: a guess without one could name the wrong people.
+    for m in needing_details(lib)? {
+        if done.contains(&m.id) || m.champion.is_empty() {
+            continue;
+        }
+        let best = games
+            .iter()
+            .filter(|g| gap_for(&m, g).is_some())
+            .filter(|g| champs.get(g.champion_id).is_some_and(|c| c.eq_ignore_ascii_case(&m.champion)))
+            .min_by_key(|g| gap_for(&m, g));
+        if let Some(g) = best {
+            if add_details(lib, &m, g, champs)? {
+                filled += 1;
+            }
+        }
+    }
     Ok(filled)
+}
+
+/// League matches without the game's length, or without the other players.
+pub fn needing_details(lib: &Library) -> library::Result<Vec<library::MatchRow>> {
+    let mut out = Vec::new();
+    for m in lib.list_matches()? {
+        if !(m.row.game == "league" || m.row.game.is_empty()) {
+            continue;
+        }
+        if m.game_secs <= 0.0 || lib.players(m.row.id)?.len() < 2 {
+            out.push(m.row);
+        }
+    }
+    out.sort_by_key(|m| m.started_at);
+    Ok(out)
+}
+
+/// Save the game's length, and everyone in it when only I am known.
+/// Returns whether anything changed.
+fn add_details(lib: &mut Library, m: &library::MatchRow, g: &HistoryGame, champs: &ChampionNames) -> library::Result<bool> {
+    let mut changed = false;
+    if g.duration > 0.0 && lib.game_secs(m.id)? <= 0.0 {
+        lib.set_game_secs(m.id, g.duration)?;
+        changed = true;
+    }
+    let players = lib.players(m.id)?;
+    if players.len() < 2 && g.players.len() >= 2 {
+        let old_me = players.into_iter().find(|p| p.is_me);
+        let rows: Vec<PlayerRow> = g
+            .players
+            .iter()
+            .map(|p| {
+                let champion = champs.get(p.champion_id).unwrap_or_default().to_string();
+                let mut row = PlayerRow {
+                    team: p.team.clone(),
+                    riot_id: p.riot_id.clone(),
+                    is_me: p.is_me,
+                    name: p.riot_id.split('#').next().unwrap_or_default().to_string(),
+                    champion,
+                    position: p.position.clone(),
+                    kills: p.kills,
+                    deaths: p.deaths,
+                    assists: p.assists,
+                    cs: p.cs,
+                    ..Default::default()
+                };
+                // My row keeps what was known: the account it was put on, my rank.
+                if let (true, Some(old)) = (p.is_me, old_me.as_ref()) {
+                    if !old.riot_id.is_empty() {
+                        row.riot_id = old.riot_id.clone();
+                        row.name = old.name.clone();
+                    }
+                    if row.champion.is_empty() {
+                        row.champion = old.champion.clone();
+                    }
+                    (row.rank_tier, row.rank_division, row.rank_lp, row.wins, row.losses) = (old.rank_tier.clone(), old.rank_division.clone(), old.rank_lp, old.wins, old.losses);
+                }
+                row
+            })
+            .collect();
+        if rows.iter().any(|p| p.is_me) {
+            lib.set_players(m.id, &rows)?;
+            changed = true;
+        }
+    }
+    Ok(changed)
 }
 
 /// Read my match history back to `oldest` (Unix seconds), a page at a time.
@@ -180,7 +267,7 @@ mod tests {
     }
 
     fn game(id: i64, created: i64, champion_id: i64, win: bool) -> HistoryGame {
-        HistoryGame { game_id: id, created, duration: 1800.0, queue_id: 420, champion_id, win: Some(win), kills: 5, deaths: 3, assists: 7, cs: 160, queue: String::new() }
+        HistoryGame { game_id: id, created, duration: 1800.0, queue_id: 420, champion_id, win: Some(win), kills: 5, deaths: 3, assists: 7, cs: 160, queue: String::new(), players: Vec::new() }
     }
 
     #[test]
@@ -241,7 +328,9 @@ mod tests {
         lib.set_players(named, &[PlayerRow { is_me: true, name: "You".into(), champion: "Ahri".into(), kills: 1, ..Default::default() }]).unwrap();
         assert_eq!(needing_queue(&lib).unwrap().iter().map(|m| m.id).collect::<Vec<_>>(), vec![id]);
         let games = [HistoryGame { queue_id: 450, ..game(1, 200_030, 238, true) }, game(2, 300_010, 103, true)];
-        assert_eq!(fill_from_history(&mut lib, &games, &champs()).unwrap(), 1);
+        // The other match only takes the game's length.
+        assert_eq!(fill_from_history(&mut lib, &games, &champs()).unwrap(), 2);
+        assert_eq!(lib.game_secs(named).unwrap(), 1800.0);
         let m = lib.get_match(id).unwrap();
         assert!(!m.queue.is_empty(), "queue filled in");
         assert_eq!(lib.get_match(named).unwrap().queue, "");
@@ -307,6 +396,25 @@ mod tests {
         assert_eq!(fill_from_history(&mut lib, &games, &champs()).unwrap(), 1);
         assert_eq!(lib.get_match(id).unwrap().result, "win");
         assert_eq!(lib.get_match(other).unwrap().champion, "", "without a champion to check, not that far");
+    }
+
+    #[test]
+    fn everyone_in_the_game_and_its_length_are_saved() {
+        use league::lcu::HistoryPlayer;
+        let mut lib = Library::open_in_memory().unwrap();
+        let id = lib.insert_match(&NewMatch { started_at: 900_000, champion: "Ahri".into(), game_mode: "CLASSIC".into(), recording_path: Some("x.mp4".into()) }).unwrap();
+        lib.finish_match(id, 1700.0, "win").unwrap();
+        lib.set_players(id, &[PlayerRow { is_me: true, riot_id: "Me#NA1".into(), name: "Me".into(), champion: "Ahri".into(), kills: 1, ..Default::default() }]).unwrap();
+        let hp = |id: &str, champ: i64, team: &str, me: bool| HistoryPlayer { riot_id: id.into(), champion_id: champ, team: team.into(), is_me: me, kills: 2, ..Default::default() };
+        let g = HistoryGame { players: vec![hp("", 103, "ORDER", true), hp("Duo#NA1", 238, "ORDER", false), hp("Foe#NA1", 238, "CHAOS", false)], ..game(1, 900_010, 103, true) };
+        assert_eq!(needing_details(&lib).unwrap().len(), 1);
+        assert_eq!(fill_from_history(&mut lib, &[g], &champs()).unwrap(), 1);
+        let players = lib.players(id).unwrap();
+        assert_eq!(players.len(), 3);
+        let me = players.iter().find(|p| p.is_me).unwrap();
+        assert_eq!((me.riot_id.as_str(), me.champion.as_str()), ("Me#NA1", "Ahri"), "my account stays");
+        assert_eq!(lib.game_secs(id).unwrap(), 1800.0);
+        assert!(needing_details(&lib).unwrap().is_empty());
     }
 
     #[test]

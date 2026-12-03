@@ -615,3 +615,25 @@ input[type=search]::-webkit-search-cancel-button { filter: invert(.7); cursor: p
 .mode-games { display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow-y: auto; margin: 10px 0 6px; padding: 6px; border-radius: 8px; background: var(--s1); }
 .mode-game { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
 .field-row { margin: 10px 0 4px; } .field-row input { width: 100%; }
+
+/* ---------- champions ---------- */
+.ch-table { padding: 6px; }
+.ch-row { display: grid; grid-template-columns: minmax(150px, 1.6fr) .6fr 1.2fr 1.5fr .8fr .9fr; gap: 10px; align-items: center; width: 100%; text-align: left; padding: 7px 10px; border-radius: 8px; background: none; border: 0; color: inherit; font: inherit; font-size: 13px; }
+button.ch-row { cursor: pointer; }
+button.ch-row:hover, .ch-row.open { background: var(--hover, rgba(255,255,255,.05)); }
+.ch-headrow { font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; }
+.ch-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ch-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-latest { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 10px 12px 46px; }
+.ch-game { display: flex; gap: 8px; align-items: center; font: inherit; font-size: 12px; padding: 5px 9px; border-radius: 7px; border: 1px solid var(--line); background: none; color: inherit; cursor: pointer; }
+.ch-game:hover { border-color: var(--line2); }
+.ch-note { font-size: 12px; margin: 8px 2px 20px; }
+/* ---------- LP, last session, duos ---------- */
+.lp-chip { font-size: 11.5px; font-weight: 600; }
+.recap { margin-bottom: 16px; }
+.recap-stats { display: flex; gap: 28px; align-items: flex-end; flex-wrap: wrap; }
+.recap-champs { display: flex; gap: 4px; margin-left: auto; }
+.recap-clip { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: 13px; }
+.recap-clip b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 50%; }
+.duo-rows { display: flex; flex-direction: column; gap: 6px; }
+.duo-row { display: grid; grid-template-columns: minmax(120px, 1.4fr) .8fr .8fr .6fr .8fr; gap: 10px; font-size: 13px; align-items: center; }

@@ -161,6 +161,44 @@ fn fetch_client_info(tx: Sender<Internal>) {
     });
 }
 
+/// Keep my rank in each ranked queue whenever it changes (checked every
+/// minute while the League client is open), for LP over time.
+fn watch_my_rank(db: PathBuf, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    std::thread::spawn(move || {
+        let mut watcher = ProcessWatcher::new();
+        let mut me: Option<(String, String)> = None; // (puuid, Riot ID)
+        while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+            let _ = (|| -> Option<()> {
+                let creds = watcher.client_credentials()?;
+                let client = LcuClient::new(&creds);
+                // Asked each time: another account may have signed in.
+                let puuid = client.my_puuid().ok()?;
+                if me.as_ref().map(|(p, _)| p) != Some(&puuid) {
+                    let (name, tag) = client.riot_id(&puuid).ok()??;
+                    me = Some((puuid, format!("{name}#{tag}")));
+                }
+                let (puuid, account) = me.clone()?;
+                let stats = client.get(&format!("/lol-ranked/v1/ranked-stats/{puuid}")).ok()?;
+                let lib = Library::open(&db).ok()?;
+                let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+                for queue in [league::lcu::QUEUE_SOLO, league::lcu::QUEUE_FLEX] {
+                    let r = league::lcu::rank_from_stats(&stats, queue);
+                    if r.is_ranked() {
+                        let _ = lib.add_rank(&library::RankSnapshot { at, account: account.clone(), queue: queue.into(), tier: r.tier, division: r.division, lp: r.lp, wins: r.wins, losses: r.losses });
+                    }
+                }
+                Some(())
+            })();
+            for _ in 0..60 {
+                if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        }
+    });
+}
+
 /// Follow champ select: every 1.5 s while in one (every 3 s otherwise),
 /// read the session, look up names and ranks the client reveals (once per
 /// player), and report the view when it changes.
@@ -359,6 +397,7 @@ impl Runner {
         // Champ select, followed on its own thread while the League client is open.
         let stop_watchers = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         watch_champ_select(tx.clone(), self.base_dir.join("ddragon"), stop_watchers.clone());
+        watch_my_rank(self.db_path.clone(), stop_watchers.clone());
 
         // Champion names and item prices; the app works without them.
         {

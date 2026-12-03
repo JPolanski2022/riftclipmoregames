@@ -80,6 +80,18 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS ignored_sources (
     source TEXT PRIMARY KEY
 );
+-- My rank in a ranked queue, kept each time it changes (for LP over time).
+CREATE TABLE IF NOT EXISTS rank_history (
+    id        INTEGER PRIMARY KEY,
+    at        INTEGER NOT NULL,
+    account   TEXT    NOT NULL,
+    queue     TEXT    NOT NULL,
+    tier      TEXT    NOT NULL,
+    division  TEXT    NOT NULL,
+    lp        INTEGER NOT NULL,
+    wins      INTEGER NOT NULL,
+    losses    INTEGER NOT NULL
+);
 -- Deleted items kept for a while before their files are deleted for good.
 CREATE TABLE IF NOT EXISTS trash (
     id         INTEGER PRIMARY KEY,
@@ -144,6 +156,33 @@ pub struct MatchSummary {
     /// The account that played: my Riot ID ("Name#TAG"), or my name in the
     /// game when the Riot ID is unknown; empty without player information.
     pub account: String,
+    /// How long the game lasted, 0 when not known (see `set_game_secs`).
+    pub game_secs: f64,
+}
+
+/// My rank at one moment (see `add_rank`).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct RankSnapshot {
+    pub at: i64,
+    pub account: String,
+    /// "RANKED_SOLO_5x5" or "RANKED_FLEX_SR".
+    pub queue: String,
+    pub tier: String,
+    pub division: String,
+    pub lp: i64,
+    pub wins: i64,
+    pub losses: i64,
+}
+
+/// Someone I played with, over all my League matches with their names.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Teammate {
+    pub riot_id: String,
+    pub games: i64,
+    pub wins: i64,
+    pub losses: i64,
+    /// When the last game together started.
+    pub last: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -346,6 +385,9 @@ impl Library {
         add_column(&conn, "clips", "trashed", "INTEGER NOT NULL DEFAULT 0")?;
         add_column(&conn, "players", "riot_id", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "favorite", "INTEGER NOT NULL DEFAULT 0")?;
+        // How long the game itself lasted (from the match history), 0 when
+        // not known: a highlight's video is much shorter than its game.
+        add_column(&conn, "matches", "game_secs", "REAL NOT NULL DEFAULT 0")?;
         // Whether the after-match work (finalize, picture, automatic clips)
         // completed. Matches from before this column whose recording is kept
         // but that have no automatic clips are finished once more.
@@ -412,6 +454,65 @@ impl Library {
             "UPDATE matches SET duration = ?2, result = ?3 WHERE id = ?1",
             params![id, duration, result],
         )?)
+    }
+
+    /// How long the game lasted (seconds), from the match history.
+    pub fn set_game_secs(&self, id: i64, secs: f64) -> Result<()> {
+        self.changed(self.conn.execute("UPDATE matches SET game_secs = ?2 WHERE id = ?1", params![id, secs])?)
+    }
+
+    pub fn game_secs(&self, id: i64) -> Result<f64> {
+        Ok(self.conn.query_row("SELECT game_secs FROM matches WHERE id = ?1", [id], |r| r.get(0)).optional()?.unwrap_or(0.0))
+    }
+
+    /// Keep my rank when it differs from the last one kept for that account
+    /// and queue. Returns whether it was kept.
+    pub fn add_rank(&self, r: &RankSnapshot) -> Result<bool> {
+        let last: Option<(String, String, i64, i64, i64)> = self
+            .conn
+            .query_row(
+                "SELECT tier, division, lp, wins, losses FROM rank_history WHERE account = ?1 AND queue = ?2 ORDER BY at DESC, id DESC LIMIT 1",
+                params![r.account, r.queue],
+                |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?, x.get(4)?)),
+            )
+            .optional()?;
+        if last == Some((r.tier.clone(), r.division.clone(), r.lp, r.wins, r.losses)) {
+            return Ok(false);
+        }
+        self.conn.execute(
+            "INSERT INTO rank_history (at, account, queue, tier, division, lp, wins, losses) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![r.at, r.account, r.queue, r.tier, r.division, r.lp, r.wins, r.losses],
+        )?;
+        Ok(true)
+    }
+
+    /// Every rank kept, oldest first.
+    pub fn rank_history(&self) -> Result<Vec<RankSnapshot>> {
+        let mut stmt = self.conn.prepare("SELECT at, account, queue, tier, division, lp, wins, losses FROM rank_history ORDER BY at, id")?;
+        let rows = stmt.query_map([], |x| {
+            Ok(RankSnapshot { at: x.get(0)?, account: x.get(1)?, queue: x.get(2)?, tier: x.get(3)?, division: x.get(4)?, lp: x.get(5)?, wins: x.get(6)?, losses: x.get(7)? })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The people on my team most often (named ones, in League matches not in
+    /// the Trash), with how those games went.
+    pub fn teammates(&self, limit: usize) -> Result<Vec<Teammate>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT o.riot_id, COUNT(*), SUM(m.result = 'win'), SUM(m.result = 'loss'), MAX(m.started_at)
+             FROM players me
+             JOIN players o ON o.match_id = me.match_id AND o.is_me = 0 AND o.team = me.team AND o.riot_id LIKE '%#%'
+             JOIN matches m ON m.id = me.match_id AND m.trashed = 0 AND m.game IN ('league', '')
+             WHERE me.is_me = 1 AND o.riot_id <> me.riot_id
+             GROUP BY o.riot_id
+             HAVING COUNT(*) >= 2
+             ORDER BY COUNT(*) DESC, MAX(m.started_at) DESC
+             LIMIT ?1",
+        )?;
+        let rows = stmt.query_map([limit as i64], |x| {
+            Ok(Teammate { riot_id: x.get(0)?, games: x.get(1)?, wins: x.get(2)?, losses: x.get(3)?, last: x.get(4)? })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn set_match_queue(&self, id: i64, queue: &str) -> Result<()> {
@@ -739,7 +840,8 @@ impl Library {
                      WHEN COALESCE(e.any_kill, 0) = 0 THEN COALESCE(p.assists, 0) ELSE 0 END,
                 COALESCE(c.n, 0),
                 CASE WHEN p.riot_id <> '' THEN p.riot_id ELSE p.name END,
-                COALESCE(p.cs, 0)
+                COALESCE(p.cs, 0),
+                m.game_secs
              FROM matches m
              LEFT JOIN (SELECT match_id,
                                SUM(type = 'champion_kill' AND involvement = 'killer') AS k,
@@ -763,6 +865,7 @@ impl Library {
                 clip_count: r.get(18)?,
                 account: r.get::<_, Option<String>>(19)?.unwrap_or_default(),
                 cs: r.get(20)?,
+                game_secs: r.get(21)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

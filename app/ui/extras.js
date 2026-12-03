@@ -2,7 +2,7 @@
 // copying a clip for Discord, the Storage page and "What's new" after an
 // update. They use the helpers each look's app.js defines (h, $, invoke,
 // toast, fail, openModal, closeModal, confirmBox, showTab, trashDays).
-/* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state, tauri */
+/* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state, tauri, champIcon, wantIcons, openMatch, openClipPlayer, playerMenu, queueKey, hist, accountKey */
 /* exported trendsCard, copyForDiscord, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
 "use strict";
 
@@ -342,7 +342,11 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
-  { v: "0.2.25", items: ["Fill from Riot finds games whose Insights highlight was made up to an hour and a half after the game ended (on the same champion)."] },
+  { v: "0.2.25", items: ["Champions page: win rate, KDA, CS per minute and your latest games on each champion.",
+    "LP tracking: Riftclip keeps your rank while the League client is open and draws your LP in Match history, with the LP won or lost on each ranked game.",
+    "Last session: games, wins and losses, KDA, LP and your best clip of your latest session, at the top of Match history.",
+    "Played with most: the people on your team most often and your win rate with each (Fill from Riot now saves everyone in each game it fills in, and each game's length).",
+    "Fill from Riot finds games whose Insights highlight was made up to an hour and a half after the game ended (on the same champion)."] },
   { v: "0.2.24", items: ["ARAM Clash is in the list of modes you can set by hand."] },
   { v: "0.2.23", items: ["Fill from Riot fills in every recording of a game (Insights can keep a full game, a highlight and clips of the same one), not just the first.", "Games Fill from Riot could not match are written to riftclip.log with the nearest game Riot had, to see why."] },
   { v: "0.2.22", items: ["League games moved to an account stay there (an Insights full game kept going back to \"You\").", "Fill from Riot stops when Riot stops answering for older games instead of waiting a minute and a half on each, and says from which date.", "Fill from Riot fills in who won for Insights games that had no result, and the real mode for games shown as \"Other\" or \"Other Game Modes\" (taking the League client's queue names, or Riot's public list, for queues Riftclip had no name for)."] },
@@ -402,4 +406,238 @@ async function showWhatsNew() {
   // The first time this runs, show this version's changes.
   const fresh = CHANGELOG.filter((e) => !versionNewer(e.v, current) && (seen ? versionNewer(e.v, seen) : e.v === current));
   if (fresh.length && (!seen || versionNewer(current, seen))) whatsNewDialog(fresh, `Updated to ${current}`);
+}
+
+// ================================================================ champions, LP, sessions, duos
+
+/** How long the game lasted: the match history's, else the video's for a full recording of my own. */
+const gameSecs = (m) => m.game_secs || (!m.source && m.duration > 300 ? m.duration : 0);
+const kdaOf = (k, d, a) => ((k + a) / Math.max(1, d)).toFixed(2);
+const winPct = (w, l) => (w + l ? Math.round(100 * w / (w + l)) : null);
+
+/** The Champions page: win rate, KDA, CS per minute and latest games of each champion played. */
+function renderChampions() {
+  const box = $("champions");
+  const sort = loadPref("champSort", "games");
+  const ranked = loadPref("champRanked", "all");
+  const open = state.openChamp || "";
+  const list = state.matches.filter((m) => isLeague(m) && m.champion && (ranked === "all" || /ranked/i.test(queueKey(m))));
+  const by = new Map();
+  for (const m of list) {
+    const e = by.get(m.champion) || { name: m.champion, games: [], w: 0, l: 0, k: 0, d: 0, a: 0, cs: 0, secs: 0 };
+    e.games.push(m);
+    e.w += m.result === "win"; e.l += m.result === "loss";
+    e.k += m.kills; e.d += m.deaths; e.a += m.assists;
+    if (m.cs && gameSecs(m)) { e.cs += m.cs; e.secs += gameSecs(m); }
+    by.set(m.champion, e);
+  }
+  const rows = [...by.values()];
+  const key = {
+    games: (e) => -e.games.length,
+    win: (e) => -(winPct(e.w, e.l) ?? -1) * 1000 - e.games.length,
+    kda: (e) => -(e.k + e.a) / Math.max(1, e.d),
+    cs: (e) => -(e.secs ? e.cs / (e.secs / 60) : -1),
+    name: (e) => e.name,
+  }[sort] || ((e) => -e.games.length);
+  rows.sort((x, y) => { const a = key(x), b = key(y); return typeof a === "string" ? a.localeCompare(b) : a - b; });
+  wantIcons(rows.map((e) => e.name));
+  const seg = (items, current, pref) => h("div", { class: "seg" }, ...items.map(([v, label]) =>
+    h("button", { type: "button", class: v === current ? "active" : "", onclick: () => { savePref(pref, v); renderChampions(); } }, label)));
+  const head = h("div", { class: "page-head" }, h("h1", {}, "Champions"),
+    seg([["all", "All queues"], ["ranked", "Ranked only"]], ranked, "champRanked"),
+    seg([["games", "Most played"], ["win", "Win rate"], ["kda", "KDA"], ["cs", "CS / min"], ["name", "A–Z"]], sort, "champSort"));
+  if (!rows.length) {
+    box.replaceChildren(head, h("div", { class: "empty" }, "No League games with a champion yet."));
+    return;
+  }
+  const latest = (e) => h("div", { class: "ch-latest" }, ...e.games.slice(0, 10).map((m) =>
+    h("button", { type: "button", class: "ch-game" + (m.result === "win" ? " win" : m.result === "loss" ? " loss" : ""), onclick: () => openMatch(m.id) },
+      h("b", { class: m.result === "win" ? "up" : m.result === "loss" ? "down" : "dim" }, m.result === "win" ? "W" : m.result === "loss" ? "L" : "–"),
+      h("span", { class: "num" }, `${m.kills} / ${m.deaths} / ${m.assists}`),
+      h("span", { class: "dim" }, queueKey(m)),
+      h("span", { class: "dim num" }, shortDate(m.started_at)))));
+  box.replaceChildren(head,
+    h("div", { class: "card ch-table" },
+      h("div", { class: "ch-row ch-headrow dim" }, h("span", {}, "Champion"), h("span", {}, "Games"), h("span", {}, "Win rate"), h("span", {}, "KDA"), h("span", {}, "CS / min"), h("span", {}, "Last played")),
+      ...rows.flatMap((e) => {
+        const wr = winPct(e.w, e.l);
+        const row = h("button", { type: "button", class: "ch-row" + (open === e.name ? " open" : ""), onclick: () => { state.openChamp = open === e.name ? "" : e.name; renderChampions(); } },
+          h("span", { class: "ch-name" }, champIcon(e.name), h("b", {}, e.name)),
+          h("span", { class: "num" }, String(e.games.length)),
+          h("span", { class: "num" }, wr === null ? "–" : h("span", { class: wr >= 50 ? "up" : "down" }, wr + "%"), h("span", { class: "dim" }, ` ${e.w}W ${e.l}L`)),
+          h("span", { class: "num" }, kdaOf(e.k, e.d, e.a), h("span", { class: "dim" }, ` ${(e.k / e.games.length).toFixed(1)} / ${(e.d / e.games.length).toFixed(1)} / ${(e.a / e.games.length).toFixed(1)}`)),
+          h("span", { class: "num" }, e.secs ? (e.cs / (e.secs / 60)).toFixed(1) : "–"),
+          h("span", { class: "dim num" }, shortDate(e.games[0].started_at)));
+        return open === e.name ? [row, latest(e)] : [row];
+      })),
+    h("div", { class: "dim ch-note" }, "CS per minute counts games whose length is known (your own recordings, and games Fill from Riot or the client's match history filled in)."));
+}
+
+// ---- LP
+
+const TIERS = ["IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND"];
+const DIVS = { IV: 0, III: 100, II: 200, I: 300 };
+/** A rank as one number that goes up with LP: Iron IV 0 LP is 0, Master 0 LP is 2800. */
+function ladder(r) {
+  const t = TIERS.indexOf(r.tier);
+  return t >= 0 ? t * 400 + (DIVS[r.division] ?? 0) + r.lp : 2800 + r.lp;
+}
+const tierName = (r) => r.tier ? `${r.tier[0]}${r.tier.slice(1).toLowerCase()} ${r.division || ""}`.trim() : "Unranked";
+const lpText = (r) => `${tierName(r)} · ${r.lp} LP`;
+const queueOfMatch = (m) => (/flex/i.test(queueKey(m)) ? "RANKED_FLEX_SR" : /ranked/i.test(queueKey(m)) && !/5s|arena|tft/i.test(queueKey(m)) ? "RANKED_SOLO_5x5" : "");
+
+/** Ranks kept by Riftclip, loaded once (then on each visit to Match history). */
+async function loadRanks() {
+  try { state.ranks = await invoke("rank_history"); } catch (_) { state.ranks = state.ranks || []; }
+  return state.ranks;
+}
+
+/** LP won or lost in a ranked match: the first change in games played after it started. */
+function lpChange(m) {
+  const q = queueOfMatch(m);
+  if (!q || !state.ranks || !m.account) return null;
+  const snaps = state.ranks.filter((r) => r.queue === q && r.account === m.account);
+  for (let i = 1; i < snaps.length; i++) {
+    const a = snaps[i - 1], b = snaps[i];
+    if (b.at < m.started_at) continue;
+    if (b.at > m.started_at + 3 * 3600) return null;
+    if (b.wins + b.losses === a.wins + a.losses + 1 && a.at < m.started_at + 600) return ladder(b) - ladder(a);
+  }
+  return null;
+}
+
+/** A "+21 LP" chip for a ranked match row, when known. */
+function lpChip(m) {
+  const d = lpChange(m);
+  return d === null ? null : h("span", { class: "num lp-chip " + (d >= 0 ? "up" : "down") }, `${d >= 0 ? "+" : ""}${d} LP`);
+}
+
+function lpCard() {
+  const card = h("div", { class: "card trends lp-card" });
+  const draw = () => {
+    const acct = (hist && hist.acct) ? state.matches.find((m) => accountKey(m) === hist.acct)?.account : null;
+    const all = (state.ranks || []).filter((r) => !acct || r.account === acct);
+    const queues = ["RANKED_SOLO_5x5", "RANKED_FLEX_SR"].filter((q) => all.some((r) => r.queue === q));
+    let q = loadPref("lpQueue", "RANKED_SOLO_5x5");
+    if (!queues.includes(q)) q = queues[0] || "RANKED_SOLO_5x5";
+    const accounts = [...new Set(all.filter((r) => r.queue === q).map((r) => r.account))];
+    const account = accounts.includes(loadPref("lpAccount", "")) ? loadPref("lpAccount", "") : accounts[accounts.length - 1];
+    const snaps = all.filter((r) => r.queue === q && r.account === account);
+    const seg = h("div", { class: "seg" }, ...[["RANKED_SOLO_5x5", "Solo/Duo"], ["RANKED_FLEX_SR", "Flex"]].filter(([v]) => queues.includes(v)).map(([v, label]) =>
+      h("button", { type: "button", class: v === q ? "active" : "", onclick: () => { savePref("lpQueue", v); draw(); } }, label)));
+    const pick = accounts.length > 1 ? h("select", { onchange: (e) => { savePref("lpAccount", e.target.value); draw(); } },
+      ...accounts.map((a) => h("option", { value: a, selected: a === account }, a.split("#")[0]))) : null;
+    const head = h("div", { class: "tr-head" }, h("b", {}, "LP"), pick, seg);
+    if (snaps.length < 2) {
+      card.replaceChildren(head, h("div", { class: "dim tr-empty" }, snaps.length
+        ? `${lpText(snaps[0])}. The graph starts after your next ranked game.`
+        : "Riftclip keeps your rank from now on while the League client is open, and draws your LP here after your ranked games."));
+      return;
+    }
+    const W = 640, H = 150, P = 8;
+    const vals = snaps.map(ladder);
+    const lo = Math.min(...vals) - 20, hi = Math.max(...vals) + 20;
+    const t0 = snaps[0].at, t1 = snaps[snaps.length - 1].at;
+    const x = (t) => P + ((t - t0) * (W - 2 * P)) / Math.max(1, t1 - t0);
+    const y = (v) => H - P - ((v - lo) * (H - 2 * P)) / (hi - lo);
+    const svgNS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svg.setAttribute("class", "tr-chart");
+    svg.setAttribute("preserveAspectRatio", "none");
+    const el = (name, attrs) => { const e = document.createElementNS(svgNS, name); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); svg.append(e); return e; };
+    // A faint line at each division crossed.
+    for (let v = Math.ceil(lo / 100) * 100; v <= hi; v += 100) el("line", { x1: P, x2: W - P, y1: y(v), y2: y(v), class: v % 400 === 0 ? "tr-fifty" : "tr-mean" });
+    el("path", { d: snaps.map((r, i) => `${i ? "L" : "M"}${x(r.at).toFixed(1)},${y(ladder(r)).toFixed(1)}`).join(" "), class: "tr-line" });
+    snaps.forEach((r, i) => {
+      const up = i && ladder(r) >= ladder(snaps[i - 1]);
+      const dot = el("circle", { cx: x(r.at), cy: y(ladder(r)), r: 3.2, class: "tr-dot" + (i ? (up ? " w" : " l") : "") });
+      const t = document.createElementNS(svgNS, "title");
+      t.textContent = `${new Date(r.at * 1000).toLocaleString()} · ${lpText(r)}`;
+      dot.append(t);
+    });
+    const first = snaps[0], last = snaps[snaps.length - 1];
+    const d = ladder(last) - ladder(first);
+    const weekAgo = snaps.filter((r) => r.at <= last.at - 7 * 86400).pop() || first;
+    const dw = ladder(last) - ladder(weekAgo);
+    card.replaceChildren(head,
+      h("div", { class: "tr-sum" }, h("b", {}, lpText(last)), " · ",
+        h("span", { class: dw >= 0 ? "up" : "down" }, `${dw >= 0 ? "+" : ""}${dw} LP`), " in the last 7 days · ",
+        h("span", { class: d >= 0 ? "up" : "down" }, `${d >= 0 ? "+" : ""}${d} LP`), ` since ${shortDate(first.at)}`),
+      svg,
+      h("div", { class: "tr-axis dim" }, h("span", {}, shortDate(first.at)), h("span", {}, shortDate(last.at))));
+  };
+  draw();
+  return card;
+}
+
+// ---- last session
+
+/** The latest play session: matches less than two hours apart, counting back from the newest. */
+function lastSession(list) {
+  if (!list.length) return [];
+  const out = [list[0]];
+  for (let i = 1; i < list.length; i++) {
+    const newer = out[out.length - 1], m = list[i];
+    if (newer.started_at - (m.started_at + Math.max(gameSecs(m), m.duration)) > 2 * 3600) break;
+    out.push(m);
+  }
+  return out;
+}
+
+function sessionRecap(list) {
+  const s = lastSession(list);
+  if (s.length < 2) return null;
+  const w = s.filter((m) => m.result === "win").length, l = s.filter((m) => m.result === "loss").length;
+  const k = s.reduce((a, m) => a + m.kills, 0), d = s.reduce((a, m) => a + m.deaths, 0), a = s.reduce((x, m) => x + m.assists, 0);
+  const lps = s.map(lpChange).filter((x) => x !== null);
+  const lp = lps.reduce((x, y) => x + y, 0);
+  const ids = new Set(s.map((m) => m.id));
+  const clips = (state.allClips || []).filter((c) => ids.has(c.match_id));
+  // The best clip: a favorite, else one made by hand, else the newest.
+  const best = clips.find((c) => c.favorite) || clips.find((c) => !c.auto) || clips[0];
+  const start = s[s.length - 1].started_at, end = s[0].started_at + Math.max(gameSecs(s[0]), s[0].duration);
+  const when = `${shortDate(start)}, ${new Date(start * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} – ${new Date(end * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+  const champs = [...new Set(s.map((m) => m.champion).filter(Boolean))].slice(0, 6);
+  wantIcons(champs);
+  return h("div", { class: "card recap" },
+    h("div", { class: "tr-head" }, h("b", {}, "Last session"), h("span", { class: "dim" }, when)),
+    h("div", { class: "recap-stats" },
+      h("div", {}, h("div", { class: "hs-l" }, "Games"), h("div", { class: "hs-v num" }, String(s.length))),
+      h("div", {}, h("div", { class: "hs-l" }, "Result"), h("div", { class: "hs-v num" }, h("span", { class: "up" }, w + "W"), " ", h("span", { class: "down" }, l + "L"))),
+      h("div", {}, h("div", { class: "hs-l" }, "KDA"), h("div", { class: "hs-v num" }, kdaOf(k, d, a))),
+      lps.length ? h("div", {}, h("div", { class: "hs-l" }, "LP"), h("div", { class: "hs-v num " + (lp >= 0 ? "up" : "down") }, `${lp >= 0 ? "+" : ""}${lp}`)) : null,
+      h("div", { class: "recap-champs" }, ...champs.map((c) => champIcon(c)))),
+    best ? h("div", { class: "recap-clip" },
+      h("span", { class: "dim" }, best.favorite ? "Your favorite clip: " : "Best clip: "), h("b", {}, best.title || "Clip"),
+      h("button", { type: "button", class: "ghost", onclick: () => openClipPlayer(best) }, "Watch")) : null);
+}
+
+// ---- duos
+
+function duoCard() {
+  const card = h("div", { class: "card trends duo-card" }, h("div", { class: "tr-head" }, h("b", {}, "Played with most")), h("div", { class: "dim tr-empty" }, "Counting …"));
+  invoke("teammates").then((list) => {
+    const region = (state.matches.find((m) => m.region) || {}).region || "NA";
+    const head = h("div", { class: "tr-head" }, h("b", {}, "Played with most"), h("span", { class: "dim" }, "on your team, 2 or more games"));
+    if (!list.length) {
+      card.replaceChildren(head, h("div", { class: "dim tr-empty" }, "No one yet. Riftclip knows who was in a game for your own recordings and for games Fill from Riot fills in (Settings > Riot API)."));
+      return;
+    }
+    card.replaceChildren(head, h("div", { class: "duo-rows" }, ...list.map((t) => {
+      const wr = winPct(t.wins, t.losses);
+      return h("div", { class: "duo-row" },
+        h("a", { href: "#", class: "hr-link", title: `Look up ${t.riot_id}`, onclick: (e) => playerMenu(e, region, t.riot_id) }, t.riot_id.split("#")[0]),
+        h("span", { class: "num" }, `${t.games} games`),
+        h("span", { class: "num" }, h("span", { class: "up" }, t.wins + "W"), " ", h("span", { class: "down" }, t.losses + "L")),
+        h("span", { class: "num " + (wr === null ? "dim" : wr >= 50 ? "up" : "down") }, wr === null ? "–" : wr + "%"),
+        h("span", { class: "dim num" }, shortDate(t.last)));
+    })));
+  }).catch(() => card.replaceChildren());
+  return card;
+}
+
+/** The cards above the match list: last session, LP, trends, people played with. */
+function historyCards(list) {
+  return [sessionRecap(list), lpCard(), trendsCard(list), duoCard()].filter(Boolean);
 }

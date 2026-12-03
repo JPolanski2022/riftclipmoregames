@@ -441,7 +441,7 @@ function showTab(tab) {
   state.tab = tab;
   for (const b of $("tabs").children) b.classList.toggle("active", b.dataset.tab === tab);
   const shown = tab === "favorites" ? "clips" : tab;
-  for (const t of ["matches", "history", "champselect", "clips", "trash", "storage", "settings"]) $("view-" + t).hidden = t !== shown;
+  for (const t of ["matches", "history", "champselect", "clips", "trash", "storage", "champions", "settings"]) $("view-" + t).hidden = t !== shown;
   if (tab === "champselect") renderChampSelect();
   // A font picked in Settings but not saved is only a preview.
   // Leaving Settings without saving puts the saved font and colors back.
@@ -451,7 +451,8 @@ function showTab(tab) {
   $("clips-title").textContent = tab === "favorites" ? "Favorites" : "All clips";
   if (tab !== "matches" && video) video.pause();
   if (tab === "matches") loadMatches().catch(fail);
-  if (tab === "history") loadMatches().then(renderHistory).catch(fail);
+  if (tab === "history") Promise.all([loadMatches(), loadRanks()]).then(renderHistory).catch(fail);
+  if (tab === "champions") loadMatches().then(renderChampions).catch(fail);
   if (tab === "clips" || tab === "favorites") loadClips().catch(fail);
   if (tab === "settings") loadSettings().catch(fail);
   if (tab === "trash") loadTrash().catch(fail);
@@ -2194,7 +2195,7 @@ function renderHistory() {
   renderProfileButton();
   const list = histMatches();
   $("hist-summary").replaceChildren(...[historySummary(list)].filter(Boolean));
-  $("hist-trends").replaceChildren(trendsCard(list));
+  $("hist-trends").replaceChildren(...historyCards(list));
   const box = $("hist-list");
   hist.shown = 0;
   if (!list.length) {
@@ -2230,7 +2231,7 @@ function historyRow(m) {
   const players = hist.players.get(m.id) || [];
   const me = players.find((p) => p.is_me);
   const win = m.result === "win", loss = m.result === "loss";
-  const mins = m.duration / 60;
+  const mins = (gameSecs(m) || m.duration) / 60;
   const kda = ((m.kills + m.assists) / Math.max(1, m.deaths)).toFixed(2);
   const teamKills = me ? players.filter((p) => p.team === me.team).reduce((a, p) => a + p.kills, 0) : 0;
   const kp = me && teamKills ? Math.round(100 * (m.kills + m.assists) / teamKills) : null;
@@ -2251,7 +2252,7 @@ function historyRow(m) {
     onclick: () => openMatch(m.id), onkeydown: (e) => { if (e.key === "Enter") openMatch(m.id); } },
     h("div", { class: "hr-res" },
       h("b", { class: win ? "up" : loss ? "down" : "" }, live ? "Playing" : win ? "Victory" : loss ? "Defeat" : "No result"),
-      h("span", {}, queueKey(m)),
+      h("span", {}, queueKey(m), " ", lpChip(m)),
       h("span", { class: "num" }, ago),
       h("span", { class: "num" }, clock(m.duration))),
     h("div", { class: "hr-champ" }, champIcon(m.champion, "hr"), h("b", {}, matchName(m))),

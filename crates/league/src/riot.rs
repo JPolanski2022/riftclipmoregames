@@ -3,7 +3,7 @@
 //! games (match-v5), to fill in matches the League client's history no
 //! longer has. Read-only; nothing here talks to the game.
 
-use crate::lcu::HistoryGame;
+use crate::lcu::{HistoryGame, HistoryPlayer};
 use serde_json::Value;
 
 /// The regional host match-v5 uses for a League client region ("NA", "na1",
@@ -59,6 +59,21 @@ pub fn parse_match(v: &Value, puuid: &str) -> Option<HistoryGame> {
         assists: int(me, "assists"),
         cs: int(me, "totalMinionsKilled") + int(me, "neutralMinionsKilled"),
         queue: String::new(),
+        players: info.get("participants").and_then(Value::as_array).into_iter().flatten().map(|p| {
+            let text = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
+            let (name, tag) = (text("riotIdGameName"), text("riotIdTagline"));
+            HistoryPlayer {
+                riot_id: if name.is_empty() || tag.is_empty() { String::new() } else { format!("{name}#{tag}") },
+                champion_id: int(p, "championId"),
+                team: if int(p, "teamId") == 200 { "CHAOS" } else { "ORDER" }.to_string(),
+                position: text("teamPosition"),
+                kills: int(p, "kills"),
+                deaths: int(p, "deaths"),
+                assists: int(p, "assists"),
+                cs: int(p, "totalMinionsKilled") + int(p, "neutralMinionsKilled"),
+                is_me: p.get("puuid").and_then(Value::as_str) == Some(puuid),
+            }
+        }).collect(),
     })
 }
 
@@ -291,11 +306,14 @@ mod tests {
     fn a_match() {
         let v = json!({"info": {"gameId": 5, "gameCreation": 1_700_000_000_000i64, "gameStartTimestamp": 1_700_000_030_000i64, "gameEndTimestamp": 1, "gameDuration": 1805, "queueId": 420,
             "participants": [
-                {"puuid": "other", "championId": 1, "kills": 0, "deaths": 0, "assists": 0, "totalMinionsKilled": 0, "neutralMinionsKilled": 0, "win": false},
-                {"puuid": "me", "championId": 103, "kills": 7, "deaths": 2, "assists": 9, "totalMinionsKilled": 180, "neutralMinionsKilled": 12, "win": true}
+                {"puuid": "other", "riotIdGameName": "Duo", "riotIdTagline": "NA1", "teamId": 100, "teamPosition": "UTILITY", "championId": 1, "kills": 0, "deaths": 0, "assists": 0, "totalMinionsKilled": 0, "neutralMinionsKilled": 0, "win": false},
+                {"puuid": "me", "teamId": 100, "championId": 103, "kills": 7, "deaths": 2, "assists": 9, "totalMinionsKilled": 180, "neutralMinionsKilled": 12, "win": true}
             ]}});
         let g = parse_match(&v, "me").unwrap();
         assert_eq!((g.created, g.duration, g.queue_id, g.champion_id, g.win, g.kills, g.cs), (1_700_000_030, 1805.0, 420, 103, Some(true), 7, 192));
         assert!(parse_match(&v, "someone else").is_none());
+        assert_eq!(g.players.len(), 2);
+        assert_eq!((g.players[0].riot_id.as_str(), g.players[0].team.as_str(), g.players[0].is_me), ("Duo#NA1", "ORDER", false));
+        assert!(g.players[1].is_me && g.players[1].riot_id.is_empty());
     }
 }

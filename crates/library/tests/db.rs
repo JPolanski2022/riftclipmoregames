@@ -257,3 +257,34 @@ fn match_stats_and_history() {
     lib.delete_match(id).unwrap();
     assert!(lib.gold_samples(id).unwrap().is_empty());
 }
+
+#[test]
+fn ranks_are_kept_when_they_change() {
+    use library::RankSnapshot;
+    let lib = Library::open_in_memory().unwrap();
+    let r = |at: i64, lp: i64, wins: i64| RankSnapshot { at, account: "Me#NA1".into(), queue: "RANKED_SOLO_5x5".into(), tier: "EMERALD".into(), division: "III".into(), lp, wins, losses: 30 };
+    assert!(lib.add_rank(&r(100, 50, 40)).unwrap());
+    assert!(!lib.add_rank(&r(200, 50, 40)).unwrap(), "same rank: not kept again");
+    assert!(lib.add_rank(&r(300, 71, 41)).unwrap());
+    let h = lib.rank_history().unwrap();
+    assert_eq!(h.iter().map(|x| (x.at, x.lp)).collect::<Vec<_>>(), vec![(100, 50), (300, 71)]);
+}
+
+#[test]
+fn teammates_counted_over_games_together() {
+    use library::PlayerRow;
+    let mut lib = Library::open_in_memory().unwrap();
+    let p = |id: &str, me: bool, team: &str| PlayerRow { riot_id: id.into(), is_me: me, team: team.into(), name: id.into(), ..Default::default() };
+    for (i, res) in ["win", "win", "loss"].iter().enumerate() {
+        let id = lib.insert_match(&NewMatch { started_at: 1000 + i as i64, champion: "Ahri".into(), game_mode: "CLASSIC".into(), recording_path: None }).unwrap();
+        lib.finish_match(id, 1800.0, res).unwrap();
+        let mut players = vec![p("Me#NA1", true, "ORDER"), p("Duo#NA1", false, "ORDER"), p("Enemy#NA1", false, "CHAOS")];
+        if i == 0 {
+            players.push(p("Once#NA1", false, "ORDER"));
+        }
+        lib.set_players(id, &players).unwrap();
+    }
+    let t = lib.teammates(10).unwrap();
+    assert_eq!(t.len(), 1, "enemies and one-time teammates are left out");
+    assert_eq!((t[0].riot_id.as_str(), t[0].games, t[0].wins, t[0].losses), ("Duo#NA1", 3, 2, 1));
+}

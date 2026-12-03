@@ -270,8 +270,24 @@ pub fn parse_mastery(v: &Value) -> std::collections::HashMap<i64, Mastery> {
         .collect()
 }
 
+/// Someone in a history game (Riot's match history lists all ten).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct HistoryPlayer {
+    /// "Name#TAG", empty when unknown.
+    pub riot_id: String,
+    pub champion_id: i64,
+    /// "ORDER" (blue) or "CHAOS" (red), as Riftclip stores teams.
+    pub team: String,
+    pub position: String,
+    pub kills: i64,
+    pub deaths: i64,
+    pub assists: i64,
+    pub cs: i64,
+    pub is_me: bool,
+}
+
 /// One of my games from the League client's match history.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct HistoryGame {
     pub game_id: i64,
     /// When the game was created, Unix seconds.
@@ -287,6 +303,9 @@ pub struct HistoryGame {
     /// The client's own name for the queue (see `parse_queue_names`), empty
     /// when not asked for.
     pub queue: String,
+    /// Everyone in the game, when known (Riot's match history; the client's
+    /// lists only me).
+    pub players: Vec<HistoryPlayer>,
 }
 
 /// Parse `/lol-game-queues/v1/queues`: every queue the client knows, by id,
@@ -349,6 +368,7 @@ pub fn parse_match_history(v: &Value, my_puuid: &str) -> Vec<HistoryGame> {
                 assists: int(mine, "/stats/assists"),
                 cs: int(mine, "/stats/totalMinionsKilled") + int(mine, "/stats/neutralMinionsKilled"),
                 queue: String::new(),
+                players: Vec::new(),
             })
         })
         .collect()

@@ -573,6 +573,8 @@ fn main() {
             commands::fill_modes,
             commands::fill_from_riot,
             commands::stop_riot,
+            commands::rank_history,
+            commands::teammates,
             commands::storage_report,
             commands::old_recordings,
             commands::install_update,
