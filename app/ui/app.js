@@ -1042,6 +1042,8 @@ function renderMatchList() {
       renderMatchList();
     } }, h("span", { class: "chev" }, icon("chev")), h("span", { class: "nm" }, name, tag ? h("i", {}, "#" + tag) : null),
       h("span", { class: "ct num" }, `${w}W ${l}L`)));
+    const move = accountMoveRow(key, g, groups);
+    if (move) parts.push(move);
     if (open) parts.push(...grouped(g.matches, "acct:" + key));
   }
   list.replaceChildren(...parts);

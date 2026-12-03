@@ -2,8 +2,8 @@
 // copying a clip for Discord, the Storage page and "What's new" after an
 // update. They use the helpers each look's app.js defines (h, $, invoke,
 // toast, fail, openModal, closeModal, confirmBox, showTab, trashDays).
-/* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref */
-/* exported trendsCard, copyForDiscord, renderStorage, showWhatsNew, whatsNewDialog */
+/* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches */
+/* exported trendsCard, copyForDiscord, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow */
 "use strict";
 
 // ================================================================ trends
@@ -85,6 +85,36 @@ function trendsCard(list) {
 function rerenderTrends(list) {
   const old = $("trends-card");
   if (old) old.replaceWith(trendsCard(list));
+}
+
+// ================================================================ accounts
+
+/** Under the "You" group of the match list (games saved without an account):
+ * a button to put its League games under one of your accounts, for good. */
+function accountMoveRow(key, group, groups) {
+  if (key !== "you" && key !== "") return null;
+  const league = group.matches.filter((m) => isLeague(m));
+  const accounts = [...groups.values()].map((g) => g.name).filter((n) => n.includes("#"));
+  if (!league.length || !accounts.length) return null;
+  return h("div", { class: "acct-move" },
+    h("span", { class: "dim" }, `${league.length} League game${league.length === 1 ? "" : "s"} without an account`),
+    h("button", { type: "button", class: "ghost", onclick: () => moveToAccount(league, accounts).catch(fail) }, "Move to account …"));
+}
+
+async function moveToAccount(matches, accounts) {
+  const n = matches.length;
+  const pick = await new Promise((resolve) => {
+    openModal(false,
+      h("h3", {}, `Move ${n} League game${n === 1 ? "" : "s"} to …`),
+      h("div", { class: "sub" }, "They are saved under that account from now on: in this list, Match history, trends and player lookups. Games of other titles stay where they are."),
+      h("div", { class: "del-opts" }, ...accounts.map((a) => h("button", { type: "button", class: "del-opt", onclick: () => { closeModal(); resolve(a); } },
+        h("span", { class: "dot" }), a))),
+      h("div", { class: "btns" }, h("button", { onclick: () => { closeModal(); resolve(null); } }, "Cancel")));
+  });
+  if (!pick) return;
+  const moved = await invoke("assign_account", { riotId: pick, matchIds: matches.map((m) => m.id) });
+  toast(`Moved ${moved} game${moved === 1 ? "" : "s"} to ${pick.split("#")[0]}`);
+  await loadMatches();
 }
 
 // ================================================================ Discord
@@ -175,6 +205,7 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.15", items: ["League games saved without an account (\"You\") can be moved to one of your accounts from the match list."] },
   { v: "0.2.14", items: [
     "Trends in Match history: win rate, KDA and CS per minute over your last 20, 50 or 100 games.",
     "Copy a clip for Discord: puts the clip on the clipboard to paste with Ctrl+V, made smaller if it is over your upload limit (Settings).",

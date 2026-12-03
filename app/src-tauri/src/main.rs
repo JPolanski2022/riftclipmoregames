@@ -565,6 +565,7 @@ fn main() {
             commands::set_look,
             commands::open_profile,
             commands::copy_clip_for_discord,
+            commands::assign_account,
             commands::storage_report,
             commands::old_recordings,
             commands::install_update,

@@ -787,6 +787,18 @@ impl Library {
     // ---- players
 
     /// Replace the player list of a match.
+    /// Put a match under an account: my player, saved without a Riot ID
+    /// (the "You" placeholder), gets `riot_id` ("Name#TAG"). False when the
+    /// match already has an account for me.
+    pub fn set_my_account(&self, match_id: i64, riot_id: &str) -> Result<bool> {
+        let name = riot_id.split('#').next().unwrap_or(riot_id);
+        let n = self.conn.execute(
+            "UPDATE players SET riot_id = ?2, name = ?3 WHERE match_id = ?1 AND is_me = 1 AND riot_id = ''",
+            params![match_id, riot_id, name],
+        )?;
+        Ok(n > 0)
+    }
+
     pub fn set_players(&mut self, match_id: i64, players: &[PlayerRow]) -> Result<()> {
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM players WHERE match_id = ?1", [match_id])?;

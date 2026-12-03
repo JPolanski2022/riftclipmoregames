@@ -405,6 +405,28 @@ pub fn reset_rank_panel(state: State<AppState>) -> Result<(), String> {
     Ok(())
 }
 
+/// Put League matches saved without an account (the "You" placeholder)
+/// under one of my accounts, for good. Returns how many moved.
+#[tauri::command]
+pub fn assign_account(state: State<AppState>, riot_id: String, match_ids: Vec<i64>) -> Result<usize, String> {
+    let riot_id = riot_id.trim();
+    if !riot_id.contains('#') || riot_id.len() > 64 {
+        return Err("Pick an account with its full Riot ID (Name#TAG).".into());
+    }
+    let lib = lib(&state)?;
+    let mut moved = 0;
+    for id in match_ids {
+        let m = lib.get_match(id).map_err(|e| e.to_string())?;
+        if !(m.game.is_empty() || m.game == "league") {
+            continue;
+        }
+        if lib.set_my_account(id, riot_id).map_err(|e| e.to_string())? {
+            moved += 1;
+        }
+    }
+    Ok(moved)
+}
+
 // ---------------------------------------------------------------- Discord
 
 #[derive(Serialize)]

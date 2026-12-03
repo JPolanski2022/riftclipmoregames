@@ -691,3 +691,6 @@ input[type=search]::-webkit-search-cancel-button { filter: invert(.7); cursor: p
 .wn-v { margin-bottom: 12px; }
 .wn-v ul { margin: 6px 0 0; padding-left: 18px; }
 .wn-v li { margin: 3px 0; line-height: 1.45; }
+
+.acct-move { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; padding: 4px 8px; font-size: 12px; border-radius: 8px; background: var(--s1); }
+.acct-move button { padding: 3px 8px; font-size: 12px; }
