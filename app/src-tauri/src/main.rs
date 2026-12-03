@@ -141,6 +141,10 @@ fn open_library(app: &AppHandle) {
         .title("Riftclip")
         .inner_size(1280.0, 800.0)
         .min_inner_size(900.0, 600.0)
+        // The page draws its own title bar to match the theme; the system
+        // still gives the frameless window its shadow and resize edges.
+        .decorations(false)
+        .shadow(true)
         .build();
     if let Err(e) = built {
         log(&app.state::<AppState>().base_dir, &format!("could not open the library window: {e}"));

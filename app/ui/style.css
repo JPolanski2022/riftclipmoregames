@@ -158,7 +158,7 @@ table.players .champ { width: 28px; height: 28px; background-size: 112%; border-
 .menu hr { border: 0; border-top: 1px solid var(--line2); margin: 4px 2px; }
 
 .hero { position: relative; background: #000; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); }
-.player { position: relative; aspect-ratio: 16 / 9; margin: 0 auto; width: min(100%, calc((100vh - 290px) * 16 / 9)); background: #000; }
+.player { position: relative; aspect-ratio: 16 / 9; margin: 0 auto; width: min(100%, calc((100vh - 290px - var(--tb, 0px)) * 16 / 9)); background: #000; }
 .player video { width: 100%; height: 100%; display: block; object-fit: contain; background: #000; cursor: pointer; }
 .player .poster { position: absolute; inset: 0; background: var(--s1) center/cover no-repeat; }
 .player .notice { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); text-align: center; padding: 30px; background: rgba(14, 15, 19, .72); }
@@ -320,7 +320,7 @@ a.opgg:hover { color: var(--accent-text); border-bottom-color: var(--accent-text
 body.large { grid-template-columns: 1fr; }
 body.large .nav, body.large .below, body.large .notice-line, body.large .mhead { display: none; }
 body.large .match { max-width: none; padding-top: 14px; }
-body.large .player { width: min(100%, calc((100vh - 130px) * 16 / 9)); }
+body.large .player { width: min(100%, calc((100vh - 130px - var(--tb, 0px)) * 16 / 9)); }
 body.large .view { overflow: hidden; }
 
 /* ---------- modal, toast, tooltip ---------- */

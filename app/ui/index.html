@@ -9,6 +9,13 @@
 </head>
 <body>
 <div id="ground" aria-hidden="true"></div>
+<header class="titlebar" id="titlebar" data-tauri-drag-region>
+  <div class="wc">
+    <button id="wc-min" title="Minimise" aria-label="Minimise"><svg viewBox="0 0 10 10"><path d="M1 5.5h8"/></svg></button>
+    <button id="wc-max" title="Maximise" aria-label="Maximise"><svg viewBox="0 0 10 10" class="i-max"><rect x="1.5" y="1.5" width="7" height="7" rx="1.2"/></svg><svg viewBox="0 0 10 10" class="i-restore"><rect x="1.5" y="3" width="5.5" height="5.5" rx="1"/><path d="M3.5 1.5h3.8a1.2 1.2 0 0 1 1.2 1.2v3.8"/></svg></button>
+    <button id="wc-close" title="Close" aria-label="Close"><svg viewBox="0 0 10 10"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></button>
+  </div>
+</header>
 <aside class="nav">
   <div class="logo"><i id="logo-mark"></i>Riftclip</div>
   <nav class="tabs" id="tabs">

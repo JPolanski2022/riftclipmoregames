@@ -441,6 +441,21 @@ $("logo-mark").append(icon("play"));
 $("open-settings").querySelector(".ti").append(icon("cog"));
 $("open-settings").addEventListener("click", () => showTab("settings"));
 $("settings-back").querySelector(".ti").append(icon("chevl"));
+
+// Window controls: the window has no system frame, so the title bar is ours.
+(function titleBar() {
+  const win = tauri.window && tauri.window.getCurrentWindow && tauri.window.getCurrentWindow();
+  if (!win) { $("titlebar").hidden = true; document.documentElement.style.setProperty("--tb", "0px"); return; }
+  const sync = () => win.isMaximized().then((m) => {
+    $("titlebar").classList.toggle("maxed", m);
+    $("wc-max").title = m ? "Restore" : "Maximise";
+  }).catch(() => {});
+  $("wc-min").onclick = () => win.minimize();
+  $("wc-max").onclick = () => win.toggleMaximize().then(sync);
+  $("wc-close").onclick = () => win.close();
+  win.onResized(sync);
+  sync();
+})();
 $("settings-back").addEventListener("click", closeSettings);
 function closeSettings() { showTab(state.backTab && state.backTab !== "settings" ? state.backTab : "matches"); }
 
