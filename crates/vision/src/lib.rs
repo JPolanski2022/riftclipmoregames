@@ -118,6 +118,11 @@ impl Integral {
         (total / ((x1 - x0) * (y1 - y0)) as f64) as f32
     }
 
+    /// Mean brightness (0-255) of a box in pixels.
+    fn luma(&self, x0: f32, y0: f32, x1: f32, y1: f32) -> f32 {
+        0.3 * self.mean(0, x0, y0, x1, y1) + 0.59 * self.mean(1, x0, y0, x1, y1) + 0.11 * self.mean(2, x0, y0, x1, y1)
+    }
+
     /// The normalised thumbnail of the box at (x, y) of size (w, h) pixels,
     /// without its margin.
     fn feature(&self, x: f32, y: f32, w: f32, h: f32) -> Vec<f32> {
@@ -189,15 +194,48 @@ impl Matcher {
     }
 }
 
+/// Brightest the HUD panel around the ability icons gets (0-255). Measured on
+/// a real frame: about 40 around the bar, 100-150 on the snowy scenery that
+/// was mistaken for one.
+const PANEL_MAX: f32 = 85.0;
+
+/// The ability bar sits on League's dark HUD panel: the gaps between the
+/// icons and the strip under them (with the key letters) are dark. Scenery
+/// that happens to look like ability icons is not.
+fn on_dark_panel(ii: &Integral, layout: &Layout) -> bool {
+    let (w, h) = (ii.w as f32, ii.h as f32);
+    let px = |r: &Rect| (r.x * w, r.y * h, r.w * w, r.h * h);
+    let mut sum = 0.0;
+    for k in 0..3 {
+        let (x, y, sw, sh) = px(&layout.slots[k]);
+        let next = layout.slots[k + 1].x * w;
+        // The middle half of the gap (icon frames sit at its edges), at
+        // least a pixel wide.
+        let (g0, g1) = (x + sw, next.max(x + sw + 1.0));
+        let mid = (g0 + g1) / 2.0;
+        let half = ((g1 - g0) / 4.0).max(0.5);
+        sum += ii.luma(mid - half, y + sh * 0.15, mid + half, y + sh * 0.85);
+    }
+    let (x0, y, _, sh) = px(&layout.slots[0]);
+    let (x3, _, sw3, _) = px(&layout.slots[3]);
+    let below = ii.luma(x0, y + sh * 1.04, x3 + sw3, y + sh * 1.22);
+    (sum / 3.0).max(below) <= PANEL_MAX
+}
+
 fn slot_features(ii: &Integral, layout: &Layout) -> [Vec<f32>; 4] {
     let (w, h) = (ii.w as f32, ii.h as f32);
     let f = |r: &Rect| ii.feature(r.x * w, r.y * h, r.w * w, r.h * h);
     [f(&layout.slots[0]), f(&layout.slots[1]), f(&layout.slots[2]), f(&layout.slots[3])]
 }
 
-/// Which champion a frame shows, with the ability bar where `layout` says.
+/// Which champion a frame shows, with the ability bar where `layout` says;
+/// nothing when that place is not on the HUD's dark panel (the HUD is hidden,
+/// or the layout is wrong for this frame).
 pub fn classify(frame: &RgbImage, layout: &Layout, m: &Matcher) -> Option<Detection> {
     let ii = Integral::new(frame);
+    if !on_dark_panel(&ii, layout) {
+        return None;
+    }
     let (champion, score, margin) = m.rank(&slot_features(&ii, layout))?;
     Some(Detection { champion, score, margin, layout: *layout })
 }
@@ -210,8 +248,10 @@ pub fn find_layout(frame: &RgbImage, m: &Matcher) -> Option<Detection> {
     }
     let ii = Integral::new(frame);
     let (fw, fh) = (frame.width() as f32, frame.height() as f32);
-    // Where the HUD's ability bar can be.
-    let (rx0, rx1, ry0, ry1) = (fw * 0.25, fw * 0.75, fh * 0.72, fh * 0.995);
+    // Where the HUD's ability bar can be: the bottom strip, middle half.
+    // Searching higher found champions in the game's own scenery (snow read
+    // as Sejuani) with more confidence than the real bar.
+    let (rx0, rx1, ry0, ry1) = (fw * 0.28, fw * 0.72, fh * 0.84, fh * 0.995);
     // Icon sizes to try, as a share of the frame height.
     let mut sizes = Vec::new();
     let mut s = 0.018;
@@ -233,12 +273,27 @@ pub fn find_layout(frame: &RgbImage, m: &Matcher) -> Option<Detection> {
                     while y + size <= ry1 {
                         let mut x = rx0;
                         while x + size <= rx1 {
+                            // The R icon has the dark panel under it.
+                            if ii.luma(x, y + size * 1.04, x + size, y + size * 1.22) > PANEL_MAX {
+                                x += stride;
+                                continue;
+                            }
                             let f = ii.feature(x, y, size, size);
+                            // A real ultimate icon matches one champion clearly
+                            // better than the rest; a smooth patch matches many
+                            // about equally. Rank by both.
+                            let (mut top, mut second) = ((0usize, f32::MIN), f32::MIN);
                             for (i, c) in m.champions.iter().enumerate() {
                                 let d = dot(&f, &c.spells[3]);
-                                if d > 0.45 {
-                                    best.push((x, y, size, i, d));
+                                if d > top.1 {
+                                    second = top.1;
+                                    top = (i, d);
+                                } else if d > second {
+                                    second = d;
                                 }
+                            }
+                            if top.1 > 0.45 {
+                                best.push((x, y, size, top.0, top.1 + (top.1 - second.max(0.0))));
                             }
                             x += stride;
                         }
@@ -260,7 +315,7 @@ pub fn find_layout(frame: &RgbImage, m: &Matcher) -> Option<Detection> {
         let mut try_bar = |x: f32, y: f32, size: f32, pitch: f32| {
             let slot = |k: usize| Rect { x: (x - pitch * (3 - k) as f32) / fw, y: y / fh, w: size / fw, h: size / fh };
             let layout = Layout { slots: [slot(0), slot(1), slot(2), slot(3)] };
-            if layout.slots[0].x < 0.0 {
+            if layout.slots[0].x < 0.0 || !on_dark_panel(&ii, &layout) {
                 return;
             }
             if let Some((_, score, margin)) = m.rank(&slot_features(&ii, &layout)) {
@@ -293,6 +348,9 @@ pub fn find_layout(frame: &RgbImage, m: &Matcher) -> Option<Detection> {
                         let (s2, x2, y2, p2) = (size + ds * step, x + dx * step, y + dy * step, pitch + dp * step * 0.5);
                         let slot = |k: usize| Rect { x: (x2 - p2 * (3 - k) as f32) / fw, y: y2 / fh, w: s2 / fw, h: s2 / fh };
                         let l = Layout { slots: [slot(0), slot(1), slot(2), slot(3)] };
+                        if !on_dark_panel(&ii, &l) {
+                            continue;
+                        }
                         if let Some((_, sc, mg)) = m.rank(&slot_features(&ii, &l)) {
                             if sc + 2.0 * mg > score {
                                 score = sc + 2.0 * mg;

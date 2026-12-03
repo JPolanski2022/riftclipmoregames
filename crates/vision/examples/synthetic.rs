@@ -34,7 +34,8 @@ fn main() {
     // SYNTH_DUMP=<dir>: just save frames (named <n>_<champion id>.png).
     if let Ok(dir) = std::env::var("SYNTH_DUMP") {
         for n in 0..frames {
-            let (truth, f) = make(fw, fh, 0.041 * fh as f32, &icons, &mut seed);
+            let share: f32 = std::env::var("SYNTH_SIZE").ok().and_then(|s| s.parse().ok()).unwrap_or(0.041);
+            let (truth, f) = make(fw, fh, share * fh as f32, &icons, &mut seed);
             f.save(std::path::Path::new(&dir).join(format!("{n:02}_{}.png", m.champions[truth].id))).unwrap();
         }
         return;
@@ -81,7 +82,8 @@ fn make(fw: u32, fh: u32, size: f32, icons: &[[RgbImage; 4]], seed: &mut u64) ->
     let other = &icons[(truth + 7) % icons.len()];
     let put = |f: &mut RgbImage, img: &RgbImage, x: i64, s: f32, dim: bool| {
         let s = s as u32;
-        imageops::overlay(f, &RgbImage::from_pixel(s + 6, s + 6, Rgb([150, 120, 60])), x - 3, y0 - 3);
+        // A thin muted frame, as on the real HUD (its gaps measure about 40 of 255).
+        imageops::overlay(f, &RgbImage::from_pixel(s + 4, s + 4, Rgb([70, 62, 48])), x - 2, y0 - 2);
         let mut icon = imageops::resize(img, s, s, imageops::FilterType::Triangle);
         if dim {
             for p in icon.pixels_mut() {

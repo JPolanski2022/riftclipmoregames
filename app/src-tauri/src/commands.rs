@@ -733,7 +733,9 @@ pub fn detect_champions(app: AppHandle, state: State<AppState>) -> Result<Detect
     let _ = app.emit("detect-progress", ImportProgress { stage: "Getting the ability icons", done: 0, total: 1, game_start: 0 });
     let icons = league::ddragon::ability_icons(&state.base_dir.join("ddragon")).ok_or("Could not get the ability icons from Riot's Data Dragon (no internet connection?).")?;
     let m = engine::champdetect::matcher(&icons);
-    let layouts_file = state.base_dir.join("champion-layouts.json");
+    // Places found by earlier versions could be in the scenery: start afresh.
+    let _ = std::fs::remove_file(state.base_dir.join("champion-layouts.json"));
+    let layouts_file = state.base_dir.join("champion-layouts-2.json");
     let mut layouts = engine::champdetect::Layouts::load(&layouts_file);
     state.detect_stop.store(false, Ordering::Relaxed);
     let mut last = (0usize, "");
