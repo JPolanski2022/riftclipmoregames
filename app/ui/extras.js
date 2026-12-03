@@ -219,7 +219,7 @@ async function fillFromRiot() {
   const unlisten = tauri.event ? await tauri.event.listen("riot-progress", (e) => {
     const p = e.payload;
     bar.style.width = (p.total ? Math.round((100 * p.done) / p.total) : 0) + "%";
-    step.textContent = `Looked up ${p.done.toLocaleString()} of ${p.total.toLocaleString()} games · ${p.filled.toLocaleString()} filled in`;
+    step.textContent = `Looked up ${p.done.toLocaleString()} of ${p.total.toLocaleString()} games · ${p.filled.toLocaleString()} filled in` + (p.note ? ` · ${p.note}` : "");
   }).catch(() => null) : null;
   try {
     const r = await invoke("fill_from_riot");
@@ -331,6 +331,7 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.19", items: ["Fill from Riot waits longer for slow answers and shows when it is waiting or trying again."] },
   { v: "0.2.18", items: ["Fill from Riot tries again when a request drops instead of stopping, and skips a game Riot does not answer for (press it again to retry those)."] },
   { v: "0.2.17", items: ["Fill from Riot (Settings > Riot API): fills in old League games' mode, result, champion and score from Riot's official match history, about two years back, with your own API key."] },
   { v: "0.2.16", items: ["Games with \"Mode not known\" or in \"Other modes\": look League modes up in the client's match history, or set any game's mode by hand (one game, or several at once from the Mode grouping).",

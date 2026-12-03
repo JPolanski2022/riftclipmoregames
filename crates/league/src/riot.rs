@@ -89,6 +89,21 @@ mod web {
         http: reqwest::blocking::Client,
         key: String,
         last: Option<Instant>,
+        /// Told when a request is waited on or tried again, to show it.
+        on_wait: Box<dyn FnMut(&str) + Send>,
+    }
+
+    /// An error with the reasons under it ("error sending request: operation
+    /// timed out"), for the log.
+    fn chain(e: &dyn std::error::Error) -> String {
+        let mut out = e.to_string();
+        let mut src = e.source();
+        while let Some(s) = src {
+            out.push_str(": ");
+            out.push_str(&s.to_string());
+            src = s.source();
+        }
+        out
     }
 
     /// The slowest pace a development key allows over two minutes.
@@ -96,13 +111,27 @@ mod web {
 
     impl RiotApi {
         pub fn new(key: &str) -> Self {
-            let http = reqwest::blocking::Client::builder().timeout(Duration::from_secs(20)).build().expect("building an HTTP client cannot fail");
-            RiotApi { http, key: key.trim().to_string(), last: None }
+            // Riot can be slow to answer for old dates: give it a minute.
+            let http = reqwest::blocking::Client::builder()
+                .connect_timeout(Duration::from_secs(15))
+                .timeout(Duration::from_secs(60))
+                .build()
+                .expect("building an HTTP client cannot fail");
+            RiotApi { http, key: key.trim().to_string(), last: None, on_wait: Box::new(|_| {}) }
+        }
+
+        /// Be told (in plain words) when Riftclip waits for Riot or tries again.
+        pub fn on_wait(mut self, f: impl FnMut(&str) + Send + 'static) -> Self {
+            self.on_wait = Box::new(f);
+            self
         }
 
         fn get(&mut self, url: &str) -> Result<Value, RiotError> {
             let mut net_error = None;
-            for attempt in 0..6u64 {
+            for attempt in 0..4u64 {
+                if attempt > 0 {
+                    (self.on_wait)(&format!("Riot did not answer; trying again ({} of 3) …", attempt));
+                }
                 if let Some(t) = self.last {
                     let since = t.elapsed();
                     if since < GAP {
@@ -115,7 +144,7 @@ mod web {
                     Ok(r) => r,
                     // A dropped connection or timeout: wait a little longer each time and try again.
                     Err(e) => {
-                        net_error = Some(e.to_string());
+                        net_error = Some(chain(&e));
                         std::thread::sleep(Duration::from_secs(2 + attempt * 3));
                         continue;
                     }
@@ -126,7 +155,7 @@ mod web {
                         Ok(v) => return Ok(v),
                         Err(e) => {
                             // Cut off mid-answer: ask again.
-                            net_error = Some(e.to_string());
+                            net_error = Some(chain(&e));
                             continue;
                         }
                     },
@@ -134,6 +163,7 @@ mod web {
                     404 => return Ok(Value::Null),
                     429 | 500..=599 => {
                         let wait = resp.headers().get("Retry-After").and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok()).unwrap_or(10);
+                        (self.on_wait)(&if status == 429 { format!("Riot asked to slow down; waiting {wait} s …") } else { format!("Riot had a problem ({status}); waiting {wait} s …") });
                         std::thread::sleep(Duration::from_secs(wait.clamp(1, 130)));
                     }
                     other => return Err(RiotError::Status(other)),

@@ -483,6 +483,8 @@ struct RiotProgress {
     done: usize,
     total: usize,
     filled: usize,
+    /// Waiting for Riot or trying again, in plain words; empty otherwise.
+    note: String,
 }
 
 #[derive(Serialize, Default)]
@@ -540,13 +542,19 @@ pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill
     wanted.sort_by_key(|m| std::cmp::Reverse(m.started_at));
 
     state.riot_stop.store(false, Ordering::Relaxed);
-    let mut api = league::riot::RiotApi::new(&key);
+    let notes = app.clone();
+    let counts = std::sync::Arc::new(std::sync::Mutex::new((0usize, 0usize, 0usize)));
+    let shared = counts.clone();
+    let mut api = league::riot::RiotApi::new(&key).on_wait(move |note| {
+        let (done, total, filled) = *shared.lock().unwrap();
+        let _ = notes.emit("riot-progress", RiotProgress { done, total, filled, note: note.to_string() });
+    });
     let mut puuids: HashMap<String, Option<String>> = HashMap::new();
     let mut out = RiotFill::default();
     let mut batch = Vec::new();
     let total = wanted.len();
     let mut failed_in_a_row = 0;
-    let _ = app.emit("riot-progress", RiotProgress { done: 0, total, filled: 0 });
+    let _ = app.emit("riot-progress", RiotProgress { done: 0, total, filled: 0, note: String::new() });
     for (i, m) in wanted.iter().enumerate() {
         if state.riot_stop.load(Ordering::Relaxed) || state.status.lock().unwrap().match_id.is_some() {
             out.stopped = true;
@@ -581,7 +589,7 @@ pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill
             Err(league::riot::RiotError::Net(e)) => {
                 out.failed += 1;
                 failed_in_a_row += 1;
-                crate::log(&state.base_dir, &format!("Riot match history: skipped a match, Riot did not answer: {e}"));
+                crate::log(&state.base_dir, &format!("Riot match history: skipped the match of {} (Unix), Riot did not answer: {e}", m.started_at));
                 if failed_in_a_row >= 5 {
                     out.connection_lost = true;
                     out.stopped = true;
@@ -595,7 +603,8 @@ pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill
             out.filled += engine::backfill::fill_from_history(&mut lib, &batch, &champs).map_err(|e| e.to_string())?;
             batch.clear();
         }
-        let _ = app.emit("riot-progress", RiotProgress { done: i + 1, total, filled: out.filled });
+        *counts.lock().unwrap() = (i + 1, total, out.filled);
+        let _ = app.emit("riot-progress", RiotProgress { done: i + 1, total, filled: out.filled, note: String::new() });
     }
     if !batch.is_empty() {
         out.filled += engine::backfill::fill_from_history(&mut lib, &batch, &champs).map_err(|e| e.to_string())?;
