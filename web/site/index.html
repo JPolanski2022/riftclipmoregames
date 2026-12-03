@@ -17,9 +17,10 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="ground"></div>
-<header class="top" id="top"><a class="logo" href="#/"><img src="icon.svg" alt="" width="22" height="22">Riftclip</a></header>
-<main id="main"></main>
+<header class="top" id="top" hidden></header>
+<div class="ptr" id="ptr" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+<main class="views" id="views"></main>
+<nav class="tabbar" id="tabbar" aria-label="Sections" hidden></nav>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <script src="app.js"></script>

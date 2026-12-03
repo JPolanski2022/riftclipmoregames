@@ -6,7 +6,6 @@
 const cfg = window.RIFTCLIP || {};
 const sb = window.supabase.createClient(cfg.url, cfg.key, { auth: { flowType: "implicit", detectSessionInUrl: true, persistSession: true } });
 const $ = (id) => document.getElementById(id);
-const main = $("main");
 
 // ================================================================ helpers
 
@@ -58,6 +57,10 @@ const shortQueue = (q) => SHORT_QUEUES[q] || q;
 const ICONS = {
   back: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   refresh: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  chev: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  tabMatches: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  tabChamps: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.4-3 8.2-7 10-4-1.8-7-5.6-7-10V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
+  tabMe: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   out: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 function icon(name) { const s = h("span", { class: "ic" }); s.innerHTML = ICONS[name]; return s; }
@@ -114,27 +117,298 @@ function rankText(p) {
   return `${name}${apex ? "" : " " + (p.rank_division || "")} · ${p.rank_lp} LP`;
 }
 
-// ================================================================ header
+// ================================================================ app shell
+//
+// Three tabs, each with its own stack of screens, like a phone app. Each
+// screen is its own scroll container, so going back reveals the screen
+// below exactly as it was left. Pushes slide in from the right; a swipe from
+// the left edge or the back button slides the top screen away.
 
-/** The top bar: the logo and a refresh button on the history, a back button on a match. */
-function setTop(page) {
-  const top = $("top");
-  if (page === "match") {
-    top.replaceChildren(h("button", { class: "ghost tb-back", type: "button", "aria-label": "Back to matches",
-      onclick: () => (history.length > 1 && hist.cameFromList ? history.back() : (location.hash = "#/")) }, icon("back"), "Matches"));
-  } else if (page === "history") {
-    top.replaceChildren(logo(), h("button", { class: "ghost tb-icon", type: "button", "aria-label": "Refresh", title: "Refresh",
-      onclick: () => refresh(true) }, icon("refresh")));
+const TABS = {
+  matches: { title: "Matches", root: "#/matches", icon: "tabMatches" },
+  champions: { title: "Champions", root: "#/champions", icon: "tabChamps" },
+  me: { title: "Me", root: "#/me", icon: "tabMe" },
+};
+const shell = { top: $("top"), views: $("views"), tabbar: $("tabbar"), ptr: $("ptr") };
+const stacks = { matches: [], champions: [], me: [] };
+let curTab = TABS[pref("tab", "")] ? pref("tab", "") : "matches";
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** What a hash shows: a tab root, a champion or a match. */
+function parse(hash) {
+  let m;
+  if ((m = hash.match(/^#\/m\/(\d+)$/))) return { kind: "match", id: Number(m[1]) };
+  if ((m = hash.match(/^#\/c\/(.+)$/))) return { kind: "champion", name: decodeURIComponent(m[1]) };
+  const tab = (hash.match(/^#\/(matches|champions|me)$/) || [])[1];
+  return { kind: "root", tab: tab || "matches" };
+}
+
+const curScreen = () => stacks[curTab][stacks[curTab].length - 1];
+
+/** Build a screen for a hash: { hash, el, title, large } with `el` the scroll container. */
+function makeScreen(hash) {
+  const r = parse(hash);
+  const el = h("section", { class: "screen" });
+  const body = h("div", { class: "screen-body" });
+  el.append(body);
+  const scr = { hash, el, body, title: "", large: false, refreshable: true, compact: false, build: null };
+  if (r.kind === "root") {
+    scr.title = TABS[r.tab].title; scr.large = true;
+    scr.build = { matches: buildMatches, champions: buildChampions, me: buildMe }[r.tab];
+  } else if (r.kind === "champion") {
+    scr.title = r.name;
+    scr.build = (s) => buildChampion(s, r.name);
   } else {
-    top.replaceChildren(logo());
+    scr.title = "Match";
+    scr.build = (s) => buildMatch(s, r.id);
+  }
+  return scr;
+}
+
+async function fill(scr) {
+  scr.stale = false;
+  try {
+    await scr.build(scr);
+  } catch (e) {
+    if (e && (e.status === 401 || /JWT/i.test(e.message || ""))) return showSignIn("You were signed out. Sign in again.");
+    const offline = !navigator.onLine || /fetch|network/i.test(e.message || "");
+    put(scr.body, h("div", { class: "card empty" },
+      h("h2", {}, offline ? "No connection" : "Couldn't load your matches"),
+      h("p", {}, offline ? "Check your signal and try again." : String(e.message || e)),
+      h("button", { type: "button", class: "primary", onclick: () => fill(scr) }, "Try again")));
+  }
+  if (scr === curScreen()) drawTop();
+}
+
+/** The large title of a root screen; the top bar takes the title over once it scrolls away. */
+function largeTitle(scr, text, extra) {
+  const h1 = h("h1", { class: "large" }, text, extra || null);
+  const io = new IntersectionObserver(([e]) => {
+    scr.compact = !e.isIntersecting;
+    if (scr === curScreen()) shell.top.classList.toggle("titled", scr.compact);
+  }, { root: scr.el, rootMargin: "-56px 0px 0px 0px" });
+  io.observe(h1);
+  return h1;
+}
+
+function drawTop() {
+  const stack = stacks[curTab], scr = curScreen();
+  const prev = stack[stack.length - 2];
+  shell.top.classList.toggle("titled", !scr.large || scr.compact);
+  shell.top.replaceChildren(
+    h("div", { class: "tb-l" }, prev
+      ? h("button", { class: "ghost tb-back", type: "button", "aria-label": `Back to ${prev.title}`, onclick: back }, icon("back"), h("span", {}, prev.title))
+      : null),
+    h("div", { class: "tb-title" }, scr.title),
+    h("div", { class: "tb-r" }));
+  document.title = stack.length > 1 ? `${scr.title} · Riftclip` : "Riftclip";
+  for (const b of shell.tabbar.querySelectorAll("button")) {
+    const on = b.dataset.tab === curTab;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-current", on ? "page" : "false");
   }
 }
-const logo = () => h("a", { class: "logo", href: "#/" }, h("img", { src: "icon.svg", alt: "", width: 22, height: 22 }), "Riftclip");
+
+function drawTabbar() {
+  shell.tabbar.replaceChildren(...Object.entries(TABS).map(([key, t]) =>
+    h("button", { type: "button", "data-tab": key, onclick: () => switchTab(key) }, icon(t.icon), h("span", {}, t.title))));
+}
+
+/** Slide a screen in or out. `dir` is "push", "pop" or "none". */
+function animate(enter, leave, dir) {
+  if (reduceMotion || dir === "none") return Promise.resolve();
+  const o = { duration: 320, easing: "cubic-bezier(.2,.8,.2,1)" };
+  const done = [];
+  if (dir === "push") {
+    done.push(enter.animate([{ transform: "translateX(100%)" }, { transform: "none" }], o).finished);
+    if (leave) done.push(leave.animate([{ transform: "none", filter: "brightness(1)" }, { transform: "translateX(-28%)", filter: "brightness(.7)" }], o).finished);
+  } else {
+    done.push(leave.animate([{ transform: getComputedStyle(leave).transform === "none" ? "none" : getComputedStyle(leave).transform }, { transform: "translateX(100%)" }], o).finished);
+    if (enter) done.push(enter.animate([{ transform: "translateX(-28%)", filter: "brightness(.7)" }, { transform: "none", filter: "brightness(1)" }], o).finished);
+  }
+  return Promise.all(done).catch(() => {});
+}
+
+function showOnly(stack) {
+  for (const t of Object.keys(stacks)) for (const s of stacks[t]) s.el.hidden = !(t === curTab && s === stack[stack.length - 1]);
+}
+
+/** Open a screen on top of the current tab. */
+async function go(hash) {
+  const stack = stacks[curTab], below = curScreen();
+  if (below && below.hash === hash) return;
+  const scr = makeScreen(hash);
+  stack.push(scr);
+  shell.views.append(scr.el);
+  history.pushState({ tab: curTab, depth: stack.length }, "", hash);
+  drawTop();
+  fill(scr);
+  scr.el.hidden = false;
+  await animate(scr.el, below && below.el, "push");
+  if (below && curScreen() === scr) below.el.hidden = true;
+}
+
+/** Back one screen (the browser's own back, or ours). */
+function back() {
+  if (stacks[curTab].length < 2) return;
+  if (history.state && history.state.depth > 1 && history.state.tab === curTab) history.back();
+  else popScreen("pop");
+}
+async function popScreen(dir) {
+  const stack = stacks[curTab];
+  if (stack.length < 2) return;
+  const leaving = stack.pop(), revealed = curScreen();
+  revealed.el.hidden = false;
+  if (revealed.stale) fill(revealed);
+  drawTop();
+  if (history.state && history.state.tab === curTab && history.state.depth > stack.length) history.replaceState({ tab: curTab, depth: stack.length }, "", revealed.hash);
+  await animate(revealed.el, leaving.el, dir);
+  leaving.el.remove();
+}
+window.addEventListener("popstate", () => {
+  const stack = stacks[curTab];
+  if (stack.length > 1 && location.hash !== curScreen().hash) popScreen("pop");
+});
+
+/** Tabs keep their screens. Tapping the open tab goes back to its first screen, then to the top. */
+function switchTab(tab) {
+  if (tab === curTab) {
+    const stack = stacks[tab];
+    if (stack.length > 1) {
+      while (stack.length > 2) stack.splice(1, 1)[0].el.remove();
+      popScreen("pop");
+    } else curScreen().el.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
+    return;
+  }
+  curTab = tab;
+  setPref("tab", tab);
+  if (!stacks[tab].length) {
+    const scr = makeScreen(TABS[tab].root);
+    stacks[tab].push(scr);
+    shell.views.append(scr.el);
+    fill(scr);
+  } else if (curScreen().stale) fill(curScreen());
+  showOnly(stacks[tab]);
+  history.replaceState({ tab, depth: stacks[tab].length }, "", curScreen().hash);
+  drawTop();
+}
+
+/** Fetch everything again: the visible screen now, the others when next shown. */
+async function refreshAll() {
+  data.index = null;
+  data.details.clear();
+  data.players.clear();
+  for (const t of Object.keys(stacks)) for (const s of stacks[t]) s.stale = true;
+  await fill(curScreen());
+}
+
+// Pull down at the top of a screen to refresh.
+(() => {
+  let startY = null, pull = 0;
+  const max = 96, trigger = 64;
+  shell.views.addEventListener("touchstart", (e) => {
+    const scr = curScreen();
+    startY = scr && scr.el.scrollTop <= 0 && !swipe.active ? e.touches[0].clientY : null;
+    pull = 0;
+  }, { passive: true });
+  shell.views.addEventListener("touchmove", (e) => {
+    if (startY === null) return;
+    pull = Math.min(max, Math.max(0, (e.touches[0].clientY - startY) * 0.55));
+    shell.ptr.style.transform = `translateY(${pull - 40}px) rotate(${pull * 4}deg)`;
+    shell.ptr.style.opacity = String(Math.min(1, pull / trigger));
+    shell.ptr.classList.toggle("ready", pull >= trigger);
+  }, { passive: true });
+  shell.views.addEventListener("touchend", async () => {
+    if (startY === null) return;
+    startY = null;
+    if (pull >= trigger) {
+      shell.ptr.classList.add("spinning");
+      shell.ptr.style.transform = `translateY(${trigger - 40}px)`;
+      await refreshAll();
+      shell.ptr.classList.remove("spinning");
+    }
+    shell.ptr.style.transform = ""; shell.ptr.style.opacity = "0"; shell.ptr.classList.remove("ready");
+  });
+})();
+
+// Swipe from the left edge to go back, with the screen following the finger.
+const swipe = { active: false };
+(() => {
+  let x0 = 0, y0 = 0, dx = 0, scr = null, under = null, decided = false;
+  shell.views.addEventListener("touchstart", (e) => {
+    const t = e.touches[0];
+    if (stacks[curTab].length < 2 || t.clientX > 24) return;
+    x0 = t.clientX; y0 = t.clientY; dx = 0; decided = false;
+    scr = curScreen(); under = stacks[curTab][stacks[curTab].length - 2];
+    swipe.active = true;
+  }, { passive: true });
+  shell.views.addEventListener("touchmove", (e) => {
+    if (!swipe.active) return;
+    const t = e.touches[0];
+    if (!decided) {
+      if (Math.abs(t.clientY - y0) > Math.abs(t.clientX - x0) + 6) { swipe.active = false; return; }
+      decided = Math.abs(t.clientX - x0) > 6;
+      if (decided) under.el.hidden = false;
+    }
+    if (!decided) return;
+    dx = Math.max(0, t.clientX - x0);
+    const f = dx / innerWidth;
+    scr.el.style.transform = `translateX(${dx}px)`;
+    under.el.style.transform = `translateX(${-28 + 28 * f}%)`;
+    under.el.style.filter = `brightness(${0.7 + 0.3 * f})`;
+  }, { passive: true });
+  shell.views.addEventListener("touchend", async () => {
+    if (!swipe.active) return;
+    swipe.active = false;
+    const done = dx > innerWidth * 0.3;
+    const o = { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" };
+    const settle = (el, to) => el.animate([{ transform: el.style.transform, filter: el.style.filter || "none" }, to], o).finished.catch(() => {});
+    await Promise.all([
+      settle(scr.el, { transform: done ? "translateX(100%)" : "none" }),
+      settle(under.el, { transform: done ? "none" : "translateX(-28%)", filter: done ? "brightness(1)" : "brightness(.7)" }),
+    ]);
+    scr.el.style.transform = ""; under.el.style.transform = ""; under.el.style.filter = "";
+    if (done) {
+      if (history.state && history.state.depth > 1) history.back();
+      popScreen("none");
+    } else under.el.hidden = true;
+  });
+})();
+
+// Back on the phone after a while (a game played since): look again.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && data.index && Date.now() - data.loadedAt > 120000) refreshAll();
+});
+
+/** Open the app at a hash: its tab's first screen, plus the screen asked for on top. */
+function start(hash) {
+  shell.top.hidden = false; shell.tabbar.hidden = false;
+  for (const t of Object.keys(stacks)) { for (const s of stacks[t]) s.el.remove(); stacks[t] = []; }
+  shell.views.replaceChildren();
+  drawTabbar();
+  const r = parse(hash);
+  curTab = r.kind === "root" ? r.tab : r.kind === "champion" ? "champions" : (hash ? "matches" : curTab);
+  const root = makeScreen(TABS[curTab].root);
+  stacks[curTab].push(root);
+  shell.views.append(root.el);
+  fill(root);
+  history.replaceState({ tab: curTab, depth: 1 }, "", root.hash);
+  if (r.kind !== "root") {
+    const scr = makeScreen(hash);
+    stacks[curTab].push(scr);
+    shell.views.append(scr.el);
+    fill(scr);
+    history.pushState({ tab: curTab, depth: 2 }, "", hash);
+  }
+  showOnly(stacks[curTab]);
+  drawTop();
+}
 
 // ================================================================ sign-in
 
 function showSignIn(message) {
-  setTop("signin");
+  shell.tabbar.hidden = true;
+  shell.top.hidden = true;
   let email = pref("email", "");
   const err = h("div", { class: "err", role: "alert", hidden: !message }, message || "");
   const box = h("div", { class: "card signin" });
@@ -162,18 +436,19 @@ function showSignIn(message) {
         go.disabled = true; go.textContent = "Signing in …"; err.hidden = true;
         const { error } = await sb.auth.verifyOtp({ email, token: input.value.replace(/\s/g, ""), type: "email" });
         go.disabled = false; go.textContent = "Sign in";
-        if (error) fail(error); else route();
+        if (error) fail(error); else start("");
       } }, input, go),
       h("button", { class: "ghost alt", type: "button", onclick: askEmail }, "Use another email"), err);
     input.focus();
   };
   askEmail();
-  main.replaceChildren(box);
+  shell.views.replaceChildren(h("section", { class: "screen signin-screen" }, h("div", { class: "screen-body" }, h("div", { class: "brand" }, h("img", { src: "icon.svg", alt: "", width: 56, height: 56 }), h("span", {}, "Riftclip")), box)));
 }
 
 async function signOut() {
   await sb.auth.signOut();
-  data.index = null;
+  data.index = null; data.details.clear(); data.players.clear();
+  for (const t of Object.keys(stacks)) stacks[t] = [];
   showSignIn();
 }
 
@@ -181,20 +456,25 @@ async function signOut() {
 
 const data = { index: null, loadedAt: 0, players: new Map(), details: new Map() };
 const COLS = "id,started_at,c:summary->>champion,q:summary->>queue,gm:summary->>game_mode,r:summary->>result,k:summary->kills,d:summary->deaths,a:summary->assists,dur:summary->duration,acct:summary->>account";
+let indexLoading = null;
 
-/** Every match, a few fields each, newest first (1,000 per request). */
+/** Every match, a few fields each, newest first (1,000 per request). Shared by all screens. */
 async function loadIndex() {
   if (data.index) return data.index;
-  const all = [];
-  for (let from = 0; ; from += 1000) {
-    const { data: rows, error } = await sb.from("matches").select(COLS).order("started_at", { ascending: false }).order("id", { ascending: false }).range(from, from + 999);
-    if (error) throw error;
-    all.push(...rows);
-    if (rows.length < 1000) break;
-  }
-  data.index = all;
-  data.loadedAt = Date.now();
-  return all;
+  if (indexLoading) return indexLoading;
+  indexLoading = (async () => {
+    const all = [];
+    for (let from = 0; ; from += 1000) {
+      const { data: rows, error } = await sb.from("matches").select(COLS).order("started_at", { ascending: false }).order("id", { ascending: false }).range(from, from + 999);
+      if (error) throw error;
+      all.push(...rows);
+      if (rows.length < 1000) break;
+    }
+    data.index = all;
+    data.loadedAt = Date.now();
+    return all;
+  })();
+  try { return await indexLoading; } finally { indexLoading = null; }
 }
 
 async function loadPlayers(ids) {
@@ -215,57 +495,20 @@ async function loadDetails(id) {
   return row.details;
 }
 
-/** Fetch the list again (new games uploaded since), keeping the place on the page. */
-async function refresh(manual) {
-  if (!location.hash.match(/^#\/m\//)) hist.restore = { y: window.scrollY, shown: hist.shown };
-  data.index = null;
-  data.details.clear();
-  if (manual) { const b = document.querySelector(".tb-icon"); if (b) b.classList.add("spin"); }
-  await route();
-}
-// Back on the phone after a while (a game played since): look again.
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && data.index && Date.now() - data.loadedAt > 120000) refresh(false);
-});
+// ================================================================ shared pieces
 
-// ================================================================ match history
+/** Replace an element's children, skipping the empty ones (null, false). */
+function put(el, ...children) { el.replaceChildren(...children.flat().filter((c) => c !== null && c !== undefined && c !== false)); }
 
-const hist = { queue: pref("queue", "all"), champ: "", shown: 0, restore: null, cameFromList: false };
-const BATCH = 30;
-
-function skeleton() {
+function skeletonRows(n) {
   const row = () => h("div", { class: "mrow sk" }, h("span", { class: "champ md" }), h("div", {}, h("i", { style: "width:55%" }), h("i", { style: "width:80%" })), h("div", {}, h("i", { style: "width:56px" })));
-  return h("div", { "aria-busy": "true", "aria-label": "Loading matches" }, h("div", { class: "card sk-card" }), h("div", { class: "rows" }, ...Array.from({ length: 6 }, row)));
+  return h("div", { class: "rows", "aria-busy": "true", "aria-label": "Loading" }, ...Array.from({ length: n }, row));
 }
 
-async function showHistory() {
-  setTop("history");
-  hist.cameFromList = false;
-  const scroll = hist.restore;
-  hist.restore = null;
-  if (!data.index) main.replaceChildren(skeleton());
-  const index = await loadIndex();
-  if (!index.length) {
-    main.replaceChildren(h("div", { class: "card empty" }, h("h2", {}, "No matches online yet"),
-      h("p", {}, "In Riftclip on your PC, open Settings › Online history and sign in with this email. Your library uploads by itself, then every new game shows up here."),
-      footer()));
-    return;
-  }
-  const list = index.filter((m) => (hist.queue === "all" || queueKey(m) === hist.queue) && (!hist.champ || m.c === hist.champ));
+const winPct = (w, l) => (w + l ? Math.round(100 * w / (w + l)) : null);
 
-  const count = (key) => index.reduce((n, m) => n.set(key(m), (n.get(key(m)) || 0) + 1), new Map());
-  const queues = [...count(queueKey)].sort((x, y) => y[1] - x[1]).slice(0, 4).map(([q]) => q);
-  if (hist.queue !== "all" && !queues.includes(hist.queue)) queues.push(hist.queue);
-  const champs = [...count((m) => m.c || "")].filter(([c]) => c).sort((x, y) => x[0].localeCompare(y[0]));
-  const filters = h("div", { class: "filters" },
-    h("div", { class: "chips", role: "tablist", "aria-label": "Queue" }, ...["all", ...queues].map((q) => h("button", { class: q === hist.queue ? "on" : "", role: "tab", "aria-selected": String(q === hist.queue), type: "button", onclick: () => {
-      hist.queue = q; setPref("queue", q); showHistory(); window.scrollTo(0, 0);
-    } }, q === "all" ? "All" : shortQueue(q)))),
-    h("select", { "aria-label": "Champion", onchange: (e) => { hist.champ = e.target.value; showHistory(); window.scrollTo(0, 0); } },
-      h("option", { value: "" }, "All champions"),
-      ...champs.map(([c, n]) => h("option", { value: c, selected: c === hist.champ }, `${c} (${n})`))));
-
-  // Wins and losses per day, over the whole filtered list (not just what is drawn).
+/** A list of matches grouped by day, loading more as it scrolls. */
+function matchList(scr, list) {
   const days = new Map();
   for (const m of list) {
     const k = dayKey(m.started_at), e = days.get(k) || { w: 0, l: 0 };
@@ -273,14 +516,14 @@ async function showHistory() {
     days.set(k, e);
   }
   const rows = h("div", { class: "rows" });
-  const more = h("button", { class: "more", type: "button", onclick: () => addBatch() });
-  let lastDay = null, loading = false;
-  hist.shown = 0;
-  const addBatch = async (upTo) => {
-    if (loading || hist.shown >= list.length) return;
-    loading = true;
-    const next = list.slice(hist.shown, Math.max(hist.shown + BATCH, upTo || 0));
-    hist.shown += next.length;
+  const more = h("button", { class: "more", type: "button", onclick: () => add() });
+  const box = h("div", {}, rows, more);
+  let shown = 0, lastDay = null, busy = false;
+  const add = async () => {
+    if (busy || shown >= list.length) return;
+    busy = true;
+    const next = list.slice(shown, shown + BATCH);
+    shown += next.length;
     const els = [];
     for (const m of next) {
       const k = dayKey(m.started_at);
@@ -290,31 +533,201 @@ async function showHistory() {
         rows.append(h("h3", { class: "day" }, h("span", {}, dayLabel(m.started_at)), h("span", { class: "num" }, h("span", { class: "up" }, `${e.w}W`), " ", h("span", { class: "down" }, `${e.l}L`))));
       }
       const el = matchRow(m);
-      els.push(el);
-      rows.append(el);
+      els.push(el); rows.append(el);
     }
-    more.hidden = hist.shown >= list.length;
-    more.textContent = `Show more (${(list.length - hist.shown).toLocaleString()} left)`;
+    more.hidden = shown >= list.length;
+    more.textContent = `Show more (${(list.length - shown).toLocaleString()} left)`;
     try {
       await loadPlayers(next.map((m) => m.id));
       next.forEach((m, i) => els[i].replaceWith(matchRow(m)));
     } catch { /* rows stay without teams */ }
-    loading = false;
+    busy = false;
   };
-  main.replaceChildren(filters, summary(list), list.length ? rows : h("div", { class: "empty" }, "No matches with these filters."), more, footer());
-  await addBatch(scroll ? scroll.shown : 0);
-  // Load the next batch as the end comes into view.
-  if ("IntersectionObserver" in window) {
-    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) addBatch(); }, { rootMargin: "600px 0px" });
-    io.observe(more);
-  }
-  if (scroll) window.scrollTo(0, scroll.y);
+  add();
+  new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) add(); }, { root: scr.el, rootMargin: "800px 0px" }).observe(more);
+  return box;
 }
 
-function footer() {
-  return h("footer", { class: "foot" },
-    h("span", { class: "dim" }, "Signed in as ", h("b", {}, sessionEmail || "you")),
-    h("button", { class: "ghost", type: "button", onclick: signOut }, "Sign out"));
+// ================================================================ Matches tab
+
+const BATCH = 30;
+let queueFilter = pref("queue", "all");
+
+async function buildMatches(scr) {
+  const title = largeTitle(scr, "Matches");
+  if (!data.index) put(scr.body, title, h("div", { class: "card sk-card" }), skeletonRows(6));
+  const index = await loadIndex();
+  if (!index.length) {
+    put(scr.body, title, h("div", { class: "card empty" }, h("h2", {}, "No matches online yet"),
+      h("p", {}, "In Riftclip on your PC, open Settings › Online history and sign in with this email. Your library uploads by itself, then every new game shows up here.")));
+    return;
+  }
+  const count = index.reduce((n, m) => n.set(queueKey(m), (n.get(queueKey(m)) || 0) + 1), new Map());
+  const queues = [...count].sort((x, y) => y[1] - x[1]).slice(0, 4).map(([q]) => q);
+  if (queueFilter !== "all" && !queues.includes(queueFilter)) queues.push(queueFilter);
+  const list = index.filter((m) => queueFilter === "all" || queueKey(m) === queueFilter);
+  const chips = h("div", { class: "chips", role: "tablist", "aria-label": "Queue" }, ...["all", ...queues].map((q) =>
+    h("button", { class: q === queueFilter ? "on" : "", role: "tab", "aria-selected": String(q === queueFilter), type: "button", onclick: () => {
+      queueFilter = q; setPref("queue", q); scr.el.scrollTop = 0; buildMatches(scr);
+    } }, q === "all" ? "All" : shortQueue(q))));
+  put(scr.body, title, h("div", { class: "sticky-chips" }, chips), summary(list),
+    list.length ? matchList(scr, list) : h("div", { class: "empty" }, "No matches in this queue."));
+}
+
+// ================================================================ Champions tab
+
+let champSort = pref("champSort", "games");
+let champQuery = "";
+
+function champStats(list) {
+  const by = new Map();
+  for (const m of list) {
+    if (!m.c) continue;
+    const e = by.get(m.c) || { name: m.c, n: 0, w: 0, l: 0, k: 0, d: 0, a: 0, last: 0 };
+    e.n++; e.w += m.r === "win"; e.l += m.r === "loss"; e.k += m.k || 0; e.d += m.d || 0; e.a += m.a || 0;
+    e.last = Math.max(e.last, m.started_at);
+    by.set(m.c, e);
+  }
+  return [...by.values()];
+}
+
+async function buildChampions(scr) {
+  const title = largeTitle(scr, "Champions");
+  if (!data.index) put(scr.body, title, skeletonRows(8));
+  const index = await loadIndex();
+  const all = champStats(index);
+  const sorts = { games: ["Games", (a, b) => b.n - a.n], winrate: ["Win rate", (a, b) => ((winPct(b.w, b.l) ?? -1) - (winPct(a.w, a.l) ?? -1)) || b.n - a.n], kda: ["KDA", (a, b) => (b.k + b.a) / Math.max(1, b.d) - (a.k + a.a) / Math.max(1, a.d)], recent: ["Recent", (a, b) => b.last - a.last] };
+  const list = h("div", { class: "clist" });
+  const draw = () => {
+    const q = champQuery.trim().toLowerCase();
+    const shown = all.filter((c) => !q || c.name.toLowerCase().includes(q)).sort(sorts[champSort][1]);
+    list.replaceChildren(...(shown.length ? shown.map(champRow) : [h("div", { class: "empty" }, all.length ? `No champion matches "${champQuery}".` : "No champions yet.")]));
+  };
+  const search = h("input", { type: "search", placeholder: "Search champions", value: champQuery, "aria-label": "Search champions", enterkeyhint: "search",
+    oninput: (e) => { champQuery = e.target.value; draw(); } });
+  const chips = h("div", { class: "chips", role: "tablist", "aria-label": "Sort by" }, ...Object.entries(sorts).map(([key, [label]]) =>
+    h("button", { class: key === champSort ? "on" : "", role: "tab", "aria-selected": String(key === champSort), type: "button", onclick: (e) => {
+      champSort = key; setPref("champSort", key);
+      for (const b of chips.children) { b.classList.toggle("on", b === e.currentTarget); b.setAttribute("aria-selected", String(b === e.currentTarget)); }
+      draw();
+    } }, label)));
+  put(scr.body, title, h("div", { class: "sticky-chips" }, search, chips),
+    h("p", { class: "count dim" }, `${plural(all.length, "champion")} · ${plural(index.length, "match", "matches")}`), list);
+  draw();
+}
+
+function champRow(c) {
+  const pct = winPct(c.w, c.l);
+  return h("a", { class: "crow", href: `#/c/${encodeURIComponent(c.name)}`, onclick: (e) => { e.preventDefault(); go(`#/c/${encodeURIComponent(c.name)}`); } },
+    champ(c.name, "md"),
+    h("div", { class: "who" }, h("b", {}, c.name), h("div", { class: "meta num" }, `${plural(c.n, "game")} · ${kdaText(c.k, c.d, c.a)} KDA`)),
+    h("div", { class: "wr num" }, h("b", { class: pct === null ? "dim" : pct >= 50 ? "up" : "down" }, pct === null ? "—" : pct + "%"), h("div", {}, `${c.w}W ${c.l}L`)),
+    icon("chev"));
+}
+
+async function buildChampion(scr, name) {
+  if (!data.index) put(scr.body, h("div", { class: "card sk-card" }), skeletonRows(4));
+  const index = await loadIndex();
+  const games = index.filter((m) => m.c === name);
+  const [c] = champStats(games);
+  if (!c) { put(scr.body, h("div", { class: "card empty" }, h("h2", {}, "No games"), h("p", {}, `No matches on ${name} online.`))); return; }
+  const pct = winPct(c.w, c.l);
+  const queues = [...games.reduce((n, m) => n.set(queueKey(m), (n.get(queueKey(m)) || { w: 0, l: 0, n: 0 })), new Map())];
+  for (const m of games) { const e = queues.find(([q]) => q === queueKey(m))[1]; e.n++; e.w += m.r === "win"; e.l += m.r === "loss"; }
+  queues.sort((a, b) => b[1].n - a[1].n);
+  const form = games.slice(0, 10);
+  const head = h("div", { class: "card" },
+    h("div", { class: "mhead" }, champ(name, "lg"),
+      h("div", {}, h("h1", {}, name), h("div", { class: "meta" }, `${plural(c.n, "game")} · last played ${dayLabel(c.last).toLowerCase().replace(/^(mon|tue|wed|thu|fri|sat|sun)/, (d) => d[0].toUpperCase() + d.slice(1))}`))),
+    h("div", { class: "tiles" },
+      h("div", { class: "tile" }, h("b", { class: "num " + (pct === null ? "" : pct >= 50 ? "up" : "down") }, pct === null ? "—" : pct + "%"), h("span", {}, `Win rate · ${c.w}W ${c.l}L`)),
+      h("div", { class: "tile" }, h("b", { class: "num" }, `${(c.k / c.n).toFixed(1)} / `, h("span", { class: "down" }, (c.d / c.n).toFixed(1)), ` / ${(c.a / c.n).toFixed(1)}`), h("span", {}, `${kdaText(c.k, c.d, c.a)} KDA average`))),
+    h("div", { class: "form" }, h("span", { class: "dim" }, "Last " + form.length),
+      h("div", { class: "form-row", role: "img", "aria-label": form.map((m) => (m.r === "win" ? "win" : m.r === "loss" ? "loss" : "no result")).join(", ") },
+        ...form.map((m) => h("span", { class: m.r === "win" ? "w" : m.r === "loss" ? "l" : "" }, m.r === "win" ? "W" : m.r === "loss" ? "L" : "–")))),
+    queues.length > 1 ? h("div", { class: "qlist" }, ...queues.map(([q, e]) => h("div", {}, h("span", {}, q), h("span", { class: "num dim" }, `${e.n} · `, h("span", { class: (winPct(e.w, e.l) ?? 0) >= 50 ? "up" : "down" }, `${winPct(e.w, e.l) ?? "—"}%`))))) : null);
+  put(scr.body, head, matchList(scr, games));
+}
+
+// ================================================================ Me tab
+
+async function buildMe(scr) {
+  const title = largeTitle(scr, "Me");
+  if (!data.index) put(scr.body, title, h("div", { class: "card sk-card" }), h("div", { class: "card sk-card" }));
+  const index = await loadIndex();
+  const accounts = [...index.reduce((n, m) => (m.acct ? n.set(m.acct, (n.get(m.acct) || 0) + 1) : n), new Map())].sort((a, b) => b[1] - a[1]);
+  const record = (list) => { let w = 0, l = 0; for (const m of list) { w += m.r === "win"; l += m.r === "loss"; } return { w, l, n: list.length, pct: winPct(w, l) }; };
+  const now = Date.now() / 1000;
+  const all = record(index), month = record(index.filter((m) => now - m.started_at < 30 * 86400)), week = record(index.filter((m) => now - m.started_at < 7 * 86400));
+  const stat = (label, r) => h("div", { class: "tile" }, h("span", {}, label), h("b", { class: "num " + (r.pct === null ? "" : r.pct >= 50 ? "up" : "down") }, r.pct === null ? "—" : r.pct + "%"), h("span", { class: "num" }, `${r.w}W ${r.l}L`));
+
+  // Games per week for the last 12 weeks, wins stacked on losses.
+  const weekStart = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime() / 1000; })();
+  const weeks = Array.from({ length: 12 }, (_, i) => ({ from: weekStart - (11 - i) * 7 * 86400, w: 0, l: 0 }));
+  for (const m of index) { const i = Math.floor((m.started_at - weeks[0].from) / (7 * 86400)); if (i >= 0 && i < 12) { weeks[i].w += m.r === "win"; weeks[i].l += m.r === "loss"; } }
+  const peak = Math.max(1, ...weeks.map((x) => x.w + x.l));
+  const bars = h("div", { class: "bars", role: "img", "aria-label": "Wins and losses per week, last 12 weeks: " + weeks.map((x) => `${x.w} wins ${x.l} losses`).join("; ") },
+    ...weeks.map((x) => h("div", { class: "bar", title: `Week of ${new Date(x.from * 1000).toLocaleDateString([], { month: "short", day: "numeric" })}: ${x.w}W ${x.l}L` },
+      h("span", { class: "l", style: `height:${(x.l / peak) * 100}%` }), h("span", { class: "w", style: `height:${(x.w / peak) * 100}%` }))));
+  const axis = h("div", { class: "axis num" }, h("span", {}, new Date(weeks[0].from * 1000).toLocaleDateString([], { month: "short", day: "numeric" })), h("span", {}, "This week"));
+
+  const queues = [...index.reduce((n, m) => { const e = n.get(queueKey(m)) || { w: 0, l: 0, n: 0 }; e.n++; e.w += m.r === "win"; e.l += m.r === "loss"; return n.set(queueKey(m), e); }, new Map())].sort((a, b) => b[1].n - a[1].n);
+  const newest = index[0];
+
+  put(scr.body, title,
+    h("div", { class: "card profile" },
+      h("div", { class: "avatar" }, (accounts[0]?.[0] || sessionEmail || "?").slice(0, 1).toUpperCase()),
+      h("div", {}, h("h2", {}, (accounts[0]?.[0] || "").split("#")[0] || "Your games"), h("div", { class: "meta dim" }, sessionEmail))),
+    h("div", { class: "card" }, h("h3", {}, "Record"),
+      h("div", { class: "tiles three" }, stat("7 days", week), stat("30 days", month), stat("All time", all))),
+    h("div", { class: "card" }, h("h3", {}, "Last 12 weeks", h("span", { class: "r dim legend" }, h("i", { class: "w" }), "Wins", h("i", { class: "l" }), "Losses")), bars, axis),
+    h("div", { class: "card" }, h("h3", {}, "Queues"),
+      h("div", { class: "qlist" }, ...queues.map(([q, e]) => h("div", {}, h("span", {}, q), h("span", { class: "num dim" }, `${plural(e.n, "game")} · `, h("span", { class: (e.pct = winPct(e.w, e.l)) === null ? "dim" : e.pct >= 50 ? "up" : "down" }, e.pct === null ? "—" : `${e.pct}%`)))))),
+    accounts.length > 1 ? h("div", { class: "card" }, h("h3", {}, "Accounts"),
+      h("div", { class: "qlist" }, ...accounts.map(([a, n]) => h("div", {}, h("span", {}, a), h("span", { class: "num dim" }, plural(n, "game")))))) : null,
+    h("div", { class: "card" }, h("h3", {}, "Online history"),
+      h("p", { class: "dim note" }, `${plural(index.length, "match", "matches")} online. Newest: ${newest ? `${newest.c || "a match"}, ${dayLabel(newest.started_at).toLowerCase() === "today" ? "today" : dayLabel(newest.started_at)} at ${timeOfDay(newest.started_at)}` : "none"}. Riftclip on your PC uploads after each game; pull down on any page to refresh.`),
+      h("div", { class: "actions" },
+        h("button", { type: "button", onclick: () => refreshAll() }, icon("refresh"), "Refresh now"),
+        h("button", { type: "button", class: "danger", onclick: signOut }, "Sign out"))));
+}
+
+// ================================================================ one match
+
+async function buildMatch(scr, id) {
+  if (!data.details.has(id)) put(scr.body, h("div", { class: "card sk-card tall", "aria-busy": "true", "aria-label": "Loading match" }));
+  const d = await loadDetails(id);
+  if (!d) {
+    put(scr.body, h("div", { class: "card empty" }, h("h2", {}, "Match not found"), h("p", {}, "It may have been deleted in Riftclip.")));
+    return;
+  }
+  const m = d.match, s = d.stats || {}, players = d.players || [], opgg = d.opgg || {};
+  scr.title = m.champion || "Match";
+  const me = players.find((p) => p.is_me);
+  const win = m.result === "win", loss = m.result === "loss";
+  const queue = m.queue || (m.game_mode === "ARAM" ? "ARAM" : m.game_mode === "OUTPLAYED" ? "Imported" : "");
+  const tile = (value, label, cls) => h("div", { class: "tile" }, h("b", { class: "num " + (cls || "") }, value), h("span", {}, label));
+  const k = s.kills ?? me?.kills ?? 0, de = s.deaths ?? me?.deaths ?? 0, a = s.assists ?? me?.assists ?? 0;
+  const ext = (href, label) => h("a", { href, target: "_blank", rel: "noopener", "aria-label": `${label} on op.gg` }, label, h("span", { class: "dim" }, "op.gg"), icon("out"));
+
+  const head = h("div", { class: "card" },
+    h("div", { class: "mhead" },
+      champ(m.champion, "lg"),
+      h("div", {},
+        h("h1", {}, m.champion || "Unknown champion"),
+        h("div", { class: "mh-res" }, h("span", { class: "res " + (win ? "up" : loss ? "down" : "dim") }, win ? "Victory" : loss ? "Defeat" : "No result"),
+          queue ? h("span", { class: "dim" }, " · " + queue) : null),
+        h("div", { class: "meta num" }, [dateText(m.started_at), m.duration ? clock(m.duration) : ""].filter(Boolean).join(" · ")))),
+    h("div", { class: "tiles" },
+      h("div", { class: "tile" }, h("b", { class: "num" }, `${k} / `, h("span", { class: "down" }, String(de)), ` / ${a}`), h("span", {}, kdaText(k, de, a) + " KDA")),
+      tile(s.cs_per_min != null ? s.cs_per_min.toFixed(1) : me?.cs ? String(me.cs) : "—", s.cs_per_min != null ? `CS / min · ${me?.cs ?? s.cs}` : "CS"),
+      tile(s.kill_share != null ? Math.round(s.kill_share * 100) + "%" : "—", "Kill share"),
+      tile(s.gold_final != null ? signedShort(s.gold_final) : "—", "Gold lead at end", s.gold_final != null ? side(s.gold_final) : "")),
+    (opgg.allies || opgg.enemies) ? h("div", { class: "links" },
+      opgg.allies ? ext(opgg.allies, "Your team") : null,
+      opgg.enemies ? ext(opgg.enemies, "Enemy team") : null) : null);
+
+  put(scr.body, head, teamsCard(players, opgg.players || []), h("div", { class: "two" }, goldCard(s, m), timelineCard(d.events || [])));
 }
 
 /** Win rate, average K/D/A and most played champions of the last 20 shown. */
@@ -359,11 +772,10 @@ function matchRow(m) {
   if (me) teams.sort((x, y) => (y === me.team) - (x === me.team));
   const team = (t) => h("div", {}, ...players.filter((p) => p.team === t).map((p) =>
     h("div", { class: p.is_me ? "me" : "" }, champ(p.champion), (p.riot_id || p.name || p.champion || "").split("#")[0])));
-  const open = () => { hist.restore = { y: window.scrollY, shown: hist.shown }; hist.cameFromList = true; location.hash = `#/m/${m.id}`; };
   const result = win ? "Victory" : loss ? "Defeat" : "";
   return h("a", { class: "mrow" + (win ? " win" : loss ? " loss" : ""), href: `#/m/${m.id}`,
     "aria-label": `${m.c || "Unknown champion"}, ${result || "no result"}, ${m.k ?? 0} kills ${m.d ?? 0} deaths ${m.a ?? 0} assists, ${queueKey(m)}, ${timeOfDay(m.started_at)}`,
-    onclick: (e) => { e.preventDefault(); open(); } },
+    onclick: (e) => { e.preventDefault(); go(`#/m/${m.id}`); } },
     champ(m.c, "md"),
     h("div", { class: "who" },
       h("div", { class: "l1" }, h("b", {}, m.c || "Unknown"), result ? h("span", { class: "res " + (win ? "up" : "down") }, result) : null),
@@ -372,46 +784,6 @@ function matchRow(m) {
       h("b", {}, `${m.k ?? 0} / `, h("span", { class: "down" }, String(m.d ?? 0)), ` / ${m.a ?? 0}`),
       h("div", {}, kdaText(m.k || 0, m.d || 0, m.a || 0) + " KDA")),
     h("div", { class: "teams", "aria-hidden": "true" }, ...(teams.length === 2 ? teams.map(team) : [])));
-}
-
-// ================================================================ one match
-
-async function showMatch(id) {
-  setTop("match");
-  if (!data.details.has(id)) main.replaceChildren(h("div", { class: "card sk-card tall", "aria-busy": "true", "aria-label": "Loading match" }));
-  const d = await loadDetails(id);
-  if (!d) {
-    main.replaceChildren(h("div", { class: "card empty" }, h("h2", {}, "Match not found"), h("p", {}, "It may have been deleted in Riftclip.")));
-    return;
-  }
-  const m = d.match, s = d.stats || {}, players = d.players || [], opgg = d.opgg || {};
-  const me = players.find((p) => p.is_me);
-  const win = m.result === "win", loss = m.result === "loss";
-  const queue = m.queue || (m.game_mode === "ARAM" ? "ARAM" : m.game_mode === "OUTPLAYED" ? "Imported" : "");
-  document.title = `${m.champion || "Match"} · Riftclip`;
-  const tile = (value, label, cls) => h("div", { class: "tile" }, h("b", { class: "num " + (cls || "") }, value), h("span", {}, label));
-  const k = s.kills ?? me?.kills ?? 0, de = s.deaths ?? me?.deaths ?? 0, a = s.assists ?? me?.assists ?? 0;
-  const ext = (href, label) => h("a", { href, target: "_blank", rel: "noopener", "aria-label": `${label} on op.gg` }, label, h("span", { class: "dim" }, "op.gg"), icon("out"));
-
-  const head = h("div", { class: "card" },
-    h("div", { class: "mhead" },
-      champ(m.champion, "lg"),
-      h("div", {},
-        h("h1", {}, m.champion || "Unknown champion"),
-        h("div", { class: "mh-res" }, h("span", { class: "res " + (win ? "up" : loss ? "down" : "dim") }, win ? "Victory" : loss ? "Defeat" : "No result"),
-          queue ? h("span", { class: "dim" }, " · " + queue) : null),
-        h("div", { class: "meta num" }, [dateText(m.started_at), m.duration ? clock(m.duration) : ""].filter(Boolean).join(" · ")))),
-    h("div", { class: "tiles" },
-      h("div", { class: "tile" }, h("b", { class: "num" }, `${k} / `, h("span", { class: "down" }, String(de)), ` / ${a}`), h("span", {}, kdaText(k, de, a) + " KDA")),
-      tile(s.cs_per_min != null ? s.cs_per_min.toFixed(1) : me?.cs ? String(me.cs) : "—", s.cs_per_min != null ? `CS / min · ${me?.cs ?? s.cs}` : "CS"),
-      tile(s.kill_share != null ? Math.round(s.kill_share * 100) + "%" : "—", "Kill share"),
-      tile(s.gold_final != null ? signedShort(s.gold_final) : "—", "Gold lead at end", s.gold_final != null ? side(s.gold_final) : "")),
-    (opgg.allies || opgg.enemies) ? h("div", { class: "links" },
-      opgg.allies ? ext(opgg.allies, "Your team") : null,
-      opgg.enemies ? ext(opgg.enemies, "Enemy team") : null) : null);
-
-  main.replaceChildren(h("div", { class: "stack" }, head, teamsCard(players, opgg.players || []), h("div", { class: "two" }, goldCard(s, m), timelineCard(d.events || []))));
-  window.scrollTo(0, 0);
 }
 
 function teamsCard(players, links) {
@@ -515,43 +887,29 @@ function timelineCard(events) {
   return card;
 }
 
-// ================================================================ routing
+// ================================================================ start
 
 let sessionEmail = "";
+sb.auth.onAuthStateChange((event, session) => {
+  sessionEmail = session?.user?.email || sessionEmail;
+  if (event === "SIGNED_OUT") { data.index = null; data.details.clear(); data.players.clear(); }
+});
 
-async function route() {
-  const { data: { session } } = await sb.auth.getSession();
-  if (!session) return showSignIn();
-  sessionEmail = session.user?.email || "";
-  document.title = "Riftclip";
-  const m = location.hash.match(/^#\/m\/(\d+)$/);
-  try {
-    if (m) await showMatch(Number(m[1]));
-    else await showHistory();
-  } catch (e) {
-    if (e && (e.status === 401 || /JWT/i.test(e.message || ""))) return showSignIn("You were signed out. Sign in again.");
-    const offline = !navigator.onLine || /fetch|network/i.test(e.message || "");
-    main.replaceChildren(h("div", { class: "card empty" },
-      h("h2", {}, offline ? "No connection" : "Couldn't load your matches"),
-      h("p", {}, offline ? "Check your signal and try again." : String(e.message || e)),
-      h("button", { type: "button", class: "primary", onclick: route }, "Try again")));
-  }
-}
-
-window.addEventListener("hashchange", () => { if (!/access_token|error_description/.test(location.hash)) route(); });
-sb.auth.onAuthStateChange((event) => { if (event === "SIGNED_OUT") { data.index = null; data.details.clear(); data.players.clear(); } });
-
-if (!cfg.url || !cfg.key) main.replaceChildren(h("div", { class: "card empty" }, "This site is missing its Supabase settings (see web/SETUP.md)."));
+if (!cfg.url || !cfg.key) shell.views.replaceChildren(h("div", { class: "card empty" }, "This site is missing its Supabase settings (see web/SETUP.md)."));
 else {
   loadIcons();
   // A sign-in link lands with its tokens in the address; supabase-js reads
-  // them while starting, then the address is tidied for the match routes.
+  // them while starting, then the address is tidied for the app's routes.
   sb.auth.getSession().then(({ data: { session } }) => {
-    if (/access_token|error_description/.test(location.hash)) {
-      const err = new URLSearchParams(location.hash.slice(1)).get("error_description");
+    let hash = location.hash;
+    if (/access_token|error_description/.test(hash)) {
+      const err = new URLSearchParams(hash.slice(1)).get("error_description");
       history.replaceState(null, "", location.pathname + location.search);
+      hash = "";
       if (!session && err) return showSignIn(err.replace(/\+/g, " "));
     }
-    route();
+    if (!session) return showSignIn();
+    sessionEmail = session.user?.email || "";
+    start(hash);
   });
 }
