@@ -120,14 +120,18 @@ async function moveToAccount(matches, accounts) {
 // ================================================================ modes
 
 const NO_MODE = "Mode not known";
-const LEAGUE_MODES = ["Ranked Solo/Duo", "Ranked Flex", "Normal Draft", "Normal Blind", "Swiftplay", "Quickplay", "ARAM", "Arena", "Clash", "Custom", "Practice Tool"];
+/** Modes that say nothing: worth fixing. */
+const vague = (x) => x === NO_MODE || x === "Other modes";
+const LEAGUE_MODES = ["Ranked Solo/Duo", "Ranked Flex", "Normal Draft", "Normal Blind", "Swiftplay", "Quickplay", "ARAM", "ARAM: Mayhem", "Arena", "URF", "ARURF",
+  "One for All", "Nexus Blitz", "Ultimate Spellbook", "Brawl", "Swarm", "Doom Bots", "Co-op vs AI", "Clash", "Custom", "Practice Tool"];
 
 /** Under a "Mode not known" heading: fill League modes from the client's history, or set them by hand. */
 function modeFixRow(label, matches) {
-  if (!label.endsWith(NO_MODE) || !matches.length) return null;
+  if (!(label.endsWith(NO_MODE) || label === "Other modes") || !matches.length) return null;
+  const what = label === "Other modes" ? "in Other modes" : "without a mode";
   const league = matches.some((m) => isLeague(m));
   return h("div", { class: "acct-move" },
-    h("span", { class: "dim" }, `${matches.length} game${matches.length === 1 ? "" : "s"} without a mode`),
+    h("span", { class: "dim" }, `${matches.length} game${matches.length === 1 ? "" : "s"} ${what}`),
     h("span", { class: "mf-btns" },
       league ? h("button", { type: "button", class: "ghost", title: "Ask the League client's match history (League must be open; it keeps your recent games)", onclick: () => fillModesNow().catch(fail) }, "Look up") : null,
       h("button", { type: "button", class: "ghost", onclick: () => setModeDialog(matches).catch(fail) }, "Set mode …")));
@@ -138,7 +142,7 @@ function modeButton(m) {
   const mode = modeOf(m);
   if (m.game === "custom") return null;
   return h("button", { type: "button", class: "ghost vk-btn mode-btn", title: "Click to set this game's mode", onclick: () => setModeDialog([m]).catch(fail) },
-    mode === NO_MODE ? "Set mode" : "Mode", " ✎");
+    vague(mode) ? "Set mode" : "Mode", " ✎");
 }
 
 async function fillModesNow() {
@@ -155,9 +159,9 @@ async function fillModesNow() {
 async function setModeDialog(matches) {
   const known = new Set(matches.some((m) => isLeague(m)) ? LEAGUE_MODES : []);
   const games = new Set(matches.map((m) => m.game || "league"));
-  for (const m of state.matches) if (games.has(m.game || "league") && modeOf(m) && modeOf(m) !== NO_MODE) known.add(modeOf(m));
+  for (const m of state.matches) if (games.has(m.game || "league") && modeOf(m) && !vague(modeOf(m))) known.add(modeOf(m));
   const listId = "mode-choices";
-  const input = h("input", { type: "text", list: listId, placeholder: "e.g. Ranked Solo/Duo", maxlength: 60, value: matches.length === 1 && modeOf(matches[0]) !== NO_MODE ? modeOf(matches[0]) : "" });
+  const input = h("input", { type: "text", list: listId, placeholder: "e.g. Ranked Solo/Duo", maxlength: 60, value: matches.length === 1 && !vague(modeOf(matches[0])) ? modeOf(matches[0]) : "" });
   const ticks = matches.map((m) => h("input", { type: "checkbox", checked: true }));
   const rows = matches.length > 1 ? h("div", { class: "mode-games" }, ...matches.map((m, i) => h("label", { class: "mode-game" }, ticks[i],
     h("span", {}, [shortDate(m.started_at), isLeague(m) ? "" : gameName(m), m.champion].filter(Boolean).join(" · "))))) : null;
@@ -276,7 +280,8 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
-  { v: "0.2.16", items: ["Games with \"Mode not known\": look League modes up in the client's match history, or set any game's mode by hand (one game, or several at once from the Mode grouping)."] },
+  { v: "0.2.16", items: ["Games with \"Mode not known\" or in \"Other modes\": look League modes up in the client's match history, or set any game's mode by hand (one game, or several at once from the Mode grouping).",
+    "Every League queue has its name now (URF, ARAM: Mayhem, Brawl, Arena, One for All, Swarm, …) instead of \"Other\"."] },
   { v: "0.2.15", items: ["League games saved without an account (\"You\") can be moved to one of your accounts from the match list."] },
   { v: "0.2.14", items: [
     "Trends in Match history: win rate, KDA and CS per minute over your last 20, 50 or 100 games.",

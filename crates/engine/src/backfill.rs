@@ -34,8 +34,9 @@ pub fn needing_queue(lib: &Library) -> library::Result<Vec<library::MatchRow>> {
         .into_iter()
         .map(|m| m.row)
         .filter(|m| m.game == "league" || m.game.is_empty())
-        .filter(|m| m.queue.trim().is_empty() || m.queue.starts_with("Insights"))
-        .filter(|m| !m.source.is_empty() || m.game_mode.trim().is_empty() || m.game_mode == crate::import::MODE)
+        // "Other": a queue older versions of Riftclip had no name for.
+        .filter(|m| m.queue.trim().is_empty() || m.queue.starts_with("Insights") || m.queue == "Other")
+        .filter(|m| m.queue == "Other" || !m.source.is_empty() || m.game_mode.trim().is_empty() || m.game_mode == crate::import::MODE)
         .collect();
     out.sort_by_key(|m| m.started_at);
     Ok(out)
@@ -105,7 +106,7 @@ pub fn fill_from_history(lib: &mut Library, games: &[HistoryGame], champs: &Cham
             .min_by_key(|(_, g)| (g.created - m.started_at).abs());
         let Some((i, g)) = best else { continue };
         let queue = queue_name(g.queue_id);
-        if queue.is_empty() {
+        if queue.is_empty() || queue == m.queue {
             continue;
         }
         used[i] = true;

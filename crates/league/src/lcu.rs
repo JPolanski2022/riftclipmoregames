@@ -322,17 +322,47 @@ pub fn parse_match_history(v: &Value, my_puuid: &str) -> Vec<HistoryGame> {
 }
 
 /// A short queue name for the library when the client gives no description.
+/// A queue's name, from Riot's list of queues
+/// (static.developer.riotgames.com/docs/lol/queues.json); "Other" for one
+/// not on it.
 pub fn queue_name(queue_id: i64) -> &'static str {
     match queue_id {
-        400 => "Normal Draft",
-        420 => "Ranked Solo/Duo",
-        430 => "Normal Blind",
-        440 => "Ranked Flex",
-        450 => "ARAM",
-        480 | 490 => "Quickplay",
-        700 => "Clash",
-        1700 => "Arena",
         0 => "Custom",
+        400 | 14 => "Normal Draft",
+        420 | 4 => "Ranked Solo/Duo",
+        430 | 2 => "Normal Blind",
+        440 => "Ranked Flex",
+        450 | 65 | 100 => "ARAM",
+        480 => "Swiftplay",
+        490 => "Quickplay",
+        700 => "Clash",
+        720 => "ARAM Clash",
+        7 | 31 | 32 | 33 | 830 | 840 | 850 | 870 | 880 | 890 => "Co-op vs AI",
+        76 | 1900 => "URF",
+        318 | 900 => "ARURF",
+        1010 => "Snow ARURF",
+        70 | 1020 => "One for All",
+        78 => "One for All: Mirror",
+        325 => "All Random",
+        91 | 92 | 93 | 950 | 960 => "Doom Bots",
+        300 | 920 => "Legend of the Poro King",
+        310 => "Nemesis",
+        313 => "Black Market Brawlers",
+        315 | 940 => "Nexus Siege",
+        600 => "Blood Hunt Assassin",
+        610 => "Dark Star: Singularity",
+        96 | 910 => "Ascension",
+        980 | 990 => "Star Guardian Invasion",
+        1000 => "PROJECT: Hunters",
+        1030..=1070 => "Odyssey Extraction",
+        1200 | 1300 => "Nexus Blitz",
+        1400 => "Ultimate Spellbook",
+        1700 | 1710 => "Arena",
+        1810..=1840 => "Swarm",
+        2000 | 2010 | 2020 => "Tutorial",
+        2300 => "Brawl",
+        2400 => "ARAM: Mayhem",
+        75 | 98 => "Hexakill",
         _ => "Other",
     }
 }
