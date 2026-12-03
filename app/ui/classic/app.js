@@ -734,6 +734,7 @@ function bySection(matches, keyOf, iconOf, prefix, order, opts = {}) {
     } },
       h("span", { class: "chev" }, "›"), iconOf(k), h("span", { class: "nm" }, opts.labelOf ? opts.labelOf(k) : k),
       h("span", { class: "ct num" }, `${t.n}${record} · ${t.kda.toFixed(1)} KDA`)));
+    if (prefix === "mode:") { const fix = modeFixRow(opts.labelOf ? opts.labelOf(k) : k, ms); if (fix) out.push(fix); }
     if (open) {
       const { rows, more } = firstRows(id, ms);
       out.push(...rows.map((m) => matchRow(m, true)));
@@ -1275,7 +1276,8 @@ function renderHeroInfo() {
     h("div", { class: "kicker" },
       result && h("span", { class: m.result === "win" ? "up" : m.result === "loss" ? "down" : "" }, result),
       result && (queueText(m) || m.game_mode) ? " · " : "", queueText(m) || (m.source ? "" : m.game_mode) || "", " ",
-      !live && m.recording_path && h("button", { class: "ghost vk-btn", title: "What this video is: click to change it", onclick: () => editVideoKind(m).catch(fail) }, kindBadge(m), " ✎")),
+      !live && m.recording_path && h("button", { class: "ghost vk-btn", title: "What this video is: click to change it", onclick: () => editVideoKind(m).catch(fail) }, kindBadge(m), " ✎"),
+      !live && modeButton(m)),
     h("h1", {}, matchName(m)),
     h("div", { class: "meta" }, ...[shortDate(m.started_at), clock(m.duration), `${clipCount} clip${clipCount === 1 ? "" : "s"}`]
       .flatMap((t, i) => (i ? [h("span", {}, "·"), h("span", {}, t)] : [h("span", {}, t)]))),

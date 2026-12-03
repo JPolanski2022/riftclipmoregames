@@ -609,3 +609,8 @@ input[type=search]::-webkit-search-cancel-button { filter: invert(.7); cursor: p
 
 .acct-move { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; padding: 4px 8px; font-size: 12px; border-radius: 8px; background: var(--s1); }
 .acct-move button { padding: 3px 8px; font-size: 12px; }
+
+.mf-btns { display: inline-flex; gap: 4px; }
+.mode-games { display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow-y: auto; margin: 10px 0 6px; padding: 6px; border-radius: 8px; background: var(--s1); }
+.mode-game { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.field-row { margin: 10px 0 4px; } .field-row input { width: 100%; }

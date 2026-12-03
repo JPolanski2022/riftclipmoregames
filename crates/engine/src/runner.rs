@@ -91,14 +91,16 @@ fn fill_from_history(db: PathBuf, champs: league::ddragon::ChampionNames, tx: Se
     std::thread::spawn(move || {
         let result = (|| {
             let mut lib = Library::open(&db).map_err(|e| e.to_string())?;
-            let missing = crate::backfill::needing_history(&lib).map_err(|e| e.to_string())?;
+            let mut missing = crate::backfill::needing_history(&lib).map_err(|e| e.to_string())?;
+            missing.extend(crate::backfill::needing_queue(&lib).map_err(|e| e.to_string())?);
             let Some(oldest) = missing.iter().map(|m| m.started_at).min() else { return Ok((0, 0)) };
             let creds = ProcessWatcher::new().client_credentials().ok_or("the League client is not open")?;
             let client = LcuClient::new(&creds);
             let puuid = client.my_puuid().map_err(|e| e.to_string())?;
             let history = crate::backfill::fetch_history(&client, &puuid, oldest);
             let filled = crate::backfill::fill_from_history(&mut lib, &history, &champs).map_err(|e| e.to_string())?;
-            let left = crate::backfill::needing_history(&lib).map_err(|e| e.to_string())?.len();
+            let left = crate::backfill::needing_history(&lib).map_err(|e| e.to_string())?.len()
+                + crate::backfill::needing_queue(&lib).map_err(|e| e.to_string())?.len();
             Ok((filled, left))
         })();
         let _ = tx.send(Internal::History(result));
@@ -595,7 +597,9 @@ impl Runner {
                     && history_at.is_none_or(|t| t.elapsed() >= HISTORY_EVERY || (history_missing.is_none() && t.elapsed() >= Duration::from_secs(120)))
                 {
                     history_at = Some(Instant::now());
-                    let wanted = crate::backfill::needing_history(self.engine.library()).map(|v| v.len()).unwrap_or(0);
+                    let lib = self.engine.library();
+                    let wanted = crate::backfill::needing_history(lib).map(|v| v.len()).unwrap_or(0)
+                        + crate::backfill::needing_queue(lib).map(|v| v.len()).unwrap_or(0);
                     // The same matches as last time are not in the history: no need to look again.
                     if wanted > 0 && history_missing != Some(wanted) {
                         history_busy = true;

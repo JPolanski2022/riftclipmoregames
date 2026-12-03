@@ -26,6 +26,21 @@ pub fn needing_history(lib: &Library) -> library::Result<Vec<library::MatchRow>>
     Ok(out)
 }
 
+/// League matches whose mode is not known: no queue (or only Insights'
+/// placeholder), and no mode of the game's own either.
+pub fn needing_queue(lib: &Library) -> library::Result<Vec<library::MatchRow>> {
+    let mut out: Vec<library::MatchRow> = lib
+        .list_matches()?
+        .into_iter()
+        .map(|m| m.row)
+        .filter(|m| m.game == "league" || m.game.is_empty())
+        .filter(|m| m.queue.trim().is_empty() || m.queue.starts_with("Insights"))
+        .filter(|m| !m.source.is_empty() || m.game_mode.trim().is_empty() || m.game_mode == crate::import::MODE)
+        .collect();
+    out.sort_by_key(|m| m.started_at);
+    Ok(out)
+}
+
 /// Fill in League matches from the match history: each gets the champion,
 /// result, queue and my K/D/A and CS of the history game that started
 /// closest to it (each game used once). A match whose champion is known only
@@ -33,6 +48,7 @@ pub fn needing_history(lib: &Library) -> library::Result<Vec<library::MatchRow>>
 pub fn fill_from_history(lib: &mut Library, games: &[HistoryGame], champs: &ChampionNames) -> library::Result<usize> {
     let mut used = vec![false; games.len()];
     let mut filled = 0;
+    let mut done = std::collections::HashSet::new();
     for m in needing_history(lib)? {
         let best = games
             .iter()
@@ -73,6 +89,27 @@ pub fn fill_from_history(lib: &mut Library, games: &[HistoryGame], champs: &Cham
             None => players.push(me),
         }
         lib.set_players(m.id, &players)?;
+        done.insert(m.id);
+        filled += 1;
+    }
+    // Matches that only miss their mode: the queue of the game closest in time.
+    for m in needing_queue(lib)? {
+        if done.contains(&m.id) {
+            continue;
+        }
+        let best = games
+            .iter()
+            .enumerate()
+            .filter(|(i, g)| !used[*i] && (g.created - m.started_at).abs() <= WINDOW_SECS)
+            .filter(|(_, g)| m.champion.is_empty() || champs.get(g.champion_id).is_some_and(|c| c.eq_ignore_ascii_case(&m.champion)))
+            .min_by_key(|(_, g)| (g.created - m.started_at).abs());
+        let Some((i, g)) = best else { continue };
+        let queue = queue_name(g.queue_id);
+        if queue.is_empty() {
+            continue;
+        }
+        used[i] = true;
+        lib.set_match_queue(m.id, queue)?;
         filled += 1;
     }
     Ok(filled)
@@ -156,5 +193,25 @@ mod tests {
         assert_eq!((m.kills, m.deaths, m.assists, m.row.result.as_str(), m.row.queue.as_str(), m.row.duration), (5, 3, 7, "win", "Ranked Solo/Duo", 58.0));
         assert_eq!(lib.get_match(val).unwrap().champion, "");
         assert!(needing_history(&lib).unwrap().is_empty());
+    }
+
+    #[test]
+    fn matches_without_a_mode_get_their_queue() {
+        let mut lib = Library::open_in_memory().unwrap();
+        let id = lib.insert_match(&NewMatch { started_at: 200_000, champion: "Zed".into(), game_mode: String::new(), recording_path: Some("x.mp4".into()) }).unwrap();
+        lib.finish_match(id, 1700.0, "win").unwrap();
+        lib.set_players(id, &[PlayerRow { is_me: true, name: "You".into(), champion: "Zed".into(), kills: 9, deaths: 2, assists: 4, ..Default::default() }]).unwrap();
+        // A mode already known stays.
+        let named = lib.insert_match(&NewMatch { started_at: 300_000, champion: "Ahri".into(), game_mode: "CLASSIC".into(), recording_path: None }).unwrap();
+        lib.set_players(named, &[PlayerRow { is_me: true, name: "You".into(), champion: "Ahri".into(), kills: 1, ..Default::default() }]).unwrap();
+        assert_eq!(needing_queue(&lib).unwrap().iter().map(|m| m.id).collect::<Vec<_>>(), vec![id]);
+        let games = [HistoryGame { queue_id: 450, ..game(1, 200_030, 238, true) }, game(2, 300_010, 103, true)];
+        assert_eq!(fill_from_history(&mut lib, &games, &champs()).unwrap(), 1);
+        let m = lib.get_match(id).unwrap();
+        assert!(!m.queue.is_empty(), "queue filled in");
+        assert_eq!(lib.get_match(named).unwrap().queue, "");
+        let me = &lib.players(id).unwrap()[0];
+        assert_eq!((me.kills, me.deaths, me.assists), (9, 2, 4), "the score is left alone");
+        assert!(needing_queue(&lib).unwrap().is_empty());
     }
 }

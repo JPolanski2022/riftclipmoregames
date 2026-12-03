@@ -427,6 +427,51 @@ pub fn assign_account(state: State<AppState>, riot_id: String, match_ids: Vec<i6
     Ok(moved)
 }
 
+/// Set the mode of matches by hand (Settings of a match, or the "Mode not
+/// known" group). Returns how many changed.
+#[tauri::command]
+pub fn set_match_mode(state: State<AppState>, match_ids: Vec<i64>, mode: String) -> Result<usize, String> {
+    let mode = mode.trim();
+    if mode.is_empty() || mode.chars().count() > 60 {
+        return Err("Enter a mode of up to 60 characters.".into());
+    }
+    let lib = lib(&state)?;
+    let mut n = 0;
+    for id in match_ids {
+        lib.set_match_queue(id, mode).map_err(|e| e.to_string())?;
+        n += 1;
+    }
+    Ok(n)
+}
+
+#[derive(Serialize)]
+pub struct ModeFill {
+    /// The League client was open to ask.
+    client: bool,
+    filled: usize,
+    remaining: usize,
+}
+
+/// Fill in the mode of League matches without one from the League client's
+/// match history (as far back as the client keeps it).
+#[tauri::command(async)]
+pub fn fill_modes(state: State<AppState>) -> Result<ModeFill, String> {
+    let mut lib = lib(&state)?;
+    let missing = engine::backfill::needing_queue(&lib).map_err(|e| e.to_string())?;
+    let mut out = ModeFill { client: false, filled: 0, remaining: missing.len() };
+    let Some(oldest) = missing.iter().map(|m| m.started_at).min() else { return Ok(out) };
+    let champs = league::ddragon::load(&state.base_dir.join("ddragon")).map(|d| d.champions);
+    let (Some(creds), Some(champs)) = (league::process::ProcessWatcher::new().client_credentials(), champs.as_ref()) else { return Ok(out) };
+    let client = league::client::LcuClient::new(&creds);
+    let Ok(puuid) = client.my_puuid() else { return Ok(out) };
+    out.client = true;
+    let history = engine::backfill::fetch_history(&client, &puuid, oldest);
+    out.filled = engine::backfill::fill_from_history(&mut lib, &history, champs).map_err(|e| e.to_string())?;
+    out.remaining = engine::backfill::needing_queue(&lib).map_err(|e| e.to_string())?.len();
+    crate::log(&state.base_dir, &format!("modes from match history: {} games read, {} filled in, {} still without a mode", history.len(), out.filled, out.remaining));
+    Ok(out)
+}
+
 // ---------------------------------------------------------------- Discord
 
 #[derive(Serialize)]

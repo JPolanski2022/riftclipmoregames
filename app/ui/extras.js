@@ -2,8 +2,8 @@
 // copying a clip for Discord, the Storage page and "What's new" after an
 // update. They use the helpers each look's app.js defines (h, $, invoke,
 // toast, fail, openModal, closeModal, confirmBox, showTab, trashDays).
-/* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches */
-/* exported trendsCard, copyForDiscord, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow */
+/* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state */
+/* exported trendsCard, copyForDiscord, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton */
 "use strict";
 
 // ================================================================ trends
@@ -117,6 +117,77 @@ async function moveToAccount(matches, accounts) {
   await loadMatches();
 }
 
+// ================================================================ modes
+
+const NO_MODE = "Mode not known";
+const LEAGUE_MODES = ["Ranked Solo/Duo", "Ranked Flex", "Normal Draft", "Normal Blind", "Swiftplay", "Quickplay", "ARAM", "Arena", "Clash", "Custom", "Practice Tool"];
+
+/** Under a "Mode not known" heading: fill League modes from the client's history, or set them by hand. */
+function modeFixRow(label, matches) {
+  if (!label.endsWith(NO_MODE) || !matches.length) return null;
+  const league = matches.some((m) => isLeague(m));
+  return h("div", { class: "acct-move" },
+    h("span", { class: "dim" }, `${matches.length} game${matches.length === 1 ? "" : "s"} without a mode`),
+    h("span", { class: "mf-btns" },
+      league ? h("button", { type: "button", class: "ghost", title: "Ask the League client's match history (League must be open; it keeps your recent games)", onclick: () => fillModesNow().catch(fail) }, "Look up") : null,
+      h("button", { type: "button", class: "ghost", onclick: () => setModeDialog(matches).catch(fail) }, "Set mode …")));
+}
+
+/** In a match's header: its mode, with a click to change it. */
+function modeButton(m) {
+  const mode = modeOf(m);
+  if (m.game === "custom") return null;
+  return h("button", { type: "button", class: "ghost vk-btn mode-btn", title: "Click to set this game's mode", onclick: () => setModeDialog([m]).catch(fail) },
+    mode === NO_MODE ? "Set mode" : "Mode", " ✎");
+}
+
+async function fillModesNow() {
+  toast("Looking in League's match history …");
+  const r = await invoke("fill_modes");
+  if (!r.client) { toast("Open the League client first: the modes come from its match history."); return; }
+  toast(r.filled
+    ? `Filled in ${r.filled} mode${r.filled === 1 ? "" : "s"}${r.remaining ? `; ${r.remaining} are older than League's history keeps, so set those by hand` : ""}.`
+    : `None found: ${r.remaining} game${r.remaining === 1 ? " is" : "s are"} older than League's history keeps. Set ${r.remaining === 1 ? "it" : "them"} by hand.`);
+  await loadMatches();
+}
+
+/** Pick the games (all ticked) and the mode to give them. */
+async function setModeDialog(matches) {
+  const known = new Set(matches.some((m) => isLeague(m)) ? LEAGUE_MODES : []);
+  const games = new Set(matches.map((m) => m.game || "league"));
+  for (const m of state.matches) if (games.has(m.game || "league") && modeOf(m) && modeOf(m) !== NO_MODE) known.add(modeOf(m));
+  const listId = "mode-choices";
+  const input = h("input", { type: "text", list: listId, placeholder: "e.g. Ranked Solo/Duo", maxlength: 60, value: matches.length === 1 && modeOf(matches[0]) !== NO_MODE ? modeOf(matches[0]) : "" });
+  const ticks = matches.map((m) => h("input", { type: "checkbox", checked: true }));
+  const rows = matches.length > 1 ? h("div", { class: "mode-games" }, ...matches.map((m, i) => h("label", { class: "mode-game" }, ticks[i],
+    h("span", {}, [shortDate(m.started_at), isLeague(m) ? "" : gameName(m), m.champion].filter(Boolean).join(" · "))))) : null;
+  const all = matches.length > 1 ? h("button", { type: "button", class: "ghost", onclick: () => {
+    const on = !ticks.every((t) => t.checked);
+    for (const t of ticks) t.checked = on;
+  } }, "Tick all / none") : null;
+  const save = h("button", { class: "primary" }, "Save");
+  const done = await new Promise((resolve) => {
+    save.onclick = () => resolve(true);
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") resolve(true); });
+    openModal(false,
+      h("h3", {}, matches.length > 1 ? `Set the mode of ${matches.length} games` : "Set the mode"),
+      h("div", { class: "sub" }, "Type a mode or pick one you have used before. It is saved on the game and shows everywhere, including the Mode grouping."),
+      h("datalist", { id: listId }, ...[...known].map((k) => h("option", { value: k }))),
+      h("div", { class: "field-row" }, input),
+      rows, all,
+      h("div", { class: "btns" }, h("button", { onclick: () => resolve(false) }, "Cancel"), save));
+    setTimeout(() => input.focus(), 0);
+  });
+  closeModal();
+  if (!done) return;
+  const mode = input.value.trim();
+  const ids = matches.filter((_, i) => ticks[i].checked).map((m) => m.id);
+  if (!mode || !ids.length) return;
+  const n = await invoke("set_match_mode", { matchIds: ids, mode });
+  toast(`Set ${n} game${n === 1 ? "" : "s"} to ${mode}`);
+  await loadMatches();
+}
+
 // ================================================================ Discord
 
 /** Put a clip on the clipboard as a file, to paste into Discord (made smaller when it is over the limit). */
@@ -205,6 +276,7 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.16", items: ["Games with \"Mode not known\": look League modes up in the client's match history, or set any game's mode by hand (one game, or several at once from the Mode grouping)."] },
   { v: "0.2.15", items: ["League games saved without an account (\"You\") can be moved to one of your accounts from the match list."] },
   { v: "0.2.14", items: [
     "Trends in Match history: win rate, KDA and CS per minute over your last 20, 50 or 100 games.",

@@ -809,6 +809,7 @@ function bySection(matches, keyOf, iconOf, prefix, order, opts = {}) {
     } },
       h("span", { class: "chev" }, icon("chev")), iconOf(k), h("span", { class: "nm" }, opts.labelOf ? opts.labelOf(k) : k),
       h("span", { class: "ct num" }, `${t.n}${record} · ${t.kda.toFixed(1)} KDA`)));
+    if (prefix === "mode:") { const fix = modeFixRow(opts.labelOf ? opts.labelOf(k) : k, ms); if (fix) out.push(fix); }
     if (open) {
       const { rows, more } = firstRows(id, ms);
       out.push(...rows.map((m) => matchRow(m, true)));
@@ -1362,7 +1363,8 @@ function renderHeroInfo() {
       h("div", { class: "meta" },
         result && h("span", { class: "result " + (m.result === "win" ? "up" : m.result === "loss" ? "down" : live ? "live" : "") }, result),
         ...meta.map((t, i) => h("span", { class: "mi" + (i ? " num" : "") }, i ? h("span", { class: "sep" }, "·") : null, t)),
-        !live && m.recording_path && h("button", { class: "ghost vk-btn", title: "What this video is: click to change it", onclick: () => editVideoKind(m).catch(fail) }, kindBadge(m), " ✎"))),
+        !live && m.recording_path && h("button", { class: "ghost vk-btn", title: "What this video is: click to change it", onclick: () => editVideoKind(m).catch(fail) }, kindBadge(m), " ✎"),
+        !live && modeButton(m))),
     h("div", { class: "hstats" },
       !live && h("div", { class: "kda-edit", title: `Click to set the ${pickLabel(m).toLowerCase()}`, onclick: () => editMatchTitle(m).catch(fail) },
         h("span", { class: "v pick-v" }, m.champion || "Unknown"),
