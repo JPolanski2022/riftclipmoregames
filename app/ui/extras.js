@@ -342,6 +342,7 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.25", items: ["Fill from Riot finds games whose Insights highlight was made up to an hour and a half after the game ended (on the same champion)."] },
   { v: "0.2.24", items: ["ARAM Clash is in the list of modes you can set by hand."] },
   { v: "0.2.23", items: ["Fill from Riot fills in every recording of a game (Insights can keep a full game, a highlight and clips of the same one), not just the first.", "Games Fill from Riot could not match are written to riftclip.log with the nearest game Riot had, to see why."] },
   { v: "0.2.22", items: ["League games moved to an account stay there (an Insights full game kept going back to \"You\").", "Fill from Riot stops when Riot stops answering for older games instead of waiting a minute and a half on each, and says from which date.", "Fill from Riot fills in who won for Insights games that had no result, and the real mode for games shown as \"Other\" or \"Other Game Modes\" (taking the League client's queue names, or Riot's public list, for queues Riftclip had no name for)."] },

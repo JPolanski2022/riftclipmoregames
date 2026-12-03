@@ -10,12 +10,22 @@ use library::{Library, PlayerRow};
 /// (Insights stamps its highlights near the end of the game, not the start.)
 const WINDOW_SECS: i64 = 8 * 60;
 
+/// Insights sometimes makes a highlight well after the game ended (over an
+/// hour later): a recording on the game's own champion may be that far after.
+const LATE_SECS: i64 = 90 * 60;
+
 /// How far the match's start `t` is from game `g` (0 while it was played);
 /// None when too far to be the same game.
-fn gap(g: &HistoryGame, t: i64) -> Option<(i64, i64)> {
+fn gap_within(g: &HistoryGame, t: i64, after: i64) -> Option<(i64, i64)> {
     let end = g.created + g.duration.max(0.0) as i64;
-    let d = if t < g.created { g.created - t } else if t > end { t - end } else { 0 };
-    (d <= WINDOW_SECS).then_some((d, (g.created - t).abs()))
+    let (d, ok) = if t < g.created { (g.created - t, g.created - t <= WINDOW_SECS) } else if t > end { (t - end, t - end <= after) } else { (0, true) };
+    ok.then_some((d, (g.created - t).abs()))
+}
+
+/// How far match `m` is from game `g`, allowing a late highlight when the
+/// match's champion is known (only games on that champion are compared then).
+fn gap_for(m: &library::MatchRow, g: &HistoryGame) -> Option<(i64, i64)> {
+    gap_within(g, m.started_at, if m.champion.is_empty() { WINDOW_SECS } else { LATE_SECS })
 }
 
 /// League matches that miss their champion, or have no K/D/A at all
@@ -67,9 +77,9 @@ pub fn fill_from_history(lib: &mut Library, games: &[HistoryGame], champs: &Cham
             .enumerate()
             // A game whose champion is known can serve several recordings of it
             // (Insights keeps a full game, a highlight and clips of one game).
-            .filter(|(i, g)| (!used[*i] || !m.champion.is_empty()) && gap(g, m.started_at).is_some())
+            .filter(|(i, g)| (!used[*i] || !m.champion.is_empty()) && gap_for(&m, g).is_some())
             .filter(|(_, g)| m.champion.is_empty() || champs.get(g.champion_id).is_some_and(|c| c.eq_ignore_ascii_case(&m.champion)))
-            .min_by_key(|(_, g)| gap(g, m.started_at));
+            .min_by_key(|(_, g)| gap_for(&m, g));
         let Some((i, g)) = best else { continue };
         let Some(champion) = champs.get(g.champion_id) else { continue };
         used[i] = true;
@@ -116,9 +126,9 @@ pub fn fill_from_history(lib: &mut Library, games: &[HistoryGame], champs: &Cham
             .enumerate()
             // A game whose champion is known can serve several recordings of it
             // (Insights keeps a full game, a highlight and clips of one game).
-            .filter(|(i, g)| (!used[*i] || !m.champion.is_empty()) && gap(g, m.started_at).is_some())
+            .filter(|(i, g)| (!used[*i] || !m.champion.is_empty()) && gap_for(&m, g).is_some())
             .filter(|(_, g)| m.champion.is_empty() || champs.get(g.champion_id).is_some_and(|c| c.eq_ignore_ascii_case(&m.champion)))
-            .min_by_key(|(_, g)| gap(g, m.started_at));
+            .min_by_key(|(_, g)| gap_for(&m, g));
         let Some((i, g)) = best else { continue };
         let queue = history_queue(g);
         if queue.is_empty() || queue == m.queue {
@@ -284,6 +294,19 @@ mod tests {
         for id in ids {
             assert_eq!(lib.get_match(id).unwrap().result, "win");
         }
+    }
+
+    #[test]
+    fn a_highlight_made_an_hour_after_the_game_finds_it() {
+        let mut lib = Library::open_in_memory().unwrap();
+        // The game ran 31 minutes; Insights made the highlight 42 minutes after it ended.
+        let id = lib.insert_match(&NewMatch { started_at: 800_000 + 73 * 60, champion: "Zed".into(), game_mode: "INSIGHTS".into(), recording_path: Some("x.mp4".into()) }).unwrap();
+        lib.set_match_source(id, "insights:late2").unwrap();
+        let other = lib.insert_match(&NewMatch { started_at: 800_000 + 73 * 60, champion: String::new(), game_mode: "OUTPLAYED".into(), recording_path: None }).unwrap();
+        let games = [HistoryGame { duration: 31.0 * 60.0, ..game(1, 800_000, 238, true) }];
+        assert_eq!(fill_from_history(&mut lib, &games, &champs()).unwrap(), 1);
+        assert_eq!(lib.get_match(id).unwrap().result, "win");
+        assert_eq!(lib.get_match(other).unwrap().champion, "", "without a champion to check, not that far");
     }
 
     #[test]
