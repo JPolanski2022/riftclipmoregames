@@ -71,11 +71,8 @@ const RC_LINKS = (() => {
   const riotKey = (c) => keyOf(c) || KEYS[nameOf(c).toLowerCase().replace(/[^a-z0-9]/g, "")] || nameOf(c).replace(/[^A-Za-z0-9]/g, "");
   const opggSlug = (c) => riotKey(c).toLowerCase();
   const ONETRICKS_ROLE = { top: "top", jungle: "jungle", middle: "mid", bottom: "bot", utility: "supp" };
-  /** "?role=…" for Onetricks.gg; build pages show mid without one. */
-  const onetricksRole = (pos, build) => {
-    const r = ONETRICKS_ROLE[pos];
-    return !r || (build && r === "mid") ? "" : `?role=${r}`;
-  };
+  /** "?role=…" for Onetricks.gg. */
+  const onetricksRole = (pos) => (ONETRICKS_ROLE[pos] ? `?role=${ONETRICKS_ROLE[pos]}` : "");
   const onetricksName = riotKey;
 
   // Each site: a build or guide page, a matchup page (my champion against
@@ -104,11 +101,11 @@ const RC_LINKS = (() => {
       build: (c) => `https://www.mobafire.com/league-of-legends/${slug(c)}-guide`,
       matchup: null, counters: null },
     // Onetricks.gg's role names: top, jungle, mid, bot, supp ("support"
-    // gives a 404). On build pages mid is the plain page, without a role.
+    // gives a 404).
     { id: "onetricks", name: "Onetricks.gg",
-      build: (c, pos) => `https://www.onetricks.gg/champions/builds/${onetricksName(c)}${onetricksRole(pos, true)}`,
-      matchup: (c, o, pos) => `https://www.onetricks.gg/champions/builds/${onetricksName(c)}?matchup=${onetricksName(o)}${onetricksRole(pos, true).replace("?", "&")}`,
-      counters: (c, pos) => `https://www.onetricks.gg/champions/counter/${onetricksName(c)}${onetricksRole(pos, false)}` },
+      build: (c, pos) => `https://www.onetricks.gg/champions/builds/${onetricksName(c)}${onetricksRole(pos)}`,
+      matchup: (c, o, pos) => `https://www.onetricks.gg/champions/builds/${onetricksName(c)}?matchup=${onetricksName(o)}${onetricksRole(pos).replace("?", "&")}`,
+      counters: (c, pos) => `https://www.onetricks.gg/champions/counter/${onetricksName(c)}${onetricksRole(pos)}` },
   ];
 
   /** `kind` is "build", "matchup" or "counters"; null when the site has no such page. */
