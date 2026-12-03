@@ -2120,8 +2120,6 @@ function deleteChoices(m, clips) {
         : `Deletes the full recording. The match, its moments and its ${clipWord} stay; you can no longer cut new clips from it.`) + later },
     fullRecording && n > 0 && { id: "recording-clips", label: `Full recording and its ${clipWord}`,
       text: `Deletes the full recording and every clip of this match (${clipWord}, with their files). The match stays in the list with its stats and moments.` + later },
-    m.source && { id: "remove", label: "Remove from library",
-      text: "Riftclip stops showing this match. Nothing is deleted: Insights Capture keeps the video and its clips." },
     { id: "match", label: m.source ? "Whole match and its files" : "Whole match",
       text: (m.source
         ? "Removes the match and deletes its video files from disk (the recording and Insights' highlights and clips of it), also from Insights Capture's folder. Clips you cut in Riftclip are kept."
