@@ -236,6 +236,9 @@ pub struct AppSettings {
     /// Font for headings in the library window ("inter" is the default;
     /// the others are bundled with the window).
     pub heading_font: String,
+    /// The library window's look: "new" (Frost Glass) or "classic" (as
+    /// before the redesign). Settings > Appearance.
+    pub look: String,
     /// Window colors (Settings > Colors).
     pub theme: Theme,
     /// What sound is recorded (Settings > Audio).
@@ -277,6 +280,7 @@ impl Default for AppSettings {
             open_on_champ_select: true,
             start_with_windows: true,
             heading_font: "inter".into(),
+            look: "new".into(),
             theme: Theme::default(),
             audio: AudioSettings::default(),
             custom_games: Vec::new(),

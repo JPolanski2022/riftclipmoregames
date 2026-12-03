@@ -2639,7 +2639,8 @@ function applyTheme(theme) {
 }
 
 /** Settings card: pick a color set, or any background and accent by hex code. */
-function colorsCard(card, field) {
+/** The color fields of Settings > Appearance. */
+function colorFields(field) {
   const t = { ...DEFAULT_THEME, ...(state.settings.theme || {}) };
   state.theme = t;
   const picker = (key, label, hint) => {
@@ -2665,11 +2666,11 @@ function colorsCard(card, field) {
     applyTheme(state.theme);
     markTheme();
   } }, h("i", { style: `background:${bg}` }, h("b", { style: `background:${accent}` })), name));
-  return card("Colors",
+  return [
     field("Color sets", "Pick one, then adjust below if you like.", h("div", { class: "theme-row", id: "theme-row" }, ...swatches)),
     picker("background", "Window color", "The background; panels, lines and text follow it (a light color gets dark text)."),
     picker("accent", "Accent color", "Buttons, highlights, the timeline and checkboxes. Wins and kills stay green, losses and deaths red."),
-    h("p", { class: "dim card-note" }, "Changes show right away; press Save settings to keep them."));
+    h("p", { class: "dim card-note" }, "Colors show right away; press Save settings to keep them.")];
 }
 
 /** Outline the color set that matches the current colors. */
@@ -2796,11 +2797,15 @@ function renderSettings(info) {
       field("Frame rate", null, fps),
       field("Video quality (Mbps)", "Higher looks better and uses more disk. 20 Mbps is about 9 GB per hour.", num("s-bitrate", s.bitrate_kbps / 1000, 1, 100, 1))),
     audioCard(card, field, check),
-    colorsCard(card, field),
     card("Appearance",
+      field("Look", "New: the Frost Glass design. Classic: Riftclip as it looked before. Switches right away (unsaved changes on this page are lost); your library, settings and clips stay the same.",
+        h("select", { id: "s-look", onchange: (e) => invoke("set_look", { look: e.target.value }).catch(fail) },
+          h("option", { value: "new", selected: true }, "New (Frost Glass)"),
+          h("option", { value: "classic", selected: false }, "Classic"))),
       field("Heading font", "Used for the champion name, page titles and section headings. Shown right away; Save keeps it.",
         h("select", { id: "s-font", onchange: (e) => applyHeadingFont(e.target.value) },
-          ...HEADING_FONTS.map(([v, l]) => h("option", { value: v, selected: (s.heading_font || "inter") === v }, l))))),
+          ...HEADING_FONTS.map(([v, l]) => h("option", { value: v, selected: (s.heading_font || "inter") === v }, l)))),
+      ...colorFields(field)),
     insightsCard(card, field, check),
     otherGamesCard(card, field, check),
     card("Champ select",

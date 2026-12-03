@@ -359,10 +359,11 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, mut settings: AppSe
         }
     }
     let lib = lib(&state)?;
-    // The rank panel's place is set by dragging it in game, not on this
-    // page: keep the saved one (the page may have been open since).
+    // The rank panel's place is set by dragging it in game, and the look
+    // with its own switch, not by this page: keep the saved ones.
     if let Ok(saved) = lib.settings() {
         settings.overlay.ranks_pos = saved.overlay.ranks_pos;
+        settings.look = saved.look;
     }
     lib.save_settings(&settings).map_err(|e| e.to_string())?;
     state.send(Command::ReloadSettings);
@@ -784,6 +785,32 @@ pub fn rank_icons(state: State<AppState>, tiers: Vec<String>) -> std::collection
 #[tauri::command]
 pub fn get_champ_select(state: State<AppState>) -> Option<engine::champselect::ChampSelectView> {
     state.champ_select.lock().unwrap().clone()
+}
+
+/// Switch the library window between the new look and the classic one
+/// (Settings > Appearance). The window reloads in the other look.
+#[tauri::command]
+pub fn set_look(app: AppHandle, state: State<AppState>, look: String) -> Result<(), String> {
+    if !matches!(look.as_str(), "new" | "classic") {
+        return Err("Unknown look.".into());
+    }
+    {
+        let lib = lib(&state)?;
+        let mut s = lib.settings().map_err(|e| e.to_string())?;
+        s.look = look.clone();
+        lib.save_settings(&s).map_err(|e| e.to_string())?;
+    }
+    // Come back to Settings after the switch.
+    *state.start_tab.lock().unwrap() = Some("settings".into());
+    if let Some(w) = app.get_webview_window("library") {
+        let classic = look == "classic";
+        let mut url = w.url().map_err(|e| e.to_string())?;
+        url.set_path(crate::look_page(classic));
+        // The classic look uses Windows' own title bar; the new one draws its own.
+        let _ = w.set_decorations(classic);
+        w.navigate(url).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// The tab the window was opened for (champ select), once.

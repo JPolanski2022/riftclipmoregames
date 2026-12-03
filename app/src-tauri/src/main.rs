@@ -156,18 +156,25 @@ fn open_library(app: &AppHandle) {
         let _ = window.set_focus();
         return;
     }
-    let built = WebviewWindowBuilder::new(app, "library", WebviewUrl::App("index.html".into()))
+    let classic = current_settings(&app.state::<AppState>()).look == "classic";
+    let built = WebviewWindowBuilder::new(app, "library", WebviewUrl::App(look_page(classic).trim_start_matches('/').into()))
         .title("Riftclip")
         .inner_size(1280.0, 800.0)
         .min_inner_size(900.0, 600.0)
-        // The page draws its own title bar to match the theme; the system
-        // still gives the frameless window its shadow and resize edges.
-        .decorations(false)
+        // The new look draws its own title bar to match the theme (the
+        // system still gives the frameless window its shadow and resize
+        // edges); the classic look uses Windows' own.
+        .decorations(classic)
         .shadow(true)
         .build();
     if let Err(e) = built {
         log(&app.state::<AppState>().base_dir, &format!("could not open the library window: {e}"));
     }
+}
+
+/// The library window's page for the new look or the classic one.
+pub fn look_page(classic: bool) -> &'static str {
+    if classic { "/classic/index.html" } else { "/index.html" }
 }
 
 /// Open the library window on a tab, or switch an open window to it.
@@ -555,6 +562,7 @@ fn main() {
             commands::check_updates,
             commands::audio_devices,
             commands::reset_rank_panel,
+            commands::set_look,
             commands::install_update,
             commands::open_recordings_folder,
             commands::list_trash,

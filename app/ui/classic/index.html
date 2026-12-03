@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Riftclip</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside class="nav">
+  <div class="logo"><i id="logo-mark"></i>Riftclip</div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="matches" class="active"><span class="ti" data-icon="film"></span>Matches<span class="ct" id="count-matches"></span></button>
+    <button data-tab="champselect" id="tab-champselect"><span class="ti" data-icon="users"></span>Champ select<span class="ct live-dot" id="cs-live" hidden>LIVE</span></button>
+    <button data-tab="clips"><span class="ti" data-icon="grid"></span>Clips<span class="ct" id="count-clips"></span></button>
+    <button data-tab="favorites"><span class="ti" data-icon="star"></span>Favorites<span class="ct" id="count-favorites"></span></button>
+    <button data-tab="trash"><span class="ti" data-icon="trash"></span>Trash<span class="ct" id="count-trash"></span></button>
+    <button data-tab="settings"><span class="ti" data-icon="cog"></span>Settings</button>
+  </nav>
+  <div class="recent-head"><h5>Recent</h5><button id="cal-toggle" class="ghost" title="Calendar"><span class="ti" data-icon="calendar"></span></button></div>
+  <div class="seg group-by" id="group-by">
+    <button data-group="game">Game</button><button data-group="date">Date</button><button data-group="mode">Mode</button><button data-group="champion">Champion</button>
+  </div>
+  <div id="calendar"></div>
+  <div class="recent" id="match-list"></div>
+  <button class="update-btn" id="update-btn" hidden></button>
+  <div class="status" id="status"><span class="dot"></span><span id="status-text">Starting …</span></div>
+  <div class="nav-resize" id="nav-resize" title="Drag to resize; double-click to reset"></div>
+</aside>
+
+<main class="content">
+  <section id="view-matches" class="view">
+    <div id="match-view"></div>
+  </section>
+
+  <section id="view-champselect" class="view pad" hidden>
+    <div id="champselect"></div>
+  </section>
+
+  <section id="view-clips" class="view pad" hidden>
+    <div class="page-head">
+      <h1 id="clips-title">All clips</h1>
+      <div class="seg" id="clip-filter">
+        <button data-filter="all" class="active">All</button>
+        <button data-filter="auto">Automatic</button>
+        <button data-filter="manual">Saved by me</button>
+      </div>
+      <button id="clip-select" class="ghost" title="Pick several clips to delete at once">Select</button>
+    </div>
+    <div class="select-bar" id="clip-select-bar" hidden>
+      <span id="clip-select-count">0 selected</span>
+      <span class="dim">Click clips to pick them; Shift+click picks a range.</span>
+      <span class="grow"></span>
+      <button id="clip-select-all">Select all</button>
+      <button id="clip-select-delete" class="danger" disabled>Delete</button>
+      <button id="clip-select-cancel">Cancel</button>
+    </div>
+    <div class="cards" id="clip-grid"></div>
+  </section>
+
+  <section id="view-trash" class="view pad" hidden>
+    <div class="page-head"><h1>Trash</h1><div class="r" id="trash-acts"></div></div>
+    <p class="dim" id="trash-note"></p>
+    <div id="trash-list"></div>
+  </section>
+  <section id="view-settings" class="view pad" hidden>
+    <div class="page-head"><h1>Settings</h1></div>
+    <form id="settings-form" autocomplete="off"></form>
+  </section>
+</main>
+
+<div class="modal" id="modal" hidden><div class="modal-box" id="modal-box"></div></div>
+<div class="toasts" id="toasts"></div>
+<div class="tip" id="tip" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>
