@@ -342,6 +342,7 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.26", items: ["Match history lists every queue you played: the most played as buttons, the rest under More. Queues Insights and Riot name differently (Ranked Solo, ARAM_ Mayhem) count as one."] },
   { v: "0.2.25", items: ["Champions page: win rate, KDA, CS per minute and your latest games on each champion.",
     "LP tracking: Riftclip keeps your rank while the League client is open and draws your LP in Match history, with the LP won or lost on each ranked game.",
     "Last session: games, wins and losses, KDA, LP and your best clip of your latest session, at the top of Match history.",

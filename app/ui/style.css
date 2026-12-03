@@ -722,3 +722,6 @@ button.ch-row:hover, .ch-row.open { background: var(--hover, rgba(255,255,255,.0
 .recap-clip b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 50%; }
 .duo-rows { display: flex; flex-direction: column; gap: 6px; }
 .duo-row { display: grid; grid-template-columns: minmax(120px, 1.4fr) .8fr .8fr .6fr .8fr; gap: 10px; font-size: 13px; align-items: center; }
+
+.hist-more { margin-left: 4px; font-size: 12.5px; }
+.hist-more.active { border-color: var(--accent); color: var(--text); }

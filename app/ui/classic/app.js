@@ -2075,7 +2075,10 @@ document.addEventListener("keydown", (e) => {
 
 const hist = { queue: loadPref("histQueue", "all"), game: loadPref("histGame", "all"), champ: "", acct: "", shown: 0, players: new Map() };
 const HIST_BATCH = 30;
-const queueKey = (m) => m.queue || (m.game_mode === "ARAM" ? "ARAM" : m.game_mode === "OUTPLAYED" ? "Imported" : "Other");
+/** One name per queue: Insights and Riot spell some differently ("Ranked Solo", "ARAM_ Mayhem"). */
+const QUEUE_ALIASES = { "Ranked Solo": "Ranked Solo/Duo", "Ranked Solo/Duo 5v5": "Ranked Solo/Duo", "Ranked Flex 5v5": "Ranked Flex", "ARAM Mayhem": "ARAM: Mayhem", "Other Game Modes": "Other" };
+const tidyQueue = (q) => { const t = q.replace(/_ /g, ": ").trim(); return QUEUE_ALIASES[t] || t; };
+const queueKey = (m) => (m.queue ? tidyQueue(m.queue) : m.game_mode === "ARAM" ? "ARAM" : m.game_mode === "OUTPLAYED" ? "Imported" : "Other");
 
 function histMatches() {
   return state.matches.filter((m) =>
@@ -2098,12 +2101,17 @@ function renderHistoryFilters() {
   $("hist-game").replaceChildren(h("option", { value: "all" }, "All games"),
     ...games.map(([g, n]) => h("option", { value: g, selected: g === hist.game }, `${g} (${n})`)));
   const inGame = state.matches.filter((m) => hist.game === "all" || gameName(m) === hist.game);
-  const queues = [...count(inGame, queueKey)].sort((x, y) => y[1] - x[1]).slice(0, 4).map(([q]) => q);
+  // The most played queues as buttons; every other one in a "More" list.
+  const allQueues = [...count(inGame, queueKey)].sort((x, y) => y[1] - x[1]);
   if (hist.queue !== "all" && !inGame.some((m) => queueKey(m) === hist.queue)) { hist.queue = "all"; savePref("histQueue", "all"); }
-  if (hist.queue !== "all" && !queues.includes(hist.queue)) queues.push(hist.queue);
-  $("hist-queue").replaceChildren(...["all", ...queues].map((q) => h("button", { class: q === hist.queue ? "active" : "", onclick: () => {
-    hist.queue = q; savePref("histQueue", q); renderHistory();
-  } }, q === "all" ? "All queues" : q)));
+  const queues = allQueues.slice(0, 4).map(([q]) => q);
+  const more = allQueues.slice(4);
+  const pickQueue = (q) => { hist.queue = q; savePref("histQueue", q); renderHistory(); };
+  $("hist-queue").replaceChildren(...["all", ...queues].map((q) => h("button", { class: q === hist.queue ? "active" : "", onclick: () => pickQueue(q) },
+    q === "all" ? "All queues" : q)),
+  ...(more.length ? [h("select", { class: "hist-more" + (more.some(([q]) => q === hist.queue) ? " active" : ""), "aria-label": "More queues", onchange: (e) => pickQueue(e.target.value || "all") },
+    h("option", { value: "" }, `More (${more.length})`),
+    ...more.map(([q, n]) => h("option", { value: q, selected: q === hist.queue }, `${q} (${n})`)))] : []));
   // Champions sorted by game, then by name; one game chosen shows only its own.
   const byGame = new Map();
   for (const m of inGame) {
