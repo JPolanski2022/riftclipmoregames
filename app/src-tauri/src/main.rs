@@ -58,6 +58,8 @@ pub struct AppState {
     pub import_plan: Mutex<Option<engine::import::Plan>>,
     /// Set to stop "Recognise from video" early.
     pub detect_stop: std::sync::atomic::AtomicBool,
+    /// Set to stop "Fill from Riot" early.
+    pub riot_stop: std::sync::atomic::AtomicBool,
     commands: Mutex<Sender<Command>>,
     hotkeys: Mutex<Vec<(String, KeySpec, Hotkey)>>,
     /// The tray's update item, renamed when an update is found.
@@ -518,6 +520,7 @@ fn main() {
         start_tab: Mutex::new(None),
         import_plan: Mutex::new(None),
         detect_stop: std::sync::atomic::AtomicBool::new(false),
+        riot_stop: std::sync::atomic::AtomicBool::new(false),
         commands: Mutex::new(tx),
         hotkeys: Mutex::new(Vec::new()),
         update_item: Mutex::new(None),
@@ -568,6 +571,8 @@ fn main() {
             commands::assign_account,
             commands::set_match_mode,
             commands::fill_modes,
+            commands::fill_from_riot,
+            commands::stop_riot,
             commands::storage_report,
             commands::old_recordings,
             commands::install_update,

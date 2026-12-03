@@ -2,8 +2,8 @@
 // copying a clip for Discord, the Storage page and "What's new" after an
 // update. They use the helpers each look's app.js defines (h, $, invoke,
 // toast, fail, openModal, closeModal, confirmBox, showTab, trashDays).
-/* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state */
-/* exported trendsCard, copyForDiscord, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton */
+/* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state, tauri */
+/* exported trendsCard, copyForDiscord, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
 "use strict";
 
 // ================================================================ trends
@@ -134,6 +134,7 @@ function modeFixRow(label, matches) {
     h("span", { class: "dim" }, `${matches.length} game${matches.length === 1 ? "" : "s"} ${what}`),
     h("span", { class: "mf-btns" },
       league ? h("button", { type: "button", class: "ghost", title: "Ask the League client's match history (League must be open; it keeps your recent games)", onclick: () => fillModesNow().catch(fail) }, "Look up") : null,
+      league && state.settings && state.settings.riot_api_key ? h("button", { type: "button", class: "ghost", title: "Look them up in Riot's match history, about two years back (Settings > Riot API)", onclick: () => fillFromRiot().catch(fail) }, "Fill from Riot") : null,
       h("button", { type: "button", class: "ghost", onclick: () => setModeDialog(matches).catch(fail) }, "Set mode …")));
 }
 
@@ -190,6 +191,54 @@ async function setModeDialog(matches) {
   const n = await invoke("set_match_mode", { matchIds: ids, mode });
   toast(`Set ${n} game${n === 1 ? "" : "s"} to ${mode}`);
   await loadMatches();
+}
+
+// ================================================================ Riot API
+
+/** Settings > Riot API: the key and the Fill from Riot button. */
+function riotCard(card, field, s) {
+  const key = h("input", { type: "password", id: "s-riot-key", value: s.riot_api_key || "", placeholder: "RGAPI-…", autocomplete: "off", spellcheck: false, style: "width:330px" });
+  const show = h("button", { type: "button", class: "ghost", onclick: () => { key.type = key.type === "password" ? "text" : "password"; show.textContent = key.type === "password" ? "Show" : "Hide"; } }, "Show");
+  return card("Riot API",
+    h("p", { class: "dim card-note" }, "Fills in old League games (mode, result, champion, K/D/A and CS) from Riot's official match history, about two years back: further than the League client keeps. It uses your own key, read-only, and never touches the game."),
+    field("Your API key", "Sign in at developer.riotgames.com with your Riot account and copy the development key on that page. It stops working after 24 hours, which is enough for one fill; get a new one next time. Keep it private: paste it only here.",
+      h("span", { class: "color-pick" }, key, show,
+        h("button", { type: "button", class: "ghost", onclick: () => invoke("open_opgg", { url: "https://developer.riotgames.com/" }).catch(fail) }, "Get a key"))),
+    field("Fill in old games", "Save the settings first. Riot allows about one lookup a second with a development key, so a few hundred games take several minutes; you can stop and continue later.",
+      h("button", { type: "button", onclick: () => fillFromRiot().catch(fail) }, "Fill from Riot")));
+}
+
+/** Look old League games up in Riot's match history, with progress and a Stop button. */
+async function fillFromRiot() {
+  const bar = h("div", { class: "progress-fill" });
+  const step = h("div", { class: "dim progress-step" }, "Starting …");
+  const title = h("h3", {}, "Filling in from Riot");
+  const stop = h("button", { onclick: () => { stop.disabled = true; stop.textContent = "Stopping …"; invoke("stop_riot").catch(() => {}); } }, "Stop");
+  const footer = h("div", { class: "btns" }, stop);
+  openModal(false, title, h("div", { class: "progress" }, bar), step, footer);
+  const unlisten = tauri.event ? await tauri.event.listen("riot-progress", (e) => {
+    const p = e.payload;
+    bar.style.width = (p.total ? Math.round((100 * p.done) / p.total) : 0) + "%";
+    step.textContent = `Looked up ${p.done.toLocaleString()} of ${p.total.toLocaleString()} games · ${p.filled.toLocaleString()} filled in`;
+  }).catch(() => null) : null;
+  try {
+    const r = await invoke("fill_from_riot");
+    title.textContent = r.stopped ? "Stopped" : "Done";
+    bar.style.width = "100%";
+    const parts = [`Filled in ${r.filled.toLocaleString()} of ${r.checked.toLocaleString()} games looked up.`];
+    if (r.remaining) parts.push(`${r.remaining.toLocaleString()} still miss something: Riot keeps about two years, and games from before that (or played on an account not linked) can be set by hand.`);
+    if (r.unknown_accounts.length) parts.push(`Riot has no account ${r.unknown_accounts.join(", ")}.`);
+    if (r.no_account) parts.push(`${r.no_account} game${r.no_account === 1 ? " has" : "s have"} no account to look up: use Move to account in the match list first.`);
+    if (r.stopped) parts.push("Press Fill from Riot again to continue.");
+    step.textContent = parts.join(" ");
+  } catch (e) {
+    title.textContent = "Could not fill in from Riot";
+    step.textContent = String(e && e.message ? e.message : e);
+    step.classList.add("down");
+  }
+  if (unlisten) unlisten();
+  footer.replaceChildren(h("button", { class: "primary", onclick: closeModal }, "OK"));
+  await loadMatches().catch(() => {});
 }
 
 // ================================================================ Discord
@@ -280,6 +329,7 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.17", items: ["Fill from Riot (Settings > Riot API): fills in old League games' mode, result, champion and score from Riot's official match history, about two years back, with your own API key."] },
   { v: "0.2.16", items: ["Games with \"Mode not known\" or in \"Other modes\": look League modes up in the client's match history, or set any game's mode by hand (one game, or several at once from the Mode grouping).",
     "Every League queue has its name now (URF, ARAM: Mayhem, Brawl, Arena, One for All, Swarm, …) instead of \"Other\". Queues newer than Riot's public list, like Ranked 5s and League Classic, take the League client's own name.",
     "League Classic games are no longer shown as \"Normal\"."] },

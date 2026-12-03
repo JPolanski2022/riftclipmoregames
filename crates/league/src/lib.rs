@@ -10,6 +10,7 @@ pub mod live;
 pub mod opgg;
 pub mod par;
 pub mod ranks;
+pub mod riot;
 pub mod timemap;
 
 #[cfg(feature = "client")]

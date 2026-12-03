@@ -1,0 +1,185 @@
+//! Riot's official web API (developer.riotgames.com), with the user's own
+//! API key: their account's PUUID from a Riot ID (account-v1) and their past
+//! games (match-v5), to fill in matches the League client's history no
+//! longer has. Read-only; nothing here talks to the game.
+
+use crate::lcu::HistoryGame;
+use serde_json::Value;
+
+/// The regional host match-v5 uses for a League client region ("NA", "na1",
+/// "EUW1", ...). Oceania and South East Asia go to "sea".
+pub fn match_routing(client_region: &str) -> &'static str {
+    match crate::opgg::region_code(client_region) {
+        "na" | "br" | "lan" | "las" => "americas",
+        "euw" | "eune" | "tr" | "ru" | "me" => "europe",
+        "kr" | "jp" => "asia",
+        "oce" | "sg" | "tw" | "vn" | "ph" | "th" => "sea",
+        _ => "americas",
+    }
+}
+
+/// The regional host account-v1 uses (it has no "sea": Asia serves those).
+pub fn account_routing(client_region: &str) -> &'static str {
+    match match_routing(client_region) {
+        "sea" => "asia",
+        other => other,
+    }
+}
+
+/// Whether text looks like a Riot API key ("RGAPI-" and a UUID).
+pub fn looks_like_key(key: &str) -> bool {
+    let k = key.trim();
+    k.len() == 42 && k.starts_with("RGAPI-") && k[6..].chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+}
+
+/// One match-v5 game, as the history games the League client gives, for the
+/// player with `puuid`. None when they did not play in it.
+pub fn parse_match(v: &Value, puuid: &str) -> Option<HistoryGame> {
+    let info = v.get("info")?;
+    let int = |o: &Value, k: &str| o.get(k).and_then(Value::as_i64).unwrap_or(0);
+    let me = info.get("participants")?.as_array()?.iter().find(|p| p.get("puuid").and_then(Value::as_str) == Some(puuid))?;
+    let created_ms = match int(info, "gameStartTimestamp") {
+        0 => int(info, "gameCreation"),
+        t => t,
+    };
+    // gameDuration is in seconds since 2021 (milliseconds before, with no end stamp).
+    let mut duration = int(info, "gameDuration") as f64;
+    if info.get("gameEndTimestamp").is_none() && duration > 100_000.0 {
+        duration /= 1000.0;
+    }
+    (created_ms > 0).then(|| HistoryGame {
+        game_id: int(info, "gameId"),
+        created: created_ms / 1000,
+        duration,
+        queue_id: int(info, "queueId"),
+        champion_id: int(me, "championId"),
+        win: me.get("win").and_then(Value::as_bool),
+        kills: int(me, "kills"),
+        deaths: int(me, "deaths"),
+        assists: int(me, "assists"),
+        cs: int(me, "totalMinionsKilled") + int(me, "neutralMinionsKilled"),
+        queue: String::new(),
+    })
+}
+
+#[cfg(feature = "client")]
+pub use web::{RiotApi, RiotError};
+
+#[cfg(feature = "client")]
+mod web {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[derive(Debug, thiserror::Error)]
+    pub enum RiotError {
+        #[error("Riot did not accept the API key. Development keys stop working after 24 hours: get a new one at developer.riotgames.com.")]
+        BadKey,
+        #[error("Riot has no account {0}.")]
+        NoAccount(String),
+        #[error("Riot's API answered {0}.")]
+        Status(u16),
+        #[error("could not reach Riot's API: {0}")]
+        Net(String),
+    }
+
+    /// Calls with a key, kept under a development key's limits (20 a second,
+    /// 100 every two minutes), waiting when Riot says to slow down.
+    pub struct RiotApi {
+        http: reqwest::blocking::Client,
+        key: String,
+        last: Option<Instant>,
+    }
+
+    /// The slowest pace a development key allows over two minutes.
+    const GAP: Duration = Duration::from_millis(1250);
+
+    impl RiotApi {
+        pub fn new(key: &str) -> Self {
+            let http = reqwest::blocking::Client::builder().timeout(Duration::from_secs(20)).build().expect("building an HTTP client cannot fail");
+            RiotApi { http, key: key.trim().to_string(), last: None }
+        }
+
+        fn get(&mut self, url: &str) -> Result<Value, RiotError> {
+            for _attempt in 0..5 {
+                if let Some(t) = self.last {
+                    let since = t.elapsed();
+                    if since < GAP {
+                        std::thread::sleep(GAP - since);
+                    }
+                }
+                self.last = Some(Instant::now());
+                // The key goes in a header, never in the address (which may be logged).
+                let resp = self.http.get(url).header("X-Riot-Token", &self.key).send().map_err(|e| RiotError::Net(e.to_string()))?;
+                let status = resp.status().as_u16();
+                match status {
+                    200 => return resp.json().map_err(|e| RiotError::Net(e.to_string())),
+                    401 | 403 => return Err(RiotError::BadKey),
+                    404 => return Ok(Value::Null),
+                    429 | 500..=599 => {
+                        let wait = resp.headers().get("Retry-After").and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok()).unwrap_or(10);
+                        std::thread::sleep(Duration::from_secs(wait.clamp(1, 130)));
+                    }
+                    other => return Err(RiotError::Status(other)),
+                }
+            }
+            Err(RiotError::Status(429))
+        }
+
+        /// The PUUID of a Riot ID ("Name#TAG").
+        pub fn puuid(&mut self, riot_id: &str, client_region: &str) -> Result<String, RiotError> {
+            let (name, tag) = riot_id.rsplit_once('#').ok_or_else(|| RiotError::NoAccount(riot_id.to_string()))?;
+            let enc = |s: &str| s.trim().bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>();
+            let url = format!("https://{}.api.riotgames.com/riot/account/v1/accounts/by-riot-id/{}/{}", account_routing(client_region), enc(name), enc(tag));
+            let v = self.get(&url)?;
+            v.get("puuid").and_then(Value::as_str).map(str::to_string).ok_or_else(|| RiotError::NoAccount(riot_id.to_string()))
+        }
+
+        /// The games a player started between two times (Unix seconds).
+        pub fn games_between(&mut self, puuid: &str, client_region: &str, from: i64, to: i64) -> Result<Vec<HistoryGame>, RiotError> {
+            let host = match_routing(client_region);
+            let ids = self.get(&format!("https://{host}.api.riotgames.com/lol/match/v5/matches/by-puuid/{puuid}/ids?startTime={from}&endTime={to}&start=0&count=20"))?;
+            let mut out = Vec::new();
+            for id in ids.as_array().into_iter().flatten().filter_map(Value::as_str) {
+                let v = self.get(&format!("https://{host}.api.riotgames.com/lol/match/v5/matches/{id}"))?;
+                if let Some(g) = parse_match(&v, puuid) {
+                    out.push(g);
+                }
+            }
+            Ok(out)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn routing() {
+        assert_eq!(match_routing("NA"), "americas");
+        assert_eq!(match_routing("EUW1"), "europe");
+        assert_eq!(match_routing("kr"), "asia");
+        assert_eq!(match_routing("OC1"), "sea");
+        assert_eq!(account_routing("OC1"), "asia");
+    }
+
+    #[test]
+    fn keys() {
+        assert!(looks_like_key("RGAPI-0a1b2c3d-1234-5678-9abc-def012345678"));
+        assert!(!looks_like_key("RGAPI-nope"));
+        assert!(!looks_like_key(""));
+    }
+
+    #[test]
+    fn a_match() {
+        let v = json!({"info": {"gameId": 5, "gameCreation": 1_700_000_000_000i64, "gameStartTimestamp": 1_700_000_030_000i64, "gameEndTimestamp": 1, "gameDuration": 1805, "queueId": 420,
+            "participants": [
+                {"puuid": "other", "championId": 1, "kills": 0, "deaths": 0, "assists": 0, "totalMinionsKilled": 0, "neutralMinionsKilled": 0, "win": false},
+                {"puuid": "me", "championId": 103, "kills": 7, "deaths": 2, "assists": 9, "totalMinionsKilled": 180, "neutralMinionsKilled": 12, "win": true}
+            ]}});
+        let g = parse_match(&v, "me").unwrap();
+        assert_eq!((g.created, g.duration, g.queue_id, g.champion_id, g.win, g.kills, g.cs), (1_700_000_030, 1805.0, 420, 103, Some(true), 7, 192));
+        assert!(parse_match(&v, "someone else").is_none());
+    }
+}

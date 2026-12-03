@@ -244,6 +244,9 @@ pub struct AppSettings {
     /// Discord's upload limit in MB: clips copied for Discord are made
     /// smaller than this (10 free, 50 Nitro Basic, 500 Nitro).
     pub discord_limit_mb: u32,
+    /// The user's own Riot API key (developer.riotgames.com), to fill in old
+    /// League matches from Riot's match history. Empty when not set.
+    pub riot_api_key: String,
     /// Window colors (Settings > Colors).
     pub theme: Theme,
     /// What sound is recorded (Settings > Audio).
@@ -288,6 +291,7 @@ impl Default for AppSettings {
             look: "new".into(),
             stats_site: "opgg".into(),
             discord_limit_mb: 10,
+            riot_api_key: String::new(),
             theme: Theme::default(),
             audio: AudioSettings::default(),
             custom_games: Vec::new(),

@@ -2957,6 +2957,7 @@ function renderSettings(info) {
       field("Upload limit", "Clips copied for Discord are made smaller than this when they are bigger.",
         h("select", { id: "s-discord" }, ...[[10, "10 MB (free)"], [50, "50 MB (Nitro Basic)"], [500, "500 MB (Nitro)"]]
           .map(([v, l]) => h("option", { value: v, selected: (s.discord_limit_mb || 10) === v }, l))))),
+    riotCard(card, field, s),
     card("Champ select",
       field("Open Riftclip on the champ select page when champ select starts", "Shows both teams, ranks and op.gg profiles the client reveals, and build and matchup links.", check("s-cs-open", s.open_on_champ_select))),
     card("Automatic clips",
@@ -3078,6 +3079,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.start_with_windows = $("s-autostart").checked;
   s.open_on_champ_select = $("s-cs-open").checked;
   s.discord_limit_mb = Number($("s-discord").value) || 10;
+  s.riot_api_key = $("s-riot-key").value.trim();
   s.heading_font = $("s-font").value;
   s.theme = { ...state.theme };
   s.archive_dir = $("s-archive").value.trim().replace(/^"|"$/g, "") || null;

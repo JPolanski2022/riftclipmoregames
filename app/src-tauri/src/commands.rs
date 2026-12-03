@@ -333,6 +333,10 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, mut settings: AppSe
     if !matches!(settings.stats_site.as_str(), "opgg" | "ugg") {
         return Err("Player links open on op.gg or u.gg.".into());
     }
+    settings.riot_api_key = settings.riot_api_key.trim().to_string();
+    if !settings.riot_api_key.is_empty() && !league::riot::looks_like_key(&settings.riot_api_key) {
+        return Err("That does not look like a Riot API key (it starts with RGAPI- and is 42 characters long).".into());
+    }
     if !(1..=500).contains(&settings.discord_limit_mb) {
         return Err("The Discord upload limit must be between 1 and 500 MB.".into());
     }
@@ -470,6 +474,121 @@ pub fn fill_modes(state: State<AppState>) -> Result<ModeFill, String> {
     out.remaining = engine::backfill::needing_queue(&lib).map_err(|e| e.to_string())?.len();
     crate::log(&state.base_dir, &format!("modes from match history: {} games read, {} filled in, {} still without a mode", history.len(), out.filled, out.remaining));
     Ok(out)
+}
+
+// ---------------------------------------------------------------- Riot API
+
+#[derive(Serialize, Clone)]
+struct RiotProgress {
+    done: usize,
+    total: usize,
+    filled: usize,
+}
+
+#[derive(Serialize, Default)]
+pub struct RiotFill {
+    /// Matches looked up.
+    checked: usize,
+    filled: usize,
+    /// Still missing something afterwards (no game found at that time).
+    remaining: usize,
+    stopped: bool,
+    /// Accounts Riot has no record of.
+    unknown_accounts: Vec<String>,
+    /// Matches skipped because they have no account to look up.
+    no_account: usize,
+}
+
+/// Fill in League matches missing their mode, champion or score from Riot's
+/// match history (match-v5, about two years back), with the key in
+/// Settings. Each match is looked up by its start time, under its account.
+#[tauri::command(async)]
+pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill, String> {
+    use std::collections::{HashMap, HashSet};
+    use std::sync::atomic::Ordering;
+    if state.status.lock().unwrap().match_id.is_some() {
+        return Err("A match is being recorded. Fill from Riot after the game.".into());
+    }
+    let mut lib = lib(&state)?;
+    let key = lib.settings().map_err(|e| e.to_string())?.riot_api_key;
+    if !league::riot::looks_like_key(&key) {
+        return Err("Paste your Riot API key in Settings > Riot API first.".into());
+    }
+    let champs = league::ddragon::load(&state.base_dir.join("ddragon")).map(|d| d.champions).ok_or("Could not get the champion list from Riot's Data Dragon (no internet connection?).")?;
+    let summaries = lib.list_matches().map_err(|e| e.to_string())?;
+    // The account and region of each match; matches without one use the
+    // account and region played most.
+    let most = |items: Vec<String>| {
+        let mut n: HashMap<String, usize> = HashMap::new();
+        for i in items.into_iter().filter(|s| !s.is_empty()) {
+            *n.entry(i).or_default() += 1;
+        }
+        n.into_iter().max_by_key(|(_, c)| *c).map(|(k, _)| k)
+    };
+    let league = |g: &str| g.is_empty() || g == "league";
+    let main_account = most(summaries.iter().filter(|m| league(&m.row.game) && m.account.contains('#')).map(|m| m.account.clone()).collect());
+    let main_region = most(summaries.iter().map(|m| m.row.region.clone()).collect()).unwrap_or_else(|| "NA".into());
+    let by_id: HashMap<i64, &MatchSummary> = summaries.iter().map(|m| (m.row.id, m)).collect();
+    let mut seen = HashSet::new();
+    let mut wanted: Vec<library::MatchRow> = engine::backfill::needing_history(&lib).map_err(|e| e.to_string())?;
+    wanted.extend(engine::backfill::needing_queue(&lib).map_err(|e| e.to_string())?);
+    wanted.retain(|m| seen.insert(m.id));
+    wanted.sort_by_key(|m| std::cmp::Reverse(m.started_at));
+
+    state.riot_stop.store(false, Ordering::Relaxed);
+    let mut api = league::riot::RiotApi::new(&key);
+    let mut puuids: HashMap<String, Option<String>> = HashMap::new();
+    let mut out = RiotFill::default();
+    let mut batch = Vec::new();
+    let total = wanted.len();
+    let _ = app.emit("riot-progress", RiotProgress { done: 0, total, filled: 0 });
+    for (i, m) in wanted.iter().enumerate() {
+        if state.riot_stop.load(Ordering::Relaxed) || state.status.lock().unwrap().match_id.is_some() {
+            out.stopped = true;
+            break;
+        }
+        let summary = by_id.get(&m.id);
+        let account = summary.map(|s| s.account.clone()).filter(|a| a.contains('#')).or_else(|| main_account.clone());
+        let Some(account) = account else {
+            out.no_account += 1;
+            continue;
+        };
+        let region = if m.region.is_empty() { main_region.clone() } else { m.region.clone() };
+        if !puuids.contains_key(&account) {
+            let id = match api.puuid(&account, &region) {
+                Ok(p) => Some(p),
+                Err(league::riot::RiotError::NoAccount(_)) => {
+                    out.unknown_accounts.push(account.clone());
+                    None
+                }
+                Err(e) => return Err(e.to_string()),
+            };
+            puuids.insert(account.clone(), id);
+        }
+        let Some(Some(puuid)) = puuids.get(&account) else { continue };
+        let games = api.games_between(puuid, &region, m.started_at - 15 * 60, m.started_at + 15 * 60).map_err(|e| e.to_string())?;
+        batch.extend(games);
+        out.checked += 1;
+        // Saved as it goes, so stopping keeps what was found.
+        if batch.len() >= 10 || i + 1 == total {
+            out.filled += engine::backfill::fill_from_history(&mut lib, &batch, &champs).map_err(|e| e.to_string())?;
+            batch.clear();
+        }
+        let _ = app.emit("riot-progress", RiotProgress { done: i + 1, total, filled: out.filled });
+    }
+    if !batch.is_empty() {
+        out.filled += engine::backfill::fill_from_history(&mut lib, &batch, &champs).map_err(|e| e.to_string())?;
+    }
+    let mut left = engine::backfill::needing_history(&lib).map_err(|e| e.to_string())?;
+    left.extend(engine::backfill::needing_queue(&lib).map_err(|e| e.to_string())?);
+    out.remaining = left.iter().map(|m| m.id).collect::<HashSet<_>>().len();
+    crate::log(&state.base_dir, &format!("Riot match history: {} matches looked up, {} filled in, {} still missing something{}", out.checked, out.filled, out.remaining, if out.stopped { ", stopped early" } else { "" }));
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn stop_riot(state: State<AppState>) {
+    state.riot_stop.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 // ---------------------------------------------------------------- Discord
@@ -888,7 +1007,8 @@ pub fn opgg_links(state: State<AppState>, match_id: i64) -> Result<OpggLinks, St
 }
 
 /// Sites the window may open links to.
-const LINK_SITES: [&str; 11] = [
+const LINK_SITES: [&str; 12] = [
+    "https://developer.riotgames.com/",
     "https://mobalytics.gg/",
     "https://www.op.gg/",
     "https://op.gg/",
