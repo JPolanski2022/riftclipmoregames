@@ -281,7 +281,8 @@ async function renderStorage() {
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
   { v: "0.2.16", items: ["Games with \"Mode not known\" or in \"Other modes\": look League modes up in the client's match history, or set any game's mode by hand (one game, or several at once from the Mode grouping).",
-    "Every League queue has its name now (URF, ARAM: Mayhem, Brawl, Arena, One for All, Swarm, …) instead of \"Other\"."] },
+    "Every League queue has its name now (URF, ARAM: Mayhem, Brawl, Arena, One for All, Swarm, …) instead of \"Other\". Queues newer than Riot's public list, like Ranked 5s and League Classic, take the League client's own name.",
+    "League Classic games are no longer shown as \"Normal\"."] },
   { v: "0.2.15", items: ["League games saved without an account (\"You\") can be moved to one of your accounts from the match list."] },
   { v: "0.2.14", items: [
     "Trends in Match history: win rate, KDA and CS per minute over your last 20, 50 or 100 games.",

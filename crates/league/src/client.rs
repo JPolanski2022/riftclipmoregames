@@ -181,6 +181,11 @@ impl LcuClient {
 
     /// My games from the client's match history, newest first, from index
     /// `beg` up to `end` (exclusive).
+    /// Every queue the client knows (`parse_queue_names`).
+    pub fn queues(&self) -> Result<Value> {
+        self.get("/lol-game-queues/v1/queues")
+    }
+
     pub fn match_history(&self, beg: usize, end: usize) -> Result<Value> {
         self.get(&format!("/lol-match-history/v1/products/lol/current-summoner/matches?begIndex={beg}&endIndex={end}"))
     }

@@ -284,6 +284,38 @@ pub struct HistoryGame {
     pub deaths: i64,
     pub assists: i64,
     pub cs: i64,
+    /// The client's own name for the queue (see `parse_queue_names`), empty
+    /// when not asked for.
+    pub queue: String,
+}
+
+/// Parse `/lol-game-queues/v1/queues`: every queue the client knows, by id,
+/// with its name as the client shows it (new queues such as Ranked 5s too).
+pub fn parse_queue_names(v: &Value) -> std::collections::HashMap<i64, String> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|q| {
+            let id = q.get("id").and_then(Value::as_i64)?;
+            let name = ["name", "description", "shortName"]
+                .iter()
+                .filter_map(|k| q.get(*k).and_then(Value::as_str))
+                .map(str::trim)
+                .find(|s| !s.is_empty())?;
+            Some((id, name.to_string()))
+        })
+        .collect()
+}
+
+/// The name to save for a history game's queue: Riftclip's own name when it
+/// knows the queue, else the client's (new queues), else "Other".
+pub fn history_queue(g: &HistoryGame) -> String {
+    let known = queue_name(g.queue_id);
+    if known != "Other" || g.queue.trim().is_empty() {
+        known.to_string()
+    } else {
+        g.queue.trim().to_string()
+    }
 }
 
 /// Parse `/lol-match-history/v1/products/lol/current-summoner/matches`:
@@ -316,6 +348,7 @@ pub fn parse_match_history(v: &Value, my_puuid: &str) -> Vec<HistoryGame> {
                 deaths: int(mine, "/stats/deaths"),
                 assists: int(mine, "/stats/assists"),
                 cs: int(mine, "/stats/totalMinionsKilled") + int(mine, "/stats/neutralMinionsKilled"),
+                queue: String::new(),
             })
         })
         .collect()

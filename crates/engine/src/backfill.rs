@@ -2,7 +2,7 @@
 //! (imported from Outplayed) from the League client's match history.
 
 use league::ddragon::ChampionNames;
-use league::lcu::{queue_name, HistoryGame};
+use league::lcu::{history_queue, HistoryGame};
 use library::{Library, PlayerRow};
 
 /// A history game counts as the same game when it was created within this
@@ -69,7 +69,7 @@ pub fn fill_from_history(lib: &mut Library, games: &[HistoryGame], champs: &Cham
             lib.set_match_result(m.id, r)?;
         }
         if m.queue.is_empty() || m.queue.starts_with("Insights") {
-            lib.set_match_queue(m.id, queue_name(g.queue_id))?;
+            lib.set_match_queue(m.id, &history_queue(g))?;
         }
         // The length is the video's: only an import without one takes the game's.
         if m.source.is_empty() && m.recording_path.is_none() && g.duration > m.duration {
@@ -105,12 +105,12 @@ pub fn fill_from_history(lib: &mut Library, games: &[HistoryGame], champs: &Cham
             .filter(|(_, g)| m.champion.is_empty() || champs.get(g.champion_id).is_some_and(|c| c.eq_ignore_ascii_case(&m.champion)))
             .min_by_key(|(_, g)| (g.created - m.started_at).abs());
         let Some((i, g)) = best else { continue };
-        let queue = queue_name(g.queue_id);
+        let queue = history_queue(g);
         if queue.is_empty() || queue == m.queue {
             continue;
         }
         used[i] = true;
-        lib.set_match_queue(m.id, queue)?;
+        lib.set_match_queue(m.id, &queue)?;
         filled += 1;
     }
     Ok(filled)
@@ -133,6 +133,15 @@ pub fn fetch_history(client: &league::client::LcuClient, puuid: &str, oldest: i6
             break;
         }
     }
+    // The client's names for queues Riftclip has no name for (Ranked 5s, ...).
+    if let Ok(v) = client.queues() {
+        let names = league::lcu::parse_queue_names(&v);
+        for g in &mut all {
+            if let Some(n) = names.get(&g.queue_id) {
+                g.queue = n.clone();
+            }
+        }
+    }
     all
 }
 
@@ -146,7 +155,7 @@ mod tests {
     }
 
     fn game(id: i64, created: i64, champion_id: i64, win: bool) -> HistoryGame {
-        HistoryGame { game_id: id, created, duration: 1800.0, queue_id: 420, champion_id, win: Some(win), kills: 5, deaths: 3, assists: 7, cs: 160 }
+        HistoryGame { game_id: id, created, duration: 1800.0, queue_id: 420, champion_id, win: Some(win), kills: 5, deaths: 3, assists: 7, cs: 160, queue: String::new() }
     }
 
     #[test]
@@ -214,5 +223,20 @@ mod tests {
         let me = &lib.players(id).unwrap()[0];
         assert_eq!((me.kills, me.deaths, me.assists), (9, 2, 4), "the score is left alone");
         assert!(needing_queue(&lib).unwrap().is_empty());
+    }
+
+    #[test]
+    fn new_queues_take_the_clients_name() {
+        let mut lib = Library::open_in_memory().unwrap();
+        let id = lib.insert_match(&NewMatch { started_at: 400_000, champion: "Ahri".into(), game_mode: String::new(), recording_path: None }).unwrap();
+        lib.set_match_queue(id, "Other").unwrap();
+        lib.set_players(id, &[PlayerRow { is_me: true, name: "You".into(), champion: "Ahri".into(), kills: 3, ..Default::default() }]).unwrap();
+        let games = [HistoryGame { queue_id: 9999, queue: "Ranked 5s".into(), ..game(1, 400_020, 103, true) }];
+        assert_eq!(fill_from_history(&mut lib, &games, &champs()).unwrap(), 1);
+        assert_eq!(lib.get_match(id).unwrap().queue, "Ranked 5s");
+        // A queue Riftclip knows keeps Riftclip's name.
+        assert_eq!(history_queue(&HistoryGame { queue_id: 420, queue: "5v5 Ranked Solo games".into(), ..game(2, 0, 103, true) }), "Ranked Solo/Duo");
+        let names = league::lcu::parse_queue_names(&serde_json::json!([{"id": 9999, "name": "", "description": "Ranked 5s"}, {"id": 420, "name": "Ranked Solo/Duo"}]));
+        assert_eq!(names.get(&9999).map(String::as_str), Some("Ranked 5s"));
     }
 }

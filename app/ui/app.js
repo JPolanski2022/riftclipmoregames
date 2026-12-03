@@ -729,7 +729,10 @@ function modeOf(m) {
   mode = mode.replace(/_ /g, ": ").replace(/\s+/g, " ").trim();
   const same = { "ranked solo": "Ranked Solo/Duo", "ranked solo/duo": "Ranked Solo/Duo", "other": "Other modes", "other game modes": "Other modes",
     classic: "Normal", aram: "ARAM", bomb: "Bomb", competitive: "Competitive", unrated: "Unrated", swiftplay: "Swiftplay" };
-  mode = same[mode.toLowerCase()] || mode;
+  // "Classic" is League's name for every Summoner's Rift game (game mode
+  // CLASSIC): "Normal" only when no queue says more; a queue named Classic
+  // (League Classic) keeps its name.
+  if (!(mode.toLowerCase() === "classic" && queueText(m))) mode = same[mode.toLowerCase()] || mode;
   if (m.game === "custom") return "";
   return mode || "Mode not known";
 }
