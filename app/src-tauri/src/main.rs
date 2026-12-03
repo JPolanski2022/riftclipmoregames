@@ -247,7 +247,23 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                         if OVERLAY_ENABLED && overlay.is_none() && !overlay_stale {
                             let transparency = current_settings(&app.state::<AppState>()).overlay.transparency;
                             rotate_log(&base_dir.join("overlay.log"));
-                            match OverlayProcess::spawn(&base_dir.join("overlay.log"), &transparency) {
+                            let handle = app.clone();
+                            let on_event = move |event: proto::Event| match event {
+                                // Dragged with the mouse: keep the new place.
+                                proto::Event::RanksMoved { x, y } => {
+                                    let state = handle.state::<AppState>();
+                                    let saved = Library::open(&db_path(&state.base_dir)).and_then(|lib| {
+                                        let mut s = lib.settings()?;
+                                        s.overlay.ranks_pos = (x.clamp(0.0, 0.95), y.clamp(0.0, 0.95));
+                                        lib.save_settings(&s)
+                                    });
+                                    match saved {
+                                        Ok(()) => state.send(Command::ReloadSettings),
+                                        Err(e) => log(&state.base_dir, &format!("could not save the rank panel's place: {e}")),
+                                    }
+                                }
+                            };
+                            match OverlayProcess::spawn(&base_dir.join("overlay.log"), &transparency, on_event) {
                                 Ok(mut p) => {
                                     log(&base_dir, "overlay started");
                                     p.send(&proto::Message::Emblems { files: cached_emblems(&base_dir) });
@@ -538,6 +554,7 @@ fn main() {
             commands::set_video_kind,
             commands::check_updates,
             commands::audio_devices,
+            commands::reset_rank_panel,
             commands::install_update,
             commands::open_recordings_folder,
             commands::list_trash,

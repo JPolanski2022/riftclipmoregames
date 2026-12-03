@@ -58,6 +58,14 @@ pub struct State {
     pub live: proto::Live,
     /// The in-game page is open (it takes the mouse while it is).
     pub page_open: bool,
+    /// Where the rank panel was drawn last, in screen pixels (left, top,
+    /// right, bottom).
+    pub ranks_rect: Option<[f32; 4]>,
+    /// The pointer is over the rank panel (or dragging it): the overlay takes
+    /// the mouse so the panel can be dragged.
+    pub ranks_mouse: bool,
+    /// The rank panel is being dragged.
+    pub ranks_dragging: bool,
 }
 
 impl State {
@@ -98,6 +106,26 @@ impl State {
     fn anything_visible(&self) -> bool {
         self.show_ranks || self.gold_visible() || self.page_open
     }
+
+    /// Whether the overlay should take the mouse now: while the page is
+    /// open, or while the pointer is on the rank panel (so it can be dragged).
+    fn takes_mouse(&self) -> bool {
+        self.page_open || self.ranks_mouse
+    }
+
+    /// Whether the pointer at `p` (screen pixels) is on the rank panel.
+    fn over_ranks(&self, p: Option<(f32, f32)>) -> bool {
+        if !self.show_ranks || self.page_open || self.rows.is_empty() {
+            return false;
+        }
+        if self.ranks_dragging {
+            return true;
+        }
+        match (p, self.ranks_rect) {
+            (Some((x, y)), Some([l, t, r, b])) => x >= l && x <= r && y >= t && y <= b,
+            _ => false,
+        }
+    }
 }
 
 struct Overlay {
@@ -105,8 +133,10 @@ struct Overlay {
     placed: bool,
     frames: u64,
     last_shown: (bool, bool),
-    /// Whether the page was open last frame, to hand the mouse over on change.
+    /// Whether the page was open last frame, for the log.
     page_was_open: bool,
+    /// Whether the window lets the mouse through to the game now.
+    passthrough: bool,
     /// Player cards opened on the page.
     open_cards: std::collections::HashSet<String>,
     window: platform::Window,
@@ -167,13 +197,18 @@ impl eframe::App for Overlay {
         }
         if state.page_open != self.page_was_open {
             self.page_was_open = state.page_open;
-            // The page takes the mouse; the panels never do.
-            ctx.send_viewport_cmd(egui::ViewportCommand::MousePassthrough(!state.page_open));
-            self.window.make_overlay();
             log(&format!(
                 "page {}",
                 if state.page_open { "opened" } else { "closed" }
             ));
+        }
+        // The page takes the mouse, and so does the rank panel while the
+        // pointer is on it (to drag it); everything else lets it through.
+        let passthrough = !state.takes_mouse();
+        if passthrough != self.passthrough {
+            self.passthrough = passthrough;
+            ctx.send_viewport_cmd(egui::ViewportCommand::MousePassthrough(passthrough));
+            self.window.make_overlay();
         }
         if state.page_open {
             let outcome = page::draw(ctx, &state, &self.emblems, &mut self.open_cards);
@@ -192,7 +227,17 @@ impl eframe::App for Overlay {
                 ctx.request_repaint();
             }
         } else {
-            panels::draw(ctx, &state, &self.emblems);
+            let moved = panels::draw(ctx, &mut state, &self.emblems);
+            if let Some((x, y)) = moved {
+                log(&format!("rank panel moved to {x:.3}, {y:.3}"));
+                // The app saves the new place.
+                let mut out = std::io::stdout().lock();
+                let _ = writeln!(out, "{}", proto::Event::RanksMoved { x, y }.to_line());
+                let _ = out.flush();
+            }
+            if state.ranks_dragging {
+                ctx.request_repaint();
+            }
         }
     }
 }
@@ -296,8 +341,16 @@ fn main() -> eframe::Result {
                 let (ctx, state) = (cc.egui_ctx.clone(), thread_state.clone());
                 std::thread::spawn(move || loop {
                     let held = platform::scoreboard_key_held();
+                    let cursor = platform::cursor_pos();
                     let changed = {
                         let mut s = state.lock().unwrap();
+                        // Hand the mouse to the overlay while the pointer is
+                        // on the rank panel, and back to the game after.
+                        let over = s.over_ranks(cursor);
+                        if over != s.ranks_mouse {
+                            s.ranks_mouse = over;
+                            ctx.request_repaint();
+                        }
                         let changed = s.tab_held != held;
                         s.tab_held = held;
                         changed.then(|| s.anything_visible())
@@ -354,6 +407,7 @@ fn main() -> eframe::Result {
                 frames: 0,
                 last_shown: (false, false),
                 page_was_open: false,
+                passthrough: true,
                 open_cards: Default::default(),
                 window,
                 emblems: Default::default(),

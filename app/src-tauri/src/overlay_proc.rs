@@ -24,7 +24,9 @@ impl OverlaySender {
 
 impl OverlayProcess {
     /// The overlay executable is expected next to this app's executable.
-    pub fn spawn(log_file: &std::path::Path, transparency: &str) -> Result<Self, String> {
+    /// `on_event` gets what the overlay reports (a panel dragged, say), on a
+    /// thread of its own.
+    pub fn spawn(log_file: &std::path::Path, transparency: &str, on_event: impl Fn(proto::Event) + Send + 'static) -> Result<Self, String> {
         let name = if cfg!(windows) { "riftclip-overlay.exe" } else { "riftclip-overlay" };
         let exe = std::env::current_exe()
             .ok()
@@ -33,7 +35,7 @@ impl OverlayProcess {
             .ok_or_else(|| format!("{name} was not found next to the app"))?;
         check_protocol(&exe)?;
         let mut cmd = Command::new(exe);
-        cmd.arg("--log").arg(log_file).arg("--transparency").arg(transparency).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+        cmd.arg("--log").arg(log_file).arg("--transparency").arg(transparency).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -41,6 +43,17 @@ impl OverlayProcess {
         }
         let mut child = cmd.spawn().map_err(|e| e.to_string())?;
         let stdin = child.stdin.take();
+        if let Some(out) = child.stdout.take() {
+            std::thread::spawn(move || {
+                use std::io::BufRead;
+                for line in std::io::BufReader::new(out).lines() {
+                    let Ok(line) = line else { break };
+                    if let Some(event) = proto::Event::from_line(&line) {
+                        on_event(event);
+                    }
+                }
+            });
+        }
         Ok(OverlayProcess { child, stdin: OverlaySender(Arc::new(Mutex::new(stdin))) })
     }
 

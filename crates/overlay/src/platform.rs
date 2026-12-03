@@ -170,3 +170,18 @@ pub fn scoreboard_key_held() -> bool {
 pub fn scoreboard_key_held() -> bool {
     false
 }
+
+/// The mouse pointer's place on the screen, in pixels.
+#[cfg(windows)]
+pub fn cursor_pos() -> Option<(f32, f32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let mut p = POINT::default();
+    unsafe { GetCursorPos(&mut p).ok()? };
+    Some((p.x as f32, p.y as f32))
+}
+
+#[cfg(not(windows))]
+pub fn cursor_pos() -> Option<(f32, f32)> {
+    None
+}

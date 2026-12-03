@@ -190,20 +190,49 @@ fn gold_on_scoreboard(ctx: &egui::Context, state: &State, screen: egui::Rect) {
     gold_tag(ctx, "gold-team", point(sb.total_y), Some("Team"), state.gold.team_diff);
 }
 
-pub fn draw(ctx: &egui::Context, state: &State, emblems: &Emblems) {
+/// Draw the panels. Returns the rank panel's new place (fractions of the
+/// screen) when a drag of it has just ended.
+pub fn draw(ctx: &egui::Context, state: &mut State, emblems: &Emblems) -> Option<(f32, f32)> {
     let screen = ctx.viewport_rect();
     let at = |frac: (f32, f32)| egui::pos2(screen.width() * frac.0.clamp(0.0, 0.95), screen.height() * frac.1.clamp(0.0, 0.95));
+    let mut moved = None;
 
     if state.show_ranks && !state.rows.is_empty() {
-        egui::Area::new(egui::Id::unique("ranks")).fixed_pos(at(state.ranks_pos)).interactable(false).show(ctx, |ui| {
-            panel_frame().show(ui, |ui| {
-                ranks_panel(ui, &state.rows, emblems);
+        // Draggable with the mouse: the overlay only takes the mouse while
+        // the pointer is on the panel (see `State::over_ranks`).
+        let shown = egui::Area::new(egui::Id::unique("ranks"))
+            .fixed_pos(at(state.ranks_pos))
+            .sense(egui::Sense::drag())
+            .show(ctx, |ui| {
+                panel_frame().show(ui, |ui| {
+                    ranks_panel(ui, &state.rows, emblems);
+                });
             });
-        });
+        let r = &shown.response;
+        if r.hovered() || r.dragged() {
+            ctx.set_cursor_icon(if r.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+        }
+        if r.dragged() {
+            state.ranks_dragging = true;
+            let d = r.drag_delta();
+            let p = at(state.ranks_pos) + d;
+            state.ranks_pos = ((p.x / screen.width()).clamp(0.0, 0.95), (p.y / screen.height()).clamp(0.0, 0.95));
+        }
+        if r.drag_stopped() {
+            state.ranks_dragging = false;
+            moved = Some(state.ranks_pos);
+        }
+        let ppp = ctx.pixels_per_point();
+        let rect = r.rect;
+        state.ranks_rect = Some([rect.left() * ppp, rect.top() * ppp, rect.right() * ppp, rect.bottom() * ppp]);
+    } else {
+        state.ranks_rect = None;
+        state.ranks_dragging = false;
     }
     if state.gold_visible() {
         gold_on_scoreboard(ctx, state, screen);
     }
+    moved
 }
 
 /// Sample content for `--demo`.

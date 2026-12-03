@@ -1,12 +1,13 @@
 //! Messages the app sends to the overlay process, one JSON object per line on
-//! the overlay's standard input.
+//! the overlay's standard input, and the overlay's replies on its standard
+//! output (`Event`).
 
 use serde::{Deserialize, Serialize};
 
 /// Raised whenever the messages change, so the app can tell when
 /// `riftclip-overlay` was built from older code (`riftclip-overlay --protocol`
 /// prints it).
-pub const PROTOCOL: u32 = 6;
+pub const PROTOCOL: u32 = 7;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -145,6 +146,26 @@ pub struct GoldLane {
     pub diff: i64,
     /// Scoreboard row, 0 (top lane) to 4 (support).
     pub row: u32,
+}
+
+/// What the overlay tells the app, one JSON object per line on its standard
+/// output.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Event {
+    /// The rank panel was dragged to a new place: its top-left corner as
+    /// fractions of the screen (as in `Message::Config::ranks_pos`).
+    RanksMoved { x: f32, y: f32 },
+}
+
+impl Event {
+    pub fn to_line(&self) -> String {
+        serde_json::to_string(self).expect("events always serialize")
+    }
+
+    pub fn from_line(line: &str) -> Option<Self> {
+        serde_json::from_str(line.trim()).ok()
+    }
 }
 
 impl Message {

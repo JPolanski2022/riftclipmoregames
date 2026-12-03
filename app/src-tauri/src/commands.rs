@@ -291,7 +291,7 @@ pub fn get_settings(state: State<AppState>) -> Result<AppSettings, String> {
 /// match, and the mark hotkey is re-registered. Returns a warning to show the
 /// user if the hotkey could not be registered.
 #[tauri::command]
-pub fn save_settings(app: AppHandle, state: State<AppState>, settings: AppSettings) -> Result<Option<String>, String> {
+pub fn save_settings(app: AppHandle, state: State<AppState>, mut settings: AppSettings) -> Result<Option<String>, String> {
     if !(1_000..=100_000).contains(&settings.bitrate_kbps) {
         return Err("Bitrate must be between 1,000 and 100,000 kbps.".into());
     }
@@ -359,6 +359,11 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, settings: AppSettin
         }
     }
     let lib = lib(&state)?;
+    // The rank panel's place is set by dragging it in game, not on this
+    // page: keep the saved one (the page may have been open since).
+    if let Ok(saved) = lib.settings() {
+        settings.overlay.ranks_pos = saved.overlay.ranks_pos;
+    }
     lib.save_settings(&settings).map_err(|e| e.to_string())?;
     state.send(Command::ReloadSettings);
     if let Some(a) = &settings.archive_dir {
@@ -375,6 +380,17 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, settings: AppSettin
         _ => {}
     }
     Ok(crate::register_hotkeys(&app, &state).err())
+}
+
+/// Put the rank panel back where it starts (it is moved by dragging it).
+#[tauri::command]
+pub fn reset_rank_panel(state: State<AppState>) -> Result<(), String> {
+    let lib = lib(&state)?;
+    let mut s = lib.settings().map_err(|e| e.to_string())?;
+    s.overlay.ranks_pos = library::settings::OverlaySettings::default().ranks_pos;
+    lib.save_settings(&s).map_err(|e| e.to_string())?;
+    state.send(Command::ReloadSettings);
+    Ok(())
 }
 
 /// Open windows that could be added as games (for Settings > Other games).
