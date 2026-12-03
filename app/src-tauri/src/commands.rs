@@ -497,6 +497,10 @@ pub struct RiotFill {
     unknown_accounts: Vec<String>,
     /// Matches skipped because they have no account to look up.
     no_account: usize,
+    /// Matches skipped because Riot could not be reached for them.
+    failed: usize,
+    /// Stopped because Riot could not be reached several times in a row.
+    connection_lost: bool,
 }
 
 /// Fill in League matches missing their mode, champion or score from Riot's
@@ -541,6 +545,7 @@ pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill
     let mut out = RiotFill::default();
     let mut batch = Vec::new();
     let total = wanted.len();
+    let mut failed_in_a_row = 0;
     let _ = app.emit("riot-progress", RiotProgress { done: 0, total, filled: 0 });
     for (i, m) in wanted.iter().enumerate() {
         if state.riot_stop.load(Ordering::Relaxed) || state.status.lock().unwrap().match_id.is_some() {
@@ -566,9 +571,25 @@ pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill
             puuids.insert(account.clone(), id);
         }
         let Some(Some(puuid)) = puuids.get(&account) else { continue };
-        let games = api.games_between(puuid, &region, m.started_at - 15 * 60, m.started_at + 15 * 60).map_err(|e| e.to_string())?;
-        batch.extend(games);
-        out.checked += 1;
+        match api.games_between(puuid, &region, m.started_at - 15 * 60, m.started_at + 15 * 60) {
+            Ok(games) => {
+                batch.extend(games);
+                out.checked += 1;
+                failed_in_a_row = 0;
+            }
+            // Riot did not answer for this one (after retries): skip it, try the next.
+            Err(league::riot::RiotError::Net(e)) => {
+                out.failed += 1;
+                failed_in_a_row += 1;
+                crate::log(&state.base_dir, &format!("Riot match history: skipped a match, Riot did not answer: {e}"));
+                if failed_in_a_row >= 5 {
+                    out.connection_lost = true;
+                    out.stopped = true;
+                    break;
+                }
+            }
+            Err(e) => return Err(e.to_string()),
+        }
         // Saved as it goes, so stopping keeps what was found.
         if batch.len() >= 10 || i + 1 == total {
             out.filled += engine::backfill::fill_from_history(&mut lib, &batch, &champs).map_err(|e| e.to_string())?;

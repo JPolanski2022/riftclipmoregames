@@ -78,7 +78,8 @@ mod web {
         NoAccount(String),
         #[error("Riot's API answered {0}.")]
         Status(u16),
-        #[error("could not reach Riot's API: {0}")]
+        /// The request did not get through (connection dropped, timeout).
+        #[error("could not reach Riot's API (no internet connection, or Riot did not answer)")]
         Net(String),
     }
 
@@ -100,7 +101,8 @@ mod web {
         }
 
         fn get(&mut self, url: &str) -> Result<Value, RiotError> {
-            for _attempt in 0..5 {
+            let mut net_error = None;
+            for attempt in 0..6u64 {
                 if let Some(t) = self.last {
                     let since = t.elapsed();
                     if since < GAP {
@@ -109,10 +111,25 @@ mod web {
                 }
                 self.last = Some(Instant::now());
                 // The key goes in a header, never in the address (which may be logged).
-                let resp = self.http.get(url).header("X-Riot-Token", &self.key).send().map_err(|e| RiotError::Net(e.to_string()))?;
+                let resp = match self.http.get(url).header("X-Riot-Token", &self.key).send() {
+                    Ok(r) => r,
+                    // A dropped connection or timeout: wait a little longer each time and try again.
+                    Err(e) => {
+                        net_error = Some(e.to_string());
+                        std::thread::sleep(Duration::from_secs(2 + attempt * 3));
+                        continue;
+                    }
+                };
                 let status = resp.status().as_u16();
                 match status {
-                    200 => return resp.json().map_err(|e| RiotError::Net(e.to_string())),
+                    200 => match resp.json() {
+                        Ok(v) => return Ok(v),
+                        Err(e) => {
+                            // Cut off mid-answer: ask again.
+                            net_error = Some(e.to_string());
+                            continue;
+                        }
+                    },
                     401 | 403 => return Err(RiotError::BadKey),
                     404 => return Ok(Value::Null),
                     429 | 500..=599 => {
@@ -122,7 +139,10 @@ mod web {
                     other => return Err(RiotError::Status(other)),
                 }
             }
-            Err(RiotError::Status(429))
+            Err(match net_error {
+                Some(e) => RiotError::Net(e),
+                None => RiotError::Status(429),
+            })
         }
 
         /// The PUUID of a Riot ID ("Name#TAG").

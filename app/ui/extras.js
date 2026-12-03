@@ -229,6 +229,8 @@ async function fillFromRiot() {
     if (r.remaining) parts.push(`${r.remaining.toLocaleString()} still miss something: Riot keeps about two years, and games from before that (or played on an account not linked) can be set by hand.`);
     if (r.unknown_accounts.length) parts.push(`Riot has no account ${r.unknown_accounts.join(", ")}.`);
     if (r.no_account) parts.push(`${r.no_account} game${r.no_account === 1 ? " has" : "s have"} no account to look up: use Move to account in the match list first.`);
+    if (r.failed && !r.connection_lost) parts.push(`${r.failed} game${r.failed === 1 ? " was" : "s were"} skipped because Riot did not answer; press Fill from Riot again to try ${r.failed === 1 ? "it" : "them"}.`);
+    if (r.connection_lost) parts.push("Riot stopped answering (internet connection?), so it stopped; everything found so far is saved.");
     if (r.stopped) parts.push("Press Fill from Riot again to continue.");
     step.textContent = parts.join(" ");
   } catch (e) {
@@ -329,6 +331,7 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.18", items: ["Fill from Riot tries again when a request drops instead of stopping, and skips a game Riot does not answer for (press it again to retry those)."] },
   { v: "0.2.17", items: ["Fill from Riot (Settings > Riot API): fills in old League games' mode, result, champion and score from Riot's official match history, about two years back, with your own API key."] },
   { v: "0.2.16", items: ["Games with \"Mode not known\" or in \"Other modes\": look League modes up in the client's match history, or set any game's mode by hand (one game, or several at once from the Mode grouping).",
     "Every League queue has its name now (URF, ARAM: Mayhem, Brawl, Arena, One for All, Swarm, …) instead of \"Other\". Queues newer than Riot's public list, like Ranked 5s and League Classic, take the League client's own name.",
