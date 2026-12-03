@@ -710,8 +710,18 @@ pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill
             }
         }
         let mut k = walk.at;
-        while let Ok(Some(c)) = walk.created(&mut api, k) {
-            if c < m.started_at - NEAR || api.unreachable() {
+        loop {
+            // A game Riot did not answer for is passed over, not the end of the list.
+            let c = match walk.created(&mut api, k) {
+                Ok(Some(c)) => c,
+                Ok(None) => break,
+                Err(_) if api.unreachable() => break,
+                Err(_) => {
+                    k += 1;
+                    continue;
+                }
+            };
+            if c < m.started_at - NEAR {
                 break;
             }
             if let Ok(Some(g)) = walk.game(&mut api, k) {
