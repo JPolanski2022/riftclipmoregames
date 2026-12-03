@@ -91,6 +91,8 @@ mod web {
         last: Option<Instant>,
         /// Told when a request is waited on or tried again, to show it.
         on_wait: Box<dyn FnMut(&str) + Send>,
+        /// Games already fetched, by match id (nearby matches share them).
+        seen: std::collections::HashMap<String, Option<HistoryGame>>,
     }
 
     /// An error with the reasons under it ("error sending request: operation
@@ -111,13 +113,12 @@ mod web {
 
     impl RiotApi {
         pub fn new(key: &str) -> Self {
-            // Riot can be slow to answer for old dates: give it a minute.
             let http = reqwest::blocking::Client::builder()
-                .connect_timeout(Duration::from_secs(15))
-                .timeout(Duration::from_secs(60))
+                .connect_timeout(Duration::from_secs(10))
+                .timeout(Duration::from_secs(25))
                 .build()
                 .expect("building an HTTP client cannot fail");
-            RiotApi { http, key: key.trim().to_string(), last: None, on_wait: Box::new(|_| {}) }
+            RiotApi { http, key: key.trim().to_string(), last: None, on_wait: Box::new(|_| {}), seen: Default::default() }
         }
 
         /// Be told (in plain words) when Riftclip waits for Riot or tries again.
@@ -128,9 +129,9 @@ mod web {
 
         fn get(&mut self, url: &str) -> Result<Value, RiotError> {
             let mut net_error = None;
-            for attempt in 0..4u64 {
+            for attempt in 0..3u64 {
                 if attempt > 0 {
-                    (self.on_wait)(&format!("Riot did not answer; trying again ({} of 3) …", attempt));
+                    (self.on_wait)(&format!("Riot did not answer; trying again ({attempt} of 2) …"));
                 }
                 if let Some(t) = self.last {
                     let since = t.elapsed();
@@ -190,10 +191,11 @@ mod web {
             let ids = self.get(&format!("https://{host}.api.riotgames.com/lol/match/v5/matches/by-puuid/{puuid}/ids?startTime={from}&endTime={to}&start=0&count=20"))?;
             let mut out = Vec::new();
             for id in ids.as_array().into_iter().flatten().filter_map(Value::as_str) {
-                let v = self.get(&format!("https://{host}.api.riotgames.com/lol/match/v5/matches/{id}"))?;
-                if let Some(g) = parse_match(&v, puuid) {
-                    out.push(g);
+                if !self.seen.contains_key(id) {
+                    let v = self.get(&format!("https://{host}.api.riotgames.com/lol/match/v5/matches/{id}"))?;
+                    self.seen.insert(id.to_string(), parse_match(&v, puuid));
                 }
+                out.extend(self.seen[id].clone());
             }
             Ok(out)
         }

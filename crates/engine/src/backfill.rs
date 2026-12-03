@@ -5,9 +5,18 @@ use league::ddragon::ChampionNames;
 use league::lcu::{history_queue, HistoryGame};
 use library::{Library, PlayerRow};
 
-/// A history game counts as the same game when it was created within this
-/// long of the match's start.
+/// A history game counts as the same game when the match started while it
+/// was played, or within this long before it started or after it ended.
+/// (Insights stamps its highlights near the end of the game, not the start.)
 const WINDOW_SECS: i64 = 8 * 60;
+
+/// How far the match's start `t` is from game `g` (0 while it was played);
+/// None when too far to be the same game.
+fn gap(g: &HistoryGame, t: i64) -> Option<(i64, i64)> {
+    let end = g.created + g.duration.max(0.0) as i64;
+    let d = if t < g.created { g.created - t } else if t > end { t - end } else { 0 };
+    (d <= WINDOW_SECS).then_some((d, (g.created - t).abs()))
+}
 
 /// League matches that miss their champion, or have no K/D/A at all
 /// (Riftclip's own, imported from Outplayed or from Insights Capture).
@@ -54,9 +63,9 @@ pub fn fill_from_history(lib: &mut Library, games: &[HistoryGame], champs: &Cham
         let best = games
             .iter()
             .enumerate()
-            .filter(|(i, g)| !used[*i] && (g.created - m.started_at).abs() <= WINDOW_SECS)
+            .filter(|(i, g)| !used[*i] && gap(g, m.started_at).is_some())
             .filter(|(_, g)| m.champion.is_empty() || champs.get(g.champion_id).is_some_and(|c| c.eq_ignore_ascii_case(&m.champion)))
-            .min_by_key(|(_, g)| (g.created - m.started_at).abs());
+            .min_by_key(|(_, g)| gap(g, m.started_at));
         let Some((i, g)) = best else { continue };
         let Some(champion) = champs.get(g.champion_id) else { continue };
         used[i] = true;
@@ -68,7 +77,7 @@ pub fn fill_from_history(lib: &mut Library, games: &[HistoryGame], champs: &Cham
         if let (Some(r), true) = (result, m.result.is_empty()) {
             lib.set_match_result(m.id, r)?;
         }
-        if m.queue.is_empty() || m.queue.starts_with("Insights") {
+        if m.queue.is_empty() || m.queue.starts_with("Insights") || m.queue == "Other" {
             lib.set_match_queue(m.id, &history_queue(g))?;
         }
         // The length is the video's: only an import without one takes the game's.
@@ -101,9 +110,9 @@ pub fn fill_from_history(lib: &mut Library, games: &[HistoryGame], champs: &Cham
         let best = games
             .iter()
             .enumerate()
-            .filter(|(i, g)| !used[*i] && (g.created - m.started_at).abs() <= WINDOW_SECS)
+            .filter(|(i, g)| !used[*i] && gap(g, m.started_at).is_some())
             .filter(|(_, g)| m.champion.is_empty() || champs.get(g.champion_id).is_some_and(|c| c.eq_ignore_ascii_case(&m.champion)))
-            .min_by_key(|(_, g)| (g.created - m.started_at).abs());
+            .min_by_key(|(_, g)| gap(g, m.started_at));
         let Some((i, g)) = best else { continue };
         let queue = history_queue(g);
         if queue.is_empty() || queue == m.queue {
@@ -223,6 +232,21 @@ mod tests {
         let me = &lib.players(id).unwrap()[0];
         assert_eq!((me.kills, me.deaths, me.assists), (9, 2, 4), "the score is left alone");
         assert!(needing_queue(&lib).unwrap().is_empty());
+    }
+
+    #[test]
+    fn highlights_stamped_late_in_the_game_still_match() {
+        let mut lib = Library::open_in_memory().unwrap();
+        // Insights made the highlight 25 minutes into a 30 minute game.
+        let id = lib.insert_match(&NewMatch { started_at: 500_000 + 25 * 60, champion: "Zed".into(), game_mode: "INSIGHTS".into(), recording_path: Some("x.mp4".into()) }).unwrap();
+        lib.set_match_source(id, "insights:late").unwrap();
+        lib.set_match_queue(id, "Other").unwrap();
+        lib.finish_match(id, 120.0, "").unwrap();
+        // The game before it and the one after it are not it.
+        let games = [game(1, 500_000 - 40 * 60, 238, false), game(2, 500_000, 238, true), game(3, 500_000 + 31 * 60, 238, false)];
+        assert_eq!(fill_from_history(&mut lib, &games, &champs()).unwrap(), 1);
+        let m = lib.get_match(id).unwrap();
+        assert_eq!((m.result.as_str(), m.queue.as_str()), ("win", "Ranked Solo/Duo"));
     }
 
     #[test]

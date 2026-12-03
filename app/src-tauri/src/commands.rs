@@ -579,7 +579,8 @@ pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill
             puuids.insert(account.clone(), id);
         }
         let Some(Some(puuid)) = puuids.get(&account) else { continue };
-        match api.games_between(puuid, &region, m.started_at - 15 * 60, m.started_at + 15 * 60) {
+        // Insights stamps highlights near the end of a game: look back far enough for its start.
+        match api.games_between(puuid, &region, m.started_at - 75 * 60, m.started_at + 15 * 60) {
             Ok(games) => {
                 batch.extend(games);
                 out.checked += 1;
