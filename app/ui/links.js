@@ -31,6 +31,7 @@ const RC_LINKS = (() => {
     { id: "opgg", name: "op.gg", profile: (r, n, t) => `https://www.op.gg/summoners/${region(r)[0]}/${enc(n)}-${enc(t)}` },
     { id: "ugg", name: "u.gg", profile: (r, n, t) => `https://u.gg/lol/profile/${region(r)[1]}/${enc(n.toLowerCase())}-${enc(t.toLowerCase())}/overview` },
     { id: "log", name: "League of Graphs", profile: (r, n, t) => `https://www.leagueofgraphs.com/summoner/${region(r)[0]}/${enc(n)}-${enc(t)}` },
+    { id: "moba", name: "Mobalytics", profile: (r, n, t) => `https://mobalytics.gg/lol/profile/${region(r)[0]}/${enc(n)}-${enc(t)}/overview` },
     { id: "poro", name: "Porofessor (live game)", profile: (r, n, t) => `https://porofessor.gg/live/${region(r)[0]}/${enc(n)}-${enc(t)}` },
   ];
 
@@ -41,10 +42,12 @@ const RC_LINKS = (() => {
     return s && id ? s.profile(reg, id[0], id[1]) : null;
   }
 
-  /** Several players on one page (op.gg's multi-search), or null. */
-  function team(reg, riotIds) {
-    const ids = riotIds.map(split).filter(Boolean).map(([n, t]) => `${n}#${t}`);
-    return ids.length ? `https://www.op.gg/multisearch/${region(reg)[0]}?summoners=${enc(ids.join(","))}` : null;
+  /** Several players on one page: op.gg's or u.gg's multi-search; null without names. */
+  function team(site, reg, riotIds) {
+    const ids = riotIds.map(split).filter(Boolean);
+    if (!ids.length) return null;
+    if (site === "ugg") return `https://u.gg/lol/multisearch?summoners=${enc(ids.map(([n, t]) => `${n}-${t}`).join(","))}&region=${region(reg)[1]}`;
+    return `https://www.op.gg/multisearch/${region(reg)[0]}?summoners=${enc(ids.map(([n, t]) => `${n}#${t}`).join(","))}`;
   }
 
   // ------------------------------------------------------------ champions
@@ -81,6 +84,10 @@ const RC_LINKS = (() => {
       build: (c, pos) => `https://u.gg/lol/champions/${slug(c)}/build${UGG_ROLE[pos] ? "/" + UGG_ROLE[pos] : ""}`,
       matchup: (c, o) => `https://u.gg/lol/champions/${slug(c)}/build?opp=${slug(o)}`,
       counters: (c) => `https://u.gg/lol/champions/${slug(c)}/counter` },
+    { id: "mobalytics", name: "Mobalytics",
+      build: (c, pos) => `https://mobalytics.gg/lol/champions/${slug(c)}/build${OPGG_ROLE[pos] ? "/" + OPGG_ROLE[pos] : ""}`,
+      matchup: (c, o, pos) => `https://mobalytics.gg/lol/champions/${slug(c)}/counters/${OPGG_ROLE[pos] || "mid"}/vs-${slug(o)}`,
+      counters: (c, pos) => `https://mobalytics.gg/lol/champions/${slug(c)}/counters${OPGG_ROLE[pos] ? "/" + OPGG_ROLE[pos] : ""}` },
     { id: "lolalytics", name: "Lolalytics",
       build: (c, pos) => `https://lolalytics.com/lol/${slug(c)}/build/${LOLA_LANE[pos] ? "?lane=" + LOLA_LANE[pos] : ""}`,
       matchup: (c, o) => `https://lolalytics.com/lol/${slug(c)}/vs/${slug(o)}/build/`,

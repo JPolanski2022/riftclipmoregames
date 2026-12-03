@@ -548,7 +548,8 @@ pub fn opgg_links(state: State<AppState>, match_id: i64) -> Result<OpggLinks, St
 }
 
 /// Sites the window may open links to.
-const LINK_SITES: [&str; 10] = [
+const LINK_SITES: [&str; 11] = [
+    "https://mobalytics.gg/",
     "https://www.op.gg/",
     "https://op.gg/",
     "https://u.gg/",

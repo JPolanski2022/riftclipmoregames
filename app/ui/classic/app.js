@@ -2423,7 +2423,8 @@ function playerMenu(e, region, riotId) {
 function teamMenu(e, region, riotIds, label) {
   const known = riotIds.filter((r) => RC_LINKS.split(r));
   siteMenu(e, label, [
-    { id: "opgg-multi", label: `op.gg multi-search (${known.length} player${known.length === 1 ? "" : "s"})`, url: RC_LINKS.team(region, known), why: "No player names are shown." },
+    { id: "opgg-multi", label: `op.gg multi-search (${known.length} player${known.length === 1 ? "" : "s"})`, url: RC_LINKS.team("opgg", region, known), why: "No player names are shown." },
+    { id: "ugg-multi", label: `u.gg multi-search (${known.length} player${known.length === 1 ? "" : "s"})`, url: RC_LINKS.team("ugg", region, known), why: "No player names are shown." },
     { id: "poro-live", label: "Porofessor live game (once the game starts)", url: known.length ? RC_LINKS.profile("poro", region, known[0]) : null, why: "No player names are shown." },
   ], "teamSite");
 }
@@ -2522,7 +2523,7 @@ function renderChampSelect() {
     h("div", { class: "row2 cs-teams" },
       team("Your team", cs.allies, false, cs.allies_opgg),
       team("Enemy team", cs.enemies, true, cs.enemies_opgg)),
-    anyHidden ? h("p", { class: "dim cs-note" }, "Riot hides some players' names in this champ select, so their profiles can't be shown. Enemy picks still appear as they're made, with matchup links.") : null);
+    ...(anyHidden ? [h("p", { class: "dim cs-note" }, "Riot hides some players' names in this champ select, so their profiles can't be shown. Enemy picks still appear as they're made, with matchup links.")] : []));
 }
 
 // ================================================================ settings
