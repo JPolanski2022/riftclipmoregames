@@ -50,8 +50,8 @@ const RC_LINKS = (() => {
   // ------------------------------------------------------------ champions
 
   /** "Kai'Sa" → "kaisa", "Nunu & Willump" → "nunu", "Renata Glasc" → "renata". */
-  const slug = (name) => {
-    const s = (name || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const slug = (champion) => {
+    const s = nameOf(champion).toLowerCase().replace(/[^a-z0-9]/g, "");
     return { nunuwillump: "nunu", renataglasc: "renata" }[s] || s;
   };
   // The client's positions as each site names them.
@@ -59,8 +59,16 @@ const RC_LINKS = (() => {
   const OPGG_ROLE = { top: "top", jungle: "jungle", middle: "mid", bottom: "adc", utility: "support" };
   const LOLA_LANE = { top: "top", jungle: "jungle", middle: "middle", bottom: "bottom", utility: "support" };
   const ONETRICKS_ROLE = { top: "top", jungle: "jungle", middle: "mid", bottom: "bot", utility: "support" };
-  const opggSlug = (name) => ({ wukong: "monkeyking" }[slug(name)] || slug(name));
-  const onetricksName = (name) => (name || "").replace(/[^A-Za-z0-9]/g, "");
+  // A champion is its display name, or { name, key } with Riot's id
+  // ("Kaisa", "MonkeyKing"), which op.gg and Onetricks.gg use in links.
+  const nameOf = (c) => (c && typeof c === "object" ? c.name : c) || "";
+  const keyOf = (c) => (c && typeof c === "object" && c.key) || "";
+  const KEYS = { wukong: "MonkeyKing", nunuwillump: "Nunu", renataglasc: "Renata", kaisa: "Kaisa", khazix: "Khazix", chogath: "Chogath",
+    velkoz: "Velkoz", belveth: "Belveth", leblanc: "Leblanc", reksai: "RekSai", ksante: "KSante", kogmaw: "KogMaw", drmundo: "DrMundo" };
+  /** Riot's id: from the client when known, else worked out from the name. */
+  const riotKey = (c) => keyOf(c) || KEYS[nameOf(c).toLowerCase().replace(/[^a-z0-9]/g, "")] || nameOf(c).replace(/[^A-Za-z0-9]/g, "");
+  const opggSlug = (c) => riotKey(c).toLowerCase();
+  const onetricksName = riotKey;
 
   // Each site: a build or guide page, a matchup page (my champion against
   // the enemy), and a counters page; null where the site has none.
@@ -86,13 +94,13 @@ const RC_LINKS = (() => {
     { id: "onetricks", name: "Onetricks.gg",
       build: (c, pos) => `https://www.onetricks.gg/champions/builds/${onetricksName(c)}${ONETRICKS_ROLE[pos] ? "?role=" + ONETRICKS_ROLE[pos] : ""}`,
       matchup: (c, o, pos) => `https://www.onetricks.gg/champions/builds/${onetricksName(c)}?matchup=${onetricksName(o)}${ONETRICKS_ROLE[pos] ? "&role=" + ONETRICKS_ROLE[pos] : ""}`,
-      counters: null },
+      counters: (c, pos) => `https://www.onetricks.gg/champions/counter/${onetricksName(c)}${ONETRICKS_ROLE[pos] ? "?role=" + ONETRICKS_ROLE[pos] : ""}` },
   ];
 
   /** `kind` is "build", "matchup" or "counters"; null when the site has no such page. */
   function champ(site, kind, champion, opponent, position) {
     const s = CHAMP_SITES.find((x) => x.id === site);
-    if (!s || !champion || !s[kind] || (kind === "matchup" && !opponent)) return null;
+    if (!s || !nameOf(champion) || !s[kind] || (kind === "matchup" && !nameOf(opponent))) return null;
     return s[kind](champion, kind === "matchup" ? opponent : position, position);
   }
 

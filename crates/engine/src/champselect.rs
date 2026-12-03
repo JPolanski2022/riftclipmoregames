@@ -13,6 +13,8 @@ pub struct SeatView {
     pub is_me: bool,
     /// Champion display name, or empty while nothing is picked.
     pub champion: String,
+    /// Riot's id for the champion ("MonkeyKing" for Wukong), for links.
+    pub champion_key: String,
     pub locked: bool,
     /// "top", "jungle", "middle", "bottom", "utility" or empty.
     pub position: String,
@@ -37,6 +39,8 @@ pub struct SeatView {
 pub struct ChampSelectView {
     pub phase: String,
     pub my_champion: String,
+    /// Riot's id for my champion ("Kaisa", "MonkeyKing"), for links.
+    pub my_champion_key: String,
     pub my_position: String,
     pub my_build: Option<String>,
     pub my_onetricks: Option<String>,
@@ -79,6 +83,7 @@ pub fn build_view(cs: &ChampSelect, champs: &ChampionNames, ranks: &HashMap<Stri
         SeatView {
             is_me: ally && s.cell_id == cs.local_cell,
             champion: champs.get(s.champion_id).unwrap_or("").to_string(),
+            champion_key: dd.to_string(),
             locked: s.locked,
             position: s.position.clone(),
             hidden: s.hidden,
@@ -113,6 +118,7 @@ pub fn build_view(cs: &ChampSelect, champs: &ChampionNames, ranks: &HashMap<Stri
         my_build: opgg::build_url(&my_dd, &my_position),
         my_onetricks: opgg::onetricks_url(&my_dd, None, &my_position),
         my_champion: my_name,
+        my_champion_key: my_dd.clone(),
         my_position,
         allies_opgg: multi(&allies, true),
         enemies_opgg: multi(&enemies, false),

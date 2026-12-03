@@ -2444,7 +2444,7 @@ function guidesPanel(cs) {
   const site = guideSite();
   const opp = cs.enemies.find((s) => s.lane_opponent && s.champion);
   const link = (kind, label) => {
-    const url = RC_LINKS.champ(site, kind, cs.my_champion, opp && opp.champion, cs.my_position);
+    const url = RC_LINKS.champ(site, kind, { name: cs.my_champion, key: cs.my_champion_key }, opp && { name: opp.champion, key: opp.champion_key }, cs.my_position);
     return url ? h("button", { type: "button", class: kind === "matchup" ? "primary" : "", onclick: () => openSite(url) }, label) : null;
   };
   const noMatchup = opp && !RC_LINKS.champ(site, "matchup", "x", "y", "");
@@ -2480,9 +2480,9 @@ function seatRow(seat, enemy) {
     h("div", { class: "links" },
       seat.lane_opponent ? h("span", { class: "pill up" }, "Lane opponent") : null,
       enemy
-        ? guideButton(RC_LINKS.champ(guideSite(), "matchup", champSelect && champSelect.my_champion, seat.champion, champSelect && champSelect.my_position)
-          || RC_LINKS.champ(guideSite(), "build", seat.champion, null, seat.position), "Matchup")
-        : guideButton(RC_LINKS.champ(guideSite(), "build", seat.champion, null, seat.position), "Build")));
+        ? guideButton(RC_LINKS.champ(guideSite(), "matchup", champSelect && { name: champSelect.my_champion, key: champSelect.my_champion_key }, { name: seat.champion, key: seat.champion_key }, champSelect && champSelect.my_position)
+          || RC_LINKS.champ(guideSite(), "build", { name: seat.champion, key: seat.champion_key }, null, seat.position), "Matchup")
+        : guideButton(RC_LINKS.champ(guideSite(), "build", { name: seat.champion, key: seat.champion_key }, null, seat.position), "Build")));
 }
 
 function guideButton(url, label) {
