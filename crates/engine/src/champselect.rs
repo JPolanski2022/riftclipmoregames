@@ -45,6 +45,8 @@ pub struct ChampSelectView {
     /// op.gg multi-search for the players each team shows.
     pub allies_opgg: Option<String>,
     pub enemies_opgg: Option<String>,
+    /// The League client's region, for links to stats sites.
+    pub region: String,
 }
 
 /// Players the client reveals: (game name, tag line) by puuid, for seats
@@ -116,6 +118,7 @@ pub fn build_view(cs: &ChampSelect, champs: &ChampionNames, ranks: &HashMap<Stri
         enemies_opgg: multi(&enemies, false),
         allies,
         enemies,
+        region: region.to_string(),
     }
 }
 

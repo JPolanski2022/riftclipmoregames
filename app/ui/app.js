@@ -2194,12 +2194,6 @@ function renderHistoryFilters() {
 }
 $("hist-champ").addEventListener("change", (e) => { hist.champ = e.target.value; renderHistory(); });
 
-/** Where player links open (Settings > Player links). */
-const statsSite = () => (state.settings && state.settings.stats_site === "ugg" ? "u.gg" : "op.gg");
-/** Open a player's op.gg or u.gg page (Riot ID "Name#TAG", the match's region). */
-function openProfile(region, riotId) {
-  invoke("open_profile", { region: region || "", riotId }).catch(fail);
-}
 
 /** "My profile" above the list: the chosen account, else the latest match's. */
 function renderProfileButton() {
@@ -2207,9 +2201,9 @@ function renderProfileButton() {
   const m = state.matches.find((x) => (!hist.acct || accountKey(x) === hist.acct) && (x.account || "").includes("#"));
   btn.hidden = !m;
   if (!m) return;
-  btn.replaceChildren(icon("link"), `${m.account.split("#")[0]} on ${statsSite()}`);
-  btn.title = `Open ${m.account} on ${statsSite()}`;
-  btn.onclick = () => openProfile(m.region, m.account);
+  btn.replaceChildren(icon("link"), `Look up ${m.account.split("#")[0]}`);
+  btn.title = `Open ${m.account} on op.gg, u.gg, League of Graphs or Porofessor`;
+  btn.onclick = (e) => playerMenu(e, m.region, m.account);
 }
 $("hist-acct").addEventListener("change", (e) => { hist.acct = e.target.value; renderHistory(); });
 
@@ -2313,7 +2307,7 @@ function historyRow(m) {
   const team = (side) => h("div", { class: "hr-team" }, ...players.filter((p) => p.team === side).map((p) =>
     h("div", { class: "hr-p" + (p.is_me ? " me" : "") }, champIcon(p.champion),
       (p.riot_id || "").includes("#")
-        ? h("a", { href: "#", class: "hr-link", title: `${p.riot_id} on ${statsSite()}`, onclick: (e) => { e.preventDefault(); e.stopPropagation(); openProfile(m.region, p.riot_id); } }, p.riot_id.split("#")[0])
+        ? h("a", { href: "#", class: "hr-link", title: `Look up ${p.riot_id}`, onclick: (e) => playerMenu(e, m.region, p.riot_id) }, p.riot_id.split("#")[0])
         : h("span", {}, (p.riot_id || p.name || p.champion || "").split("#")[0]))));
   const sides = [...new Set(players.map((p) => p.team))];
   const live = state.status.match_id === m.id;
@@ -2530,13 +2524,88 @@ function linkButton(url, label, cls) {
   return url && h("button", { class: cls || "ghost", onclick: () => invoke("open_opgg", { url }).catch(fail) }, icon("link"), label);
 }
 
+// ================================================================ site links
+
+/** Open a stats or guide site in the browser. */
+function openSite(url) { if (url) invoke("open_opgg", { url }).catch(fail); }
+
+/** A small menu of links at the pointer; the last one used is marked. */
+function siteMenu(e, title, items, prefKey) {
+  e.preventDefault(); e.stopPropagation();
+  closeSiteMenu();
+  const last = prefKey ? loadPref(prefKey, "") : "";
+  const menu = h("div", { class: "site-menu", id: "site-menu", role: "menu" },
+    title ? h("div", { class: "sm-title" }, title) : null,
+    ...items.map((it) => h("button", { type: "button", class: it.id === last ? "last" : "", disabled: !it.url, title: it.url ? "" : it.why || "",
+      onclick: () => { if (prefKey) savePref(prefKey, it.id); closeSiteMenu(); openSite(it.url); } }, it.label, it.id === last ? h("span", { class: "dim" }, " · last used") : null)));
+  document.body.append(menu);
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.min(e.clientX, window.innerWidth - r.width - 8) + "px";
+  menu.style.top = Math.min(e.clientY, window.innerHeight - r.height - 8) + "px";
+  setTimeout(() => document.addEventListener("pointerdown", closeSiteMenuOutside, true), 0);
+}
+function closeSiteMenuOutside(e) { const m = $("site-menu"); if (m && !m.contains(e.target)) closeSiteMenu(); }
+function closeSiteMenu() {
+  const m = document.getElementById("site-menu");
+  if (m) m.remove();
+  document.removeEventListener("pointerdown", closeSiteMenuOutside, true);
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSiteMenu(); });
+
+/** Look a player up: op.gg, u.gg, League of Graphs or Porofessor. */
+function playerMenu(e, region, riotId) {
+  siteMenu(e, `Look up ${riotId.split("#")[0]} on`, RC_LINKS.PLAYER_SITES.map((s) => ({ id: s.id, label: s.name, url: RC_LINKS.profile(s.id, region, riotId) })), "playerSite");
+}
+
+/** Look a whole team up at once. */
+function teamMenu(e, region, riotIds, label) {
+  const known = riotIds.filter((r) => RC_LINKS.split(r));
+  siteMenu(e, label, [
+    { id: "opgg-multi", label: `op.gg multi-search (${known.length} player${known.length === 1 ? "" : "s"})`, url: RC_LINKS.team(region, known), why: "No player names are shown." },
+    { id: "poro-live", label: "Porofessor live game (once the game starts)", url: known.length ? RC_LINKS.profile("poro", region, known[0]) : null, why: "No player names are shown." },
+  ], "teamSite");
+}
+
+/** A player's name that opens the lookup menu, or plain text without a Riot ID. */
+function playerName(region, riotId, text, cls) {
+  return RC_LINKS.split(riotId || "")
+    ? h("a", { href: "#", class: cls || "opgg", title: `Look up ${riotId}`, onclick: (e) => playerMenu(e, region, riotId) }, text)
+    : h("span", { class: "dim" }, text);
+}
+
+/** The guide site chosen in champ select (one at a time). */
+const guideSite = () => loadPref("guideSite", "opgg");
+const guideSiteName = () => (RC_LINKS.CHAMP_SITES.find((s) => s.id === guideSite()) || RC_LINKS.CHAMP_SITES[0]).name;
+
+/** Builds, the matchup and counters for my champion, on the chosen site, with a switch between sites. */
+function guidesPanel(cs) {
+  const site = guideSite();
+  const opp = cs.enemies.find((s) => s.lane_opponent && s.champion);
+  const link = (kind, label) => {
+    const url = RC_LINKS.champ(site, kind, cs.my_champion, opp && opp.champion, cs.my_position);
+    return url ? h("button", { type: "button", class: kind === "matchup" ? "primary" : "", onclick: () => openSite(url) }, label) : null;
+  };
+  const noMatchup = opp && !RC_LINKS.champ(site, "matchup", "x", "y", "");
+  return h("div", { class: "cs-guides" },
+    h("div", { class: "seg cs-sites" }, ...RC_LINKS.CHAMP_SITES.map((s) => h("button", { type: "button", class: s.id === site ? "active" : "",
+      onclick: () => { savePref("guideSite", s.id); renderChampSelect(); } }, s.name))),
+    cs.my_champion
+      ? h("div", { class: "cs-guide-links" },
+        link("build", `${cs.my_champion} build`),
+        opp ? link("matchup", `${cs.my_champion} vs ${opp.champion}`) : null,
+        link("counters", "Counters"),
+        noMatchup ? h("span", { class: "dim" }, `${guideSiteName()} has no matchup page; its build page is the closest.`) : null,
+        !opp ? h("span", { class: "dim" }, "The matchup shows once your lane opponent picks.") : null)
+      : h("div", { class: "dim" }, "Hover or pick a champion to see its guides."));
+}
+
 function seatRow(seat, enemy) {
   const pos = POSITION_NAMES[seat.position] || "";
   const who = seat.hidden
     ? h("span", { class: "dim" }, "Hidden by Riot")
-    : seat.opgg
-      ? h("a", { href: "#", class: "opgg", onclick: (e) => { e.preventDefault(); invoke("open_opgg", { url: seat.opgg }).catch(fail); } }, seat.name)
-      : h("span", { class: "dim" }, seat.name || "—");
+    : seat.name
+      ? playerName(champSelect && champSelect.region, seat.name, seat.name)
+      : h("span", { class: "dim" }, "—");
   const portrait = champIcon(seat.champion, "cs");
   if (!seat.locked) portrait.classList.add("hover");
   return h("div", { class: "seat" + (seat.is_me ? " me" : "") + (seat.lane_opponent ? " lane" : "") },
@@ -2548,8 +2617,14 @@ function seatRow(seat, enemy) {
       seat.rank && seat.wins ? h("div", { class: "sub num" }, seat.losses ? `${seat.wins}W ${seat.losses}L` : `${seat.wins} wins`) : null),
     h("div", { class: "links" },
       seat.lane_opponent ? h("span", { class: "pill" }, "Lane opponent") : null,
-      enemy ? linkButton(seat.matchup, "op.gg matchup") : linkButton(seat.build, "Build"),
-      linkButton(seat.onetricks, enemy ? "onetricks matchup" : "onetricks")));
+      enemy
+        ? guideButton(RC_LINKS.champ(guideSite(), "matchup", champSelect && champSelect.my_champion, seat.champion, champSelect && champSelect.my_position)
+          || RC_LINKS.champ(guideSite(), "build", seat.champion, null, seat.position), "Matchup")
+        : guideButton(RC_LINKS.champ(guideSite(), "build", seat.champion, null, seat.position), "Build")));
+}
+
+function guideButton(url, label) {
+  return url ? h("button", { class: "ghost", title: `On ${guideSiteName()}`, onclick: () => openSite(url) }, icon("link"), label) : null;
 }
 
 function renderChampSelect() {
@@ -2572,11 +2647,11 @@ function renderChampSelect() {
     h("div", { class: "who" },
       h("h2", {}, cs.my_champion || "Pick a champion"),
       h("div", { class: "sub dim" }, [POSITION_NAMES[cs.my_position], "You"].filter(Boolean).join(" · "))),
-    h("div", { class: "links" },
-      linkButton(cs.my_build, "Build on op.gg", "primary"),
-      linkButton(cs.my_onetricks, "onetricks.gg")));
+    guidesPanel(cs));
   const team = (title, seats, enemy, multi) => h("div", { class: "card cs-team" + (enemy ? " enemy" : "") },
-    h("h3", {}, title, h("span", { class: "r" }, linkButton(multi, enemy ? "Enemy team on op.gg" : "Your team on op.gg"))),
+    h("h3", {}, title, h("span", { class: "r" }, seats.some((s) => RC_LINKS.split(s.name || ""))
+      ? h("button", { class: "ghost", onclick: (e) => teamMenu(e, cs.region, seats.filter((s) => !s.is_me).map((s) => s.name), enemy ? "Look up the enemy team" : "Look up your team") }, icon("link"), "Look up team")
+      : null)),
     ...seats.map((s) => seatRow(s, enemy)));
   const anyHidden = [...cs.allies, ...cs.enemies].some((s) => s.hidden);
   box.replaceChildren(
@@ -2829,11 +2904,6 @@ function renderSettings(info) {
         h("select", { id: "s-font", onchange: (e) => applyHeadingFont(e.target.value) },
           ...HEADING_FONTS.map(([v, l]) => h("option", { value: v, selected: (s.heading_font || "inter") === v }, l)))),
       ...colorFields(field)),
-    card("Player links",
-      field("Open player profiles on", "Where your profile button and the player names in Match history take you.",
-        h("select", { id: "s-stats-site" },
-          h("option", { value: "opgg", selected: s.stats_site !== "ugg" }, "op.gg"),
-          h("option", { value: "ugg", selected: s.stats_site === "ugg" }, "u.gg")))),
     insightsCard(card, field, check),
     otherGamesCard(card, field, check),
     card("Champ select",
@@ -2969,7 +3039,6 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.hotkeys = { ...s.hotkeys, mark: $("s-mark").value.trim() || "F9",
     replay_fullscreen: $("s-replay-full").value.trim() || "F10", replay_close: $("s-replay-close").value.trim() || "F11" };
   s.hotkeys.show_ranks = $("s-ov-ranks-key").value.trim() || "F7";
-  s.stats_site = $("s-stats-site").value;
   s.hotkeys.toggle_page = $("s-ov-page-key").value.trim() || "Ctrl+X";
   s.overlay = { ...s.overlay, ranks_enabled: $("s-ov-ranks").checked, gold_enabled: $("s-ov-gold").checked, page_enabled: $("s-ov-page").checked, scale: n("s-ov-scale"),
     scoreboard: { x: n("s-sb-x") / 100, first_row: n("s-sb-first") / 100, row_step: n("s-sb-step") / 100, total_y: n("s-sb-total") / 100 } };

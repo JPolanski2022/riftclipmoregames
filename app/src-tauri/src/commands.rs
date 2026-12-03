@@ -548,13 +548,24 @@ pub fn opgg_links(state: State<AppState>, match_id: i64) -> Result<OpggLinks, St
 }
 
 /// Sites the window may open links to.
-const LINK_SITES: [&str; 5] = ["https://www.op.gg/", "https://op.gg/", "https://u.gg/", "https://www.onetricks.gg/", "https://summonerselect.com/"];
+const LINK_SITES: [&str; 10] = [
+    "https://www.op.gg/",
+    "https://op.gg/",
+    "https://u.gg/",
+    "https://www.onetricks.gg/",
+    "https://summonerselect.com/",
+    "https://lolalytics.com/",
+    "https://coachless.gg/",
+    "https://www.mobafire.com/",
+    "https://www.leagueofgraphs.com/",
+    "https://porofessor.gg/",
+];
 
 /// Open a link in the default browser. Only op.gg and onetricks.gg links are accepted.
 #[tauri::command]
 pub fn open_opgg(url: String) -> Result<(), String> {
     if !LINK_SITES.iter().any(|site| url.starts_with(site)) || url.chars().any(|c| c.is_whitespace() || c == '"') {
-        return Err("Only op.gg and onetricks.gg links can be opened.".into());
+        return Err("Only links to League stats and guide sites can be opened.".into());
     }
     open_url(&url);
     Ok(())
