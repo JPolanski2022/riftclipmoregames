@@ -8,7 +8,8 @@
   --up: #00d395; --down: #ff5b6e; --gold: #f5b94a; --blue: #5b8cff; --mark: #eef1f6;
   /* The app's own color (Settings > Colors); --up stays green for wins and kills. */
   --accent: #00d395; --accent-hi: #19e3a8; --accent-ink: #04140e; --accent-soft: rgba(0, 211, 149, .18);
-  --radius: 14px;
+  --radius: 14px; --r: 8px; --r-lg: 10px;
+  --up-soft: rgba(0, 211, 149, .12); --down-soft: rgba(255, 91, 110, .12);
   --mono: "JetBrains Mono", ui-monospace, monospace;
   --display: Inter, "Segoe UI", system-ui, sans-serif;
 }
@@ -486,3 +487,66 @@ details.more[open] summary::before { transform: rotate(90deg); }
 .upd-head { margin-bottom: 4px; color: var(--text); }
 .upd-list { margin: 0 0 10px; padding-left: 18px; font-size: 12.5px; color: var(--text); }
 .upd-list li { margin: 2px 0; }
+
+/* ---------- clip search ---------- */
+#clip-search { margin-left: auto; width: 260px; }
+input[type=search] { background: var(--bg); border: 1px solid var(--line2); border-radius: 8px; padding: 6px 10px; min-width: 0; user-select: text; color: var(--text); font: inherit; }
+input[type=search]:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+input[type=search]::-webkit-search-cancel-button { filter: invert(.7); cursor: pointer; }
+.more-clips { justify-self: center; align-self: center; margin: 8px 0 20px; }
+
+/* ---------- match history ---------- */
+#view-history .page-head { flex-wrap: wrap; }
+#hist-champ { margin-left: auto; }
+.hist-summary { display: grid; grid-template-columns: auto auto 1fr; gap: 0; padding: 16px 20px; margin-bottom: 16px; }
+.hs-block { display: flex; align-items: center; gap: 16px; padding: 0 28px; border-left: 1px solid var(--line); min-width: 0; }
+.hs-block:first-child { padding-left: 0; border-left: 0; }
+.hs-kda { display: block; }
+.hs-champs { display: block; }
+.hs-l { color: var(--dim); font-size: 12px; margin-bottom: 4px; }
+.hs-v { font-size: 22px; font-weight: 600; letter-spacing: -.01em; line-height: 1.2; }
+.hs-s { color: var(--dim); font-size: 12.5px; margin-top: 2px; }
+.hs-ring { position: relative; width: 64px; height: 64px; flex: none; }
+.hs-ring svg { width: 64px; height: 64px; display: block; }
+.hs-ring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 14px; font-weight: 600; }
+.ring circle { fill: none; stroke-width: 7; }
+.ring-track { stroke: var(--s3); }
+.ring-loss { stroke: var(--down); opacity: .8; }
+.ring-win { stroke: var(--up); stroke-linecap: butt; }
+.hs-top { display: flex; gap: 24px; flex-wrap: wrap; }
+.hs-champ { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.hs-champ b { display: block; font-weight: 600; font-size: 13.5px; }
+.hs-champ span { color: var(--dim); font-size: 12px; white-space: nowrap; }
+.hist-list { display: flex; flex-direction: column; gap: 6px; padding-bottom: 32px; }
+.hrow { display: grid; grid-template-columns: 112px 150px 120px 150px minmax(0, 1fr); align-items: center; gap: 16px; padding: 10px 16px; border-radius: var(--r-lg); background: var(--s1); border: 1px solid var(--line); cursor: pointer; transition: border-color .12s, background-color .12s; }
+.hrow.win { background: linear-gradient(90deg, var(--up-soft), transparent 55%), var(--s1); }
+.hrow.loss { background: linear-gradient(90deg, var(--down-soft), transparent 55%), var(--s1); }
+.hrow:hover { border-color: var(--line2); }
+.hrow:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.hr-res { display: flex; flex-direction: column; font-size: 12px; color: var(--dim); line-height: 1.5; }
+.hr-res b { font-size: 13.5px; font-weight: 650; }
+.hr-champ { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.hr-champ b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.champ.hr { width: 48px; height: 48px; border-radius: var(--r); background-size: 112%; font-size: 17px; }
+.hr-kda { display: flex; flex-direction: column; color: var(--dim); font-size: 12px; }
+.hr-k { font-size: 17px; font-weight: 600; color: var(--text); letter-spacing: -.01em; }
+.hr-stats { display: flex; flex-direction: column; color: var(--dim); font-size: 12.5px; line-height: 1.55; }
+.hr-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; min-width: 0; }
+.hr-team { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hr-p { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); min-width: 0; }
+.hr-p .champ { width: 16px; height: 16px; border-radius: 4px; font-size: 8px; background-size: 112%; }
+.hr-p span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hr-p.me { color: var(--text); font-weight: 600; }
+@media (max-width: 1250px) {
+  .hrow { grid-template-columns: 104px 140px 110px minmax(0, 1fr); }
+  .hr-stats { display: none; }
+}
+@media (max-width: 1050px) {
+  .hrow { grid-template-columns: 96px minmax(0, 1fr) 110px; }
+  .hr-teams { display: none; }
+  .hist-summary { grid-template-columns: auto 1fr; }
+  .hs-champs { display: none; }
+}
+.hrow { grid-template-columns: 112px 150px 120px 150px minmax(0, 340px); justify-content: space-between; padding: 8px 16px; }
+.hr-team { gap: 0; }
+.hr-p { line-height: 16px; font-size: 11.5px; }
