@@ -771,6 +771,13 @@ function byDay(all, listId = "days") {
 }
 
 const collapsedAccounts = new Set(loadPref("collapsedAccounts", []));
+let byAccount = loadPref("byAccount", true);
+$("acct-toggle").querySelector(".ti").append(icon("users"));
+$("acct-toggle").addEventListener("click", () => {
+  byAccount = !byAccount;
+  savePref("byAccount", byAccount);
+  renderMatchList();
+});
 
 function renderMatchList() {
   renderCalendar();
@@ -797,7 +804,13 @@ function renderMatchList() {
     g.matches.push(m);
   }
   const named = [...groups.keys()].filter(Boolean);
-  if (named.length <= 1) {
+  // With more than one account the list can be split by account; a toggle.
+  const toggle = $("acct-toggle");
+  toggle.hidden = named.length <= 1;
+  toggle.classList.toggle("on", byAccount);
+  toggle.setAttribute("aria-pressed", String(byAccount));
+  toggle.title = byAccount ? "Grouped by account (click to show all together)" : "Group by account";
+  if (named.length <= 1 || !byAccount) {
     list.replaceChildren(...grouped(state.matches));
     return;
   }
