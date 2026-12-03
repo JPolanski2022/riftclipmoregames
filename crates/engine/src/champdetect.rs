@@ -80,7 +80,7 @@ impl Layouts {
     }
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct Report {
     /// Games that got a champion.
     pub filled: usize,
@@ -89,6 +89,29 @@ pub struct Report {
     /// New places of the ability bar found this time.
     pub layouts_found: usize,
     pub stopped: bool,
+    /// What happened along the way, for the log: why games were not
+    /// recognised, when none or few were.
+    pub notes: Vec<String>,
+}
+
+/// Counts of why games were not recognised, kept across worker threads.
+#[derive(Default)]
+struct Tally {
+    no_frame: AtomicUsize,
+    no_layout: AtomicUsize,
+    no_reading: AtomicUsize,
+    disagree: AtomicUsize,
+    first_error: std::sync::Mutex<Option<String>>,
+    sizes: std::sync::Mutex<HashMap<(u32, u32), usize>>,
+}
+
+impl Tally {
+    fn failed_grab(&self, e: String) {
+        let mut first = self.first_error.lock().unwrap();
+        if first.is_none() {
+            *first = Some(e);
+        }
+    }
 }
 
 struct Game {
@@ -119,9 +142,9 @@ fn frames_for(clips: &[library::ClipRow]) -> Vec<(PathBuf, f64)> {
     out
 }
 
-fn grab(ffmpeg: &Ffmpeg, path: &Path, at: f64) -> Option<RgbImage> {
-    let png = ffmpeg.frame_png(path, at).ok()?;
-    vision::image::load_from_memory(&png).ok().map(|i| i.to_rgb8())
+fn grab(ffmpeg: &Ffmpeg, path: &Path, at: f64) -> Result<RgbImage, String> {
+    let png = ffmpeg.frame_png(path, at).map_err(|e| format!("{}: {e}", path.display()))?;
+    vision::image::load_from_memory(&png).map(|i| i.to_rgb8()).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// The surest confident reading of a frame over the known layouts.
@@ -146,13 +169,23 @@ fn settled(votes: &[usize]) -> bool {
     votes.len() >= 2 && votes.iter().all(|v| *v == votes[0])
 }
 
-fn read_game(game: &Game, ffmpeg: &Ffmpeg, layouts: &Layouts, m: &Matcher) -> Option<usize> {
+fn read_game(game: &Game, ffmpeg: &Ffmpeg, layouts: &Layouts, m: &Matcher, tally: &Tally) -> Option<usize> {
     let mut votes = Vec::new();
+    let mut grabbed = false;
     for (path, at) in &game.frames {
-        let Some(frame) = grab(ffmpeg, path, *at) else { continue };
+        let frame = match grab(ffmpeg, path, *at) {
+            Ok(f) => f,
+            Err(e) => {
+                tally.failed_grab(e);
+                continue;
+            }
+        };
+        grabbed = true;
+        *tally.sizes.lock().unwrap().entry(frame.dimensions()).or_default() += 1;
         let known = layouts.get(frame.dimensions());
         if known.is_empty() {
             // Same setup all game: nothing to compare against.
+            tally.no_layout.fetch_add(1, Ordering::Relaxed);
             return None;
         }
         if let Some(d) = judge(&frame, known, m) {
@@ -162,7 +195,18 @@ fn read_game(game: &Game, ffmpeg: &Ffmpeg, layouts: &Layouts, m: &Matcher) -> Op
             }
         }
     }
-    decide(&votes)
+    let decided = decide(&votes);
+    if decided.is_none() {
+        let counter = if !grabbed {
+            &tally.no_frame
+        } else if votes.is_empty() {
+            &tally.no_reading
+        } else {
+            &tally.disagree
+        };
+        counter.fetch_add(1, Ordering::Relaxed);
+    }
+    decided
 }
 
 fn set_champion(lib: &mut Library, id: i64, champion: &str) -> library::Result<()> {
@@ -179,16 +223,26 @@ fn set_champion(lib: &mut Library, id: i64, champion: &str) -> library::Result<(
 /// game by game, so stopping (`stop`) keeps what was found.
 pub fn run(lib: &mut Library, ffmpeg: &Ffmpeg, m: &Matcher, layouts: &mut Layouts, layouts_file: &Path, stop: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> library::Result<Report> {
     let mut todo = Vec::new();
+    let (mut without, mut no_clips, mut missing_example) = (0, 0, None);
     for s in lib.list_matches()? {
         if s.row.game_mode != MODE || !s.row.champion.is_empty() {
             continue;
         }
-        let frames = frames_for(&lib.clips(Some(s.row.id))?);
-        if !frames.is_empty() {
+        without += 1;
+        let clips = lib.clips(Some(s.row.id))?;
+        let frames = frames_for(&clips);
+        if frames.is_empty() {
+            no_clips += 1;
+            if missing_example.is_none() {
+                missing_example = clips.first().map(|c| format!("{} (from {:.1} to {:.1} s)", c.path, c.start, c.end));
+            }
+        } else {
             todo.push(Game { id: s.row.id, started_at: s.row.started_at, frames });
         }
     }
     let mut report = Report { needed: todo.len(), ..Report::default() };
+    report.notes.push(format!("{without} imported matches without a champion; {no_clips} of them have no clip file to look at{}", missing_example.map(|e| format!(", e.g. {e}")).unwrap_or_default()));
+    let tally = Tally::default();
     let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 8);
 
     for round in 0..ROUNDS {
@@ -197,7 +251,7 @@ pub fn run(lib: &mut Library, ffmpeg: &Ffmpeg, m: &Matcher, layouts: &mut Layout
         }
         // Find the ability bar on a sample of the games still to do (a
         // different moment each round), unless the saved places already work.
-        let found = calibrate(&todo, round, ffmpeg, m, layouts, workers, stop, progress);
+        let found = calibrate(&todo, round, ffmpeg, m, layouts, workers, stop, progress, &mut report.notes);
         if found > 0 {
             report.layouts_found += found;
             let _ = layouts.save(layouts_file);
@@ -212,14 +266,14 @@ pub fn run(lib: &mut Library, ffmpeg: &Ffmpeg, m: &Matcher, layouts: &mut Layout
         let shared: &Layouts = layouts;
         std::thread::scope(|scope| -> library::Result<()> {
             for _ in 0..workers {
-                let (tx, todo, next) = (tx.clone(), &todo, &next);
+                let (tx, todo, next, tally) = (tx.clone(), &todo, &next, &tally);
                 scope.spawn(move || loop {
                     if stop.load(Ordering::Relaxed) {
                         break;
                     }
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(game) = todo.get(i) else { break };
-                    if tx.send((i, read_game(game, ffmpeg, shared, m))).is_err() {
+                    if tx.send((i, read_game(game, ffmpeg, shared, m, tally))).is_err() {
                         break;
                     }
                 });
@@ -239,12 +293,24 @@ pub fn run(lib: &mut Library, ffmpeg: &Ffmpeg, m: &Matcher, layouts: &mut Layout
         todo.retain(|g| !done_ids.contains(&g.id));
     }
     report.stopped = stop.load(Ordering::Relaxed);
+    let n = |a: &AtomicUsize| a.load(Ordering::Relaxed);
+    report.notes.push(format!(
+        "not recognised: {} with no readable frame, {} at a screen size with no known ability bar, {} with no sure reading, {} with readings that disagree",
+        n(&tally.no_frame), n(&tally.no_layout), n(&tally.no_reading), n(&tally.disagree)
+    ));
+    let sizes = tally.sizes.lock().unwrap();
+    let mut sizes: Vec<_> = sizes.iter().map(|((w, h), c)| format!("{w}x{h} ({c})")).collect();
+    sizes.sort();
+    report.notes.push(format!("frame sizes read: {}", if sizes.is_empty() { "none".into() } else { sizes.join(", ") }));
+    if let Some(e) = tally.first_error.lock().unwrap().take() {
+        report.notes.push(format!("first frame that could not be read: {e}"));
+    }
     Ok(report)
 }
 
 /// Search sampled frames for the ability bar; the number of new places found.
 #[allow(clippy::too_many_arguments)]
-fn calibrate(todo: &[Game], round: usize, ffmpeg: &Ffmpeg, m: &Matcher, layouts: &mut Layouts, workers: usize, stop: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> usize {
+fn calibrate(todo: &[Game], round: usize, ffmpeg: &Ffmpeg, m: &Matcher, layouts: &mut Layouts, workers: usize, stop: &AtomicBool, progress: &mut dyn FnMut(Progress), notes: &mut Vec<String>) -> usize {
     let step = (todo.len() / SAMPLE).max(1);
     let picks: Vec<(PathBuf, f64)> = todo
         .iter()
@@ -256,20 +322,27 @@ fn calibrate(todo: &[Game], round: usize, ffmpeg: &Ffmpeg, m: &Matcher, layouts:
     let total = picks.len() + 1;
     progress(Progress { stage: "Finding the ability bar", done: 0, total, game_start: 0 });
     let next = AtomicUsize::new(0);
-    let frames: Vec<RgbImage> = std::thread::scope(|scope| {
+    let frames: Vec<Result<RgbImage, String>> = std::thread::scope(|scope| {
         let handles: Vec<_> = (0..workers)
             .map(|_| {
                 scope.spawn(|| {
                     let mut got = Vec::new();
                     while let Some((p, at)) = picks.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        got.extend(grab(ffmpeg, p, *at));
+                        got.push(grab(ffmpeg, p, *at));
                     }
                     got
                 })
             })
             .collect();
-        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect::<Vec<Result<RgbImage, String>>>()
     });
+    let failed: Vec<&String> = frames.iter().filter_map(|f| f.as_ref().err()).collect();
+    let mut note = format!("round {}: {} sample frames, {} could not be read", round + 1, picks.len(), failed.len());
+    if let Some(e) = failed.first() {
+        note += &format!(" (e.g. {e})");
+    }
+    notes.push(note);
+    let frames: Vec<RgbImage> = frames.into_iter().flatten().collect();
     let mut by_size: HashMap<(u32, u32), Vec<RgbImage>> = HashMap::new();
     for f in frames {
         by_size.entry(f.dimensions()).or_default().push(f);
@@ -282,12 +355,33 @@ fn calibrate(todo: &[Game], round: usize, ffmpeg: &Ffmpeg, m: &Matcher, layouts:
         }
         // Frames the saved places already read need no search.
         let known = layouts.get(size).to_vec();
+        let total_frames = group.len();
         let unread: Vec<RgbImage> = group.into_iter().filter(|f| judge(f, &known, m).is_none()).collect();
+        // What a search finds on each frame, for the log.
+        let looks: Vec<String> = unread
+            .iter()
+            .take(6)
+            .map(|f| match vision::find_layout(f, m) {
+                Some(d) => format!("{} {:.2}/{:.2} at y {:.3} size {:.3}", m.champions[d.champion].name, d.score, d.margin, d.layout.slots[3].y, d.layout.slots[3].h),
+                None => "nothing".into(),
+            })
+            .collect();
+        let mut agreed = None;
         if unread.len() >= 2 {
-            if let Some(l) = vision::calibrate_with(&unread, m, &mut |n| progress(Progress { stage: "Finding the ability bar", done: done + n, total, game_start: 0 })) {
+            agreed = vision::calibrate_with(&unread, m, &mut |n| progress(Progress { stage: "Finding the ability bar", done: done + n, total, game_start: 0 }));
+            if let Some(l) = agreed {
                 found += usize::from(layouts.add(size, l));
             }
         }
+        notes.push(format!(
+            "  {}x{}: {} frames, {} not read by known places; ability bar {}; searches found: {}",
+            size.0,
+            size.1,
+            total_frames,
+            unread.len(),
+            if agreed.is_some() { "found" } else { "not agreed on" },
+            looks.join(" | ")
+        ));
         done += unread.len();
     }
     progress(Progress { stage: "Finding the ability bar", done: total, total, game_start: 0 });

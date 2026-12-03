@@ -757,6 +757,9 @@ pub fn detect_champions(app: AppHandle, state: State<AppState>) -> Result<Detect
         "recognised champions from video: {} of {} matches filled in, {} ability bar layouts known ({} new){}",
         report.filled, report.needed, layouts.count(), report.layouts_found, if report.stopped { ", stopped early" } else { "" }
     ));
+    for note in &report.notes {
+        crate::log(&state.base_dir, &format!("  {note}"));
+    }
     Ok(DetectResult {
         filled: report.filled,
         needed: report.needed,
