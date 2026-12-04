@@ -14,11 +14,9 @@
     <button data-tab="history"><span class="ti" data-icon="calendar"></span>Match history</button>
     <button data-tab="champselect" id="tab-champselect"><span class="ti" data-icon="users"></span>Champ select<span class="ct live-dot" id="cs-live" hidden>LIVE</span></button>
     <button data-tab="clips"><span class="ti" data-icon="grid"></span>Clips<span class="ct" id="count-clips"></span></button>
-    <button data-tab="favorites"><span class="ti" data-icon="star"></span>Favorites<span class="ct" id="count-favorites"></span></button>
     <button data-tab="trash"><span class="ti" data-icon="trash"></span>Trash<span class="ct" id="count-trash"></span></button>
     <button data-tab="insights"><span class="ti" data-icon="chart"></span>Insights</button>
     <button data-tab="storage"><span class="ti" data-icon="drive"></span>Storage</button>
-    <button data-tab="settings"><span class="ti" data-icon="cog"></span>Settings</button>
   </nav>
   <div class="recent-head"><h5>Recent</h5><button id="cal-toggle" class="ghost" title="Calendar"><span class="ti" data-icon="calendar"></span></button></div>
   <div class="seg group-by" id="group-by">
@@ -27,7 +25,7 @@
   <div id="calendar"></div>
   <div class="recent" id="match-list"></div>
   <button class="update-btn" id="update-btn" hidden></button>
-  <div class="status" id="status"><span class="dot"></span><span id="status-text">Starting …</span></div>
+  <div class="status" id="status"><span class="dot"></span><span id="status-text">Starting …</span><button class="ghost icon-only" id="open-settings" title="Settings" aria-label="Settings"><span class="ti" data-icon="cog"></span></button></div>
   <div class="nav-resize" id="nav-resize" title="Drag to resize; double-click to reset"></div>
 </aside>
 
@@ -54,9 +52,10 @@
 
   <section id="view-clips" class="view pad" hidden>
     <div class="page-head">
-      <h1 id="clips-title">All clips</h1>
+      <h1 id="clips-title">Clips</h1>
       <div class="seg" id="clip-filter">
         <button data-filter="all" class="active">All</button>
+        <button data-filter="fav">Favorites<span class="n num" id="count-favorites"></span></button>
         <button data-filter="auto">Automatic</button>
         <button data-filter="manual">Saved by me</button>
       </div>

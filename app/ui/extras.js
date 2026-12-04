@@ -297,6 +297,7 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.29", items: ["Classic look: Settings is the cog next to the status at the bottom of the sidebar, like the Frost Glass look.", "Classic look: Favorites is a filter in Clips (next to All, Automatic and Saved by me) instead of its own tab."] },
   { v: "0.2.28", items: ["Dragging the rank panel in game no longer turns the whole screen black.",
     "From the original Riftclip: the game no longer loses more frames the longer a match goes on.",
     "From the original Riftclip: drag the Ctrl+X page anywhere in game; it opens there next game.",

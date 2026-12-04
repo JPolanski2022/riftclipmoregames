@@ -640,3 +640,8 @@ button.ch-row:hover, .ch-row.open { background: var(--hover, rgba(255,255,255,.0
 
 .hist-more { margin-left: 4px; font-size: 12.5px; }
 .hist-more.active { border-color: var(--accent); color: var(--text); }
+
+.status #open-settings { margin-left: auto; padding: 4px 6px; color: var(--dim); background: none; border: 0; }
+.status #open-settings:hover, .status #open-settings.active { color: var(--text); }
+.status #open-settings .ti .ico { width: 16px; height: 16px; }
+.seg button .n { margin-left: 6px; color: var(--dim); font-size: 11.5px; }

@@ -424,7 +424,6 @@ const state = {
   sel: null,           // {start, end} selection for a new clip, in match seconds
   editing: false,      // the clip-making bar is open
   clipFilter: "all",
-  clipsOnlyFavorites: false,
   allClips: [],
   settings: null,
   status: { text: "", match_id: null, recording: false, since: null },
@@ -441,20 +440,19 @@ function showTab(tab) {
   if (view !== "normal") setView("normal");
   state.tab = tab;
   for (const b of $("tabs").children) b.classList.toggle("active", b.dataset.tab === tab);
-  const shown = tab === "favorites" ? "clips" : tab;
+  const shown = tab;
   for (const t of ["matches", "history", "champselect", "clips", "trash", "storage", "insights", "settings"]) $("view-" + t).hidden = t !== shown;
   if (tab === "champselect") renderChampSelect();
   // A font picked in Settings but not saved is only a preview.
   // Leaving Settings without saving puts the saved font and colors back.
   if (tab !== "settings" && state.settings) { applyHeadingFont(state.settings.heading_font); applyTheme(state.settings.theme); }
-  if (state.clipsOnlyFavorites !== (tab === "favorites") || (tab !== "clips" && tab !== "favorites")) { state.selecting = false; if (state.picked) state.picked.clear(); }
-  state.clipsOnlyFavorites = tab === "favorites";
-  $("clips-title").textContent = tab === "favorites" ? "Favorites" : "All clips";
+  if (tab !== "clips") { state.selecting = false; if (state.picked) state.picked.clear(); }
+  $("open-settings").classList.toggle("active", tab === "settings");
   if (tab !== "matches" && video) video.pause();
   if (tab === "matches") loadMatches().catch(fail);
   if (tab === "history") Promise.all([loadMatches(), loadRanks()]).then(renderHistory).catch(fail);
   if (tab === "insights") loadInsights().catch(fail);
-  if (tab === "clips" || tab === "favorites") loadClips().catch(fail);
+  if (tab === "clips") loadClips().catch(fail);
   if (tab === "settings") loadSettings().catch(fail);
   if (tab === "trash") loadTrash().catch(fail);
   if (tab === "storage") renderStorage().catch(fail);
@@ -501,6 +499,8 @@ for (const b of $("tabs").children) {
   const ti = b.querySelector(".ti");
   if (ti) ti.append(icon(ti.dataset.icon));
 }
+$("open-settings").querySelector(".ti").append(icon("cog"));
+$("open-settings").addEventListener("click", () => showTab("settings"));
 $("logo-mark").append(icon("play"));
 
 function renderCounts() {
@@ -2382,8 +2382,8 @@ function visibleClips() {
   const q = (state.clipSearch || "").trim().toLowerCase();
   const champ = Object.fromEntries(state.matches.map((m) => [m.id, m.champion]));
   return state.allClips
-    .filter((c) => !state.clipsOnlyFavorites || c.favorite)
-    .filter((c) => state.clipFilter === "all" || (state.clipFilter === "auto") === !!c.auto)
+    .filter((c) => state.clipFilter !== "fav" || c.favorite)
+    .filter((c) => state.clipFilter === "all" || state.clipFilter === "fav" || (state.clipFilter === "auto") === !!c.auto)
     .filter((c) => !q || ((c.title || "") + " " + (champ[c.match_id] || "")).toLowerCase().includes(q));
 }
 
@@ -2395,7 +2395,7 @@ function renderClips() {
   for (const id of state.picked) if (!ids.has(id)) state.picked.delete(id);
   updateSelectBar();
   if (!clips.length) {
-    const msg = state.clipsOnlyFavorites
+    const msg = state.clipFilter === "fav" && !all.some((c) => c.favorite)
       ? "No favorites yet. Star a clip to keep it here."
       : (state.clipSearch || "").trim() ? `No clips match “${state.clipSearch.trim()}”.`
       : all.length ? "No clips match this filter." : "No clips yet. They appear here after a match, or when you save one from a recording.";
@@ -3269,7 +3269,7 @@ async function checkUpdates() {
 
 window.addEventListener("focus", () => {
   if (state.tab === "matches") loadMatches().catch(fail);
-  if (state.tab === "clips" || state.tab === "favorites") loadClips().catch(fail);
+  if (state.tab === "clips") loadClips().catch(fail);
 });
 
 (async () => {
