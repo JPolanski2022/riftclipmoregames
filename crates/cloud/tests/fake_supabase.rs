@@ -190,6 +190,7 @@ fn sign_in_upload_change_and_delete() {
         assert_eq!(row["summary"]["champion"], "Ahri");
         assert!(row["summary"]["recording_path"].is_null(), "no local paths online");
         assert_eq!(row["players"].as_array().unwrap().len(), 2);
+        assert_eq!(row["summary"]["facts"]["en"][0][0], "Them#EUW", "analytics facts uploaded with the summary");
         let d = &f.rows[&("match_details".to_string(), 1)]["details"];
         assert_eq!(d["opgg"]["players"][0], "https://www.op.gg/summoners/euw/Me-EUW");
         assert!(d["match"]["recording_path"].is_null());

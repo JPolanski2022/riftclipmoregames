@@ -60,6 +60,7 @@ const ICONS = {
   chev: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   tabMatches: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   tabChamps: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.4-3 8.2-7 10-4-1.8-7-5.6-7-10V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
+  tabInsights: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   tabMe: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   out: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
@@ -127,10 +128,11 @@ function rankText(p) {
 const TABS = {
   matches: { title: "Matches", root: "#/matches", icon: "tabMatches" },
   champions: { title: "Champions", root: "#/champions", icon: "tabChamps" },
+  insights: { title: "Insights", root: "#/insights", icon: "tabInsights" },
   me: { title: "Me", root: "#/me", icon: "tabMe" },
 };
 const shell = { top: $("top"), views: $("views"), tabbar: $("tabbar"), ptr: $("ptr") };
-const stacks = { matches: [], champions: [], me: [] };
+const stacks = { matches: [], champions: [], insights: [], me: [] };
 let curTab = TABS[pref("tab", "")] ? pref("tab", "") : "matches";
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -139,7 +141,7 @@ function parse(hash) {
   let m;
   if ((m = hash.match(/^#\/m\/(\d+)$/))) return { kind: "match", id: Number(m[1]) };
   if ((m = hash.match(/^#\/c\/(.+)$/))) return { kind: "champion", name: decodeURIComponent(m[1]) };
-  const tab = (hash.match(/^#\/(matches|champions|me)$/) || [])[1];
+  const tab = (hash.match(/^#\/(matches|champions|insights|me)$/) || [])[1];
   return { kind: "root", tab: tab || "matches" };
 }
 
@@ -154,7 +156,7 @@ function makeScreen(hash) {
   const scr = { hash, el, body, title: "", large: false, refreshable: true, compact: false, build: null };
   if (r.kind === "root") {
     scr.title = TABS[r.tab].title; scr.large = true;
-    scr.build = { matches: buildMatches, champions: buildChampions, me: buildMe }[r.tab];
+    scr.build = { matches: buildMatches, champions: buildChampions, insights: buildInsights, me: buildMe }[r.tab];
   } else if (r.kind === "champion") {
     scr.title = r.name;
     scr.build = (s) => buildChampion(s, r.name);
@@ -296,6 +298,7 @@ function switchTab(tab) {
 /** Fetch everything again: the visible screen now, the others when next shown. */
 async function refreshAll() {
   data.index = null;
+  data.facts = null;
   data.details.clear();
   data.players.clear();
   for (const t of Object.keys(stacks)) for (const s of stacks[t]) s.stale = true;
@@ -464,14 +467,14 @@ function showSignIn(message) {
 
 async function signOut() {
   await sb.auth.signOut();
-  data.index = null; data.details.clear(); data.players.clear();
+  data.index = null; data.facts = null; data.details.clear(); data.players.clear();
   for (const t of Object.keys(stacks)) stacks[t] = [];
   showSignIn();
 }
 
 // ================================================================ data
 
-const data = { index: null, loadedAt: 0, players: new Map(), details: new Map() };
+const data = { index: null, facts: null, loadedAt: 0, players: new Map(), details: new Map() };
 const COLS = "id,started_at,c:summary->>champion,q:summary->>queue,gm:summary->>game_mode,r:summary->>result,k:summary->kills,d:summary->deaths,a:summary->assists,dur:summary->duration,acct:summary->>account";
 let indexLoading = null;
 
@@ -664,6 +667,37 @@ async function buildChampion(scr, name) {
         ...form.map((m) => h("span", { class: m.r === "win" ? "w" : m.r === "loss" ? "l" : "" }, m.r === "win" ? "W" : m.r === "loss" ? "L" : "–")))),
     queues.length > 1 ? h("div", { class: "qlist" }, ...queues.map(([q, e]) => h("div", {}, h("span", {}, q), h("span", { class: "num dim" }, `${e.n} · `, h("span", { class: (winPct(e.w, e.l) ?? 0) >= 50 ? "up" : "down" }, `${winPct(e.w, e.l) ?? "—"}%`))))) : null);
   put(scr.body, head, matchList(scr, games));
+}
+
+// ================================================================ Insights tab
+
+/** Each match's analytics facts (uploaded inside its summary), by id. */
+async function loadFacts() {
+  if (data.facts) return data.facts;
+  const facts = new Map();
+  for (let from = 0; ; from += 1000) {
+    const { data: rows, error } = await sb.from("matches").select("id,f:summary->facts").order("started_at", { ascending: false }).order("id", { ascending: false }).range(from, from + 999);
+    if (error) throw error;
+    for (const r of rows) facts.set(r.id, r.f || null);
+    if (rows.length < 1000) break;
+  }
+  data.facts = facts;
+  return facts;
+}
+
+async function buildInsights(scr) {
+  const title = largeTitle(scr, "Insights");
+  if (!data.facts) put(scr.body, title, h("div", { class: "card sk-card" }), h("div", { class: "card sk-card tall" }));
+  const [index, facts] = await Promise.all([loadIndex(), loadFacts()]);
+  if (!index.length) {
+    put(scr.body, title, h("div", { class: "card empty" }, h("h2", {}, "No matches online yet"), h("p", {}, "Insights appear once Riftclip on your PC has uploaded your library.")));
+    return;
+  }
+  const matches = index.map((m) => ({ ...m, f: facts.get(m.id) || null }));
+  const box = h("div", { class: "ins-host" });
+  put(scr.body, title, box,
+    matches.some((m) => !m.f) ? h("p", { class: "dim note" }, "Some matches have no matchup or teammate details yet. Riftclip on your PC adds them with its next upload.") : null);
+  RiftInsights.render(box, matches, { champIcon: champ });
 }
 
 // ================================================================ Me tab

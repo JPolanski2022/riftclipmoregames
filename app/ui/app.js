@@ -196,6 +196,7 @@ const ICONS = {
   star: "M12 2.5l2.9 6 6.6.7-4.9 4.5 1.4 6.5L12 17l-5.9 3.2 1.4-6.5L2.6 9.2l6.6-.7z",
   film: "M4 4h16v16H4zm2 2v2h2V6zm10 0v2h2V6zM6 10v4h12v-4zm0 6v2h2v-2zm10 0v2h2v-2z",
   grid: "M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z",
+  chart: "M3 20h18v2H3zM5 11h3v8H5zm5.5-6h3v14h-3zM16 13h3v6h-3z",
   cog: "M12 8.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM10.3 2h3.4l.5 2.6 1.6.9 2.5-.9 1.7 2.9-2 1.8v1.8l2 1.8-1.7 2.9-2.5-.9-1.6.9-.5 2.6h-3.4l-.5-2.6-1.6-.9-2.5.9-1.7-2.9 2-1.8v-1.8l-2-1.8 1.7-2.9 2.5.9 1.6-.9z",
   full: "M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z",
   larger: "M3 5h18v14H3zm2 2v10h14V7z",
@@ -436,7 +437,7 @@ function showTab(tab) {
   for (const b of $("tabs").children) b.classList.toggle("active", b.dataset.tab === tab || (b.dataset.tab === "history" && tab === "matches"));
   $("tab-champselect").hidden = !champSelect && tab !== "champselect";
   const shown = tab;
-  for (const t of ["history", "matches", "champselect", "clips", "settings"]) $("view-" + t).hidden = t !== shown;
+  for (const t of ["history", "matches", "champselect", "clips", "insights", "settings"]) $("view-" + t).hidden = t !== shown;
   if (tab === "champselect") renderChampSelect();
   // A font picked in Settings but not saved is only a preview.
   if (tab !== "settings" && state.settings) applyHeadingFont(state.settings.heading_font);
@@ -446,6 +447,18 @@ function showTab(tab) {
   if (tab === "clips") loadClips().catch(fail);
   if (tab === "history") loadMatches().then(renderHistory).catch(fail);
   if (tab === "settings") loadSettings().catch(fail);
+  if (tab === "insights") loadInsights().catch(fail);
+}
+
+/** The analytics page: the same script as the website, fed from the local library. */
+async function loadInsights() {
+  const root = $("insights-root");
+  const matches = await invoke("insight_matches");
+  if (!matches.length) {
+    root.replaceChildren(h("div", { class: "empty" }, "No matches yet. Play a game and its stats show up here."));
+    return;
+  }
+  RiftInsights.render(root, matches, { champIcon: (name, cls) => { wantIcons([name]); return champIcon(name, cls); } });
 }
 for (const b of $("tabs").children) {
   b.addEventListener("click", () => showTab(b.dataset.tab));

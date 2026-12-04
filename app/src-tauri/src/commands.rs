@@ -895,3 +895,9 @@ pub fn cloud_sign_out(state: State<AppState>) -> Result<(), String> {
     crate::log(&state.base_dir, "online history: signed out");
     Ok(())
 }
+
+/// Every match with the facts the analytics page works from.
+#[tauri::command(async)]
+pub fn insight_matches(state: State<AppState>) -> Result<Vec<library::insights::InsightMatch>, String> {
+    library::insights::all(&lib(&state)?).map_err(|e| e.to_string())
+}

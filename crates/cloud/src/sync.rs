@@ -40,15 +40,19 @@ pub fn payload(lib: &Library, user_id: &str, summary: &MatchSummary, players: &[
     summary.row.recording_path = None;
     summary.row.thumbnail_path = None;
     let id = summary.row.id;
+    let e = |e: library::Error| Error::Other(e.to_string());
+    // The analytics' facts ride along in the summary, so the website can load
+    // them for every match without fetching each match's details.
+    let mut summary_json = serde_json::to_value(&summary).map_err(|x| Error::Other(x.to_string()))?;
+    summary_json["facts"] = serde_json::to_value(library::insights::facts(lib, &summary, players).map_err(e)?).map_err(|x| Error::Other(x.to_string()))?;
     let row = json!({
         "user_id": user_id,
         "id": id,
         "started_at": summary.row.started_at,
-        "summary": summary,
+        "summary": summary_json,
         "players": players,
     });
 
-    let e = |e: library::Error| Error::Other(e.to_string());
     let events = lib.events(id).map_err(e)?;
     let mut stats = library::stats::for_match(lib, id).map_err(e)?;
     stats.gold = thin_gold(&stats.gold);
