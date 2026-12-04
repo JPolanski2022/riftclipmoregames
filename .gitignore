@@ -5,3 +5,6 @@ dist/
 *.db
 *.zip
 .claude/settings.local.json
+
+# Local screenshots
+.preview/

@@ -630,6 +630,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cloud"
+version = "0.1.0"
+dependencies = [
+ "league",
+ "library",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "codespan-reporting"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4210,6 +4223,7 @@ name = "riftclip-app"
 version = "0.1.0"
 dependencies = [
  "clipboard-win",
+ "cloud",
  "engine",
  "games",
  "league",

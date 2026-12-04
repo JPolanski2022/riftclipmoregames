@@ -250,13 +250,18 @@ pub fn delete_match(state: State<AppState>, match_id: i64, delete_files: Option<
     let m = lib.get_match(match_id).map_err(|e| e.to_string())?;
     let with_files = !m.source.is_empty() && delete_files == Some(true);
     // Removing an Insights match from the library deletes nothing: no trash needed.
-    if (m.source.is_empty() || with_files) && trash_days(&lib) > 0 {
-        return engine::trash::trash_match(&lib, match_id, with_files, now_unix());
+    let done = if (m.source.is_empty() || with_files) && trash_days(&lib) > 0 {
+        engine::trash::trash_match(&lib, match_id, with_files, now_unix())
+    } else if with_files {
+        manage::delete_insights_match_files(&lib, match_id)
+    } else {
+        manage::delete_match(&lib, match_id)
+    };
+    // The online history drops it too.
+    if done.is_ok() {
+        state.cloud.kick();
     }
-    if with_files {
-        return manage::delete_insights_match_files(&lib, match_id);
-    }
-    manage::delete_match(&lib, match_id)
+    done
 }
 
 /// What is in the Trash, newest first.
@@ -270,6 +275,7 @@ pub fn restore_trash(state: State<AppState>, id: i64) -> Result<(), String> {
     if engine::trash::restore(&lib(&state)?, id)? {
         state.send(Command::SyncInsights);
     }
+    state.cloud.kick();
     Ok(())
 }
 
@@ -1641,6 +1647,7 @@ pub fn outplayed_import(app: AppHandle, state: State<AppState>) -> Result<Import
     for f in report.failed.iter().take(20) {
         crate::log(&state.base_dir, &format!("not imported: {f}"));
     }
+    state.cloud.kick();
     Ok(ImportResult { matches: report.matches, clips: report.clips, failed: report.failed.into_iter().take(5).collect() })
 }
 
@@ -1672,6 +1679,7 @@ pub fn fill_champions(state: State<AppState>) -> Result<FillResult, String> {
     let backups = engine::outplayed::backup_files();
     let meta = engine::outplayed::load();
     let applied = engine::outplayed::apply(&mut lib, &meta, &name_of).map_err(|e| e.to_string())?;
+    state.cloud.kick();
     crate::log(&state.base_dir, &format!(
         "Outplayed records ({}): {} sessions, {} clips known; {} matches filled in, {} moments added",
         engine::outplayed::describe(&backups), meta.sessions.len(), meta.clips.len(), applied.matches, applied.moments
@@ -1747,6 +1755,7 @@ pub fn detect_champions(app: AppHandle, state: State<AppState>) -> Result<Detect
     for note in &report.notes {
         crate::log(&state.base_dir, &format!("  {note}"));
     }
+    state.cloud.kick();
     Ok(DetectResult {
         filled: report.filled,
         needed: report.needed,
@@ -1758,4 +1767,101 @@ pub fn detect_champions(app: AppHandle, state: State<AppState>) -> Result<Detect
 #[tauri::command]
 pub fn stop_detect(state: State<AppState>) {
     state.detect_stop.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+// ---- online match history
+
+#[derive(Serialize)]
+pub struct CloudInfo {
+    signed_in: bool,
+    email: String,
+    /// Matches uploaded so far.
+    uploaded: usize,
+    #[serde(flatten)]
+    status: crate::cloud_sync::CloudStatus,
+}
+
+#[tauri::command]
+pub fn cloud_status(state: State<AppState>) -> Result<CloudInfo, String> {
+    let lib = lib(&state)?;
+    let session = cloud::load_session(&lib);
+    Ok(CloudInfo {
+        signed_in: session.is_some(),
+        email: session.map(|s| s.email).unwrap_or_default(),
+        uploaded: lib.cloud_synced().map(|m| m.len()).unwrap_or(0),
+        status: state.cloud.status.lock().unwrap().clone(),
+    })
+}
+
+/// Email a sign-in code. Stores the project URL and key in the settings.
+#[tauri::command(async)]
+pub fn cloud_send_code(state: State<AppState>, url: String, anon_key: String, email: String) -> Result<(), String> {
+    let config = cloud::Config::new(&url, &anon_key).map_err(|e| e.to_string())?;
+    let lib = lib(&state)?;
+    let mut settings = lib.settings().map_err(|e| e.to_string())?;
+    settings.cloud.url = config.url.clone();
+    settings.cloud.anon_key = config.anon_key.clone();
+    lib.save_settings(&settings).map_err(|e| e.to_string())?;
+    cloud::Client::new(config).and_then(|c| c.send_code(&email)).map_err(|e| e.to_string())
+}
+
+/// Sign in with email and password (set on the website), then upload the
+/// library. Stores the project URL and key in the settings.
+#[tauri::command(async)]
+pub fn cloud_sign_in(state: State<AppState>, url: String, anon_key: String, email: String, password: String) -> Result<(), String> {
+    let config = cloud::Config::new(&url, &anon_key).map_err(|e| e.to_string())?;
+    let lib = lib(&state)?;
+    let mut settings = lib.settings().map_err(|e| e.to_string())?;
+    settings.cloud.url = config.url.clone();
+    settings.cloud.anon_key = config.anon_key.clone();
+    lib.save_settings(&settings).map_err(|e| e.to_string())?;
+    let session = cloud::Client::new(config).and_then(|c| c.sign_in_password(&email, &password)).map_err(|e| e.to_string())?;
+    signed_in(&state, &lib, session)
+}
+
+fn signed_in(state: &AppState, lib: &Library, session: cloud::Session) -> Result<(), String> {
+    // Another account (or project) holds none of what was uploaded before.
+    if cloud::load_session(lib).is_none_or(|old| old.user_id != session.user_id) {
+        lib.clear_cloud_synced().map_err(|e| e.to_string())?;
+    }
+    cloud::save_session(lib, &session).map_err(|e| e.to_string())?;
+    crate::log(&state.base_dir, "online history: signed in");
+    state.cloud.upload(false);
+    Ok(())
+}
+
+/// Sign in with the emailed code, then upload the library.
+#[tauri::command(async)]
+pub fn cloud_verify(state: State<AppState>, email: String, code: String) -> Result<(), String> {
+    let lib = lib(&state)?;
+    let settings = lib.settings().map_err(|e| e.to_string())?;
+    let client = cloud::Config::new(&settings.cloud.url, &settings.cloud.anon_key).and_then(cloud::Client::new).map_err(|e| e.to_string())?;
+    let session = client.verify(&email, &code).map_err(|e| e.to_string())?;
+    signed_in(&state, &lib, session)
+}
+
+/// Upload changes now, or every match again with `full`.
+#[tauri::command]
+pub fn cloud_upload(state: State<AppState>, full: bool) {
+    state.cloud.upload(full);
+}
+
+#[tauri::command]
+pub fn cloud_stop(state: State<AppState>) {
+    state.cloud.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Sign out here. What was uploaded stays online.
+#[tauri::command]
+pub fn cloud_sign_out(state: State<AppState>) -> Result<(), String> {
+    state.cloud.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    cloud::sign_out(&lib(&state)?).map_err(|e| e.to_string())?;
+    crate::log(&state.base_dir, "online history: signed out");
+    Ok(())
+}
+
+/// Every match with the facts the analytics page works from.
+#[tauri::command(async)]
+pub fn insight_matches(state: State<AppState>) -> Result<Vec<library::analytics::InsightMatch>, String> {
+    library::analytics::all(&lib(&state)?).map_err(|e| e.to_string())
 }

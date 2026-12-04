@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-03T16:45:50.267Z",
+        "reason": "Website matches the desktop app's Frost Glass skin, whose default font is Inter (app/ui/frost.css); user asked for the same new UI"
+      }
+    ]
+  }
+}

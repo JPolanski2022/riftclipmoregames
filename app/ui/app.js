@@ -198,6 +198,7 @@ const ICONS = {
   star: "M12 2.5l2.9 6 6.6.7-4.9 4.5 1.4 6.5L12 17l-5.9 3.2 1.4-6.5L2.6 9.2l6.6-.7z",
   film: "M4 4h16v16H4zm2 2v2h2V6zm10 0v2h2V6zM6 10v4h12v-4zm0 6v2h2v-2zm10 0v2h2v-2z",
   grid: "M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z",
+  chart: "M3 20h18v2H3zM5 11h3v8H5zm5.5-6h3v14h-3zM16 13h3v6h-3z",
   cog: "M12 8.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM10.3 2h3.4l.5 2.6 1.6.9 2.5-.9 1.7 2.9-2 1.8v1.8l2 1.8-1.7 2.9-2.5-.9-1.6.9-.5 2.6h-3.4l-.5-2.6-1.6-.9-2.5.9-1.7-2.9 2-1.8v-1.8l-2-1.8 1.7-2.9 2.5.9 1.6-.9z",
   full: "M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z",
   larger: "M3 5h18v14H3zm2 2v10h14V7z",
@@ -473,7 +474,7 @@ function showTab(tab) {
   for (const b of $("tabs").children) b.classList.toggle("active", b.dataset.tab === tab || (b.dataset.tab === "history" && tab === "matches"));
   $("tab-champselect").hidden = !champSelect && tab !== "champselect";
   const shown = tab;
-  for (const t of ["history", "matches", "champselect", "clips", "trash", "storage", "champions", "settings"]) $("view-" + t).hidden = t !== shown;
+  for (const t of ["history", "matches", "champselect", "clips", "trash", "storage", "champions", "insights", "settings"]) $("view-" + t).hidden = t !== shown;
   if (tab === "champselect") renderChampSelect();
   // A font picked in Settings but not saved is only a preview.
   // Leaving Settings without saving puts the saved font and colors back.
@@ -488,6 +489,7 @@ function showTab(tab) {
   if (tab === "settings") loadSettings().catch(fail);
   if (tab === "trash") loadTrash().catch(fail);
   if (tab === "storage") renderStorage().catch(fail);
+  if (tab === "insights") loadInsights().catch(fail);
 }
 
 // ================================================================ trash
@@ -525,6 +527,17 @@ async function loadTrash() {
           }
         } }, "Delete now")));
   }) : [h("p", { class: "dim" }, "The Trash is empty.")]));
+}
+
+/** The analytics page: the same script as the website, fed from the local library. */
+async function loadInsights() {
+  const root = $("insights-root");
+  const matches = await invoke("insight_matches");
+  if (!matches.length) {
+    root.replaceChildren(h("div", { class: "empty" }, "No matches yet. Play a game and its stats show up here."));
+    return;
+  }
+  RiftInsights.render(root, matches, { champIcon: (name, cls) => { wantIcons([name]); return champIcon(name, cls); } });
 }
 for (const b of $("tabs").children) {
   b.addEventListener("click", () => showTab(b.dataset.tab));
@@ -3040,6 +3053,12 @@ function renderSettings(info) {
       h("div", { class: "card-note", id: "op-fill-result" }),
       field("Recognise champions from video", "For imported matches still without a champion: looks at a few frames of each match's clips and recognises the champion from its ability icons. The first run spends a minute finding where your HUD shows them. Uses the whole processor, so run it when you are not playing.",
         h("button", { type: "button", id: "op-detect", onclick: () => detectChampions().catch(fail) }, "Recognise from video"))),
+    card("Online history",
+      h("p", { class: "dim card-note" }, "Uploads your match history (no videos) to your own Supabase project, so the Riftclip website can show it on your phone or any browser while this PC is off. See web/SETUP.md for setting up the project."),
+      field("Project URL", "From Supabase: Project Settings > API.", h("input", { type: "text", id: "s-cloud-url", value: s.cloud?.url || "", placeholder: "https://abcd.supabase.co", style: "width:260px" })),
+      field("Public key", "The anon or publishable key from Project Settings > API Keys (never the service role or secret key).", h("input", { type: "text", id: "s-cloud-key", value: s.cloud?.anon_key || "", style: "width:260px" })),
+      field("Upload new matches automatically", "After each match, and every 15 minutes if anything changed. Never during a game.", check("s-cloud-auto", s.cloud?.auto_upload !== false)),
+      h("div", { id: "cloud-box", class: "cloud-box" })),
     card("Updates",
       field("Version", info.version ? `Riftclip ${info.version}. New versions are looked for when Riftclip starts.` : null,
         h("button", { type: "button", id: "upd-check", onclick: () => checkUpdates().catch(fail) }, "Check for updates"),
@@ -3065,6 +3084,7 @@ function renderSettings(info) {
   loadAudioDevices().catch(() => {});
   markTheme();
   buildSettingsNav();
+  cloudRefresh();
 }
 
 // ================================================================ Audio settings
@@ -3144,12 +3164,102 @@ $("settings-form").addEventListener("submit", async (e) => {
       mic_device: $("s-au-mic-dev").value, mic_volume: Math.max(0, Math.min(400, Math.round(n("s-au-vol")))) };
   }
   s.custom_games = state.customGames.map((g, i) => ({ ...g, name: ($(`s-cg-name-${i}`)?.value ?? g.name).trim(), enabled: $(`s-cg-on-${i}`)?.checked ?? g.enabled }));
+  s.cloud = { ...s.cloud, url: $("s-cloud-url").value.trim(), anon_key: $("s-cloud-key").value.trim(), auto_upload: $("s-cloud-auto").checked };
   try {
     const warning = await invoke("save_settings", { settings: s });
     if (warning) toast(warning, true); else toast("Settings saved");
     await loadSettings();
   } catch (err) { fail(err); }
 });
+
+// ================================================================ online history
+
+/** The sign-in step shown while signed out: "email" or "code". */
+let cloudStep = "email";
+let cloudEmail = "";
+let cloudTimer = null;
+
+async function cloudRefresh() {
+  const box = $("cloud-box");
+  clearTimeout(cloudTimer);
+  if (!box || !document.contains(box)) return;
+  let st;
+  try { st = await invoke("cloud_status"); } catch (e) { box.textContent = String(e); return; }
+  // Signed out, nothing changed: keep what is being typed.
+  const key = st.signed_in ? null : `${cloudStep}|${st.last_error || ""}`;
+  if (!key || box.dataset.state !== key) {
+    box.dataset.state = key || "";
+    renderCloud(box, st);
+  }
+  // Follow an upload closely; otherwise look again now and then.
+  cloudTimer = setTimeout(cloudRefresh, st.busy ? 1000 : 10000);
+}
+
+function renderCloud(box, st) {
+  const n = (x) => x.toLocaleString();
+  const act = (label, fn, cls) => h("button", { type: "button", class: cls || "", onclick: () => fn().catch(fail) }, label);
+  if (!st.signed_in) {
+    const err = st.last_error ? [h("div", { class: "card-note" }, st.last_error)] : [];
+    if (cloudStep === "code") {
+      box.replaceChildren(
+        h("div", { class: "card-note" }, `A sign-in email went to ${cloudEmail}. Enter the code from it here (the link in it signs you in on the website instead).`),
+        h("div", { class: "import-row" },
+          h("input", { type: "text", id: "cloud-code", inputmode: "numeric", autocomplete: "one-time-code", placeholder: "Code", style: "width:120px" }),
+          act("Sign in", async () => {
+            await invoke("cloud_verify", { email: cloudEmail, code: $("cloud-code").value });
+            cloudStep = "email";
+            toast("Signed in. Uploading your matches …");
+            cloudRefresh();
+          }, "primary"),
+          act("Use another email", async () => { cloudStep = "email"; cloudRefresh(); })),
+        ...err);
+      return;
+    }
+    const signIn = async () => {
+      const email = $("cloud-email").value.trim();
+      cloudEmail = email;
+      await invoke("cloud_sign_in", { url: $("s-cloud-url").value, anonKey: $("s-cloud-key").value, email, password: $("cloud-password").value });
+      toast("Signed in. Uploading your matches …");
+      cloudRefresh();
+    };
+    box.replaceChildren(
+      h("div", { class: "card-note" }, "Sign in with your email and the password you set on the Riftclip website (Me > App password). The password is not kept on this PC."),
+      h("div", { class: "import-row" },
+        h("input", { type: "email", id: "cloud-email", value: cloudEmail, placeholder: "Your email", autocomplete: "username", style: "width:220px" }),
+        h("input", { type: "password", id: "cloud-password", placeholder: "Password", autocomplete: "current-password", style: "width:160px",
+          onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); signIn().catch(fail); } } }),
+        act("Sign in", signIn, "primary")),
+      h("div", { class: "import-row" },
+        act("Email me a code instead", async () => {
+          const email = $("cloud-email").value.trim();
+          await invoke("cloud_send_code", { url: $("s-cloud-url").value, anonKey: $("s-cloud-key").value, email });
+          cloudEmail = email;
+          cloudStep = "code";
+          cloudRefresh();
+        }, "ghost"),
+        h("span", { class: "dim" }, "Only if your Supabase email shows a code.")),
+      ...err);
+    return;
+  }
+  let line;
+  if (st.busy) line = st.total ? `Uploading … ${n(st.done)} of ${n(st.total)}` : "Looking for changes …";
+  else if (st.last_error) line = st.last_error;
+  else if (st.last_sync) line = `${st.last_result}, ${new Date(st.last_sync * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`;
+  else line = "";
+  box.replaceChildren(
+    h("div", { class: "card-note" }, `Signed in as ${st.email}. ${n(st.uploaded)} match${st.uploaded === 1 ? "" : "es"} online.`),
+    ...(line ? [h("div", { class: "card-note dim" }, line)] : []),
+    h("div", { class: "import-row" },
+      ...(st.busy
+        ? [act("Stop", async () => { await invoke("cloud_stop"); cloudRefresh(); })]
+        : [act("Upload now", async () => { await invoke("cloud_upload", { full: false }); setTimeout(cloudRefresh, 1500); }, "primary"),
+          act("Upload everything again", async () => { await invoke("cloud_upload", { full: true }); setTimeout(cloudRefresh, 1500); })]),
+      act("Sign out", async () => {
+        await invoke("cloud_sign_out");
+        toast("Signed out. Your matches stay online.");
+        cloudRefresh();
+      })));
+}
 
 // ================================================================ Outplayed import
 

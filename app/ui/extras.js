@@ -378,7 +378,12 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
-  { v: "0.2.28", items: ["Dragging the rank panel in game no longer turns the whole screen black."] },
+  { v: "0.2.28", items: ["Dragging the rank panel in game no longer turns the whole screen black.",
+    "From the original Riftclip: the game no longer loses more frames the longer a match goes on.",
+    "From the original Riftclip: drag the Ctrl+X page anywhere in game; it opens there next game.",
+    "From the original Riftclip: an Insights tab (both looks) with matchups, teammates, trends, rank and habits.",
+    "From the original Riftclip: Online history (Settings) uploads your matches, without videos, to your own Supabase project for the Riftclip website and phone app.",
+    "From the original Riftclip: a match's More menu no longer opens underneath the video."] },
   { v: "0.2.27", items: ["Set whether you won or lost a game by hand: the Won / Lost / Set result ✎ button on a match's page."] },
   { v: "0.2.26", items: ["Match history lists every queue you played: the most played as buttons, the rest under More. Queues Insights and Riot name differently (Ranked Solo, ARAM_ Mayhem) count as one. League Classic (also shown as Classic) is one queue of its own, and in the list of modes you can set by hand."] },
   { v: "0.2.25", items: ["Champions page: win rate, KDA, CS per minute and your latest games on each champion.",

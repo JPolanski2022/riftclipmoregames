@@ -17,6 +17,7 @@
     <button data-tab="favorites"><span class="ti" data-icon="star"></span>Favorites<span class="ct" id="count-favorites"></span></button>
     <button data-tab="trash"><span class="ti" data-icon="trash"></span>Trash<span class="ct" id="count-trash"></span></button>
     <button data-tab="champions"><span class="ti" data-icon="sword"></span>Champions</button>
+    <button data-tab="insights"><span class="ti" data-icon="chart"></span>Insights</button>
     <button data-tab="storage"><span class="ti" data-icon="drive"></span>Storage</button>
     <button data-tab="settings"><span class="ti" data-icon="cog"></span>Settings</button>
   </nav>
@@ -75,6 +76,10 @@
     <div class="cards" id="clip-grid"></div>
   </section>
 
+  <section id="view-insights" class="view pad" hidden>
+    <div class="page-head"><h1>Insights</h1></div>
+    <div id="insights-root"><div class="empty">Working out your stats …</div></div>
+  </section>
   <section id="view-champions" class="view pad" hidden><div id="champions"></div></section>
   <section id="view-storage" class="view pad" hidden><div id="storage"></div></section>
   <section id="view-trash" class="view pad" hidden>
@@ -94,6 +99,7 @@
 
 <script src="../links.js"></script>
 <script src="../extras.js"></script>
+<script src="../insights.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -6,6 +6,7 @@
 //! library window on demand. No window (and no webview) exists until asked for.
 
 mod autostart;
+mod cloud_sync;
 mod commands;
 mod overlay_proc;
 mod replay_window;
@@ -60,6 +61,8 @@ pub struct AppState {
     pub detect_stop: std::sync::atomic::AtomicBool,
     /// Set to stop "Fill from Riot" early.
     pub riot_stop: std::sync::atomic::AtomicBool,
+    /// Uploads to the online match history.
+    pub cloud: cloud_sync::CloudWorker,
     commands: Mutex<Sender<Command>>,
     hotkeys: Mutex<Vec<(String, KeySpec, Hotkey)>>,
     /// The tray's update item, renamed when an update is found.
@@ -368,6 +371,7 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
             }
             Update::PostFinished(result) => {
                 finishing = finishing.saturating_sub(1);
+                app.state::<AppState>().cloud.kick();
                 match result {
                     Ok(r) => {
                         log(&base_dir, &format!("saved recording: {:?}, clips: {}, old recordings deleted: {}", r.recording, r.clips.len(), r.recordings_deleted));
@@ -521,6 +525,7 @@ fn main() {
         import_plan: Mutex::new(None),
         detect_stop: std::sync::atomic::AtomicBool::new(false),
         riot_stop: std::sync::atomic::AtomicBool::new(false),
+        cloud: cloud_sync::CloudWorker::new(),
         commands: Mutex::new(tx),
         hotkeys: Mutex::new(Vec::new()),
         update_item: Mutex::new(None),
@@ -607,9 +612,18 @@ fn main() {
             commands::set_audio_sync,
             commands::get_champ_select,
             commands::take_start_tab,
+            commands::cloud_status,
+            commands::cloud_send_code,
+            commands::cloud_verify,
+            commands::cloud_sign_in,
+            commands::insight_matches,
+            commands::cloud_upload,
+            commands::cloud_stop,
+            commands::cloud_sign_out,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
+            app.state::<AppState>().cloud.spawn(handle.clone());
             let status = MenuItem::with_id(app, "status", "Starting …", false, None::<&str>)?;
             let open = MenuItem::with_id(app, "open", "Open library", true, None::<&str>)?;
             let folder = MenuItem::with_id(app, "folder", "Open recordings folder", true, None::<&str>)?;

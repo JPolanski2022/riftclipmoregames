@@ -104,6 +104,13 @@ CREATE TABLE IF NOT EXISTS trash (
     bytes      INTEGER NOT NULL DEFAULT 0,
     data       TEXT    NOT NULL DEFAULT '{}'
 );
+-- What the online match history holds: one row per uploaded match, with
+-- hashes of what was sent. No foreign key, so deleted matches stay listed
+-- until they are deleted online too.
+CREATE TABLE IF NOT EXISTS cloud_sync (
+    match_id INTEGER PRIMARY KEY,
+    hash     TEXT NOT NULL
+);
 ";
 
 #[derive(Debug, Clone, Default)]
@@ -1175,6 +1182,68 @@ impl Library {
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             [serde_json::to_string(s)?],
         )?;
+        Ok(())
+    }
+
+    /// A value stored next to the settings under its own key (not part of
+    /// `AppSettings`, so saving settings from the window never overwrites it).
+    pub fn value(&self, key: &str) -> Result<Option<String>> {
+        Ok(self.conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).optional()?)
+    }
+
+    /// Store a value under `key`, or remove it with `None`. `app` is refused.
+    pub fn store_value(&self, key: &str, value: Option<&str>) -> Result<()> {
+        if key == "app" {
+            return Err(Error::NotFound);
+        }
+        match value {
+            Some(v) => self.conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![key, v],
+            )?,
+            None => self.conn.execute("DELETE FROM settings WHERE key = ?1", [key])?,
+        };
+        Ok(())
+    }
+
+    // ---- online history
+
+    /// Uploaded matches: id → hash of what was sent.
+    pub fn cloud_synced(&self) -> Result<std::collections::HashMap<i64, String>> {
+        let mut stmt = self.conn.prepare("SELECT match_id, hash FROM cloud_sync")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn set_cloud_synced(&mut self, rows: &[(i64, String)]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO cloud_sync (match_id, hash) VALUES (?1, ?2)
+                 ON CONFLICT(match_id) DO UPDATE SET hash = excluded.hash",
+            )?;
+            for (id, hash) in rows {
+                stmt.execute(params![id, hash])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn remove_cloud_synced(&mut self, ids: &[i64]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for id in ids {
+            tx.execute("DELETE FROM cloud_sync WHERE match_id = ?1", [id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Forget everything uploaded (after signing out), so the next sign-in
+    /// uploads the whole library again.
+    pub fn clear_cloud_synced(&self) -> Result<()> {
+        self.conn.execute("DELETE FROM cloud_sync", [])?;
         Ok(())
     }
 
