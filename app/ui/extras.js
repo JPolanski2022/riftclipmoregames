@@ -297,6 +297,7 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.30", items: ["Insights: every queue is in one Queue list next to the other filters (the buttons ran off the side), with the same queue names as Match history.", "Insights: the Champions card spans the whole page and leaves out its extra columns when the window is narrow, instead of running into the next card."] },
   { v: "0.2.29", items: ["Classic look: Settings is the cog next to the status at the bottom of the sidebar, like the Frost Glass look.", "Classic look: Favorites is a filter in Clips (next to All, Automatic and Saved by me) instead of its own tab."] },
   { v: "0.2.28", items: ["Dragging the rank panel in game no longer turns the whole screen black.",
     "From the original Riftclip: the game no longer loses more frames the longer a match goes on.",
@@ -423,8 +424,8 @@ function championsCard(list) {
         const row = h("button", { type: "button", class: "ch-row" + (open === e.name ? " open" : ""), onclick: () => { state.openChamp = open === e.name ? "" : e.name; draw(); } },
           h("span", { class: "ch-name" }, champIcon(e.name), h("b", {}, e.name)),
           h("span", { class: "num" }, String(e.games.length)),
-          h("span", { class: "num" }, wr === null ? "–" : h("span", { class: wr >= 50 ? "up" : "down" }, wr + "%"), h("span", { class: "dim" }, ` ${e.w}W ${e.l}L`)),
-          h("span", { class: "num" }, kdaOf(e.k, e.d, e.a), h("span", { class: "dim" }, ` ${(e.k / e.games.length).toFixed(1)} / ${(e.d / e.games.length).toFixed(1)} / ${(e.a / e.games.length).toFixed(1)}`)),
+          h("span", { class: "num" }, wr === null ? "–" : h("span", { class: wr >= 50 ? "up" : "down" }, wr + "%"), h("span", { class: "dim ch-wl" }, ` ${e.w}W ${e.l}L`)),
+          h("span", { class: "num" }, kdaOf(e.k, e.d, e.a), h("span", { class: "dim ch-avg" }, ` ${(e.k / e.games.length).toFixed(1)} / ${(e.d / e.games.length).toFixed(1)} / ${(e.a / e.games.length).toFixed(1)}`)),
           h("span", { class: "num" }, e.secs ? (e.cs / (e.secs / 60)).toFixed(1) : "–"),
           h("span", { class: "dim num" }, shortDate(e.games[0].started_at)));
         return open === e.name ? [row, latest(e)] : [row];
@@ -432,7 +433,9 @@ function championsCard(list) {
       h("div", { class: "dim ch-note" }, "Click a champion for its latest games. CS per minute counts games whose length is known (your own recordings, and games Fill from Riot or the client's match history filled in)."));
   };
   draw();
-  return RiftInsights.card("Champions", `${all.length} played`, body);
+  const card = RiftInsights.card("Champions", `${all.length} played`, body);
+  card.classList.add("ins-wide");
+  return card;
 }
 
 // ---- LP

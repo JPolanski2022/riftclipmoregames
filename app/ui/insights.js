@@ -32,8 +32,9 @@ window.RiftInsights = (() => {
   const signed = (n) => (n > 0 ? "+" : n < 0 ? "−" : "±") + Math.abs(Math.round(n)).toLocaleString("en-US");
   const pct = (x) => (x === null || x === undefined ? "—" : Math.round(x * 100) + "%");
   const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
-  const QUEUE_SHORT = { "Ranked Solo/Duo": "Solo/Duo", "Ranked Flex": "Flex", "Normal Draft": "Draft", "Normal Blind": "Blind" };
-  const queueOf = (m) => m.q || (m.gm === "ARAM" ? "ARAM" : m.gm === "OUTPLAYED" ? "Imported" : "Other");
+  // The desktop passes its own queue names (one name per queue, see `opts.queueName`).
+  let tidyQueue = (q) => q;
+  const queueOf = (m) => (m.q ? tidyQueue(m.q) : m.gm === "ARAM" ? "ARAM" : m.gm === "OUTPLAYED" ? "Imported" : "Other");
   const ROLES = { TOP: "Top", JUNGLE: "Jungle", MIDDLE: "Mid", BOTTOM: "Bot", UTILITY: "Support" };
   const name = (id) => (id || "").split("#")[0];
 
@@ -415,6 +416,7 @@ window.RiftInsights = (() => {
    * Returns nothing; filters redraw in place.
    */
   function render(root, matches, opts = {}) {
+    tidyQueue = opts.queueName || ((q) => q);
     const state = {
       queue: pref("queue", ""), period: pref("period", "all"), acct: pref("acct", ""), champ: "",
     };
@@ -439,9 +441,10 @@ window.RiftInsights = (() => {
       const habitGames = scoped.filter((m) => state.queue === "all" || queueOf(m) === state.queue);
       const champs = [...scoped.reduce((n, m) => (m.c ? n.set(m.c, (n.get(m.c) || 0) + 1) : n), new Map())].sort((a, b) => b[1] - a[1]);
 
+      // Every queue in one list (buttons ran off the side with many queues).
       filters.replaceChildren(
-        segmented([["all", "All queues"], ...queues.slice(0, 4).map(([q]) => [q, QUEUE_SHORT[q] || q])], state.queue, (v) => { state.queue = v; setPref("queue", v); draw(); }),
         h("div", { class: "ins-selects" },
+          select("Queue", [["all", "All queues"], ...queues.map(([q, n]) => [q, `${q} (${n})`])], state.queue, (v) => { state.queue = v; setPref("queue", v); draw(); }),
           select("Period", PERIODS, state.period, (v) => { state.period = v; setPref("period", v); draw(); }),
           select("Champion", [["", "All champions"], ...champs.map(([c, n]) => [c, `${c} (${n})`])], state.champ, (v) => { state.champ = v; draw(); }),
           accts.length > 1 ? select("Account", [["", "All accounts"], ...accts.map(([a]) => [a, name(a)])], state.acct, (v) => { state.acct = v; setPref("acct", v); draw(); }) : null));

@@ -532,6 +532,7 @@ async function loadTrash() {
 async function loadInsights() {
   const root = $("insights-root");
   const [matches, opts] = await Promise.all([invoke("insight_matches"), insightsOptions()]);
+  opts.queueName = tidyQueue;
   if (!matches.length) {
     root.replaceChildren(h("div", { class: "empty" }, "No matches yet. Play a game and its stats show up here."));
     return;

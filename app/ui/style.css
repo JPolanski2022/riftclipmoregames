@@ -725,3 +725,19 @@ button.ch-row:hover, .ch-row.open { background: var(--hover, rgba(255,255,255,.0
 
 .hist-more { margin-left: 4px; font-size: 12.5px; }
 .hist-more.active { border-color: var(--accent); color: var(--text); }
+
+/* Champions in Insights: across the whole page, and narrower columns drop
+   the extras instead of running into the next card. */
+.ins-grid > .ins-wide { grid-column: 1 / -1; }
+.ch-table .seg { margin-bottom: 6px; flex-wrap: wrap; }
+.ch-row { grid-template-columns: minmax(0, 1.6fr) minmax(0, .5fr) minmax(0, 1.1fr) minmax(0, 1.5fr) minmax(0, .7fr) minmax(0, .9fr); }
+.ch-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container (max-width: 640px) {
+  .ch-avg { display: none; }
+  .ch-row { grid-template-columns: minmax(0, 1.8fr) minmax(0, .6fr) minmax(0, 1.1fr) minmax(0, .8fr) minmax(0, .8fr) minmax(0, .9fr); }
+}
+@container (max-width: 480px) {
+  .ch-wl, .ch-row > :nth-child(6) { display: none; }
+  .ch-row { grid-template-columns: minmax(0, 2fr) repeat(4, minmax(0, .8fr)); }
+  .ch-latest { padding-left: 10px; }
+}
