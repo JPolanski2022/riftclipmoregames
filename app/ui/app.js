@@ -110,7 +110,7 @@ function promptBox(title, initial, actionLabel, suggestions) {
 async function audioSyncDialog(matchId) {
   const sync = await invoke("audio_sync", { matchId });
   const start = sync.current || sync.default || 0;
-  const input = h("input", { type: "number", value: Math.round(start), step: 10, min: -1000, max: 1000, style: "width:110px" });
+  const input = h("input", { type: "number", value: Math.round(start), step: 10, min: -5000, max: 5000, style: "width:110px" });
   const apply = async () => {
     const ms = Number(input.value);
     if (!isFinite(ms)) return;
@@ -721,6 +721,42 @@ function matchRow(m, withDate) {
 let groupBy = loadPref("groupBy", "date");
 /** Game headings folded away in the Champion and Mode lists. */
 const closedDividers = new Set(loadPref("closedDividers", []));
+/** The order the user dragged the groups into, per grouping: { [prefix]: [key, …], [prefix + "div"]: [game, …] }. */
+const groupOrder = loadPref("groupOrder", {});
+let dragging = null; // { kind, key } while a group heading is dragged
+
+/** Make a group heading draggable among the headings of the same `kind`
+ *  (`keys`, in their order now); dropping saves the new order with `save`. */
+function dragToOrder(kind, key, keys, save) {
+  const clear = (el) => el.classList.remove("drop-before", "drop-after");
+  return {
+    draggable: "true",
+    ondragstart: (e) => { dragging = { kind, key }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", key); e.currentTarget.classList.add("dragging"); },
+    ondragend: (e) => { dragging = null; e.currentTarget.classList.remove("dragging"); },
+    ondragover: (e) => {
+      if (!dragging || dragging.kind !== kind || dragging.key === key) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      const r = e.currentTarget.getBoundingClientRect();
+      const after = e.clientY > r.top + r.height / 2;
+      e.currentTarget.classList.toggle("drop-after", after);
+      e.currentTarget.classList.toggle("drop-before", !after);
+    },
+    ondragleave: (e) => clear(e.currentTarget),
+    ondrop: (e) => {
+      e.preventDefault();
+      const after = e.currentTarget.classList.contains("drop-after");
+      clear(e.currentTarget);
+      if (!dragging || dragging.kind !== kind || dragging.key === key) return;
+      const list = keys.filter((k) => k !== dragging.key);
+      list.splice(list.indexOf(key) + (after ? 1 : 0), 0, dragging.key);
+      dragging = null;
+      save(list);
+      savePref("groupOrder", groupOrder);
+      renderMatchList();
+    },
+  };
+}
 const openGroups = new Set(loadPref("openGroups", []));
 
 /** Totals for a set of matches: games, wins, losses, KDA ratio. */
@@ -788,6 +824,16 @@ function bySection(matches, keyOf, iconOf, prefix, order, opts = {}) {
   const selected = state.matches.find((m) => m.id === state.selectedId);
   const out = [];
   const sorted = [...groups].sort(order || ((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])));
+  // Then the order the user dragged them into: games first, groups within each game.
+  const divOf = (k) => (opts.dividerOf ? opts.dividerOf(k) : "");
+  const saved = groupOrder[prefix] || [], savedDivs = groupOrder[prefix + "div"] || [];
+  const firstAt = new Map(), was = new Map();
+  sorted.forEach(([k], i) => { was.set(k, i); if (!firstAt.has(divOf(k))) firstAt.set(divOf(k), i); });
+  const place = (list, k, fallback) => { const i = list.indexOf(k); return i < 0 ? 1e6 + fallback : i; };
+  sorted.sort((a, b) => place(savedDivs, divOf(a[0]), firstAt.get(divOf(a[0]))) - place(savedDivs, divOf(b[0]), firstAt.get(divOf(b[0])))
+    || place(saved, a[0], was.get(a[0])) - place(saved, b[0], was.get(b[0])));
+  const divs = [...new Set(sorted.map(([k]) => divOf(k)))];
+  const keysIn = (d) => sorted.filter(([k]) => divOf(k) === d).map(([k]) => k);
   let divider = null;
   let hidden = false;
   for (const [k, ms] of sorted) {
@@ -798,7 +844,8 @@ function bySection(matches, keyOf, iconOf, prefix, order, opts = {}) {
       const under = sorted.filter(([key]) => opts.dividerOf(key) === divider);
       const games = under.reduce((n, [, list]) => n + list.length, 0);
       hidden = closedDividers.has(did);
-      out.push(h("button", { class: "grp-div" + (hidden ? "" : " open"), "aria-expanded": String(!hidden), onclick: () => {
+      out.push(h("button", { class: "grp-div" + (hidden ? "" : " open"), "aria-expanded": String(!hidden), title: "Drag to move this game up or down",
+        ...dragToOrder(prefix + "div", divider, divs, (list) => { groupOrder[prefix + "div"] = list; }), onclick: () => {
         if (closedDividers.has(did)) closedDividers.delete(did); else closedDividers.add(did);
         savePref("closedDividers", [...closedDividers]);
         renderMatchList();
@@ -813,7 +860,9 @@ function bySection(matches, keyOf, iconOf, prefix, order, opts = {}) {
     const t = totals(ms);
     const record = t.w || t.l ? ` · ${t.w}W ${t.l}L` : "";
     const detail = `${t.n} game${t.n === 1 ? "" : "s"}${t.w || t.l ? `, ${t.w} won, ${t.l} lost` : ""}; ${t.k}/${t.d}/${t.a} in all (KDA ${t.kda.toFixed(2)})`;
-    out.push(h("button", { class: "grp" + (open ? " open" : ""), "aria-expanded": String(!!open), title: detail, onclick: () => {
+    const here = divOf(k);
+    out.push(h("button", { class: "grp" + (open ? " open" : ""), "aria-expanded": String(!!open), title: detail + "\nDrag to move it up or down.",
+      ...dragToOrder(prefix + "|" + here, k, keysIn(here), (list) => { groupOrder[prefix] = divs.flatMap((d) => (d === here ? list : keysIn(d))); }), onclick: () => {
       if (open) {
         openGroups.delete(id);
         if (holdsSelected) state.closedSelected = id;

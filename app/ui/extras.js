@@ -297,6 +297,7 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.31", items: ["Drag the groups in the match list (Ranked 5s, ARAM: Mayhem, a champion, a game …) into the order you want; Riftclip keeps it.", "Audio sync can move the sound up to 5000 ms earlier or later."] },
   { v: "0.2.30", items: ["Insights: every queue is in one Queue list next to the other filters (the buttons ran off the side), with the same queue names as Match history.", "Insights: the Champions card spans the whole page and leaves out its extra columns when the window is narrow, instead of running into the next card."] },
   { v: "0.2.29", items: ["Classic look: Settings is the cog next to the status at the bottom of the sidebar, like the Frost Glass look.", "Classic look: Favorites is a filter in Clips (next to All, Automatic and Saved by me) instead of its own tab."] },
   { v: "0.2.28", items: ["Dragging the rank panel in game no longer turns the whole screen black.",

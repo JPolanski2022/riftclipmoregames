@@ -100,8 +100,8 @@ struct SyncProgress {
 
 #[tauri::command(async)]
 pub fn set_audio_sync(app: AppHandle, state: State<AppState>, match_id: i64, total_ms: f64) -> Result<(), String> {
-    if !total_ms.is_finite() || total_ms.abs() > 1000.0 {
-        return Err("Enter a number of milliseconds between -1000 and 1000.".into());
+    if !total_ms.is_finite() || total_ms.abs() > 5000.0 {
+        return Err("Enter a number of milliseconds between -5000 and 5000.".into());
     }
     if state.status.lock().unwrap().match_id == Some(match_id) {
         return Err("This match is still being recorded.".into());
