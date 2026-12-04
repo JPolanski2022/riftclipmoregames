@@ -21,7 +21,7 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; scrollbar-color: var(--s3) transparent; }
+html { -webkit-text-size-adjust: 100%; scrollbar-color: var(--s3) transparent; background: var(--night); }
 body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--night); color: var(--text); font: 15px/1.45 Inter, "Segoe UI", system-ui, sans-serif; font-feature-settings: "cv11", "ss01", "tnum"; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
 ::selection { background: var(--accent-soft); color: #fff; }
 [hidden] { display: none !important; }
@@ -51,7 +51,11 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 0;
 
 
 /* app shell: a fixed top bar and tab bar, and screens that each scroll on their own */
-html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+/* --app-h is the real height of the screen, measured in app.js: a
+   home-screen app on iPhone (translucent status bar) reports a layout height
+   short by the status bar, which left a black strip under anything pinned
+   to the bottom. So the app is sized from the top by the measured height. */
+html, body { height: var(--app-h, 100%); overflow: hidden; overscroll-behavior: none; }
 :root { --top-h: 52px; --tab-h: 56px; }
 .top { position: fixed; top: 0; left: 0; right: 0; z-index: 10; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: calc(var(--top-h) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left)); background: rgba(11, 18, 24, .0); border-bottom: 1px solid transparent; transition: background-color .2s var(--ease), border-color .2s var(--ease); }
 .top.titled { background: rgba(11, 18, 24, .74); -webkit-backdrop-filter: blur(18px) saturate(1.2); backdrop-filter: blur(18px) saturate(1.2); border-bottom-color: var(--line); }
@@ -62,7 +66,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .tb-back { min-height: var(--tap); padding: 0 10px 0 2px; color: var(--accent); font-size: 16px; font-weight: 500; gap: 0; max-width: 34vw; }
 .tb-back span { overflow: hidden; text-overflow: ellipsis; }
 
-.views { position: fixed; inset: 0; overflow: hidden; }
+.views { position: fixed; top: 0; left: 0; right: 0; height: var(--app-h, 100%); overflow: hidden; }
 /* Each screen carries the (pre-blurred) ground, so a screen sliding over
    another hides it; a scroll container's own background stays put while
    its content scrolls. */
@@ -76,7 +80,7 @@ h1.large { font-size: 32px; line-height: 1.1; letter-spacing: -.01em; padding: 4
 .brand { display: flex; flex-direction: column; align-items: center; gap: 10px; font-weight: 650; font-size: 20px; margin-bottom: 28px; }
 .brand img { border-radius: 14px; }
 
-.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: grid; grid-template-columns: repeat(4, 1fr); height: calc(var(--tab-h) + env(safe-area-inset-bottom)); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: rgba(11, 18, 24, .8); -webkit-backdrop-filter: blur(20px) saturate(1.2); backdrop-filter: blur(20px) saturate(1.2); border-top: 1px solid var(--line); }
+.tabbar { position: fixed; left: 0; right: 0; top: calc(var(--app-h, 100vh) - var(--tab-h) - env(safe-area-inset-bottom)); z-index: 10; display: grid; grid-template-columns: repeat(4, 1fr); height: calc(var(--tab-h) + env(safe-area-inset-bottom)); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: rgba(11, 18, 24, .8); -webkit-backdrop-filter: blur(20px) saturate(1.2); backdrop-filter: blur(20px) saturate(1.2); border-top: 1px solid var(--line); }
 .tabbar button { flex-direction: column; gap: 2px; min-height: 0; height: var(--tab-h); background: none; border: 0; border-radius: 0; color: var(--faint); font-size: 11px; font-weight: 550; padding: 6px 0 4px; }
 .tabbar button.on { color: var(--accent); }
 .tabbar button:active:not(:disabled) { transform: none; opacity: .7; }
@@ -272,7 +276,7 @@ a.prow:active { background: var(--s2); }
   .links { display: flex; }
 }
 @media (min-width: 860px) {
-  .tabbar { left: 50%; right: auto; width: 520px; margin-left: -260px; bottom: 16px; height: var(--tab-h); padding: 0; border: 1px solid var(--line2); border-radius: 20px; box-shadow: var(--shadow); }
+  .tabbar { left: 50%; right: auto; width: 520px; margin-left: -260px; top: calc(var(--app-h, 100vh) - var(--tab-h) - 16px); height: var(--tab-h); padding: 0; border: 1px solid var(--line2); border-radius: 20px; box-shadow: var(--shadow); }
   .tabbar button { flex-direction: row; gap: 8px; font-size: 14px; }
   .tabbar button .ic svg { width: 20px; height: 20px; }
   .mrow { grid-template-columns: auto minmax(150px, 1.1fr) auto minmax(0, 1.6fr); }

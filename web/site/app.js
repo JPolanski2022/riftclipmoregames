@@ -7,6 +7,20 @@ const cfg = window.RIFTCLIP || {};
 const sb = window.supabase.createClient(cfg.url, cfg.key, { auth: { flowType: "implicit", detectSessionInUrl: true, persistSession: true } });
 const $ = (id) => document.getElementById(id);
 
+// The app's real height. A home-screen app on iPhone fills the whole screen,
+// but its CSS layout height comes up short by the status bar's height, so
+// the bottom bar would float above a black strip. Measure and size by it.
+function measureHeight() {
+  const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const portrait = matchMedia("(orientation: portrait)").matches;
+  let h = window.innerHeight;
+  if (standalone) h = Math.max(h, portrait ? screen.height : screen.width);
+  document.documentElement.style.setProperty("--app-h", `${h}px`);
+}
+measureHeight();
+addEventListener("resize", measureHeight);
+addEventListener("orientationchange", () => setTimeout(measureHeight, 200));
+
 // ================================================================ helpers
 
 function h(tag, props, ...children) {
