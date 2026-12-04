@@ -58,6 +58,9 @@ pub struct State {
     pub live: proto::Live,
     /// The in-game page is open (it takes the mouse while it is).
     pub page_open: bool,
+    /// Whether the window is showing now (it is shown and hidden from three
+    /// places: incoming messages, the scoreboard key and the page closing).
+    pub window_shown: bool,
 }
 
 impl State {
@@ -186,6 +189,7 @@ impl eframe::App for Overlay {
             if outcome.close || outcome.open_url.is_some() {
                 state.page_open = false;
                 if !state.anything_visible() {
+                    state.window_shown = false;
                     self.window.set_visible(false);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
                 }
@@ -247,6 +251,7 @@ fn main() -> eframe::Result {
     if demo {
         let mut s = state.lock().unwrap();
         s.demo = true;
+        s.window_shown = true; // the demo window starts visible
         for m in panels::demo_messages() {
             s.apply(m);
         }
@@ -300,7 +305,11 @@ fn main() -> eframe::Result {
                         let mut s = state.lock().unwrap();
                         let changed = s.tab_held != held;
                         s.tab_held = held;
-                        changed.then(|| s.anything_visible())
+                        let visible = s.anything_visible();
+                        if changed {
+                            s.window_shown = visible;
+                        }
+                        changed.then_some(visible)
                     };
                     if let Some(visible) = changed {
                         window.set_visible(visible);
@@ -325,23 +334,32 @@ fn main() -> eframe::Result {
                             Message::Gold(g) => log(&format!("received gold: {} lanes, team {}", g.lanes.len(), g.team_diff)),
                             Message::Show { ranks, gold } => log(&format!("received show: ranks {ranks}, gold {gold}")),
                             Message::Config { .. } => log("received config"),
-                            Message::Live(l) => {
-                                log(&format!("received live: {} players", l.players.len()))
-                            }
+                            // Arrives several times a second: not logged.
+                            Message::Live(_) => {}
                             Message::TogglePage => log("received page toggle"),
                         }
-                        let visible = {
+                        let (visible, changed) = {
                             let mut s = thread_state.lock().unwrap();
                             s.apply(msg);
-                            s.anything_visible()
+                            let visible = s.anything_visible();
+                            let changed = s.window_shown != visible;
+                            s.window_shown = visible;
+                            (visible, changed)
                         };
                         // Hidden entirely when there is nothing to draw, so the
                         // overlay costs nothing most of the time.
                         // Shown without activating so the game keeps focus; the
                         // UI library is told as well so it paints the window.
-                        window.set_visible(visible);
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(visible));
-                        ctx.request_repaint();
+                        // Only told when it changes, and only repainted when
+                        // something shows: a hidden full-screen window drawn
+                        // several times a second would cost the game frames.
+                        if changed {
+                            window.set_visible(visible);
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(visible));
+                            ctx.request_repaint();
+                        } else if visible {
+                            ctx.request_repaint();
+                        }
                     }
                     // The app closed our input: it is gone or the game ended.
                     log("input closed, exiting");

@@ -47,7 +47,8 @@ impl LiveClient {
         LiveClient { http: loopback_client(Duration::from_millis(1500)) }
     }
 
-    fn get_text(&self, path: &str) -> Result<String> {
+    /// The body of `/liveclientdata/<path>`.
+    pub fn get_text(&self, path: &str) -> Result<String> {
         let url = format!("{}/{path}", Self::BASE);
         let resp = self.http.get(&url).send()?;
         if !resp.status().is_success() {

@@ -10,7 +10,7 @@ use league::client::{LcuClient, LiveClient};
 use league::ddragon::StaticData;
 use league::process::ProcessWatcher;
 use league::ranks::{self, ClientPlayer};
-use league::{gold_report, AllGameData, EventType, Involvement};
+use league::{gold_report, EventType, Involvement};
 use library::{Ffmpeg, Library};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -239,6 +239,7 @@ impl Runner {
 
         let mut watcher = ProcessWatcher::new();
         let live_client = LiveClient::new();
+        let mut live_poller = league::livepoll::LivePoller::new();
         let mut overlay = OverlayState::new(self.engine.settings().overlay.clone());
         let mut statics = StaticData::default();
         let mut par_table: Option<league::par::ParTable> = None;
@@ -392,15 +393,21 @@ impl Runner {
                 }
                 if !game_running {
                     match_over = false;
+                    live_poller.reset();
                 }
 
                 let data = if game_running && !match_over {
-                    let fetched = live_client.all_game_data_raw().map_err(|e| e.to_string()).and_then(|text| {
-                        AllGameData::parse(&text).map_err(|e| {
+                    // Only what changed since the last poll: a full read every
+                    // time grows with the game and costs it frames.
+                    let fetched = live_poller.poll(now(), &mut |path| live_client.get_text(path).map_err(|e| e.to_string())).map_err(|e| {
+                        match e.raw {
                             // Keep the response that could not be read, for diagnosis.
-                            let _ = std::fs::write(self.base_dir.join("allgamedata-error.json"), &text);
-                            format!("unreadable game data ({e}); saved it to allgamedata-error.json")
-                        })
+                            Some(text) => {
+                                let _ = std::fs::write(self.base_dir.join("allgamedata-error.json"), &text);
+                                format!("{}; saved it to allgamedata-error.json", e.message)
+                            }
+                            None => e.message,
+                        }
                     });
                     match fetched {
                         Ok(d) => {
