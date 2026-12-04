@@ -102,7 +102,8 @@ pub fn all(lib: &Library) -> Result<Vec<InsightMatch>> {
             k: s.kills,
             d: s.deaths,
             a: s.assists,
-            dur: s.row.duration,
+            // The game's own length when known: a highlight's video is much shorter.
+            dur: if s.game_secs > 0.0 { s.game_secs } else { s.row.duration },
             acct: s.account,
             f,
         });

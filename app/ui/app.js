@@ -474,7 +474,7 @@ function showTab(tab) {
   for (const b of $("tabs").children) b.classList.toggle("active", b.dataset.tab === tab || (b.dataset.tab === "history" && tab === "matches"));
   $("tab-champselect").hidden = !champSelect && tab !== "champselect";
   const shown = tab;
-  for (const t of ["history", "matches", "champselect", "clips", "trash", "storage", "champions", "insights", "settings"]) $("view-" + t).hidden = t !== shown;
+  for (const t of ["history", "matches", "champselect", "clips", "trash", "storage", "insights", "settings"]) $("view-" + t).hidden = t !== shown;
   if (tab === "champselect") renderChampSelect();
   // A font picked in Settings but not saved is only a preview.
   // Leaving Settings without saving puts the saved font and colors back.
@@ -485,7 +485,6 @@ function showTab(tab) {
   if (tab === "matches") loadMatches().catch(fail);
   if (tab === "clips") loadClips().catch(fail);
   if (tab === "history") Promise.all([loadMatches(), loadRanks()]).then(renderHistory).catch(fail);
-  if (tab === "champions") loadMatches().then(renderChampions).catch(fail);
   if (tab === "settings") loadSettings().catch(fail);
   if (tab === "trash") loadTrash().catch(fail);
   if (tab === "storage") renderStorage().catch(fail);
@@ -532,12 +531,12 @@ async function loadTrash() {
 /** The analytics page: the same script as the website, fed from the local library. */
 async function loadInsights() {
   const root = $("insights-root");
-  const matches = await invoke("insight_matches");
+  const [matches, opts] = await Promise.all([invoke("insight_matches"), insightsOptions()]);
   if (!matches.length) {
     root.replaceChildren(h("div", { class: "empty" }, "No matches yet. Play a game and its stats show up here."));
     return;
   }
-  RiftInsights.render(root, matches, { champIcon: (name, cls) => { wantIcons([name]); return champIcon(name, cls); } });
+  RiftInsights.render(root, matches, opts);
 }
 for (const b of $("tabs").children) {
   b.addEventListener("click", () => showTab(b.dataset.tab));
@@ -2354,7 +2353,6 @@ function renderHistory() {
   renderProfileButton();
   const list = histMatches();
   $("hist-summary").replaceChildren(...[historySummary(list)].filter(Boolean));
-  $("hist-trends").replaceChildren(...historyCards(list));
   const box = $("hist-list");
   hist.shown = 0;
   if (!list.length) {

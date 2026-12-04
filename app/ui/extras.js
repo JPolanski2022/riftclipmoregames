@@ -2,90 +2,9 @@
 // copying a clip for Discord, the Storage page and "What's new" after an
 // update. They use the helpers each look's app.js defines (h, $, invoke,
 // toast, fail, openModal, closeModal, confirmBox, showTab, trashDays).
-/* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state, tauri, champIcon, wantIcons, openMatch, openClipPlayer, playerMenu, queueKey, hist, accountKey, renderHistory */
-/* exported trendsCard, copyForDiscord, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
+/* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state, tauri, champIcon, wantIcons, openMatch, openClipPlayer, playerMenu, queueKey, renderHistory, RiftInsights */
+/* exported copyForDiscord, insightsOptions, lpChip, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
 "use strict";
-
-// ================================================================ trends
-
-const TREND_METRICS = [
-  { id: "win", label: "Win rate", window: 10, fmt: (v) => Math.round(v) + "%",
-    // Per game: 100 for a win, 0 for a loss; games without a result are skipped.
-    value: (m) => (m.result === "win" ? 100 : m.result === "loss" ? 0 : null) },
-  { id: "kda", label: "KDA", window: 5, fmt: (v) => v.toFixed(2),
-    value: (m) => (m.kills || m.deaths || m.assists ? (m.kills + m.assists) / Math.max(1, m.deaths) : null) },
-  { id: "cs", label: "CS / min", window: 5, fmt: (v) => v.toFixed(1),
-    value: (m) => (m.cs > 0 && m.duration > 60 ? m.cs / (m.duration / 60) : null) },
-];
-
-/** A line chart of how a stat moved over the last games in `list` (newest first). */
-function trendsCard(list) {
-  const metric = TREND_METRICS.find((x) => x.id === loadPref("trendMetric", "win")) || TREND_METRICS[0];
-  const range = Number(loadPref("trendRange", "20")) || 20;
-  const games = list.slice(0, range).reverse().map((m) => ({ m, v: metric.value(m) })).filter((g) => g.v !== null);
-  const seg = (items, current, key) => h("div", { class: "seg" }, ...items.map(([v, label]) =>
-    h("button", { type: "button", class: String(v) === String(current) ? "active" : "", onclick: () => { savePref(key, String(v)); rerenderTrends(list); } }, label)));
-  const head = h("div", { class: "tr-head" },
-    h("b", {}, "Trends"),
-    seg(TREND_METRICS.map((x) => [x.id, x.label]), metric.id, "trendMetric"),
-    seg([[20, "Last 20"], [50, "Last 50"], [100, "Last 100"]], range, "trendRange"));
-  if (games.length < 3) {
-    return h("div", { class: "card trends", id: "trends-card" }, head,
-      h("div", { class: "dim tr-empty" }, metric.id === "cs" ? "Not enough games with a CS count yet." : "Not enough games with this stat yet."));
-  }
-  // Rolling average, so one game does not swing the line.
-  const avg = games.map((_, i) => {
-    const part = games.slice(Math.max(0, i - metric.window + 1), i + 1);
-    return part.reduce((a, g) => a + g.v, 0) / part.length;
-  });
-  const all = games.reduce((a, g) => a + g.v, 0) / games.length;
-  const half = Math.floor(games.length / 2);
-  const first = games.slice(0, half).reduce((a, g) => a + g.v, 0) / Math.max(1, half);
-  const second = games.slice(half).reduce((a, g) => a + g.v, 0) / Math.max(1, games.length - half);
-  const diff = second - first;
-  const W = 640, H = 150, P = 8;
-  const vals = metric.id === "win" ? [0, 100] : [Math.min(...games.map((g) => g.v), ...avg), Math.max(...games.map((g) => g.v), ...avg)];
-  const lo = vals[0], hi = vals[1] === vals[0] ? vals[0] + 1 : vals[1];
-  const x = (i) => P + (i * (W - 2 * P)) / Math.max(1, games.length - 1);
-  const y = (v) => H - P - ((v - lo) * (H - 2 * P)) / (hi - lo);
-  const path = avg.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
-  const svgNS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(svgNS, "svg");
-  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  svg.setAttribute("class", "tr-chart");
-  svg.setAttribute("preserveAspectRatio", "none");
-  const el = (name, attrs) => {
-    const e = document.createElementNS(svgNS, name);
-    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
-    svg.append(e);
-    return e;
-  };
-  el("line", { x1: P, x2: W - P, y1: y(all), y2: y(all), class: "tr-mean" });
-  if (metric.id === "win") el("line", { x1: P, x2: W - P, y1: y(50), y2: y(50), class: "tr-fifty" });
-  games.forEach((g, i) => {
-    const dot = el("circle", { cx: x(i), cy: y(metric.id === "win" ? (g.v ? hi - (hi - lo) * 0.04 : lo + (hi - lo) * 0.04) : g.v), r: 3.2,
-      class: "tr-dot" + (g.m.result === "win" ? " w" : g.m.result === "loss" ? " l" : "") });
-    const t = document.createElementNS(svgNS, "title");
-    t.textContent = `${g.m.champion || "?"} · ${new Date(g.m.started_at * 1000).toLocaleDateString()} · ${metric.label}: ${metric.fmt(g.v)}`;
-    dot.append(t);
-  });
-  el("path", { d: path, class: "tr-line" });
-  const better = metric.id === "win" ? diff > 1 : diff > 0.05 * Math.max(1, Math.abs(first));
-  const worse = metric.id === "win" ? diff < -1 : diff < -0.05 * Math.max(1, Math.abs(first));
-  const word = better ? "going up" : worse ? "going down" : "about even";
-  return h("div", { class: "card trends", id: "trends-card" }, head,
-    h("div", { class: "tr-sum" },
-      h("span", {}, `${metric.label} over these ${games.length} games: `, h("b", { class: "num" }, metric.fmt(all))),
-      h("span", { class: better ? "up" : worse ? "down" : "dim" },
-        ` · ${word} (${metric.fmt(first)} in the older half, ${metric.fmt(second)} in the newer)`)),
-    svg,
-    h("div", { class: "tr-axis dim" }, h("span", {}, "Older"), h("span", {}, `Line: average of ${metric.window} games · dots: each game`), h("span", {}, "Newer")));
-}
-
-function rerenderTrends(list) {
-  const old = $("trends-card");
-  if (old) old.replaceWith(trendsCard(list));
-}
 
 // ================================================================ accounts
 
@@ -382,6 +301,7 @@ const CHANGELOG = [
     "From the original Riftclip: the game no longer loses more frames the longer a match goes on.",
     "From the original Riftclip: drag the Ctrl+X page anywhere in game; it opens there next game.",
     "From the original Riftclip: an Insights tab (both looks) with matchups, teammates, trends, rank and habits.",
+    "Everything about your stats now lives in Insights: the Champions page is a card there, your LP graph is part of its Rank card (with Solo/Duo and Flex), Last session sits at the top, and Played with most is its Teammates card (click a name to look them up). Match history keeps the LP won or lost on each ranked game.",
     "From the original Riftclip: Online history (Settings) uploads your matches, without videos, to your own Supabase project for the Riftclip website and phone app.",
     "From the original Riftclip: a match's More menu no longer opens underneath the video."] },
   { v: "0.2.27", items: ["Set whether you won or lost a game by hand: the Won / Lost / Set result ✎ button on a match's page."] },
@@ -459,15 +379,14 @@ const gameSecs = (m) => m.game_secs || (!m.source && m.duration > 300 ? m.durati
 const kdaOf = (k, d, a) => ((k + a) / Math.max(1, d)).toFixed(2);
 const winPct = (w, l) => (w + l ? Math.round(100 * w / (w + l)) : null);
 
-/** The Champions page: win rate, KDA, CS per minute and latest games of each champion played. */
-function renderChampions() {
-  const box = $("champions");
-  const sort = loadPref("champSort", "games");
-  const ranked = loadPref("champRanked", "all");
-  const open = state.openChamp || "";
-  const list = state.matches.filter((m) => isLeague(m) && m.champion && (ranked === "all" || /ranked/i.test(queueKey(m))));
+/** Insights > Champions: win rate, KDA, CS per minute and latest games per
+ *  champion, over the games the Insights filters chose (Riftclip's match list
+ *  rows, `list`). Sorting redraws only this card. */
+function championsCard(list) {
+  const body = h("div", { class: "ch-table" });
   const by = new Map();
   for (const m of list) {
+    if (!m.champion) continue;
     const e = by.get(m.champion) || { name: m.champion, games: [], w: 0, l: 0, k: 0, d: 0, a: 0, cs: 0, secs: 0 };
     e.games.push(m);
     e.w += m.result === "win"; e.l += m.result === "loss";
@@ -475,37 +394,32 @@ function renderChampions() {
     if (m.cs && gameSecs(m)) { e.cs += m.cs; e.secs += gameSecs(m); }
     by.set(m.champion, e);
   }
-  const rows = [...by.values()];
-  const key = {
-    games: (e) => -e.games.length,
-    win: (e) => -(winPct(e.w, e.l) ?? -1) * 1000 - e.games.length,
-    kda: (e) => -(e.k + e.a) / Math.max(1, e.d),
-    cs: (e) => -(e.secs ? e.cs / (e.secs / 60) : -1),
-    name: (e) => e.name,
-  }[sort] || ((e) => -e.games.length);
-  rows.sort((x, y) => { const a = key(x), b = key(y); return typeof a === "string" ? a.localeCompare(b) : a - b; });
-  wantIcons(rows.map((e) => e.name));
-  const seg = (items, current, pref) => h("div", { class: "seg" }, ...items.map(([v, label]) =>
-    h("button", { type: "button", class: v === current ? "active" : "", onclick: () => { savePref(pref, v); renderChampions(); } }, label)));
-  const head = h("div", { class: "page-head" }, h("h1", {}, "Champions"),
-    seg([["all", "All queues"], ["ranked", "Ranked only"]], ranked, "champRanked"),
-    seg([["games", "Most played"], ["win", "Win rate"], ["kda", "KDA"], ["cs", "CS / min"], ["name", "A–Z"]], sort, "champSort"));
-  if (!rows.length) {
-    box.replaceChildren(head, h("div", { class: "empty" }, "No League games with a champion yet."));
-    return;
-  }
-  const latest = (e) => h("div", { class: "ch-latest" }, ...e.games.slice(0, 10).map((m) =>
-    h("button", { type: "button", class: "ch-game" + (m.result === "win" ? " win" : m.result === "loss" ? " loss" : ""), onclick: () => openMatch(m.id) },
-      h("b", { class: m.result === "win" ? "up" : m.result === "loss" ? "down" : "dim" }, m.result === "win" ? "W" : m.result === "loss" ? "L" : "–"),
-      h("span", { class: "num" }, `${m.kills} / ${m.deaths} / ${m.assists}`),
-      h("span", { class: "dim" }, queueKey(m)),
-      h("span", { class: "dim num" }, shortDate(m.started_at)))));
-  box.replaceChildren(head,
-    h("div", { class: "card ch-table" },
+  const all = [...by.values()];
+  wantIcons(all.map((e) => e.name));
+  const draw = () => {
+    const sort = loadPref("champSort", "games");
+    const open = state.openChamp || "";
+    const key = {
+      games: (e) => -e.games.length,
+      win: (e) => -(winPct(e.w, e.l) ?? -1) * 1000 - e.games.length,
+      kda: (e) => -(e.k + e.a) / Math.max(1, e.d),
+      cs: (e) => -(e.secs ? e.cs / (e.secs / 60) : -1),
+      name: (e) => e.name,
+    }[sort] || ((e) => -e.games.length);
+    const rows = [...all].sort((x, y) => { const a = key(x), b = key(y); return typeof a === "string" ? a.localeCompare(b) : a - b; });
+    const seg = h("div", { class: "seg" }, ...[["games", "Most played"], ["win", "Win rate"], ["kda", "KDA"], ["cs", "CS / min"], ["name", "A–Z"]].map(([v, label]) =>
+      h("button", { type: "button", class: v === sort ? "active" : "", onclick: () => { savePref("champSort", v); draw(); } }, label)));
+    const latest = (e) => h("div", { class: "ch-latest" }, ...e.games.slice(0, 10).map((m) =>
+      h("button", { type: "button", class: "ch-game", onclick: () => openMatch(m.id) },
+        h("b", { class: m.result === "win" ? "up" : m.result === "loss" ? "down" : "dim" }, m.result === "win" ? "W" : m.result === "loss" ? "L" : "–"),
+        h("span", { class: "num" }, `${m.kills} / ${m.deaths} / ${m.assists}`),
+        h("span", { class: "dim" }, queueKey(m)),
+        h("span", { class: "dim num" }, shortDate(m.started_at)))));
+    body.replaceChildren(seg,
       h("div", { class: "ch-row ch-headrow dim" }, h("span", {}, "Champion"), h("span", {}, "Games"), h("span", {}, "Win rate"), h("span", {}, "KDA"), h("span", {}, "CS / min"), h("span", {}, "Last played")),
       ...rows.flatMap((e) => {
         const wr = winPct(e.w, e.l);
-        const row = h("button", { type: "button", class: "ch-row" + (open === e.name ? " open" : ""), onclick: () => { state.openChamp = open === e.name ? "" : e.name; renderChampions(); } },
+        const row = h("button", { type: "button", class: "ch-row" + (open === e.name ? " open" : ""), onclick: () => { state.openChamp = open === e.name ? "" : e.name; draw(); } },
           h("span", { class: "ch-name" }, champIcon(e.name), h("b", {}, e.name)),
           h("span", { class: "num" }, String(e.games.length)),
           h("span", { class: "num" }, wr === null ? "–" : h("span", { class: wr >= 50 ? "up" : "down" }, wr + "%"), h("span", { class: "dim" }, ` ${e.w}W ${e.l}L`)),
@@ -513,8 +427,11 @@ function renderChampions() {
           h("span", { class: "num" }, e.secs ? (e.cs / (e.secs / 60)).toFixed(1) : "–"),
           h("span", { class: "dim num" }, shortDate(e.games[0].started_at)));
         return open === e.name ? [row, latest(e)] : [row];
-      })),
-    h("div", { class: "dim ch-note" }, "CS per minute counts games whose length is known (your own recordings, and games Fill from Riot or the client's match history filled in)."));
+      }),
+      h("div", { class: "dim ch-note" }, "Click a champion for its latest games. CS per minute counts games whose length is known (your own recordings, and games Fill from Riot or the client's match history filled in)."));
+  };
+  draw();
+  return RiftInsights.card("Champions", `${all.length} played`, body);
 }
 
 // ---- LP
@@ -554,65 +471,6 @@ function lpChange(m) {
 function lpChip(m) {
   const d = lpChange(m);
   return d === null ? null : h("span", { class: "num lp-chip " + (d >= 0 ? "up" : "down") }, `${d >= 0 ? "+" : ""}${d} LP`);
-}
-
-function lpCard() {
-  const card = h("div", { class: "card trends lp-card" });
-  const draw = () => {
-    const acct = (hist && hist.acct) ? state.matches.find((m) => accountKey(m) === hist.acct)?.account : null;
-    const all = (state.ranks || []).filter((r) => !acct || r.account === acct);
-    const queues = ["RANKED_SOLO_5x5", "RANKED_FLEX_SR"].filter((q) => all.some((r) => r.queue === q));
-    let q = loadPref("lpQueue", "RANKED_SOLO_5x5");
-    if (!queues.includes(q)) q = queues[0] || "RANKED_SOLO_5x5";
-    const accounts = [...new Set(all.filter((r) => r.queue === q).map((r) => r.account))];
-    const account = accounts.includes(loadPref("lpAccount", "")) ? loadPref("lpAccount", "") : accounts[accounts.length - 1];
-    const snaps = all.filter((r) => r.queue === q && r.account === account);
-    const seg = h("div", { class: "seg" }, ...[["RANKED_SOLO_5x5", "Solo/Duo"], ["RANKED_FLEX_SR", "Flex"]].filter(([v]) => queues.includes(v)).map(([v, label]) =>
-      h("button", { type: "button", class: v === q ? "active" : "", onclick: () => { savePref("lpQueue", v); draw(); } }, label)));
-    const pick = accounts.length > 1 ? h("select", { onchange: (e) => { savePref("lpAccount", e.target.value); draw(); } },
-      ...accounts.map((a) => h("option", { value: a, selected: a === account }, a.split("#")[0]))) : null;
-    const head = h("div", { class: "tr-head" }, h("b", {}, "LP"), pick, seg);
-    if (snaps.length < 2) {
-      card.replaceChildren(head, h("div", { class: "dim tr-empty" }, snaps.length
-        ? `${lpText(snaps[0])}. The graph starts after your next ranked game.`
-        : "Riftclip keeps your rank from now on while the League client is open, and draws your LP here after your ranked games."));
-      return;
-    }
-    const W = 640, H = 150, P = 8;
-    const vals = snaps.map(ladder);
-    const lo = Math.min(...vals) - 20, hi = Math.max(...vals) + 20;
-    const t0 = snaps[0].at, t1 = snaps[snaps.length - 1].at;
-    const x = (t) => P + ((t - t0) * (W - 2 * P)) / Math.max(1, t1 - t0);
-    const y = (v) => H - P - ((v - lo) * (H - 2 * P)) / (hi - lo);
-    const svgNS = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(svgNS, "svg");
-    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-    svg.setAttribute("class", "tr-chart");
-    svg.setAttribute("preserveAspectRatio", "none");
-    const el = (name, attrs) => { const e = document.createElementNS(svgNS, name); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); svg.append(e); return e; };
-    // A faint line at each division crossed.
-    for (let v = Math.ceil(lo / 100) * 100; v <= hi; v += 100) el("line", { x1: P, x2: W - P, y1: y(v), y2: y(v), class: v % 400 === 0 ? "tr-fifty" : "tr-mean" });
-    el("path", { d: snaps.map((r, i) => `${i ? "L" : "M"}${x(r.at).toFixed(1)},${y(ladder(r)).toFixed(1)}`).join(" "), class: "tr-line" });
-    snaps.forEach((r, i) => {
-      const up = i && ladder(r) >= ladder(snaps[i - 1]);
-      const dot = el("circle", { cx: x(r.at), cy: y(ladder(r)), r: 3.2, class: "tr-dot" + (i ? (up ? " w" : " l") : "") });
-      const t = document.createElementNS(svgNS, "title");
-      t.textContent = `${new Date(r.at * 1000).toLocaleString()} · ${lpText(r)}`;
-      dot.append(t);
-    });
-    const first = snaps[0], last = snaps[snaps.length - 1];
-    const d = ladder(last) - ladder(first);
-    const weekAgo = snaps.filter((r) => r.at <= last.at - 7 * 86400).pop() || first;
-    const dw = ladder(last) - ladder(weekAgo);
-    card.replaceChildren(head,
-      h("div", { class: "tr-sum" }, h("b", {}, lpText(last)), " · ",
-        h("span", { class: dw >= 0 ? "up" : "down" }, `${dw >= 0 ? "+" : ""}${dw} LP`), " in the last 7 days · ",
-        h("span", { class: d >= 0 ? "up" : "down" }, `${d >= 0 ? "+" : ""}${d} LP`), ` since ${shortDate(first.at)}`),
-      svg,
-      h("div", { class: "tr-axis dim" }, h("span", {}, shortDate(first.at)), h("span", {}, shortDate(last.at))));
-  };
-  draw();
-  return card;
 }
 
 // ---- last session
@@ -657,31 +515,20 @@ function sessionRecap(list) {
       h("button", { type: "button", class: "ghost", onclick: () => openClipPlayer(best) }, "Watch")) : null);
 }
 
-// ---- duos
+// ---- the Insights page
 
-function duoCard() {
-  const card = h("div", { class: "card trends duo-card" }, h("div", { class: "tr-head" }, h("b", {}, "Played with most")), h("div", { class: "dim tr-empty" }, "Counting …"));
-  invoke("teammates").then((list) => {
-    const region = (state.matches.find((m) => m.region) || {}).region || "NA";
-    const head = h("div", { class: "tr-head" }, h("b", {}, "Played with most"), h("span", { class: "dim" }, "on your team, 2 or more games"));
-    if (!list.length) {
-      card.replaceChildren(head, h("div", { class: "dim tr-empty" }, "No one yet. Riftclip knows who was in a game for your own recordings and for games Fill from Riot fills in (Settings > Riot API)."));
-      return;
-    }
-    card.replaceChildren(head, h("div", { class: "duo-rows" }, ...list.map((t) => {
-      const wr = winPct(t.wins, t.losses);
-      return h("div", { class: "duo-row" },
-        h("a", { href: "#", class: "hr-link", title: `Look up ${t.riot_id}`, onclick: (e) => playerMenu(e, region, t.riot_id) }, t.riot_id.split("#")[0]),
-        h("span", { class: "num" }, `${t.games} games`),
-        h("span", { class: "num" }, h("span", { class: "up" }, t.wins + "W"), " ", h("span", { class: "down" }, t.losses + "L")),
-        h("span", { class: "num " + (wr === null ? "dim" : wr >= 50 ? "up" : "down") }, wr === null ? "–" : wr + "%"),
-        h("span", { class: "dim num" }, shortDate(t.last)));
-    })));
-  }).catch(() => card.replaceChildren());
-  return card;
-}
-
-/** The cards above the match list: last session, LP, trends, people played with. */
-function historyCards(list) {
-  return [sessionRecap(list), lpCard(), trendsCard(list), duoCard()].filter(Boolean);
+/** What the desktop adds to the shared Insights page: the ranks Riftclip
+ *  kept, the last session, the Champions table, and names that look players up. */
+async function insightsOptions() {
+  await Promise.all([loadMatches(), loadRanks()]);
+  const byId = new Map(state.matches.map((m) => [m.id, m]));
+  const rows = (games) => games.map((g) => byId.get(g.id)).filter(Boolean);
+  const region = (state.matches.find((m) => m.region) || {}).region || "NA";
+  return {
+    champIcon: (name, cls) => { wantIcons([name]); return champIcon(name, cls); },
+    ranks: state.ranks || [],
+    top: () => sessionRecap(state.matches.filter((m) => isLeague(m))),
+    cards: (games) => championsCard(rows(games)),
+    player: (id) => h("a", { href: "#", class: "hr-link", title: `Look up ${id}`, onclick: (e) => playerMenu(e, region, id) }, id.split("#")[0]),
+  };
 }

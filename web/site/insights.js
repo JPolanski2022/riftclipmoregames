@@ -103,7 +103,9 @@ window.RiftInsights = (() => {
   const APEX = ["MASTER", "GRANDMASTER", "CHALLENGER"];
   const DIVS = { IV: 0, III: 100, II: 200, I: 300 };
   /** One number for a rank: 400 per tier, 100 per division, plus LP; Master and above share one ladder. */
-  function ladder([tier, div, lp]) {
+  function ladder(rank) {
+    if (!rank) return null;
+    const [tier, div, lp] = rank;
     const t = (tier || "").toUpperCase();
     const i = TIERS.indexOf(t);
     if (i >= 0) return i * 400 + (DIVS[div] ?? 0) + (lp || 0);
@@ -265,17 +267,37 @@ window.RiftInsights = (() => {
 
   const fmtDate = (t) => new Date(t * 1000).toLocaleDateString([], { month: "short", day: "numeric", year: "2-digit" });
 
-  function rankCard(all) {
+  /** Rank over time per account: the rank at the start of each game, plus
+   *  (in the desktop app) every change kept while the League client was open
+   *  (`snaps`: [{ at, account, queue, tier, division, lp }]). */
+  function rankCard(all, snaps = [], queue = "RANKED_SOLO_5x5") {
+    if (!snaps.some((r) => r.queue === "RANKED_FLEX_SR")) queue = "RANKED_SOLO_5x5";
     const byAcct = new Map();
-    for (const m of all) {
+    const add = (acct, x, v) => { const e = byAcct.get(acct || "") || []; e.push({ x, y: v }); byAcct.set(acct || "", e); };
+    if (queue === "RANKED_SOLO_5x5") for (const m of all) {
       const v = m.f ? ladder(m.f.rk) : null;
-      if (v === null) continue;
-      const e = byAcct.get(m.acct || "") || [];
-      e.push({ x: m.started_at, y: v }); byAcct.set(m.acct || "", e);
+      if (v !== null) add(m.acct, m.started_at, v);
+    }
+    for (const r of snaps) {
+      const v = r.queue === queue ? ladder([r.tier, r.division, r.lp]) : null;
+      if (v !== null) add(r.account, r.at, v);
     }
     const accts = [...byAcct].filter(([, pts]) => pts.length >= 2).sort((a, b) => b[1].length - a[1].length);
-    if (!accts.length) return card("Rank", null, h("div", { class: "dim ins-empty" }, "Ranks are recorded from the League client at the start of each game; none yet for this selection."));
-    return card("Rank", "Solo/Duo, at the start of each game", ...accts.map(([acct, pts]) => {
+    const flex = snaps.some((r) => r.queue === "RANKED_FLEX_SR");
+    const switcher = flex ? segmented([["RANKED_SOLO_5x5", "Solo/Duo"], ["RANKED_FLEX_SR", "Flex"]], queue, (v) => {
+      setPref("rankQueue", v);
+      const next = rankCard(all, snaps, v);
+      self.replaceWith(next);
+    }) : null;
+    const sub = snaps.length ? (queue === "RANKED_FLEX_SR" ? "Flex" : "Solo/Duo") + ", each time it changed" : "Solo/Duo, at the start of each game";
+    let self;
+    if (!accts.length) {
+      self = card("Rank", sub, switcher, h("div", { class: "dim ins-empty" }, snaps.length || queue !== "RANKED_SOLO_5x5"
+        ? "No rank kept for this selection yet. Riftclip keeps your rank while the League client is open."
+        : "Ranks are recorded from the League client at the start of each game; none yet for this selection."));
+      return self;
+    }
+    self = card("Rank", sub, switcher, ...accts.map(([acct, pts]) => {
       pts.sort((a, b) => a.x - b.x);
       const first = pts[0].y, last = pts[pts.length - 1].y, peak = Math.max(...pts.map((p) => p.y));
       const lo = Math.floor(Math.min(...pts.map((p) => p.y)) / 400) * 400, hi = Math.ceil((peak + 1) / 400) * 400;
@@ -286,6 +308,7 @@ window.RiftInsights = (() => {
         lineChart(pts, { bands, lo, hi, height: 110, label: "Rank over time" }),
         h("div", { class: "ins-axis num" }, h("span", {}, fmtDate(pts[0].x)), h("span", {}, fmtDate(pts[pts.length - 1].x))));
     }));
+    return self;
   }
 
   function matchupCard(games, opts) {
@@ -338,19 +361,20 @@ window.RiftInsights = (() => {
         h("div", {}, h("h4", {}, "Your team at 15 min"), wrRows(team))));
   }
 
-  function teammatesCard(games) {
+  function teammatesCard(games, opts = {}) {
     const mates = teammates(games).sort((a, b) => b.r.games - a.r.games);
     const foes = (() => {
       const by = new Map();
       for (const m of games) for (const [id] of (m.f && m.f.en) || []) { if (!id) continue; const e = by.get(id) || []; e.push(m); by.set(id, e); }
       return [...by].filter(([, gs]) => gs.length >= 2).map(([id, gs]) => ({ id, r: rec(gs) })).sort((a, b) => b.r.games - a.r.games);
     })();
+    const label = (id) => (opts.player ? opts.player(id) : name(id));
     const rows = mates.slice(0, 12).map((t) => ({
-      label: name(t.id), sub: [...t.champs].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([c]) => c).join(", "), r: t.r,
+      label: label(t.id), sub: [...t.champs].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([c]) => c).join(", "), r: t.r,
     }));
     return card("Teammates", "played with at least twice",
       rows.length ? wrRows(rows, { min: 4 }) : h("div", { class: "dim ins-empty" }, "Nobody shows up on your team more than once in this selection."),
-      foes.length ? h("div", {}, h("h4", {}, "Opponents you met again"), wrRows(foes.slice(0, 8).map((f) => ({ label: name(f.id), r: f.r })), { min: 3 })) : null);
+      foes.length ? h("div", {}, h("h4", {}, "Opponents you met again"), wrRows(foes.slice(0, 8).map((f) => ({ label: label(f.id), r: f.r })), { min: 3 })) : null);
   }
 
   function habitsCard(games) {
@@ -428,15 +452,20 @@ window.RiftInsights = (() => {
       }
       const sessions = sessionsOf(habitGames);
       const notes = findings(games, scoped, sessions);
+      // The desktop adds its own: cards at the top (`opts.top`) and in the
+      // grid (`opts.cards`), and the ranks it kept (`opts.ranks`).
+      const snaps = (opts.ranks || []).filter((r) => (state.period === "all" || now - r.at < Number(state.period) * 86400) && (!state.acct || r.account === state.acct));
       body.replaceChildren(
         overview(games),
+        ...(opts.top ? [].concat(opts.top(games, scoped) || []) : []),
         notes.length ? card("What stands out", null, h("ul", { class: "ins-notes" }, ...notes.map((n) => h("li", { class: n.tone ? "tone-" + n.tone : "" }, n.text)))) : null,
         h("div", { class: "ins-grid" },
           trends(games, scoped, o),
-          rankCard(scoped.filter((m) => !state.champ || m.c === state.champ)),
+          rankCard(scoped.filter((m) => !state.champ || m.c === state.champ), snaps, pref("rankQueue", "RANKED_SOLO_5x5")),
+          ...(opts.cards ? [].concat(opts.cards(games, scoped) || []) : []),
           lanePhaseCard(games),
           matchupCard(games, o),
-          teammatesCard(games),
+          teammatesCard(games, o),
           habitsCard(habitGames)));
     };
     draw();
@@ -514,5 +543,5 @@ window.RiftInsights = (() => {
   style.textContent = css;
   document.head.append(style);
 
-  return { render, ladder, rankName, rec, sessionsOf };
+  return { render, ladder, rankName, rec, sessionsOf, card, h };
 })();
