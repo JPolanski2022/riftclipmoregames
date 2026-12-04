@@ -104,6 +104,8 @@ fn gold_k(g: u32) -> String {
 #[derive(Default)]
 pub struct Outcome {
     pub close: bool,
+    /// Where the page's top-left corner is now (it can be dragged).
+    pub pos: Option<egui::Pos2>,
     /// An op.gg page to open in the browser.
     pub open_url: Option<String>,
 }
@@ -135,11 +137,20 @@ fn champ_icon(ui: &mut egui::Ui, emblems: &Emblems, champion: &str, size: f32) {
     }
 }
 
+/// Where the page opens when it was never dragged: centred near the top.
+pub fn centred_pos(ctx: &egui::Context) -> egui::Pos2 {
+    let screen = ctx.viewport_rect();
+    let width = (screen.width() * 0.9).min(1900.0);
+    egui::pos2(screen.center().x - width / 2.0, screen.height() * 0.07)
+}
+
+/// Draw the page. `saved_pos` is where it was dragged to before, if anywhere.
 pub fn draw(
     ctx: &egui::Context,
     state: &State,
     emblems: &Emblems,
     open_cards: &mut std::collections::HashSet<String>,
+    saved_pos: Option<egui::Pos2>,
 ) -> Outcome {
     let mut outcome = Outcome::default();
     // Nothing is drawn around the page: with the colour-key see-through
@@ -148,11 +159,14 @@ pub fn draw(
     let screen = ctx.viewport_rect();
 
     let width = (screen.width() * 0.9).min(1900.0);
-    egui::Area::new(egui::Id::unique("page"))
-        .fixed_pos(egui::pos2(
-            screen.center().x - width / 2.0,
-            screen.height() * 0.07,
-        ))
+    let centred = centred_pos(ctx);
+    // Dragging the page's background moves it (buttons and names keep their
+    // clicks); it stays on screen.
+    let id = egui::Id::unique("riftclip-page");
+    egui::Area::new(id)
+        .default_pos(saved_pos.unwrap_or(centred))
+        .movable(true)
+        .constrain(true)
         .order(egui::Order::Foreground)
         .show(ctx, |ui| {
             ui.set_width(width);
@@ -174,6 +188,7 @@ pub fn draw(
                     });
                 });
         });
+    outcome.pos = ctx.memory(|m| m.area_rect(id)).map(|r| r.min);
     outcome
 }
 
@@ -665,18 +680,72 @@ mod tests {
             )),
             ..Default::default()
         };
-        let mut out = ctx.run_ui(input, |ui| {
+        let mut pos = None;
+        let mut out = ctx.run_ui(input.clone(), |ui| {
             let ctx = ui.ctx().clone();
-            let o = draw(&ctx, &state, &Default::default(), &mut open);
+            let o = draw(&ctx, &state, &Default::default(), &mut open, None);
             assert!(!o.close);
+            pos = o.pos;
         });
         out.textures_delta.clear();
         let r = ctx
-            .memory(|m| m.area_rect(egui::Id::unique("page")))
+            .memory(|m| m.area_rect(egui::Id::unique("riftclip-page")))
             .expect("page drawn");
         assert!(
             r.width() <= 1901.0 && r.height() > 500.0 && r.height() < 1300.0,
             "page {r:?}"
         );
+        assert_eq!(pos, Some(r.min), "the page reports where it is");
+
+        // A page dragged in an earlier game opens where it was left.
+        let ctx = egui::Context::default();
+        crate::panels::install_fonts(&ctx);
+        let mut pos = None;
+        let mut out = ctx.run_ui(input, |ui| {
+            let ctx = ui.ctx().clone();
+            pos = draw(&ctx, &state, &Default::default(), &mut open, Some(egui::pos2(40.0, 300.0))).pos;
+        });
+        out.textures_delta.clear();
+        assert_eq!(pos, Some(egui::pos2(40.0, 300.0)));
     }
+
+    #[test]
+    fn page_moves_when_its_background_is_dragged() {
+        let ctx = egui::Context::default();
+        crate::panels::install_fonts(&ctx);
+        ctx.all_styles_mut(|s| s.interaction.selectable_labels = false);
+        let mut state = State::default();
+        for m in crate::panels::demo_messages() {
+            state.apply(m);
+        }
+        state.live = demo_live();
+        let mut open = std::collections::HashSet::new();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(2560.0, 1440.0));
+        let start = egui::pos2(200.0, 200.0);
+        let mut pos = None;
+        let mut frame = |events: Vec<egui::Event>, pos: &mut Option<egui::Pos2>| {
+            let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                let ctx = ui.ctx().clone();
+                *pos = draw(&ctx, &state, &Default::default(), &mut open, Some(start)).pos;
+            });
+            out.textures_delta.clear();
+        };
+        let press = |p: egui::Pos2, pressed: bool| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        // Grab the page by the margin inside its frame, drag 300 px right and 100 down.
+        let grab = start + egui::vec2(8.0, 8.0);
+        frame(vec![], &mut pos);
+        frame(vec![egui::Event::PointerMoved(grab)], &mut pos);
+        frame(vec![press(grab, true)], &mut pos);
+        for step in 1..=10 {
+            let p = grab + egui::vec2(30.0, 10.0) * step as f32;
+            frame(vec![egui::Event::PointerMoved(p)], &mut pos);
+        }
+        let end = grab + egui::vec2(300.0, 100.0);
+        frame(vec![press(end, false)], &mut pos);
+        frame(vec![], &mut pos);
+        let moved = pos.expect("page drawn") - start;
+        assert!((moved - egui::vec2(300.0, 100.0)).length() < 2.0, "moved {moved:?}");
+    }
+
 }

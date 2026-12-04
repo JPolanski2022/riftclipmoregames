@@ -26,6 +26,22 @@ use std::io::{BufRead, Write};
 use std::sync::{Arc, Mutex, OnceLock};
 
 static LOG: OnceLock<Mutex<std::fs::File>> = OnceLock::new();
+/// Where the page's dragged position is kept between games (next to the log).
+static PAGE_POS_FILE: OnceLock<std::path::PathBuf> = OnceLock::new();
+
+/// "x y" of the page's top-left corner, as saved after the last drag.
+fn load_page_pos() -> Option<egui::Pos2> {
+    let text = std::fs::read_to_string(PAGE_POS_FILE.get()?).ok()?;
+    let mut it = text.split_whitespace().map(|v| v.parse::<f32>().ok());
+    let (x, y) = (it.next()??, it.next()??);
+    (x.is_finite() && y.is_finite()).then(|| egui::pos2(x, y))
+}
+
+fn save_page_pos(pos: egui::Pos2) {
+    if let Some(path) = PAGE_POS_FILE.get() {
+        let _ = std::fs::write(path, format!("{} {}", pos.x.round(), pos.y.round()));
+    }
+}
 
 /// Appends a line to the file given with `--log`, if any. Used to diagnose
 /// why panels do not appear, since the overlay has no console.
@@ -115,6 +131,8 @@ struct Overlay {
     window: platform::Window,
     /// Ranked emblems by tier, loaded on the drawing thread.
     emblems: std::collections::HashMap<String, egui::TextureHandle>,
+    /// Where the page was dragged to (from the last game, or this one).
+    page_pos: Option<egui::Pos2>,
 }
 
 impl eframe::App for Overlay {
@@ -179,7 +197,17 @@ impl eframe::App for Overlay {
             ));
         }
         if state.page_open {
-            let outcome = page::draw(ctx, &state, &self.emblems, &mut self.open_cards);
+            let outcome = page::draw(ctx, &state, &self.emblems, &mut self.open_cards, self.page_pos);
+            // Saved once a drag ends, so the page opens there next time.
+            if let Some(pos) = outcome.pos {
+                let dragging = ctx.input(|i| i.pointer.any_down());
+                if !dragging && self.page_pos.is_none_or(|p| (p - pos).length() > 0.5) {
+                    if self.page_pos.is_some() || pos != page::centred_pos(ctx) {
+                        save_page_pos(pos);
+                    }
+                    self.page_pos = Some(pos);
+                }
+            }
             if let Some(url) = &outcome.open_url {
                 log(&format!("opening {url}"));
                 page::open_url(url);
@@ -238,6 +266,9 @@ fn main() -> eframe::Result {
         if let Ok(file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
             let _ = LOG.set(Mutex::new(file));
         }
+        if let Some(dir) = std::path::Path::new(path).parent() {
+            let _ = PAGE_POS_FILE.set(dir.join("overlay-page-position.txt"));
+        }
     }
     let transparency = args
         .iter()
@@ -290,7 +321,11 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             let window = platform::Window::from_creation(cc);
             // Panels grow to fit their text; nothing on the overlay wraps.
-            cc.egui_ctx.all_styles_mut(|s| s.wrap_mode = Some(egui::TextWrapMode::Extend));
+            cc.egui_ctx.all_styles_mut(|s| {
+                s.wrap_mode = Some(egui::TextWrapMode::Extend);
+                // Text is not selectable, so dragging over it moves the page.
+                s.interaction.selectable_labels = false;
+            });
             panels::install_fonts(&cc.egui_ctx);
             log(&format!("window created, native handle found: {}", window.is_valid()));
             window.make_overlay();
@@ -375,6 +410,7 @@ fn main() -> eframe::Result {
                 open_cards: Default::default(),
                 window,
                 emblems: Default::default(),
+                page_pos: load_page_pos(),
             }))
         }),
     )
