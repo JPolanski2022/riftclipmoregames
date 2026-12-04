@@ -68,12 +68,17 @@ impl Window {
         let hwnd = HWND(self.0 as *mut core::ffi::c_void);
         unsafe {
             // Never take focus, stay out of the taskbar and Alt+Tab. Click-through
-            // is left to the windowing library (it sets the layered and
-            // transparent styles itself).
-            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize);
-            // Click-through makes the window layered; a layered window draws
-            // nothing until its transparency has been set.
+            // is left to the windowing library (it sets the transparent style).
+            // The see-through background needs the layered style, which the
+            // library drops when the overlay takes the mouse (to drag the rank
+            // panel): without it the background shows as solid black over the
+            // whole screen. So it is kept on.
+            let mut ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize;
+            if mode() != Transparency::Untouched {
+                ex |= WS_EX_LAYERED.0 as isize;
+            }
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+            // A layered window draws nothing until its transparency has been set.
             if GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED.0 as isize != 0 {
                 match mode() {
                     Transparency::ColorKey => {

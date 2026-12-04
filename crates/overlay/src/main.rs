@@ -137,6 +137,8 @@ struct Overlay {
     page_was_open: bool,
     /// Whether the window lets the mouse through to the game now.
     passthrough: bool,
+    /// Frames left to set the window's styles again after a mouse change.
+    restyle: u8,
     /// Player cards opened on the page.
     open_cards: std::collections::HashSet<String>,
     window: platform::Window,
@@ -208,7 +210,14 @@ impl eframe::App for Overlay {
         if passthrough != self.passthrough {
             self.passthrough = passthrough;
             ctx.send_viewport_cmd(egui::ViewportCommand::MousePassthrough(passthrough));
+            // The change is made after this frame, and changes the window's
+            // styles: set them right again over the next few frames.
+            self.restyle = 6;
+        }
+        if self.restyle > 0 {
+            self.restyle -= 1;
             self.window.make_overlay();
+            ctx.request_repaint();
         }
         if state.page_open {
             let outcome = page::draw(ctx, &state, &self.emblems, &mut self.open_cards);
@@ -408,6 +417,7 @@ fn main() -> eframe::Result {
                 last_shown: (false, false),
                 page_was_open: false,
                 passthrough: true,
+                restyle: 0,
                 open_cards: Default::default(),
                 window,
                 emblems: Default::default(),
