@@ -184,3 +184,7 @@ body.full .titlebar { display: none; }
 .wc .i-restore, .titlebar.maxed .i-max { display: none; }
 .titlebar.maxed .i-restore { display: block; }
 .set-nav { top: 0; }
+
+/* The header's glass makes it its own layer; lift it above the player that
+   follows, or its "More" menu opens underneath the video. */
+.mhead { position: relative; z-index: 6; }
