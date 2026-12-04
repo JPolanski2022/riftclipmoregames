@@ -44,6 +44,14 @@ fn handle(fake: &mut Fake, method: &str, path: &str, headers: &BTreeMap<String, 
             fake.refresh = "refresh-0".into();
             reply(200, &token(0).to_string())
         }
+        ("POST", "/auth/v1/token?grant_type=password") => {
+            if v["email"] != "me@example.com" || v["password"] != "hunter22" {
+                return reply(400, r#"{"code":400,"error_code":"invalid_credentials","msg":"Invalid login credentials"}"#);
+            }
+            fake.access = "access-0".into();
+            fake.refresh = "refresh-0".into();
+            reply(200, &token(0).to_string())
+        }
         ("POST", "/auth/v1/token?grant_type=refresh_token") => {
             if v["refresh_token"] != fake.refresh.as_str() {
                 return reply(400, r#"{"error":"invalid_grant","error_description":"Invalid Refresh Token: Already Used"}"#);
@@ -143,6 +151,16 @@ fn run(lib: &mut Library, client: &Client, session: &mut Session, full: bool, no
         assert_eq!(d, t, "progress ends at the total");
     }
     r
+}
+
+#[test]
+fn sign_in_with_password() {
+    let (url, _fake) = serve();
+    let client = Client::new(Config::new(&url, "anon").unwrap()).unwrap();
+    let err = client.sign_in_password("me@example.com", "wrong").unwrap_err();
+    assert!(err.to_string().contains("App password"), "{err}");
+    let session = client.sign_in_password(" me@example.com ", "hunter22").unwrap();
+    assert_eq!((session.user_id.as_str(), session.access_token.as_str()), ("user-1", "access-0"));
 }
 
 #[test]

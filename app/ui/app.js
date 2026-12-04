@@ -2298,7 +2298,12 @@ async function cloudRefresh() {
   if (!box || !document.contains(box)) return;
   let st;
   try { st = await invoke("cloud_status"); } catch (e) { box.textContent = String(e); return; }
-  renderCloud(box, st);
+  // Signed out, nothing changed: keep what is being typed.
+  const key = st.signed_in ? null : `${cloudStep}|${st.last_error || ""}`;
+  if (!key || box.dataset.state !== key) {
+    box.dataset.state = key || "";
+    renderCloud(box, st);
+  }
   // Follow an upload closely; otherwise look again now and then.
   cloudTimer = setTimeout(cloudRefresh, st.busy ? 1000 : 10000);
 }
@@ -2323,16 +2328,29 @@ function renderCloud(box, st) {
         ...err);
       return;
     }
+    const signIn = async () => {
+      const email = $("cloud-email").value.trim();
+      cloudEmail = email;
+      await invoke("cloud_sign_in", { url: $("s-cloud-url").value, anonKey: $("s-cloud-key").value, email, password: $("cloud-password").value });
+      toast("Signed in. Uploading your matches …");
+      cloudRefresh();
+    };
     box.replaceChildren(
+      h("div", { class: "card-note" }, "Sign in with your email and the password you set on the Riftclip website (Me > App password). The password is not kept on this PC."),
       h("div", { class: "import-row" },
-        h("input", { type: "email", id: "cloud-email", value: cloudEmail, placeholder: "Your email", style: "width:220px" }),
-        act("Email me a code", async () => {
+        h("input", { type: "email", id: "cloud-email", value: cloudEmail, placeholder: "Your email", autocomplete: "username", style: "width:220px" }),
+        h("input", { type: "password", id: "cloud-password", placeholder: "Password", autocomplete: "current-password", style: "width:160px",
+          onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); signIn().catch(fail); } } }),
+        act("Sign in", signIn, "primary")),
+      h("div", { class: "import-row" },
+        act("Email me a code instead", async () => {
           const email = $("cloud-email").value.trim();
           await invoke("cloud_send_code", { url: $("s-cloud-url").value, anonKey: $("s-cloud-key").value, email });
           cloudEmail = email;
           cloudStep = "code";
           cloudRefresh();
-        }, "primary")),
+        }, "ghost"),
+        h("span", { class: "dim" }, "Only if your Supabase email shows a code.")),
       ...err);
     return;
   }

@@ -406,13 +406,19 @@ function start(hash) {
 
 // ================================================================ sign-in
 
+const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+
 function showSignIn(message) {
   shell.tabbar.hidden = true;
   shell.top.hidden = true;
   let email = pref("email", "");
   const err = h("div", { class: "err", role: "alert", hidden: !message }, message || "");
   const box = h("div", { class: "card signin" });
-  const fail = (e) => { err.textContent = e.message || String(e); err.hidden = false; };
+  const fail = (e) => {
+    const text = e.message || String(e);
+    err.textContent = /invalid login/i.test(text) ? "Wrong email or password." : text;
+    err.hidden = false;
+  };
   const askEmail = () => {
     const input = h("input", { type: "email", required: true, value: email, placeholder: "you@example.com", autocomplete: "email", "aria-label": "Email" });
     const send = h("button", { class: "primary", type: "submit" }, "Email me a sign-in link");
@@ -421,27 +427,38 @@ function showSignIn(message) {
         e.preventDefault();
         send.disabled = true; send.textContent = "Sending …"; err.hidden = true;
         email = input.value.trim(); setPref("email", email);
-        const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: false } });
+        const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true } });
         send.disabled = false; send.textContent = "Email me a sign-in link";
         if (error) fail(error); else askCode();
-      } }, input, send), err);
+      } }, input, send),
+      h("button", { class: "ghost alt", type: "button", onclick: () => { email = input.value.trim() || email; askPassword(); } }, "Sign in with a password instead"), err);
   };
-  const askCode = () => {
-    const input = h("input", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", placeholder: "6-digit code", "aria-label": "Code from the email", maxLength: 10 });
+  const askPassword = () => {
+    const user = h("input", { type: "email", required: true, value: email, placeholder: "you@example.com", autocomplete: "username", "aria-label": "Email" });
+    const pw = h("input", { type: "password", required: true, placeholder: "Password", autocomplete: "current-password", "aria-label": "Password" });
     const go = h("button", { class: "primary", type: "submit" }, "Sign in");
-    box.replaceChildren(h("h1", {}, "Check your email"),
-      h("p", {}, "We sent a link to ", h("b", {}, email), ". Open it on this phone, or type the code from the email."),
+    box.replaceChildren(h("h1", {}, "Sign in"), h("p", {}, standalone
+        ? "With your email and password. No password yet? Open this site in your browser, sign in with the emailed link, and set one under Me › App password."
+        : "With the password you set under Me › App password."),
       h("form", { onsubmit: async (e) => {
         e.preventDefault();
         go.disabled = true; go.textContent = "Signing in …"; err.hidden = true;
-        const { error } = await sb.auth.verifyOtp({ email, token: input.value.replace(/\s/g, ""), type: "email" });
+        email = user.value.trim(); setPref("email", email);
+        const { error } = await sb.auth.signInWithPassword({ email, password: pw.value });
         go.disabled = false; go.textContent = "Sign in";
         if (error) fail(error); else start("");
-      } }, input, go),
-      h("button", { class: "ghost alt", type: "button", onclick: askEmail }, "Use another email"), err);
-    input.focus();
+      } }, user, pw, go),
+      h("button", { class: "ghost alt", type: "button", onclick: askEmail }, "Email me a link instead"), err);
+    pw.focus();
   };
-  askEmail();
+  const askCode = () => {
+    box.replaceChildren(h("h1", {}, "Check your email"),
+      h("p", {}, "We sent a sign-in link to ", h("b", {}, email), ". Open it on this device and you're in."),
+      h("button", { class: "ghost alt", type: "button", onclick: askEmail }, "Use another email"),
+      h("button", { class: "ghost alt", type: "button", onclick: askPassword }, "Sign in with a password instead"), err);
+  };
+  // browser and signs in there, not here. So the app asks for the password.
+  if (standalone) askPassword(); else askEmail();
   shell.views.replaceChildren(h("section", { class: "screen signin-screen" }, h("div", { class: "screen-body" }, h("div", { class: "brand" }, h("img", { src: "icon.svg", alt: "", width: 56, height: 56 }), h("span", {}, "Riftclip")), box)));
 }
 
@@ -685,11 +702,34 @@ async function buildMe(scr) {
       h("div", { class: "qlist" }, ...queues.map(([q, e]) => h("div", {}, h("span", {}, q), h("span", { class: "num dim" }, `${plural(e.n, "game")} · `, h("span", { class: (e.pct = winPct(e.w, e.l)) === null ? "dim" : e.pct >= 50 ? "up" : "down" }, e.pct === null ? "—" : `${e.pct}%`)))))),
     accounts.length > 1 ? h("div", { class: "card" }, h("h3", {}, "Accounts"),
       h("div", { class: "qlist" }, ...accounts.map(([a, n]) => h("div", {}, h("span", {}, a), h("span", { class: "num dim" }, plural(n, "game")))))) : null,
+    passwordCard(),
     h("div", { class: "card" }, h("h3", {}, "Online history"),
-      h("p", { class: "dim note" }, `${plural(index.length, "match", "matches")} online. Newest: ${newest ? `${newest.c || "a match"}, ${dayLabel(newest.started_at).toLowerCase() === "today" ? "today" : dayLabel(newest.started_at)} at ${timeOfDay(newest.started_at)}` : "none"}. Riftclip on your PC uploads after each game; pull down on any page to refresh.`),
+      h("p", { class: "dim note" }, `${plural(index.length, "match", "matches")} online. Newest: ${newest ? `${newest.c || "a match"}, ${/^(today|yesterday)$/i.test(dayLabel(newest.started_at)) ? dayLabel(newest.started_at).toLowerCase() : dayLabel(newest.started_at)} at ${timeOfDay(newest.started_at)}` : "none"}. Riftclip on your PC uploads after each game; pull down on any page to refresh.`),
       h("div", { class: "actions" },
         h("button", { type: "button", onclick: () => refreshAll() }, icon("refresh"), "Refresh now"),
         h("button", { type: "button", class: "danger", onclick: signOut }, "Sign out"))));
+}
+
+/** Riftclip on the PC signs in with email and password; this is where the password is set. */
+function passwordCard() {
+  const msg = h("p", { class: "note", role: "status" });
+  const pw = h("input", { type: "password", autocomplete: "new-password", placeholder: "New password", "aria-label": "New password", minLength: 8 });
+  const again = h("input", { type: "password", autocomplete: "new-password", placeholder: "Same again", "aria-label": "Repeat the new password" });
+  const save = h("button", { type: "submit", class: "primary" }, "Set password");
+  const say = (text, cls) => { msg.className = "note " + (cls || "dim"); msg.textContent = text; };
+  say("Riftclip on your PC and the home-screen app sign in with your email and this password.");
+  return h("div", { class: "card" }, h("h3", {}, "App password"), msg,
+    h("form", { class: "pwform", onsubmit: async (e) => {
+      e.preventDefault();
+      if (pw.value.length < 8) return say("Use at least 8 characters.", "down");
+      if (pw.value !== again.value) return say("The two passwords are different.", "down");
+      save.disabled = true; save.textContent = "Saving …";
+      const { error } = await sb.auth.updateUser({ password: pw.value });
+      save.disabled = false; save.textContent = "Set password";
+      if (error) return say(error.message, "down");
+      pw.value = again.value = "";
+      say(`Password set. In Riftclip on your PC: Settings › Online history, then sign in with ${sessionEmail} and this password.`, "up");
+    } }, h("input", { type: "email", autocomplete: "username", value: sessionEmail, hidden: true, readOnly: true }), pw, again, save));
 }
 
 // ================================================================ one match

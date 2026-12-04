@@ -841,6 +841,31 @@ pub fn cloud_send_code(state: State<AppState>, url: String, anon_key: String, em
     cloud::Client::new(config).and_then(|c| c.send_code(&email)).map_err(|e| e.to_string())
 }
 
+/// Sign in with email and password (set on the website), then upload the
+/// library. Stores the project URL and key in the settings.
+#[tauri::command(async)]
+pub fn cloud_sign_in(state: State<AppState>, url: String, anon_key: String, email: String, password: String) -> Result<(), String> {
+    let config = cloud::Config::new(&url, &anon_key).map_err(|e| e.to_string())?;
+    let lib = lib(&state)?;
+    let mut settings = lib.settings().map_err(|e| e.to_string())?;
+    settings.cloud.url = config.url.clone();
+    settings.cloud.anon_key = config.anon_key.clone();
+    lib.save_settings(&settings).map_err(|e| e.to_string())?;
+    let session = cloud::Client::new(config).and_then(|c| c.sign_in_password(&email, &password)).map_err(|e| e.to_string())?;
+    signed_in(&state, &lib, session)
+}
+
+fn signed_in(state: &AppState, lib: &Library, session: cloud::Session) -> Result<(), String> {
+    // Another account (or project) holds none of what was uploaded before.
+    if cloud::load_session(lib).is_none_or(|old| old.user_id != session.user_id) {
+        lib.clear_cloud_synced().map_err(|e| e.to_string())?;
+    }
+    cloud::save_session(lib, &session).map_err(|e| e.to_string())?;
+    crate::log(&state.base_dir, "online history: signed in");
+    state.cloud.upload(false);
+    Ok(())
+}
+
 /// Sign in with the emailed code, then upload the library.
 #[tauri::command(async)]
 pub fn cloud_verify(state: State<AppState>, email: String, code: String) -> Result<(), String> {
@@ -848,14 +873,7 @@ pub fn cloud_verify(state: State<AppState>, email: String, code: String) -> Resu
     let settings = lib.settings().map_err(|e| e.to_string())?;
     let client = cloud::Config::new(&settings.cloud.url, &settings.cloud.anon_key).and_then(cloud::Client::new).map_err(|e| e.to_string())?;
     let session = client.verify(&email, &code).map_err(|e| e.to_string())?;
-    // Another account (or project) holds none of what was uploaded before.
-    if cloud::load_session(&lib).is_none_or(|old| old.user_id != session.user_id) {
-        lib.clear_cloud_synced().map_err(|e| e.to_string())?;
-    }
-    cloud::save_session(&lib, &session).map_err(|e| e.to_string())?;
-    crate::log(&state.base_dir, "online history: signed in");
-    state.cloud.upload(false);
-    Ok(())
+    signed_in(&state, &lib, session)
 }
 
 /// Upload changes now, or every match again with `full`.

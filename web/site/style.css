@@ -201,6 +201,8 @@ h1.large { font-size: 32px; line-height: 1.1; letter-spacing: -.01em; padding: 4
 .legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; margin-left: 6px; }
 .legend i.w { background: var(--up); } .legend i.l { background: var(--down); }
 .note { font-size: 14px; }
+.pwform { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.pwform button { min-height: var(--tap); }
 .actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
 .actions button { min-height: var(--tap); flex: 1; }
 button.danger { color: var(--down); }

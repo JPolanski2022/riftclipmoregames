@@ -528,6 +528,7 @@ fn main() {
             commands::cloud_status,
             commands::cloud_send_code,
             commands::cloud_verify,
+            commands::cloud_sign_in,
             commands::cloud_upload,
             commands::cloud_stop,
             commands::cloud_sign_out,

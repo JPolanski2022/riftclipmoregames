@@ -15,15 +15,10 @@ browser, with your PC off. No video is uploaded.
 2. SQL Editor → New query → paste all of `web/supabase/schema.sql` → Run.
 3. Authentication → Sign In / Providers → Email: keep it **on**; magic links
    are the default.
-4. Authentication → Emails: in both the **Magic Link** and the **Confirm
-   signup** templates (the very first sign-in uses the second), add a line
-   with the one-time code, so the desktop app (which cannot open the link)
-   can sign in with it. For example, below the link:
-
-   ```
-   <p>Or enter this code in Riftclip: <strong>{{ .Token }}</strong></p>
-   ```
-
+4. Leave the email templates as they are (changing them needs your own
+   mail server on the free plan). The website signs in with the emailed
+   link; Riftclip on your PC and the home-screen app sign in with a password
+   you set on the website (step 3 below).
 5. Sign in once (from the website or Riftclip) so your account exists, then
    Authentication → Sign In / Providers → turn **off** "Allow new users to
    sign up", so nobody else can make an account.
@@ -52,14 +47,19 @@ never changes your matches.
 
 ## 3. Riftclip
 
-1. Settings → **Online history**: paste the Project URL and the key.
-2. Enter your email → **Email me a code** → type the code from the email →
-   **Sign in**. The URL and key are saved with it.
+1. Open the website **in your phone's or PC's browser**, sign in with the
+   emailed link, then go to **Me › App password** and set a password.
+2. Riftclip on your PC: Settings → **Online history** → paste the Project URL
+   and the key → your email and that password → **Sign in**. The URL and key
+   are saved with it; the password is not kept (only the sign-in session).
 3. The first upload starts by itself and sends your whole library in batches
    of 50 (a few minutes for a few thousand matches); the card shows how far
    it is. Afterwards Riftclip uploads by itself after each match, after
    deleting matches, imports and champion fills, and every 15 minutes if
    anything changed. Never during a game.
+4. On your phone: Share → **Add to Home Screen**. The home-screen app keeps
+   its own sign-in (a tapped email link opens the browser, not the app), so
+   sign in there with your email and password.
 
 What is uploaded per match: champion, queue, result, date, length, K/D/A,
 all ten players (Riot IDs, champions, ranks, scores), the timeline of kills

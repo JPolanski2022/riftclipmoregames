@@ -125,6 +125,23 @@ impl Client {
         session_from(&body, email.trim())
     }
 
+    /// Sign in with email and password (the password is set on the website,
+    /// which signs in with the emailed link). The password is not kept.
+    pub fn sign_in_password(&self, email: &str, password: &str) -> Result<Session, Error> {
+        let email = email.trim();
+        if !email.contains('@') || password.is_empty() {
+            return Err(Error::Config("Enter your email and password.".into()));
+        }
+        let reply = self.post("/auth/v1/token?grant_type=password").json(&json!({ "email": email, "password": password })).send();
+        match check(reply) {
+            Ok(body) => session_from(&body, email),
+            Err(Error::Server { status: 400, message }) if message.to_lowercase().contains("invalid login") => Err(Error::Config(
+                "Wrong email or password. No password yet? Set one on the Riftclip website: Me > App password.".into(),
+            )),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Swap the refresh token for a new access token (and refresh token).
     pub fn refresh(&self, session: &Session) -> Result<Session, Error> {
         let reply = self
