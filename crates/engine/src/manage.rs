@@ -52,7 +52,8 @@ pub fn create_clip(
         n += 1;
     }
     let clip = dir.join(format!("{name}.mp4"));
-    ffmpeg.cut(Path::new(&recording), start, end, &clip).map_err(|e| format!("Could not cut the clip: {e}"))?;
+    // The clip really starts on the keyframe at or before `start`.
+    let start = ffmpeg.cut(Path::new(&recording), start, end, &clip).map_err(|e| format!("Could not cut the clip: {e}"))?;
     let thumb = dir.join(format!("{name}.jpg"));
     let thumb_ok = ffmpeg.thumbnail(&clip, (end - start) * 0.5, &thumb).is_ok();
 
