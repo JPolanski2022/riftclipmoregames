@@ -71,7 +71,7 @@ function closeModal() {
 function openModal(wide, ...content) {
   const box = $("modal-box");
   box.className = "modal-box" + (wide ? " wide" : "");
-  box.replaceChildren(...content);
+  box.replaceChildren(...content.filter((c) => c != null && c !== false));
   $("modal").hidden = false;
 }
 let modalLocked = false; // a job is running in the modal: clicking outside does not close it
@@ -583,7 +583,13 @@ function gameTag(m) {
 /** What a match's video is: the whole game, a highlight reel, a clip, or none left. */
 function videoKind(m) {
   const labels = { full: "Full game", highlight: "Highlights", clip: "Clip" };
-  if (!m.recording_path) return { key: "none", label: "No video" };
+  if (!m.recording_path) {
+    // The full recording was deleted but clips stay: they play as the
+    // match's highlights (or, if set so, are called its clips).
+    const clips = m.clip_count ?? (state.details && state.details.match.id === m.id ? state.details.clips.length : 0);
+    if (clips > 0) return m.video_kind === "clip" ? { key: "clips", label: "Clips" } : { key: "highlight", label: "Highlights" };
+    return { key: "none", label: "No video" };
+  }
   // Kept when the match was added (Insights says what each video is).
   if (labels[m.video_kind]) return { key: m.video_kind, label: labels[m.video_kind] };
   // Otherwise guess from the file: Insights' names, and no game lasts under 5 minutes.
@@ -591,7 +597,7 @@ function videoKind(m) {
   if (/[\\/]Clip - [^\\/]*$/.test(m.recording_path) || (m.source && m.duration > 0 && m.duration < 300)) return { key: "clip", label: "Clip" };
   return { key: "full", label: "Full game" };
 }
-const kindBadge = (m) => { const k = videoKind(m); return h("span", { class: "vk vk-" + k.key, title: k.key === "full" ? "The whole game is recorded (or Insights recorded it as one)" : k.key === "highlight" ? "Only the highlight reel is kept" : k.key === "clip" ? "Only a clip is kept" : "The video was deleted; the timeline and clips remain" }, k.label); };
+const kindBadge = (m) => { const k = videoKind(m); return h("span", { class: "vk vk-" + k.key, title: k.key === "full" ? "The whole game is recorded (or Insights recorded it as one)" : k.key === "highlight" ? (m.recording_path ? "Only the highlight reel is kept" : "The full recording was deleted; its clips play as highlights") : k.key === "clips" ? "The full recording was deleted; its clips remain" : k.key === "clip" ? "Only a clip is kept" : "The video was deleted; the timeline and clips remain" }, k.label); };
 /** The queue or mode, without Insights' placeholders (the badge says what the video is). */
 const queueText = (m) => (/^Insights( highlight| clip)?$/.test(m.queue || "") ? "" : m.queue || "");
 
@@ -1321,13 +1327,14 @@ function editVideoKind(m) {
         renderMatchList();
       } catch (e) { fail(e); }
     };
-    const current = videoKind(m).key;
+    const current = videoKind(m).key === "clips" ? "clip" : videoKind(m).key;
+    const onlyClips = !m.recording_path;
     const option = (kind, label, hint) => h("button", { class: kind === current ? "primary" : "", style: "display:block;width:100%;text-align:left;margin:6px 0", onclick: () => pick(kind) },
       h("b", {}, label), h("span", { class: "dim" }, " · " + hint));
     openModal(false, h("h3", {}, "What is this video?"),
-      option("full", "Full game", "the whole game is recorded"),
-      option("highlight", "Highlights", "a highlight reel of the game"),
-      option("clip", "Clip", "a short part of the game"),
+      onlyClips ? null : option("full", "Full game", "the whole game is recorded"),
+      option("highlight", "Highlights", onlyClips ? "its clips, played in order as the game's highlights" : "a highlight reel of the game"),
+      option("clip", onlyClips ? "Clips" : "Clip", onlyClips ? "just the clips that were kept" : "a short part of the game"),
       h("div", { class: "btns" }, h("button", { onclick: done }, "Cancel")));
   });
 }
@@ -1367,7 +1374,7 @@ function renderHeroInfo() {
     h("div", { class: "kicker" },
       result && h("span", { class: m.result === "win" ? "up" : m.result === "loss" ? "down" : "" }, result),
       result && (queueText(m) || m.game_mode) ? " · " : "", queueText(m) || (m.source ? "" : m.game_mode) || "", " ",
-      !live && m.recording_path && h("button", { class: "ghost vk-btn", title: "What this video is: click to change it", onclick: () => editVideoKind(m).catch(fail) }, kindBadge(m), " ✎"),
+      !live && (m.recording_path || d.clips.length) && h("button", { class: "ghost vk-btn", title: "What this video is: click to change it", onclick: () => editVideoKind(m).catch(fail) }, kindBadge(m), " ✎"),
       !live && modeButton(m),
         !live && resultButton(m)),
     h("h1", {}, matchName(m)),

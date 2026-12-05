@@ -373,6 +373,7 @@ function driftCard() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.38", items: ["A match whose full recording you deleted but whose clips you kept shows as Highlights (its clips play in order) instead of No video; click the badge to call it Clips instead.", "Pop-ups no longer show the word \"null\" under their choices."] },
   { v: "0.2.37", items: ["Storage > Sound drift: fix every old recording at once.", "After each game, Riftclip checks that the picture lasts as long as the sound and fixes it on its own if not, before the clips are cut."] },
   { v: "0.2.36", items: ["Fix drift works on every game: it lets go of the video playing on the match first (Windows would not let the file be replaced), shows its progress, and says what went wrong if it cannot."] },
   { v: "0.2.35", items: ["Fix drift (on a match, next to Audio sync): for games recorded before 0.2.34 where the sound falls further behind as the game goes on. It measures the picture and the sound, and stretches the picture back in line in the recording and its clips."] },

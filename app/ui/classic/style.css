@@ -132,7 +132,7 @@ body.resizing, body.resizing * { cursor: col-resize !important; }
 .vk, .wl .who b .vk { display: inline-block; width: auto; margin-left: 6px; padding: 0 6px; border-radius: 4px; font-size: 10px; font-weight: 700; line-height: 16px; vertical-align: 1px; letter-spacing: .02em; text-transform: uppercase; white-space: nowrap; }
 .vk-full, .wl .who b .vk-full { background: rgba(80, 160, 255, .18); color: #7db8ff; }
 .vk-highlight, .wl .who b .vk-highlight { background: rgba(255, 190, 60, .18); color: #ffc65c; }
-.vk-clip, .wl .who b .vk-clip { background: rgba(190, 120, 255, .18); color: #c99bff; }
+.vk-clip, .vk-clips, .wl .who b .vk-clip, .wl .who b .vk-clips { background: rgba(190, 120, 255, .18); color: #c99bff; }
 .vk-none, .wl .who b .vk-none { background: rgba(127, 127, 127, .18); color: var(--dim); }
 .trash-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid rgba(127,127,127,.15); }
 .trash-row .m { flex: 1; min-width: 0; }
