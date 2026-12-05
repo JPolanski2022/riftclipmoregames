@@ -340,15 +340,8 @@ fn card(
                             c.champion()
                         };
                         ui.label(strong(champ).size(21.0).color(if me { FROST } else { INK }));
-                        if let Some(l) = c.live {
-                            ui.label(
-                                RichText::new(format!("Lv {}", l.level))
-                                    .size(15.0)
-                                    .color(DIM),
-                            );
-                            if l.dead {
-                                ui.label(RichText::new("Dead").size(15.0).color(BAD));
-                            }
+                        if c.live.is_some_and(|l| l.dead) {
+                            ui.label(RichText::new("Dead").size(15.0).color(BAD));
                         }
                     });
                     let name = if c.name().is_empty() {
@@ -356,15 +349,21 @@ fn card(
                     } else {
                         c.name()
                     };
-                    let resp = ui.label(RichText::new(name).size(16.0).color(DIM));
-                    if !opgg.is_empty() {
-                        name_rect = resp.rect;
-                        // Underlined while the pointer is on it: a link.
-                        if ui.rect_contains_pointer(name_rect) {
-                            let y = name_rect.bottom() - 1.0;
-                            ui.painter().hline(name_rect.x_range(), y, egui::Stroke::new(1.0, FROST));
+                    ui.horizontal(|ui| {
+                        let resp = ui.label(RichText::new(name).size(16.0).color(DIM));
+                        if !opgg.is_empty() {
+                            name_rect = resp.rect;
+                            // Underlined while the pointer is on it: a link.
+                            if ui.rect_contains_pointer(name_rect) {
+                                let y = name_rect.bottom() - 1.0;
+                                ui.painter().hline(name_rect.x_range(), y, egui::Stroke::new(1.0, FROST));
+                            }
                         }
-                    }
+                        // The account's level (the champion's is next to the champion).
+                        if let Some(level) = c.rank.map(|r| r.account_level).filter(|l| *l > 0) {
+                            ui.label(RichText::new(format!("· Level {level}")).size(14.0).color(DIM.gamma_multiply(0.85)));
+                        }
+                    });
                 });
                 // Rank
                 ui.horizontal(|ui| {
@@ -414,20 +413,10 @@ fn card(
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.vertical(|ui| {
                             ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
-                                ui.label(
-                                    strong(format!("{} / {} / {}", l.kills, l.deaths, l.assists))
-                                        .size(22.0)
-                                        .color(INK),
-                                );
-                                ui.label(
-                                    RichText::new(format!(
-                                        "{} CS · {} gold",
-                                        l.cs,
-                                        gold_k(l.item_gold)
-                                    ))
-                                    .size(15.0)
-                                    .color(DIM),
-                                );
+                                // K/D/A and levels are on the game's own scoreboard;
+                                // item gold is not.
+                                ui.label(strong(format!("{} gold", gold_k(l.item_gold))).size(20.0).color(INK));
+                                ui.label(RichText::new(format!("{} CS", l.cs)).size(15.0).color(DIM));
                             });
                         });
                     });

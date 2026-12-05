@@ -223,6 +223,8 @@ pub fn demo_messages() -> Vec<Message> {
         mastery_level: if games > 0 { (games as i64 / 40 + 1).min(10) } else { 0 },
         mastery_points: games as i64 * 1_150,
         opgg: if name.is_empty() { String::new() } else { format!("https://www.op.gg/summoners/na/{name}-NA1") },
+        // Sample account level.
+        account_level: if name.is_empty() { 0 } else { 30 + games * 2 },
     };
     let lane = |pos: &str, row: u32, diff: i64| GoldLane { position: pos.into(), diff, row, ..Default::default() };
     vec![

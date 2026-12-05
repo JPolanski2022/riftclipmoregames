@@ -15,6 +15,8 @@ pub struct ClientPlayer {
     /// Empty when the client would not reveal the name.
     pub game_name: String,
     pub tag_line: String,
+    /// Account (summoner) level; 0 when unknown.
+    pub level: u32,
     pub rank: Rank,
     /// Champion mastery by champion id (empty if the client gave none).
     pub mastery: std::collections::HashMap<i64, crate::lcu::Mastery>,
@@ -33,6 +35,8 @@ pub struct RankedPlayer {
     pub rank: Rank,
     /// Mastery of the champion being played, when known.
     pub mastery: Option<crate::lcu::Mastery>,
+    /// Account (summoner) level; 0 when unknown.
+    pub level: u32,
 }
 
 fn team_name(team: u8) -> &'static str {
@@ -82,6 +86,7 @@ pub fn join(
                         position: p.position.clone(),
                         rank: found.map(|c| c.rank.clone()).unwrap_or_default(),
                         mastery: found.and_then(|c| champions.id_for_name(&p.champion_name).and_then(|id| c.mastery.get(&id).copied())),
+                        level: found.map_or(0, |c| c.level),
                     }
                 })
                 .collect()
@@ -97,6 +102,7 @@ pub fn join(
                 position: String::new(),
                 rank: c.rank.clone(),
                 mastery: c.mastery.get(&c.champion_id).copied(),
+                level: c.level,
             })
             .collect(),
     }
@@ -118,7 +124,7 @@ mod tests {
     fn client() -> Vec<ClientPlayer> {
         vec![
             ClientPlayer {
-                puuid: "me".into(), team: 1, champion_id: 103, game_name: "mid me".into(), tag_line: "EUW".into(), rank: rank("GOLD", "II", 45),
+                puuid: "me".into(), team: 1, champion_id: 103, game_name: "mid me".into(), tag_line: "EUW".into(), rank: rank("GOLD", "II", 45), level: 312,
                 mastery: [(103, crate::lcu::Mastery { level: 7, points: 245_000 }), (238, crate::lcu::Mastery { level: 1, points: 900 })].into_iter().collect(),
             },
             ClientPlayer { puuid: "foe".into(), team: 2, champion_id: 238, game_name: "MidFoe".into(), tag_line: "KR1".into(), rank: rank("PLATINUM", "IV", 3), ..Default::default() },
@@ -164,5 +170,14 @@ mod tests {
     fn empty_live_data_falls_back_to_client_list() {
         let rows = join(&client(), Some(&AllGameData::default()), &ChampionNames::default(), "me");
         assert_eq!(rows.len(), 3);
+    }
+
+    #[test]
+    fn account_levels_come_along() {
+        let rows = join(&client(), None, &ChampionNames::default(), "me");
+        assert_eq!(rows.iter().map(|r| r.level).collect::<Vec<_>>(), [312, 0, 0]);
+        let v = serde_json::json!({ "gameName": "X", "tagLine": "EUW", "summonerLevel": 87 });
+        assert_eq!(crate::lcu::summoner_level(&v), 87);
+        assert_eq!(crate::lcu::summoner_level(&serde_json::json!({})), 0);
     }
 }
