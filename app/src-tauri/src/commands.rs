@@ -901,3 +901,24 @@ pub fn cloud_sign_out(state: State<AppState>) -> Result<(), String> {
 pub fn insight_matches(state: State<AppState>) -> Result<Vec<library::insights::InsightMatch>, String> {
     library::insights::all(&lib(&state)?).map_err(|e| e.to_string())
 }
+
+/// Cut every clip again from its match's recording, where that is still kept,
+/// so its sound is in step with the picture (older cuts could be up to a
+/// second apart). Reports progress as "recut-progress".
+#[tauri::command(async)]
+pub fn recut_clips(app: AppHandle, state: State<AppState>) -> Result<manage::RecutReport, String> {
+    let lib = lib(&state)?;
+    let ffmpeg = Ffmpeg::locate(lib.settings().map_err(|e| e.to_string())?.ffmpeg_path.as_deref());
+    if !ffmpeg.is_available() {
+        return Err("ffmpeg was not found (see Settings › Hotkey and tools).".into());
+    }
+    let recording = state.status.lock().unwrap().match_id;
+    let report = manage::recut_clips(&lib, &ffmpeg, recording, &mut |done, total| {
+        let _ = app.emit("recut-progress", (done, total));
+    })?;
+    crate::log(&state.base_dir, &format!("clips cut again: {} done, {} without a recording, {} failed", report.recut, report.no_recording, report.failed.len()));
+    for f in report.failed.iter().take(20) {
+        crate::log(&state.base_dir, &format!("  not cut again: {f}"));
+    }
+    Ok(report)
+}
