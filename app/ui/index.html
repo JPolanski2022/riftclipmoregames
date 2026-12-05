@@ -19,28 +19,29 @@
 <aside class="nav">
   <div class="logo"><i id="logo-mark"></i>Riftclip</div>
   <nav class="tabs" id="tabs">
-    <button data-tab="history" class="active"><span class="ti" data-icon="film"></span>Matches<span class="ct" id="count-matches"></span></button>
+    <button data-tab="home" class="active"><span class="ti" data-icon="home"></span>Home</button>
+    <button data-tab="history"><span class="ti" data-icon="film"></span>Matches<span class="ct" id="count-matches"></span></button>
     <button data-tab="clips"><span class="ti" data-icon="grid"></span>Clips<span class="ct" id="count-clips"></span></button>
     <button data-tab="insights"><span class="ti" data-icon="chart"></span>Insights</button>
     <button data-tab="champselect" id="tab-champselect" hidden><span class="ti" data-icon="users"></span>Champ select<span class="ct live-dot" id="cs-live" hidden>Live</span></button>
   </nav>
-  <div class="recent-head"><h5>Recent</h5><span class="rh-tools"><button id="acct-toggle" class="ghost" title="Group by account" aria-pressed="true" hidden><span class="ti"></span></button><button id="cal-toggle" class="ghost" title="Calendar"><span class="ti" data-icon="calendar"></span></button></span></div>
-  <div class="seg group-by" id="group-by">
-    <button data-group="date">Date</button><button data-group="champion">Champion</button><button data-group="mode">Mode</button>
-  </div>
-  <div id="calendar"></div>
-  <div class="recent" id="match-list"></div>
+  <div class="rail-fill"></div>
   <button class="update-pill" id="update-pill" hidden>Update available</button>
   <div class="status" id="status"><span class="dot"></span><span id="status-text">Starting …</span><button class="ghost icon-only" id="open-settings" data-tab="settings" title="Settings" aria-label="Settings"><span class="ti" data-icon="cog"></span></button></div>
 </aside>
 
 <main class="content">
+  <section id="view-home" class="view pad">
+    <div id="home"></div>
+  </section>
+
   <section id="view-history" class="view pad" hidden>
     <div class="page-head">
-      <h1>Match history</h1>
+      <h1>Matches</h1>
       <div class="seg" id="hist-queue"></div>
       <select id="hist-champ" aria-label="Champion"></select>
       <select id="hist-acct" aria-label="Account" hidden></select>
+      <label class="date-jump" title="Go to a day"><span>Go to</span><input type="date" id="hist-date" aria-label="Go to a day"></label>
     </div>
     <div id="hist-summary"></div>
     <div id="hist-list" class="hist-list"></div>
