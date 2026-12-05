@@ -332,14 +332,48 @@ async function renderStorage() {
       h("div", { class: "st-clean-row" }, h("span", {}, "Full recordings older than"), days, run),
       result,
       r.trash.files ? h("p", { class: "dim" }, "Deleted files wait in the Trash before they are gone. ",
-        h("a", { href: "#", onclick: (e) => { e.preventDefault(); showTab("trash"); } }, "Open the Trash"), " to empty it now.") : null));
+        h("a", { href: "#", onclick: (e) => { e.preventDefault(); showTab("trash"); } }, "Open the Trash"), " to empty it now.") : null),
+    driftCard());
   check().catch(fail);
+}
+
+/** Storage > Fix drift: check every full recording, and stretch the picture
+ *  back in line wherever the sound falls behind by the end. */
+function driftCard() {
+  const status = h("p", { class: "dim" });
+  const run = h("button", { onclick: async () => {
+    run.disabled = true;
+    status.classList.remove("down");
+    status.textContent = "Checking your recordings …";
+    const unlisten = tauri.event ? await tauri.event.listen("drift-progress", (e) => {
+      const p = e.payload;
+      status.textContent = `Checked ${p.done} of ${p.total} recordings · ${p.fixed} fixed so far`;
+    }).catch(() => null) : null;
+    try {
+      const r = await invoke("fix_drift_all");
+      status.textContent = r.fixed
+        ? `Done: ${r.fixed} of ${r.checked} recordings had drift and are fixed (${r.files} files, clips included).`
+        : `Done: none of your ${r.checked} recordings drift.`;
+      if (r.failed) status.textContent += ` ${r.failed} could not be checked or fixed; riftclip.log says why.`;
+    } catch (e) {
+      status.textContent = String(e && e.message ? e.message : e);
+      status.classList.add("down");
+    }
+    if (unlisten) unlisten();
+    run.disabled = false;
+  } }, "Fix drift in all recordings");
+  return h("div", { class: "card st-clean" },
+    h("h3", {}, "Sound drift"),
+    h("p", { class: "dim" }, "Recordings made before 0.2.34 can have the sound fall a few seconds behind by the end of a game. This checks every full recording you kept and stretches the picture back in line where needed, in its clips too (no quality is lost). New games are checked and fixed on their own after each match."),
+    h("div", { class: "st-clean-row" }, run),
+    status);
 }
 
 // ================================================================ what's new
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.37", items: ["Storage > Sound drift: fix every old recording at once.", "After each game, Riftclip checks that the picture lasts as long as the sound and fixes it on its own if not, before the clips are cut."] },
   { v: "0.2.36", items: ["Fix drift works on every game: it lets go of the video playing on the match first (Windows would not let the file be replaced), shows its progress, and says what went wrong if it cannot."] },
   { v: "0.2.35", items: ["Fix drift (on a match, next to Audio sync): for games recorded before 0.2.34 where the sound falls further behind as the game goes on. It measures the picture and the sound, and stretches the picture back in line in the recording and its clips."] },
   { v: "0.2.34", items: ["Recordings: the picture and the sound now both start at the very beginning of the file. When the game's first frame came late (a slow loading screen), the picture could end up ahead of the sound for that whole game, which is why only some games were off.", "Recordings: each frame now lasts exactly until the next one. Before, every frame lasted a fixed 1/60 s, so whenever the game skipped a frame or the encoder dropped one, the picture got a little ahead of the sound, and the gap grew as the game went on.",

@@ -170,31 +170,36 @@ pub fn fix_drift(state: State<AppState>, match_id: i64, apply: bool) -> Result<D
         return Err("This match is still being recorded.".into());
     }
     let lib = lib(&state)?;
+    let ffmpeg = Ffmpeg::locate(lib.settings().map_err(|e| e.to_string())?.ffmpeg_path.as_deref());
+    if !ffmpeg.is_available() {
+        return Err("ffmpeg was not found (Settings > Recording).".into());
+    }
+    drift_of_match(&lib, &ffmpeg, &state.base_dir, match_id, apply)
+}
+
+/// Measure (and with `apply`, undo) drift in one match; see `fix_drift`.
+fn drift_of_match(lib: &Library, ffmpeg: &Ffmpeg, base_dir: &Path, match_id: i64, apply: bool) -> Result<DriftReport, String> {
     let m = lib.get_match(match_id).map_err(|e| e.to_string())?;
     if !m.source.is_empty() {
         return Err("This recording is from Insights Capture or another app; only Riftclip's own recordings can be fixed here.".into());
     }
     let file = m.recording_path.clone().filter(|p| Path::new(p).is_file()).ok_or("The full recording of this match is gone, so the drift cannot be measured.")?;
-    let ffmpeg = Ffmpeg::locate(lib.settings().map_err(|e| e.to_string())?.ffmpeg_path.as_deref());
-    if !ffmpeg.is_available() {
-        return Err("ffmpeg was not found (Settings > Recording).".into());
-    }
     // A sound move from before (an edit list) would count as drift: take it out first.
     if apply {
         ffmpeg.undo_old_sync(Path::new(&file)).map_err(|e| {
-            crate::log(&state.base_dir, &format!("drift: match {match_id}: could not prepare the recording: {e}"));
+            crate::log(base_dir, &format!("drift: match {match_id}: could not prepare the recording: {e}"));
             e.to_string()
         })?;
     }
     let (picture, sound) = library::ffmpeg::track_durations(Path::new(&file)).ok_or("Could not read the recording's track lengths.")?;
     let mut report = DriftReport { picture, sound, behind_at_end: sound - picture, fixed: 0 };
-    crate::log(&state.base_dir, &format!("drift: match {match_id}: picture {picture:.2} s, sound {sound:.2} s"));
+    crate::log(base_dir, &format!("drift: match {match_id}: picture {picture:.2} s, sound {sound:.2} s"));
     if !apply || picture <= 0.0 || report.behind_at_end.abs() < 0.3 {
         return Ok(report);
     }
     let scale = sound / picture;
     ffmpeg.fix_drift(Path::new(&file), scale, 0.0).map_err(|e| {
-        crate::log(&state.base_dir, &format!("drift: match {match_id}: could not fix the recording: {e}"));
+        crate::log(base_dir, &format!("drift: match {match_id}: could not fix the recording: {e}"));
         e.to_string()
     })?;
     report.fixed += 1;
@@ -205,11 +210,63 @@ pub fn fix_drift(state: State<AppState>, match_id: i64, apply: bool) -> Result<D
         // Cut at `start` in the recording: its picture is that much further ahead.
         match ffmpeg.fix_drift(Path::new(&c.path), scale, c.start * (scale - 1.0)) {
             Ok(()) => report.fixed += 1,
-            Err(e) => crate::log(&state.base_dir, &format!("drift: could not fix clip {}: {e}", c.path)),
+            Err(e) => crate::log(base_dir, &format!("drift: could not fix clip {}: {e}", c.path)),
         }
     }
-    crate::log(&state.base_dir, &format!("drift: match {match_id}: picture stretched by {scale:.5} in {} files", report.fixed));
+    crate::log(base_dir, &format!("drift: match {match_id}: picture stretched by {scale:.5} in {} files", report.fixed));
     Ok(report)
+}
+
+#[derive(Serialize, Clone)]
+pub struct DriftProgress {
+    done: usize,
+    total: usize,
+    fixed: usize,
+}
+
+#[derive(Serialize)]
+pub struct DriftAll {
+    checked: usize,
+    /// Matches that drifted and were fixed.
+    fixed: usize,
+    files: usize,
+    failed: usize,
+}
+
+/// Fix drift in every match Riftclip recorded whose full recording is kept.
+#[tauri::command(async)]
+pub fn fix_drift_all(app: AppHandle, state: State<AppState>) -> Result<DriftAll, String> {
+    let lib = lib(&state)?;
+    let ffmpeg = Ffmpeg::locate(lib.settings().map_err(|e| e.to_string())?.ffmpeg_path.as_deref());
+    if !ffmpeg.is_available() {
+        return Err("ffmpeg was not found (Settings > Recording).".into());
+    }
+    let live = state.status.lock().unwrap().match_id;
+    let ids: Vec<i64> = lib
+        .list_matches()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|m| m.row.source.is_empty() && Some(m.row.id) != live && m.row.recording_path.as_deref().is_some_and(|p| Path::new(p).is_file()))
+        .map(|m| m.row.id)
+        .collect();
+    let mut out = DriftAll { checked: 0, fixed: 0, files: 0, failed: 0 };
+    let total = ids.len();
+    for (i, id) in ids.into_iter().enumerate() {
+        let _ = app.emit("drift-progress", DriftProgress { done: i, total, fixed: out.fixed });
+        match drift_of_match(&lib, &ffmpeg, &state.base_dir, id, true) {
+            Ok(r) => {
+                out.checked += 1;
+                if r.fixed > 0 {
+                    out.fixed += 1;
+                    out.files += r.fixed;
+                }
+            }
+            Err(_) => out.failed += 1,
+        }
+    }
+    let _ = app.emit("drift-progress", DriftProgress { done: total, total, fixed: out.fixed });
+    crate::log(&state.base_dir, &format!("drift: checked {} recordings, fixed {} ({} files), {} could not be fixed", out.checked, out.fixed, out.files, out.failed));
+    Ok(out)
 }
 
 /// Once, after updating: take out the sound moves made the old way. They were

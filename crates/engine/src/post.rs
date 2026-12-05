@@ -92,6 +92,18 @@ impl PostJob {
                     }
                 }
             };
+            // 1b. The picture must last as long as the sound, or the sound falls
+            // further behind as the game goes on (drift): check, and stretch
+            // the picture's timing back if needed, before any clip is cut.
+            if let Some((picture, sound)) = library::ffmpeg::track_durations(&recording) {
+                report.notes.push(format!("drift check: picture {picture:.2} s, sound {sound:.2} s"));
+                if picture > 0.0 && (sound - picture).abs() >= 0.3 {
+                    match ffmpeg.fix_drift(&recording, sound / picture, 0.0) {
+                        Ok(()) => report.notes.push(format!("drift fixed: picture stretched by {:.5}", sound / picture)),
+                        Err(e) => report.warnings.push(format!("could not fix drift ({:.1} s): {e}", sound - picture)),
+                    }
+                }
+            }
             let bytes = std::fs::metadata(&recording).map(|m| m.len()).unwrap_or(0);
             lib.set_recording(self.match_id, Some(&path_string(&recording)), bytes)?;
 
