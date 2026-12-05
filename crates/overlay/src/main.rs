@@ -186,11 +186,19 @@ impl eframe::App for Overlay {
         if (ctx.zoom_factor() - state.scale).abs() > 0.001 {
             ctx.set_zoom_factor(state.scale);
         }
+        // Keep the background see-through whatever changed the window.
+        if state.anything_visible() && self.window.keep_overlay() {
+            log("window styles were changed; transparency restored");
+            ctx.request_repaint();
+        }
         if state.page_open != self.page_was_open {
             self.page_was_open = state.page_open;
             // The page takes the mouse; the panels never do.
             ctx.send_viewport_cmd(egui::ViewportCommand::MousePassthrough(!state.page_open));
             self.window.make_overlay();
+            // That change happens after this frame; the next frame's check
+            // (keep_overlay) repairs the styles it rewrites.
+            ctx.request_repaint();
             log(&format!(
                 "page {}",
                 if state.page_open { "opened" } else { "closed" }
