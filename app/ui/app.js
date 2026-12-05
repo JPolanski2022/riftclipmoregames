@@ -171,9 +171,12 @@ function showTip(text, x, y) {
   const tip = $("tip");
   tip.textContent = text;
   tip.hidden = false;
-  const w = tip.offsetWidth;
+  const w = tip.offsetWidth, ht = tip.offsetHeight;
   tip.style.left = clamp(x - w / 2, 6, window.innerWidth - w - 6) + "px";
-  tip.style.top = y - 34 + "px";
+  // Above the point by the tip's own height (it can be several lines); below
+  // it when there is no room above.
+  const above = y - ht - 8;
+  tip.style.top = (above >= 6 ? above : y + 28) + "px";
 }
 const hideTip = () => { $("tip").hidden = true; };
 
