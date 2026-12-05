@@ -27,6 +27,33 @@ pub fn remux_args(src: &Path, dst: &Path) -> Vec<OsString> {
     ]
 }
 
+/// Arguments to list the keyframes of `src` between `from` and `to` seconds
+/// (only keyframes are decoded, so this is quick). `showinfo` prints each
+/// one's time on stderr; see [`parse_keyframes`].
+pub fn keyframes_args(src: &Path, from: f64, to: f64) -> Vec<OsString> {
+    vec![
+        "-v".into(), "info".into(),
+        "-copyts".into(),
+        "-skip_frame".into(), "nokey".into(),
+        "-ss".into(), secs(from.max(0.0)),
+        "-to".into(), secs(to),
+        "-i".into(), src.into(),
+        "-an".into(), "-map".into(), "0:v:0".into(),
+        "-vf".into(), "showinfo".into(),
+        "-f".into(), "null".into(), "-".into(),
+    ]
+}
+
+/// Keyframe times from the `showinfo` lines `keyframes_args` makes ffmpeg print.
+pub fn parse_keyframes(stderr: &str) -> Vec<f64> {
+    stderr
+        .lines()
+        .filter(|l| l.contains("Parsed_showinfo"))
+        .filter_map(|l| l.split("pts_time:").nth(1))
+        .filter_map(|rest| rest.split_whitespace().next()?.parse::<f64>().ok())
+        .collect()
+}
+
 /// Arguments to cut `[start, end]` seconds out of `src` without re-encoding.
 /// The cut starts on the keyframe at or before `start`.
 pub fn cut_args(src: &Path, start: f64, end: f64, dst: &Path) -> Vec<OsString> {
@@ -340,11 +367,32 @@ impl Ffmpeg {
         result
     }
 
-    pub fn cut(&self, src: &Path, start: f64, end: f64, dst: &Path) -> Result<()> {
+    /// Cut `[start, end]` out of `src` without re-encoding. Returns where the
+    /// clip really starts: the keyframe at or before `start`.
+    ///
+    /// The video of a copied cut can only start on a keyframe, but newer
+    /// ffmpeg versions start the sound exactly at the time asked for and then
+    /// line both up at zero, so the sound ran ahead of the picture by up to a
+    /// keyframe interval (a second). Cutting from the keyframe itself starts
+    /// both tracks at the same moment on any version.
+    pub fn cut(&self, src: &Path, start: f64, end: f64, dst: &Path) -> Result<f64> {
         if end <= start {
             return Err(Error::Ffmpeg("clip end must be after its start".into()));
         }
-        self.run(cut_args(src, start, end, dst))
+        let from = self.keyframe_at_or_before(src, start).unwrap_or(start);
+        // Just after the keyframe, so rounding can never land the seek on the
+        // keyframe before it.
+        self.run(cut_args(src, from + 0.002, end, dst))?;
+        Ok(from)
+    }
+
+    /// The last keyframe at or before `t` (within the 2.5 s before it), if found.
+    pub fn keyframe_at_or_before(&self, src: &Path, t: f64) -> Option<f64> {
+        let out = self.command().args(keyframes_args(src, t - 2.5, t + 0.1)).stdout(Stdio::null()).stderr(Stdio::piped()).output().ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        parse_keyframes(&String::from_utf8_lossy(&out.stderr)).into_iter().filter(|k| *k <= t + 0.0005).fold(None, |best: Option<f64>, k| Some(best.map_or(k, |b| b.max(k))))
     }
 
     pub fn thumbnail(&self, src: &Path, at: f64, dst: &Path) -> Result<()> {
@@ -379,6 +427,15 @@ impl Ffmpeg {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keyframe_times_are_read_from_showinfo() {
+        let err = "[Parsed_showinfo_0 @ 0x5] n:   0 pts: 121281 pts_time:2.02135 duration: 1000 fmt:yuv420p iskey:1\n\
+                   frame=    1 fps=0.0 q=-0.0 size=N/A time=00:00:02.02\n\
+                   [Parsed_showinfo_0 @ 0x5] n:   1 pts: 181281 pts_time:3.02135 duration: 1000 iskey:1\n";
+        assert_eq!(parse_keyframes(err), vec![2.02135, 3.02135]);
+        assert!(parse_keyframes("nothing here").is_empty());
+    }
 
     #[test]
     fn reads_jpeg_width() {
