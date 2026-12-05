@@ -243,6 +243,8 @@ fn emblem_files(dir: &std::path::Path) -> Vec<(String, String)> {
                 tier.to_ascii_uppercase()
             } else if let Some(champ) = stem.strip_prefix("champ-") {
                 format!("CHAMP:{champ}")
+            } else if let Some(icon) = stem.strip_prefix("icon-") {
+                format!("ICON:{icon}")
             } else {
                 format!("MASTERY{}", stem.strip_prefix("mastery-")?.parse::<u32>().ok()?)
             };

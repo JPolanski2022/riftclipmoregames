@@ -257,6 +257,11 @@ pub fn summoner_level(v: &Value) -> u32 {
     v.get("summonerLevel").and_then(Value::as_u64).unwrap_or(0) as u32
 }
 
+/// The profile icon id in a summoner record (0 when missing).
+pub fn profile_icon(v: &Value) -> u32 {
+    v.get("profileIconId").and_then(Value::as_u64).unwrap_or(0) as u32
+}
+
 /// A player's mastery of one champion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Mastery {

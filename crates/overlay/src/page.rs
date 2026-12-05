@@ -350,6 +350,11 @@ fn card(
                         c.name()
                     };
                     ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        if let Some(tex) = c.rank.filter(|r| r.profile_icon > 0).and_then(|r| emblems.get(&format!("ICON:{}", r.profile_icon))) {
+                            let (rect, _) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::hover());
+                            egui::Image::new((tex.id(), rect.size())).corner_radius(10).paint_at(ui, rect);
+                        }
                         let resp = ui.label(RichText::new(name).size(16.0).color(DIM));
                         if !opgg.is_empty() {
                             name_rect = resp.rect;

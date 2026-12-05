@@ -118,6 +118,19 @@ fn send_portraits(sender: overlay_proc::OverlaySender, cache: PathBuf, champions
     });
 }
 
+/// Download summoner icons (cached) and hand them to the overlay as "ICON:<id>".
+fn send_profile_icons(sender: overlay_proc::OverlaySender, cache: PathBuf, icons: Vec<u32>) {
+    std::thread::spawn(move || {
+        let files: Vec<(String, String)> = icons
+            .iter()
+            .filter_map(|&i| league::ddragon::profile_icon(&cache, i).map(|p| (format!("ICON:{i}"), p.to_string_lossy().into_owned())))
+            .collect();
+        if !files.is_empty() {
+            sender.send(&proto::Message::Emblems { files });
+        }
+    });
+}
+
 /// Largest a log file grows before it is moved aside (one older file is kept).
 const LOG_LIMIT: u64 = 5 * 1024 * 1024;
 
@@ -275,6 +288,13 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                     let new: Vec<String> = champions.into_iter().filter(|c| !c.is_empty() && portraits_sent.insert(c.clone())).collect();
                     if !new.is_empty() {
                         send_portraits(p.sender(), base_dir.join("ddragon"), new);
+                    }
+                    // Summoner icons, for the in-game page.
+                    if let proto::Message::Ranks { rows } = &message {
+                        let icons: Vec<u32> = rows.iter().map(|r| r.profile_icon).filter(|&i| i > 0 && portraits_sent.insert(format!("ICON:{i}"))).collect();
+                        if !icons.is_empty() {
+                            send_profile_icons(p.sender(), base_dir.join("ddragon"), icons);
+                        }
                     }
                 }
                 if let Some(p) = overlay.as_mut() {

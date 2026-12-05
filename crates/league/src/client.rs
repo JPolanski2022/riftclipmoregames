@@ -125,10 +125,10 @@ impl LcuClient {
         Ok(self.summoner(puuid)?.0)
     }
 
-    /// A player's Riot ID (if the client reveals it) and account level.
-    pub fn summoner(&self, puuid: &str) -> Result<(Option<(String, String)>, u32)> {
+    /// A player's Riot ID (if the client reveals it), account level and profile icon id.
+    pub fn summoner(&self, puuid: &str) -> Result<(Option<(String, String)>, u32, u32)> {
         let v = self.get(&format!("/lol-summoner/v2/summoners/puuid/{puuid}"))?;
-        Ok((lcu::riot_id_from_summoner(&v), lcu::summoner_level(&v)))
+        Ok((lcu::riot_id_from_summoner(&v), lcu::summoner_level(&v), lcu::profile_icon(&v)))
     }
 
     /// The signed-in player's puuid.
@@ -158,7 +158,7 @@ impl LcuClient {
             .players
             .iter()
             .map(|p| {
-                let (id, level) = self.summoner(&p.puuid).unwrap_or_default();
+                let (id, level, icon) = self.summoner(&p.puuid).unwrap_or_default();
                 let (game_name, tag_line) = id.unwrap_or_default();
                 crate::ranks::ClientPlayer {
                     puuid: p.puuid.clone(),
@@ -167,6 +167,7 @@ impl LcuClient {
                     game_name,
                     tag_line,
                     level,
+                    icon,
                     rank: self.solo_rank(&p.puuid).unwrap_or_default(),
                     mastery: if p.puuid.is_empty() { Default::default() } else { self.mastery(&p.puuid, p.puuid == me) },
                 }
