@@ -87,14 +87,25 @@ async function driftDialog(matchId) {
   });
   closeModal();
   if (!go) return;
-  toast("Fixing the drift …");
+  // Let go of the video so the files can be rewritten (Windows does not let
+  // a file being played be replaced).
+  const video = document.querySelector("video");
+  if (video) { video.dataset.released = "1"; video.pause(); video.removeAttribute("src"); video.load(); }
+  const step = h("div", { class: "sub" }, `Fixing the recording and its clips … (a long game takes a minute)`);
+  const title = h("h3", {}, "Fixing the drift");
+  const close = h("button", { class: "primary", disabled: true, onclick: () => closeModal() }, "OK");
+  openModal(false, title, step, h("div", { class: "btns" }, close));
   try {
     const done = await invoke("fix_drift", { matchId, apply: true });
-    toast(`Fixed: ${done.fixed} file${done.fixed === 1 ? "" : "s"} now keep the sound in line.`);
-    if (typeof openMatch === "function") openMatch(matchId);
+    title.textContent = "Drift fixed";
+    step.textContent = `${done.fixed} file${done.fixed === 1 ? "" : "s"} now keep the sound in line with the picture to the end.`;
   } catch (e) {
-    toast(String(e));
+    title.textContent = "Could not fix the drift";
+    step.textContent = String(e && e.message ? e.message : e);
+    step.classList.add("down");
   }
+  close.disabled = false;
+  if (typeof openMatch === "function") openMatch(matchId);
 }
 
 /** "W ✎" / "Set result" on a match page: set whether I won or lost by hand. */
@@ -329,6 +340,7 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.36", items: ["Fix drift works on every game: it lets go of the video playing on the match first (Windows would not let the file be replaced), shows its progress, and says what went wrong if it cannot."] },
   { v: "0.2.35", items: ["Fix drift (on a match, next to Audio sync): for games recorded before 0.2.34 where the sound falls further behind as the game goes on. It measures the picture and the sound, and stretches the picture back in line in the recording and its clips."] },
   { v: "0.2.34", items: ["Recordings: the picture and the sound now both start at the very beginning of the file. When the game's first frame came late (a slow loading screen), the picture could end up ahead of the sound for that whole game, which is why only some games were off.", "Recordings: each frame now lasts exactly until the next one. Before, every frame lasted a fixed 1/60 s, so whenever the game skipped a frame or the encoder dropped one, the picture got a little ahead of the sound, and the gap grew as the game went on.",
     "riftclip.log now says, after each game, how long after the recording began the sound and the picture started, and how many frames were kept, skipped and dropped."] },

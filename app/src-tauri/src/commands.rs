@@ -181,7 +181,10 @@ pub fn fix_drift(state: State<AppState>, match_id: i64, apply: bool) -> Result<D
     }
     // A sound move from before (an edit list) would count as drift: take it out first.
     if apply {
-        ffmpeg.undo_old_sync(Path::new(&file)).map_err(|e| e.to_string())?;
+        ffmpeg.undo_old_sync(Path::new(&file)).map_err(|e| {
+            crate::log(&state.base_dir, &format!("drift: match {match_id}: could not prepare the recording: {e}"));
+            e.to_string()
+        })?;
     }
     let (picture, sound) = library::ffmpeg::track_durations(Path::new(&file)).ok_or("Could not read the recording's track lengths.")?;
     let mut report = DriftReport { picture, sound, behind_at_end: sound - picture, fixed: 0 };
@@ -190,7 +193,10 @@ pub fn fix_drift(state: State<AppState>, match_id: i64, apply: bool) -> Result<D
         return Ok(report);
     }
     let scale = sound / picture;
-    ffmpeg.fix_drift(Path::new(&file), scale, 0.0).map_err(|e| e.to_string())?;
+    ffmpeg.fix_drift(Path::new(&file), scale, 0.0).map_err(|e| {
+        crate::log(&state.base_dir, &format!("drift: match {match_id}: could not fix the recording: {e}"));
+        e.to_string()
+    })?;
     report.fixed += 1;
     for c in lib.clips(Some(match_id)).map_err(|e| e.to_string())? {
         if !c.source.is_empty() || c.file_offset.is_some() || !Path::new(&c.path).is_file() {

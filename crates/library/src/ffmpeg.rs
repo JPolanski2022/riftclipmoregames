@@ -562,8 +562,21 @@ impl Ffmpeg {
             let _ = std::fs::remove_file(&tmp);
             return Err(e);
         }
-        std::fs::rename(&tmp, file).inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
-        Ok(())
+        // The player may let go of the file a moment late: try for a few seconds.
+        let mut tries = 0;
+        loop {
+            match std::fs::rename(&tmp, file) {
+                Ok(()) => return Ok(()),
+                Err(_) if tries < 10 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                }
+                Err(e) => {
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err(Error::Ffmpeg(format!("could not replace {} (is it open in another app?): {e}", file.display())));
+                }
+            }
+        }
     }
 
     /// Take out a sound move made the old way (an edit list starting one
