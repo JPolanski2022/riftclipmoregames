@@ -375,6 +375,11 @@ impl Library {
     }
 
     /// Point a clip at its file (and thumbnail) after it was moved.
+    /// Where a clip starts in its match (it was cut again and starts elsewhere).
+    pub fn set_clip_start(&self, id: i64, start: f64) -> Result<()> {
+        self.changed(self.conn.execute("UPDATE clips SET start_time = ?2 WHERE id = ?1", params![id, start])?)
+    }
+
     pub fn set_clip_paths(&self, id: i64, path: &str, thumbnail: Option<&str>) -> Result<()> {
         self.changed(self.conn.execute("UPDATE clips SET path = ?2, thumbnail_path = ?3 WHERE id = ?1", params![id, path, thumbnail])?)
     }

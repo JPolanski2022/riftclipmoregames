@@ -550,6 +550,7 @@ fn main() {
             commands::cloud_verify,
             commands::cloud_sign_in,
             commands::insight_matches,
+            commands::recut_clips,
             commands::cloud_upload,
             commands::cloud_stop,
             commands::cloud_sign_out,
