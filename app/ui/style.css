@@ -746,3 +746,5 @@ button.ch-row:hover, .ch-row.open { background: var(--hover, rgba(255,255,255,.0
 .recent .grp.dragging, .grp-div.dragging { opacity: .45; }
 .recent .grp.drop-before, .grp-div.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
 .recent .grp.drop-after, .grp-div.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+
+body.reordering, body.reordering * { cursor: grabbing !important; user-select: none; }

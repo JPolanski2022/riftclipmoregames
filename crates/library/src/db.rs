@@ -804,6 +804,13 @@ impl Library {
         self.conn.query_row("SELECT audio_shift_ms FROM matches WHERE id = ?1", [id], |r| r.get(0)).optional()?.ok_or(Error::NotFound)
     }
 
+    /// Matches whose sound was moved (any amount).
+    pub fn matches_with_audio_shift(&self) -> Result<Vec<i64>> {
+        let mut stmt = self.conn.prepare("SELECT id FROM matches WHERE audio_shift_ms <> 0")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn set_audio_shift(&self, id: i64, ms: f64) -> Result<()> {
         self.changed(self.conn.execute("UPDATE matches SET audio_shift_ms = ?2 WHERE id = ?1", params![id, ms])?)
     }

@@ -132,3 +132,32 @@ fn moving_the_sound_moves_it_in_the_data() {
     assert!((beep_at(&old) - 0.8).abs() < 0.05, "old + 200 ms: beep at {}", beep_at(&old));
     assert_eq!(starts(&old), "0.00,0.00");
 }
+
+#[test]
+fn an_old_sound_move_is_taken_out() {
+    if !have("ffmpeg") || !have("ffprobe") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("src.mp4");
+    assert!(Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=30", "-f", "lavfi", "-i", "sine=frequency=1000:duration=0.3,adelay=2000:all=1,apad"])
+        .args(["-t", "5", "-c:v", "libx264", "-preset", "ultrafast", "-g", "30", "-bf", "0", "-pix_fmt", "yuv420p", "-c:a", "aac"])
+        .arg(&src)
+        .status()
+        .unwrap()
+        .success());
+    let old = dir.path().join("old.mp4");
+    assert!(Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-itsoffset", "1.000", "-i"]).arg(&src).args(["-itsoffset", "0", "-i"]).arg(&src)
+        .args(["-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-movflags", "+faststart"]).arg(&old)
+        .status()
+        .unwrap()
+        .success());
+    let ff = Ffmpeg::locate(None);
+    assert!(ff.undo_old_sync(&old).unwrap());
+    assert_eq!(starts(&old), "0.00,0.00");
+    assert!((beep_at(&old) - beep_at(&src)).abs() < 0.01, "as recorded again: {} vs {}", beep_at(&old), beep_at(&src));
+    assert!(!ff.undo_old_sync(&old).unwrap(), "nothing left to take out");
+    assert!(!ff.undo_old_sync(&src).unwrap(), "a file never moved is left alone");
+}

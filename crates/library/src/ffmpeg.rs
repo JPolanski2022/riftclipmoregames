@@ -59,23 +59,26 @@ pub fn sync_args(src: &Path, dst: &Path, audio_earlier_ms: f64, starts: (f64, f6
     // How much earlier the sound must end up than it is in the data.
     let earlier = audio_earlier_ms / 1000.0 + (video_start - audio_start);
     let filter = if earlier >= 0.0005 {
-        format!("atrim=start={earlier:.3},asetpts=PTS-STARTPTS")
+        Some(format!("atrim=start={earlier:.3},asetpts=PTS-STARTPTS"))
     } else if earlier <= -0.0005 {
-        format!("adelay={:.0}:all=1,asetpts=PTS-STARTPTS", -earlier * 1000.0)
+        Some(format!("adelay={:.0}:all=1,asetpts=PTS-STARTPTS", -earlier * 1000.0))
     } else {
-        "asetpts=PTS-STARTPTS".to_string()
+        None
     };
-    vec![
+    let mut a: Vec<OsString> = vec![
         "-y".into(), "-v".into(), "error".into(),
         "-itsoffset".into(), format!("{:.3}", -video_start).into(), "-i".into(), src.into(),
         "-itsoffset".into(), format!("{:.3}", -audio_start).into(), "-i".into(), src.into(),
         "-map".into(), "0:v:0".into(), "-map".into(), "1:a:0?".into(),
         "-c:v".into(), "copy".into(),
-        "-af".into(), filter.into(),
-        "-c:a".into(), "aac".into(), "-b:a".into(), "192k".into(),
-        "-movflags".into(), "+faststart".into(),
-        dst.into(),
-    ]
+    ];
+    match filter {
+        // Nothing to move: both tracks just start together at 0, as recorded.
+        None => a.extend(["-c:a".into(), "copy".into()]),
+        Some(f) => a.extend(["-af".into(), f.into(), "-c:a".into(), "aac".into(), "-b:a".into(), "192k".into()]),
+    }
+    a.extend(["-movflags".into(), "+faststart".into(), dst.into()]);
+    a
 }
 
 /// When the picture and the sound begin in an MP4 file (seconds), from the
@@ -484,6 +487,18 @@ impl Ffmpeg {
             let _ = std::fs::remove_file(&tmp);
             Error::Ffmpeg(format!("could not replace {} (is it open somewhere?): {e}", file.display()))
         })
+    }
+
+    /// Take out a sound move made the old way (an edit list starting one
+    /// track late, which players follow or not): the file then plays as
+    /// recorded everywhere. Returns whether there was one.
+    pub fn undo_old_sync(&self, file: &Path) -> Result<bool> {
+        let (video, audio) = track_starts(file);
+        if video.abs() < 0.0005 && audio.abs() < 0.0005 {
+            return Ok(false);
+        }
+        self.shift_audio(file, -(video - audio) * 1000.0)?;
+        Ok(true)
     }
 
     pub fn remux(&self, src: &Path, dst: &Path) -> Result<()> {

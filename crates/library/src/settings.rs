@@ -285,6 +285,9 @@ pub struct AppSettings {
     /// Move the sound of new recordings this many ms earlier, to make up for
     /// the audio encoder's start-up delay (set from the library's audio sync).
     pub audio_shift_ms: f64,
+    /// Sound moves made the old way (edit lists, which players treat
+    /// differently) have been taken out of the files (see `undo_old_audio_sync`).
+    pub audio_sync_v2: bool,
     pub auto_clips: AutoClipRules,
     /// Delete full recordings older than this many days (0 = never).
     pub retention_days: u32,
@@ -322,6 +325,7 @@ impl Default for AppSettings {
             bitrate_kbps: 20_000,
             fps: 60,
             audio_shift_ms: 0.0,
+            audio_sync_v2: false,
             auto_clips: AutoClipRules::default(),
             retention_days: 14,
             keep_recent_recordings: 3,

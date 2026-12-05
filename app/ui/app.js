@@ -723,40 +723,76 @@ let groupBy = loadPref("groupBy", "date");
 const closedDividers = new Set(loadPref("closedDividers", []));
 /** The order the user dragged the groups into, per grouping: { [prefix]: [key, …], [prefix + "div"]: [game, …] }. */
 const groupOrder = loadPref("groupOrder", {});
-let dragging = null; // { kind, key } while a group heading is dragged
+let dragging = null; // { kind, key, keys, save, el, y, moved } while a group heading is held
+let dragClick = false; // a drag just ended: the click that follows is not a click
 
 /** Make a group heading draggable among the headings of the same `kind`
- *  (`keys`, in their order now); dropping saves the new order with `save`. */
+ *  (`keys`, in their order now); dropping saves the new order with `save`.
+ *  Done with the mouse itself: the window takes over the browser's own
+ *  drag and drop (for dropping files), which then never allows a drop. */
 function dragToOrder(kind, key, keys, save) {
-  const clear = (el) => el.classList.remove("drop-before", "drop-after");
   return {
-    draggable: "true",
-    ondragstart: (e) => { dragging = { kind, key }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", key); e.currentTarget.classList.add("dragging"); },
-    ondragend: (e) => { dragging = null; e.currentTarget.classList.remove("dragging"); },
-    ondragover: (e) => {
-      if (!dragging || dragging.kind !== kind || dragging.key === key) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "move";
-      const r = e.currentTarget.getBoundingClientRect();
-      const after = e.clientY > r.top + r.height / 2;
-      e.currentTarget.classList.toggle("drop-after", after);
-      e.currentTarget.classList.toggle("drop-before", !after);
-    },
-    ondragleave: (e) => clear(e.currentTarget),
-    ondrop: (e) => {
-      e.preventDefault();
-      const after = e.currentTarget.classList.contains("drop-after");
-      clear(e.currentTarget);
-      if (!dragging || dragging.kind !== kind || dragging.key === key) return;
-      const list = keys.filter((k) => k !== dragging.key);
-      list.splice(list.indexOf(key) + (after ? 1 : 0), 0, dragging.key);
-      dragging = null;
-      save(list);
-      savePref("groupOrder", groupOrder);
-      renderMatchList();
+    "data-drag-kind": kind,
+    "data-drag-key": key,
+    onpointerdown: (e) => {
+      if (e.button !== 0) return;
+      dragging = { kind, key, keys, save, el: e.currentTarget, y: e.clientY, moved: false };
     },
   };
 }
+
+function dropMark(clear) {
+  for (const el of document.querySelectorAll(".drop-before, .drop-after")) el.classList.remove("drop-before", "drop-after");
+  return clear;
+}
+
+window.addEventListener("pointermove", (e) => {
+  if (!dragging) return;
+  if (!dragging.moved) {
+    if (Math.abs(e.clientY - dragging.y) < 6) return;
+    dragging.moved = true;
+    dragging.el.classList.add("dragging");
+    document.body.classList.add("reordering");
+  }
+  e.preventDefault();
+  dropMark();
+  const over = document.elementFromPoint(e.clientX, e.clientY);
+  const target = over && over.closest("[data-drag-kind]");
+  dragging.target = null;
+  if (!target || target.dataset.dragKind !== dragging.kind || target.dataset.dragKey === dragging.key) return;
+  const r = target.getBoundingClientRect();
+  const after = e.clientY > r.top + r.height / 2;
+  target.classList.add(after ? "drop-after" : "drop-before");
+  dragging.target = { key: target.dataset.dragKey, after };
+  // Near the top or bottom of the list: scroll it.
+  const list = target.closest(".recent");
+  if (list) {
+    const lr = list.getBoundingClientRect();
+    if (e.clientY < lr.top + 30) list.scrollTop -= 12; else if (e.clientY > lr.bottom - 30) list.scrollTop += 12;
+  }
+});
+
+// The click that ends a drag does not open or close the group.
+window.addEventListener("click", (e) => {
+  if (dragClick) { dragClick = false; e.stopImmediatePropagation(); e.preventDefault(); }
+}, true);
+
+window.addEventListener("pointerup", () => {
+  const d = dragging;
+  dragging = null;
+  if (!d || !d.moved) return;
+  dragClick = true;
+  setTimeout(() => { dragClick = false; }, 0);
+  d.el.classList.remove("dragging");
+  document.body.classList.remove("reordering");
+  dropMark();
+  if (!d.target) return;
+  const list = d.keys.filter((k) => k !== d.key);
+  list.splice(list.indexOf(d.target.key) + (d.target.after ? 1 : 0), 0, d.key);
+  d.save(list);
+  savePref("groupOrder", groupOrder);
+  renderMatchList();
+});
 const openGroups = new Set(loadPref("openGroups", []));
 
 /** Totals for a set of matches: games, wins, losses, KDA ratio. */

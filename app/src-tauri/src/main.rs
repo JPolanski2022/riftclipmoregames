@@ -624,6 +624,10 @@ fn main() {
         .setup(move |app| {
             let handle = app.handle().clone();
             app.state::<AppState>().cloud.spawn(handle.clone());
+            {
+                let base = app.state::<AppState>().base_dir.clone();
+                std::thread::spawn(move || commands::undo_old_audio_sync(&base));
+            }
             let status = MenuItem::with_id(app, "status", "Starting …", false, None::<&str>)?;
             let open = MenuItem::with_id(app, "open", "Open library", true, None::<&str>)?;
             let folder = MenuItem::with_id(app, "folder", "Open recordings folder", true, None::<&str>)?;

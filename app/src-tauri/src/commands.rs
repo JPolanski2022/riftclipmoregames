@@ -148,6 +148,60 @@ pub fn set_audio_sync(app: AppHandle, state: State<AppState>, match_id: i64, tot
     Ok(())
 }
 
+/// Once, after updating: take out the sound moves made the old way. They were
+/// only edit lists, which Riftclip's player and other players follow
+/// differently (so the same file sounded in sync in one and not the other);
+/// the files go back to playing as recorded everywhere, and new recordings are
+/// no longer moved. Moving the sound again now moves it in the data.
+pub fn undo_old_audio_sync(base_dir: &Path) {
+    let run = || -> Result<(), String> {
+        let lib = Library::open(&db_path(base_dir)).map_err(|e| e.to_string())?;
+        let mut settings = lib.settings().map_err(|e| e.to_string())?;
+        if settings.audio_sync_v2 {
+            return Ok(());
+        }
+        // New recordings first: no longer moved (before the engine reads it).
+        if settings.audio_shift_ms != 0.0 {
+            settings.audio_shift_ms = 0.0;
+            lib.save_settings(&settings).map_err(|e| e.to_string())?;
+        }
+        let ffmpeg = Ffmpeg::locate(settings.ffmpeg_path.as_deref());
+        if !ffmpeg.is_available() {
+            return Ok(()); // next time
+        }
+        let (mut matches, mut files, mut failed) = (0, 0, 0);
+        for id in lib.matches_with_audio_shift().map_err(|e| e.to_string())? {
+            let Ok(m) = lib.get_match(id) else { continue };
+            let paths: Vec<String> = m.recording_path.into_iter().chain(lib.clips(Some(id)).map_err(|e| e.to_string())?.into_iter().map(|c| c.path)).collect();
+            let mut ok = true;
+            for p in paths.iter().filter(|p| Path::new(p).is_file()) {
+                match ffmpeg.undo_old_sync(Path::new(p)) {
+                    Ok(true) => files += 1,
+                    Ok(false) => {}
+                    Err(e) => {
+                        ok = false;
+                        failed += 1;
+                        crate::log(base_dir, &format!("audio sync: could not put {p} back as recorded: {e}"));
+                    }
+                }
+            }
+            if ok {
+                lib.set_audio_shift(id, 0.0).map_err(|e| e.to_string())?;
+                matches += 1;
+            }
+        }
+        if failed == 0 {
+            settings.audio_sync_v2 = true;
+        }
+        lib.save_settings(&settings).map_err(|e| e.to_string())?;
+        crate::log(base_dir, &format!("audio sync: old sound moves taken out of {files} files in {matches} matches ({failed} could not be changed); new recordings are not moved"));
+        Ok(())
+    };
+    if let Err(e) = run() {
+        crate::log(base_dir, &format!("audio sync: {e}"));
+    }
+}
+
 #[tauri::command]
 pub fn rename_clip(state: State<AppState>, id: i64, title: String) -> Result<(), String> {
     let title = title.trim();
