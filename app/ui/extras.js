@@ -3,7 +3,7 @@
 // update. They use the helpers each look's app.js defines (h, $, invoke,
 // toast, fail, openModal, closeModal, confirmBox, showTab, trashDays).
 /* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state, tauri, champIcon, wantIcons, openMatch, openClipPlayer, playerMenu, queueKey, renderHistory, RiftInsights */
-/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
+/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, clipSyncDialog, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
 "use strict";
 
 // ================================================================ accounts
@@ -63,6 +63,39 @@ function modeButton(m) {
   if (m.game === "custom") return null;
   return h("button", { type: "button", class: "ghost vk-btn mode-btn", title: "Click to set this game's mode", onclick: () => setModeDialog([m]).catch(fail) },
     vague(mode) ? "Set mode" : "Mode", " ✎");
+}
+
+/** "Audio sync" for one clip: move its own sound (its file only), then
+ *  `after()` (to load it fresh). */
+async function clipSyncDialog(c, after) {
+  if (c.file_offset) return toast("This clip is part of an Insights highlight file; use Audio sync on its match instead.");
+  const current = await invoke("clip_audio_sync", { clipId: c.id });
+  const input = h("input", { type: "number", value: Math.round(current), step: 10, min: -5000, max: 5000, style: "width:110px" });
+  const nudge = (ms) => { input.value = String(Math.max(-5000, Math.min(5000, (Number(input.value) || 0) + ms))); };
+  const go = await new Promise((resolve) => {
+    openModal(false,
+      h("h3", {}, "Audio sync for this clip"),
+      h("div", { class: "sub" }, "Moves the sound of this clip only (its own file), not its match or other clips. A positive number makes the sound come earlier, a negative one later. It adds to any move made for the whole match."),
+      h("div", { class: "field-row", style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap" },
+        h("button", { onclick: () => nudge(-100) }, "−100"), h("button", { onclick: () => nudge(-10) }, "−10"),
+        input, h("span", { class: "dim" }, "ms"),
+        h("button", { onclick: () => nudge(10) }, "+10"), h("button", { onclick: () => nudge(100) }, "+100"),
+        h("button", { class: "ghost", onclick: () => { input.value = "0"; } }, "As recorded")),
+      h("div", { class: "btns" }, h("button", { onclick: () => resolve(false) }, "Cancel"), h("button", { class: "primary", onclick: () => resolve(true) }, "Apply")));
+  });
+  closeModal();
+  const ms = Number(input.value);
+  if (!go || !isFinite(ms) || ms === current) return;
+  // Let go of the clip in any player so its file can be rewritten.
+  for (const v of document.querySelectorAll("video")) { v.dataset.released = "1"; v.pause(); v.removeAttribute("src"); v.load(); }
+  toast("Moving the clip's sound …");
+  try {
+    await invoke("set_clip_audio_sync", { clipId: c.id, totalMs: ms });
+    toast(ms ? `Clip sound ${ms > 0 ? "earlier" : "later"} by ${Math.abs(ms)} ms` : "Clip sound back as recorded");
+  } catch (e) {
+    fail(e);
+  }
+  if (after) await after();
 }
 
 /** "Fix drift …" on a match page: measure how far the sound falls behind by
@@ -373,6 +406,7 @@ function driftCard() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.40", items: ["Audio sync for a single clip: in the clip player, and on a match whose full recording is gone. It moves that clip's sound only."] },
   { v: "0.2.39", items: ["From the original Riftclip: summoner icons and account levels on the in-game page.", "From the original Riftclip: the overlay keeps its see-through background whatever changes the window (checked every frame).", "From the original Riftclip: a multikill is one timeline marker with its number of kills, and tooltips always sit above what they point at."] },
   { v: "0.2.38", items: ["A match whose full recording you deleted but whose clips you kept shows as Highlights (its clips play in order) instead of No video; click the badge to call it Clips instead.", "Pop-ups no longer show the word \"null\" under their choices.", "Menus no longer jump around when you point at a choice (the Delete menu grew and shrank with each explanation, moving the choice away from the pointer); pop-ups stay put near the top."] },
   { v: "0.2.37", items: ["Storage > Sound drift: fix every old recording at once.", "After each game, Riftclip checks that the picture lasts as long as the sound and fixes it on its own if not, before the clips are cut."] },

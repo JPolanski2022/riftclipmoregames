@@ -390,6 +390,9 @@ impl Library {
         add_column(&conn, "matches", "kda_manual", "INTEGER NOT NULL DEFAULT 0")?;
         add_column(&conn, "matches", "video_kind", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "trashed", "INTEGER NOT NULL DEFAULT 0")?;
+        // How far this clip's own sound was moved (ms; + earlier), on top of
+        // any move of its whole match.
+        add_column(&conn, "clips", "audio_shift_ms", "REAL NOT NULL DEFAULT 0")?;
         add_column(&conn, "players", "riot_id", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "favorite", "INTEGER NOT NULL DEFAULT 0")?;
         // How long the game itself lasted (from the match history), 0 when
@@ -1091,6 +1094,14 @@ impl Library {
         }
         tx.commit()?;
         Ok(added)
+    }
+
+    pub fn clip_audio_shift(&self, id: i64) -> Result<f64> {
+        Ok(self.conn.query_row("SELECT audio_shift_ms FROM clips WHERE id = ?1", [id], |r| r.get(0))?)
+    }
+
+    pub fn set_clip_audio_shift(&self, id: i64, ms: f64) -> Result<()> {
+        self.changed(self.conn.execute("UPDATE clips SET audio_shift_ms = ?2 WHERE id = ?1", params![id, ms])?)
     }
 
     pub fn get_clip(&self, id: i64) -> Result<ClipRow> {

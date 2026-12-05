@@ -148,6 +148,56 @@ pub fn set_audio_sync(app: AppHandle, state: State<AppState>, match_id: i64, tot
     Ok(())
 }
 
+/// How far one clip's own sound is moved (ms; + earlier).
+#[tauri::command]
+pub fn clip_audio_sync(state: State<AppState>, clip_id: i64) -> Result<f64, String> {
+    lib(&state)?.clip_audio_shift(clip_id).map_err(|e| e.to_string())
+}
+
+/// Move one clip's sound to `total_ms` (+ earlier), without touching its
+/// match or the other clips: clips of a game that drifted are each off by a
+/// different amount, and a clip may outlive its full recording.
+#[tauri::command(async)]
+pub fn set_clip_audio_sync(state: State<AppState>, clip_id: i64, total_ms: f64) -> Result<(), String> {
+    if !total_ms.is_finite() || total_ms.abs() > 5000.0 {
+        return Err("Enter a number of milliseconds between -5000 and 5000.".into());
+    }
+    let lib = lib(&state)?;
+    let clip = lib.get_clip(clip_id).map_err(|e| e.to_string())?;
+    if clip.file_offset.is_some() {
+        return Err("This clip is a piece of an Insights highlight file, shared with its other pieces; move the sound of the whole match instead.".into());
+    }
+    if !Path::new(&clip.path).is_file() {
+        return Err("The clip's file is gone.".into());
+    }
+    let ffmpeg = Ffmpeg::locate(lib.settings().map_err(|e| e.to_string())?.ffmpeg_path.as_deref());
+    if !ffmpeg.is_available() {
+        return Err("ffmpeg was not found (Settings > Recording).".into());
+    }
+    let delta = total_ms - lib.clip_audio_shift(clip_id).map_err(|e| e.to_string())?;
+    if delta.abs() < 0.5 {
+        return Ok(());
+    }
+    // The player may still hold the file for a moment.
+    let mut tries = 0;
+    loop {
+        match ffmpeg.shift_audio(Path::new(&clip.path), delta) {
+            Ok(()) => break,
+            Err(_) if tries < 6 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+            Err(e) => {
+                crate::log(&state.base_dir, &format!("clip audio sync: clip {clip_id}: {e}"));
+                return Err(e.to_string());
+            }
+        }
+    }
+    lib.set_clip_audio_shift(clip_id, total_ms).map_err(|e| e.to_string())?;
+    crate::log(&state.base_dir, &format!("clip audio sync: clip {clip_id} sound moved to {total_ms:+.0} ms"));
+    Ok(())
+}
+
 #[derive(Serialize)]
 pub struct DriftReport {
     /// How long the picture and the sound last in the recording (seconds).

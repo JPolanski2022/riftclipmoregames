@@ -609,6 +609,8 @@ fn main() {
             commands::set_match_mode,
             commands::set_match_result,
             commands::fix_drift,
+            commands::clip_audio_sync,
+            commands::set_clip_audio_sync,
             commands::fix_drift_all,
             commands::fill_modes,
             commands::fill_from_riot,

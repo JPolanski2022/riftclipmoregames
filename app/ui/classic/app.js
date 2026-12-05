@@ -1741,6 +1741,7 @@ function renderClipBanner() {
     starButton(c, refreshAfterClipChange, true),
     h("span", {}, "Clip: ", h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, `  ${clock(c.start)} – ${clock(c.end)}`)),
     h("button", { onclick: () => playClip(c) }, "Replay clip"),
+    state.clipFile && !c.file_offset && h("button", { class: "ghost", title: "Move this clip's sound earlier or later (this clip only)", onclick: () => clipSyncDialog(c, async () => { await selectMatch(state.details.match.id); playClip(c); }).catch(fail) }, "Audio sync"),
     !state.clipFile && h("button", { class: "ghost", onclick: clearClip }, "Back to full match")));
 }
 
@@ -2545,6 +2546,7 @@ function openClipPlayer(c) {
       h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-weight:650" }, c.title || "Clip"), h("div", { class: "sub" }, dateText(c.created_at))),
       c.match_id !== null && state.matches.some((m) => m.id === c.match_id) && h("button", { title: "Watch it on the match's timeline", onclick: async () => { closeModal(); await openInMatch(c); } }, "Open in match"),
       h("button", { title: "Copy the clip to paste into Discord", onclick: () => copyForDiscord(c) }, "Copy for Discord"),
+      !c.file_offset && h("button", { title: "Move this clip's sound earlier or later", onclick: () => { closeModal(); clipSyncDialog(c, async () => openClipPlayer(c)).catch(fail); } }, "Audio sync"),
       h("button", { onclick: () => invoke("show_in_folder", { path: c.path }).catch(fail) }, "File"),
       h("button", { onclick: closeModal }, "Close")));
 }
