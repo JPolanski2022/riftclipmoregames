@@ -2190,7 +2190,7 @@ function renderChampSelect() {
 
 /** Heading fonts offered in Settings > Appearance; their faces are in style.css. */
 const HEADING_FONTS = [
-  ["inter", "Inter (default)"],
+  ["inter", "Geist (default)"],
   ["barlow", "Barlow Semi Condensed"],
   ["oswald", "Oswald"],
   ["saira", "Saira Semi Condensed"],
