@@ -33,13 +33,14 @@ impl Lane {
     }
 
     /// A packet of interleaved stereo samples captured at recording time
-    /// `captured` (100 ns; `None` when it has no usable time).
-    pub fn push(&mut self, captured: Option<i64>, samples: &[f32]) {
+    /// `captured` (100 ns; `None` when it has no usable time) that arrived at
+    /// recording time `arrived` (it cannot start later than that, see sync.rs).
+    pub fn push(&mut self, captured: Option<i64>, samples: &[f32], arrived: i64) {
         let frames = (samples.len() / 2) as i64;
         if frames == 0 {
             return;
         }
-        let place = self.align.place(captured, frames);
+        let place = self.align.place(captured, frames, arrived);
         self.silence(place.silence);
         let keep = frames - place.skip;
         if keep > 0 {
@@ -100,6 +101,8 @@ impl Mixer {
 
 #[cfg(test)]
 mod tests {
+    /// Packets in these tests arrive in good time (nothing is pulled back).
+    const LATER: i64 = 100 * 10_000_000;
     use super::*;
 
     const MS: i64 = 10_000;
@@ -111,7 +114,7 @@ mod tests {
     #[test]
     fn one_lane_passes_through() {
         let mut m = Mixer::new(48_000, 0, vec![Lane::new("game", 48_000, 0, 1.0)]);
-        m.lanes[0].push(Some(0), &[0.5, -0.5, 0.25, -0.25]);
+        m.lanes[0].push(Some(0), &[0.5, -0.5, 0.25, -0.25], LATER);
         let (at, pcm) = m.take();
         assert_eq!(at, 0);
         assert_eq!(samples(&pcm), vec![16383, -16383, 8191, -8191]);
@@ -121,15 +124,15 @@ mod tests {
     #[test]
     fn two_lanes_are_summed_once_both_arrived() {
         let mut m = Mixer::new(48_000, 0, vec![Lane::new("game", 48_000, 0, 1.0), Lane::new("mic", 48_000, 0, 0.5)]);
-        m.lanes[0].push(Some(0), &[0.25; 960]); // 10 ms
+        m.lanes[0].push(Some(0), &[0.25; 960], LATER); // 10 ms
         assert!(m.take().1.is_empty(), "the mic has not arrived yet");
-        m.lanes[1].push(Some(0), &[0.5; 480]); // 5 ms
+        m.lanes[1].push(Some(0), &[0.5; 480], LATER); // 5 ms
         let (_, pcm) = m.take();
         let s = samples(&pcm);
         assert_eq!(s.len(), 480);
         assert_eq!(s[0], ((0.25 + 0.25) * 32767.0) as i16);
         // The rest of the game's 10 ms waits for the mic.
-        m.lanes[1].push(Some(5 * MS), &[0.0; 480]);
+        m.lanes[1].push(Some(5 * MS), &[0.0; 480], LATER);
         assert_eq!(samples(&m.take().1).len(), 480);
     }
 
@@ -137,7 +140,7 @@ mod tests {
     fn a_silent_lane_does_not_hold_the_mix_back() {
         let mut m = Mixer::new(48_000, 0, vec![Lane::new("game", 48_000, 0, 1.0), Lane::new("mic", 48_000, 0, 1.0)]);
         // A second of game sound; the mic sends nothing (muted).
-        m.lanes[0].push(Some(0), &vec![0.1; 96_000]);
+        m.lanes[0].push(Some(0), &vec![0.1; 96_000], LATER);
         m.lanes[1].idle(1000 * MS);
         let (_, pcm) = m.take();
         // The mic is padded to 100 ms before now: 900 ms are mixed.
@@ -147,8 +150,8 @@ mod tests {
     #[test]
     fn loud_sums_are_clipped() {
         let mut m = Mixer::new(48_000, 0, vec![Lane::new("a", 48_000, 0, 1.0), Lane::new("b", 48_000, 0, 1.0)]);
-        m.lanes[0].push(Some(0), &[0.9, -0.9]);
-        m.lanes[1].push(Some(0), &[0.9, -0.9]);
+        m.lanes[0].push(Some(0), &[0.9, -0.9], LATER);
+        m.lanes[1].push(Some(0), &[0.9, -0.9], LATER);
         assert_eq!(samples(&m.take().1), vec![32767, -32767]);
     }
 }

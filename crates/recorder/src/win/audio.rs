@@ -170,7 +170,7 @@ impl AudioThread {
                                 let bytes = packet.make_contiguous();
                                 floats.extend(bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])));
                             }
-                            mixer.lanes[i].push(captured.map(|t| t - shared.start), &floats);
+                            mixer.lanes[i].push(captured.map(|t| t - shared.start), &floats, now - shared.start);
                         }
                         // A silent source delivers nothing: pad it so the mix goes on.
                         mixer.lanes[i].idle(qpc_100ns() - shared.start);
@@ -191,13 +191,14 @@ impl AudioThread {
                     .iter()
                     .map(|l| {
                         format!(
-                            "{}: {} packets by capture time, {} without, {} corrections ({} ms filled, {} ms dropped)",
+                            "{}: {} packets by capture time, {} without, {} corrections ({} ms filled, {} ms dropped, {} ms pulled back to arrival time)",
                             l.name,
                             l.align.stamped,
                             l.align.unstamped,
                             l.align.corrections,
                             ms(l.align.filled),
-                            ms(l.align.trimmed)
+                            ms(l.align.trimmed),
+                            ms(l.align.pulled_back)
                         )
                     })
                     .collect();
