@@ -261,6 +261,7 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                             rotate_log(&base_dir.join("overlay.log"));
                             let handle = app.clone();
                             let on_event = move |event: proto::Event| match event {
+                                proto::Event::RanksClosed => handle.state::<AppState>().send(Command::CloseRanks),
                                 // Dragged with the mouse: keep the new place.
                                 proto::Event::RanksMoved { x, y } => {
                                     let state = handle.state::<AppState>();
@@ -484,16 +485,27 @@ fn on_hotkey(app: &AppHandle, text: &str, action: Hotkey, pressed: bool) {
 /// and the keys keep reaching the game.
 fn watch_hotkeys(app: AppHandle) {
     std::thread::spawn(move || {
-        let mut held: std::collections::HashSet<(String, KeySpec)> = Default::default();
+        // Keys down now, with what they do.
+        let mut held: std::collections::HashMap<(String, KeySpec), Hotkey> = Default::default();
         loop {
             std::thread::sleep(std::time::Duration::from_millis(25));
             let keys = app.state::<AppState>().hotkeys.lock().unwrap().clone();
+            // A key held while the hotkeys changed (a game starting or ending)
+            // would never be seen let go: let it go now, or the rank panel
+            // stays up.
+            let gone: Vec<_> = held.keys().filter(|(t, sp)| !keys.iter().any(|(kt, ks, _)| kt == t && ks == sp)).cloned().collect();
+            for id in gone {
+                if let Some(action) = held.remove(&id) {
+                    on_hotkey(&app, &id.0, action, false);
+                }
+            }
             for (text, spec, action) in keys {
                 let down = hotkey::is_held(&spec, key_down);
                 let id = (text.clone(), spec);
-                if down && held.insert(id.clone()) {
+                if down && !held.contains_key(&id) {
+                    held.insert(id, action);
                     on_hotkey(&app, &text, action, true);
-                } else if !down && held.remove(&id) {
+                } else if !down && held.remove(&id).is_some() {
                     on_hotkey(&app, &text, action, false);
                 }
             }

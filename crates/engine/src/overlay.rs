@@ -226,6 +226,16 @@ impl OverlayState {
         out
     }
 
+    /// The panel's close button: stop showing it (held or lingering) until
+    /// the ranks key is pressed again.
+    pub fn close_ranks(&mut self, now: f64) -> Vec<Message> {
+        self.held = false;
+        self.ranks_until = 0.0;
+        let mut out = Vec::new();
+        self.sync(now, &mut out);
+        out
+    }
+
     pub fn toggle_gold(&mut self, now: f64) -> Vec<Message> {
         self.gold_on = !self.gold_on;
         let mut out = Vec::new();
@@ -314,6 +324,19 @@ mod tests {
         assert_eq!(rows[0].rank, "Silver II 10 LP");
         assert_eq!((rows[0].win_rate, rows[0].games, rows[0].wins), (Some(60.0), 10, 6));
         assert_eq!(rows[2].rank, ""); // hidden, not "Unranked"
+    }
+
+    #[test]
+    fn the_close_button_hides_the_ranks_until_the_key_is_pressed_again() {
+        let mut o = OverlayState::new(OverlaySettings::default());
+        o.set_phase(Phase::InGame, 0.0);
+        o.set_ranks(&players(), "NA1", 0.0);
+        let shown = |out: &[Message]| out.iter().find_map(|m| if let Message::Show { ranks, .. } = m { Some(*ranks) } else { None });
+        // Stuck: held as far as Riftclip knows.
+        o.hold_ranks(true, 100.0);
+        assert_eq!(shown(&o.close_ranks(101.0)), Some(false));
+        assert_eq!(shown(&o.tick(102.0)), None, "stays hidden");
+        assert_eq!(shown(&o.hold_ranks(true, 103.0)), Some(true), "Tab shows it again");
     }
 
     #[test]

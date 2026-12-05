@@ -192,10 +192,20 @@ fn gold_on_scoreboard(ctx: &egui::Context, state: &State, screen: egui::Rect) {
 
 /// Draw the panels. Returns the rank panel's new place (fractions of the
 /// screen) when a drag of it has just ended.
-pub fn draw(ctx: &egui::Context, state: &mut State, emblems: &Emblems) -> Option<(f32, f32)> {
+/// What the user did to the rank panel this frame.
+#[derive(Default)]
+pub struct PanelEvents {
+    /// Dragged to a new place (fractions of the screen).
+    pub moved: Option<(f32, f32)>,
+    /// Its close button was clicked.
+    pub closed: bool,
+}
+
+pub fn draw(ctx: &egui::Context, state: &mut State, emblems: &Emblems) -> PanelEvents {
     let screen = ctx.viewport_rect();
     let at = |frac: (f32, f32)| egui::pos2(screen.width() * frac.0.clamp(0.0, 0.95), screen.height() * frac.1.clamp(0.0, 0.95));
     let mut moved = None;
+    let mut closed = false;
 
     if state.show_ranks && !state.rows.is_empty() {
         // Draggable with the mouse: the overlay only takes the mouse while
@@ -222,6 +232,19 @@ pub fn draw(ctx: &egui::Context, state: &mut State, emblems: &Emblems) -> Option
             state.ranks_dragging = false;
             moved = Some(state.ranks_pos);
         }
+        // A close button on the top-right corner, for when the panel stays up.
+        let close = egui::Area::new(egui::Id::unique("ranks-close"))
+            .fixed_pos(r.rect.right_top() + egui::vec2(-26.0, 4.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                ui.add(egui::Button::new(egui::RichText::new("✕").size(13.0).color(egui::Color32::from_gray(220))).fill(egui::Color32::from_black_alpha(140)).min_size(egui::vec2(22.0, 20.0)))
+                    .on_hover_text("Hide the ranks (Tab shows them again)")
+            });
+        if close.inner.clicked() {
+            closed = true;
+            state.show_ranks = false;
+            state.ranks_dragging = false;
+        }
         let ppp = ctx.pixels_per_point();
         let rect = r.rect;
         state.ranks_rect = Some([rect.left() * ppp, rect.top() * ppp, rect.right() * ppp, rect.bottom() * ppp]);
@@ -232,7 +255,7 @@ pub fn draw(ctx: &egui::Context, state: &mut State, emblems: &Emblems) -> Option
     if state.gold_visible() {
         gold_on_scoreboard(ctx, state, screen);
     }
-    moved
+    PanelEvents { moved, closed }
 }
 
 /// Sample content for `--demo`.

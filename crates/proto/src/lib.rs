@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 /// Raised whenever the messages change, so the app can tell when
 /// `riftclip-overlay` was built from older code (`riftclip-overlay --protocol`
 /// prints it).
-pub const PROTOCOL: u32 = 7;
+pub const PROTOCOL: u32 = 8;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -156,6 +156,9 @@ pub enum Event {
     /// The rank panel was dragged to a new place: its top-left corner as
     /// fractions of the screen (as in `Message::Config::ranks_pos`).
     RanksMoved { x: f32, y: f32 },
+    /// The rank panel's close button was clicked: hide it until Tab (the
+    /// ranks key) is pressed again.
+    RanksClosed,
 }
 
 impl Event {

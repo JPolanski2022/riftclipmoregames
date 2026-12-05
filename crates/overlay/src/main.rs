@@ -268,13 +268,22 @@ impl eframe::App for Overlay {
                 ctx.request_repaint();
             }
         } else {
-            let moved = panels::draw(ctx, &mut state, &self.emblems);
-            if let Some((x, y)) = moved {
+            let events = panels::draw(ctx, &mut state, &self.emblems);
+            let send = |event: proto::Event| {
+                let mut out = std::io::stdout().lock();
+                let _ = writeln!(out, "{}", event.to_line());
+                let _ = out.flush();
+            };
+            if let Some((x, y)) = events.moved {
                 log(&format!("rank panel moved to {x:.3}, {y:.3}"));
                 // The app saves the new place.
-                let mut out = std::io::stdout().lock();
-                let _ = writeln!(out, "{}", proto::Event::RanksMoved { x, y }.to_line());
-                let _ = out.flush();
+                send(proto::Event::RanksMoved { x, y });
+            }
+            if events.closed {
+                log("rank panel closed with its button");
+                // The app tells the engine, which stops showing it.
+                send(proto::Event::RanksClosed);
+                ctx.request_repaint();
             }
             if state.ranks_dragging {
                 ctx.request_repaint();

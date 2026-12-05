@@ -26,6 +26,8 @@ pub enum Command {
     ReloadSettings,
     /// The show-ranks key went down (`true`) or up (`false`).
     HoldRanks(bool),
+    /// The rank panel's close button: hide it until the ranks key is pressed again.
+    CloseRanks,
     ToggleGold,
     /// Read Insights Capture's library now (e.g. after restoring from the Trash).
     SyncInsights,
@@ -428,6 +430,7 @@ impl Runner {
                 Ok(Command::Quit) | Err(RecvTimeoutError::Disconnected) => break 'main,
                 Ok(Command::Mark) => on_update(Update::Marked(self.engine.mark())),
                 Ok(Command::HoldRanks(held)) => overlay_out!(overlay.hold_ranks(held, now())),
+                Ok(Command::CloseRanks) => overlay_out!(overlay.close_ranks(now())),
                 Ok(Command::ToggleGold) => overlay_out!(overlay.toggle_gold(now())),
                 Ok(Command::SyncInsights) => insights_at = None,
                 Ok(Command::TogglePage) => overlay_out!(overlay.toggle_page()),

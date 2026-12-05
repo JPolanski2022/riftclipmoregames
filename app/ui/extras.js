@@ -297,6 +297,7 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.33", items: ["The rank panel has a close button (✕, top right) for when it stays up; Tab shows it again.", "The rank panel no longer gets stuck when Tab was held as a game started or ended."] },
   { v: "0.2.32", items: ["Audio sync: your recordings were in sync all along; the amount you set was only a mark in each file, which Riftclip's player and Media Player read differently. Those marks are taken out once after this update (every file plays as recorded, everywhere), and new recordings are no longer moved. Moving the sound again now really moves it.",
     "Dragging groups in the match list works now (the cursor showed a red no-entry sign before).",
     "From the original Riftclip: the sound can no longer fall behind the picture after a quiet stretch (sound that arrives late is pulled back to when it arrived)."] },
