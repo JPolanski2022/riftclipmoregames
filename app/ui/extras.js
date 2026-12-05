@@ -68,7 +68,7 @@ function modeButton(m) {
 /** "Audio sync" for one clip: move its own sound (its file only), then
  *  `after()` (to load it fresh). */
 async function clipSyncDialog(c, after) {
-  if (c.file_offset) return toast("This clip is part of an Insights highlight file; use Audio sync on its match instead.");
+  if (c.source || c.file_offset) return toast("Only clips Riftclip made have their own Audio sync; for this one use Audio sync on its match.");
   const current = await invoke("clip_audio_sync", { clipId: c.id });
   const input = h("input", { type: "number", value: Math.round(current), step: 10, min: -5000, max: 5000, style: "width:110px" });
   const nudge = (ms) => { input.value = String(Math.max(-5000, Math.min(5000, (Number(input.value) || 0) + ms))); };

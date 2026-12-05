@@ -162,6 +162,10 @@ async function audioSyncDialog(matchId) {
     h("h3", {}, "Audio sync"),
     h("p", { class: "dim" }, "If the sound comes after the picture, move it earlier: try 40 to 80 ms, apply, and watch a fight. Applies to this match's recording and clips, and to new recordings."),
     h("label", { class: "sync-row" }, "Move sound earlier by", input, "ms"),
+    h("div", { class: "sync-nudge" },
+      ...[-100, -10, 10, 100].map((d) => h("button", { type: "button", onclick: () => { input.value = String(Math.max(-5000, Math.min(5000, (Number(input.value) || 0) + d))); } }, (d > 0 ? "+" : "−") + Math.abs(d))),
+      h("button", { type: "button", class: "ghost", title: "No move: the sound as it was recorded", onclick: () => { input.value = "0"; } }, "As recorded")),
+    h("div", { class: "dim" }, "A positive number makes the sound come earlier, a negative one later."),
     h("div", { class: "btns" },
       h("button", { onclick: closeModal }, "Cancel"),
       h("button", { class: "primary", onclick: apply }, "Apply")));
@@ -1741,7 +1745,7 @@ function renderClipBanner() {
     starButton(c, refreshAfterClipChange, true),
     h("span", {}, "Clip: ", h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, `  ${clock(c.start)} – ${clock(c.end)}`)),
     h("button", { onclick: () => playClip(c) }, "Replay clip"),
-    state.clipFile && !c.file_offset && h("button", { class: "ghost", title: "Move this clip's sound earlier or later (this clip only)", onclick: () => clipSyncDialog(c, async () => { await selectMatch(state.details.match.id); playClip(c); }).catch(fail) }, "Audio sync"),
+    state.clipFile && !c.source && !c.file_offset && h("button", { class: "ghost", title: "Move this clip's sound earlier or later (this clip only)", onclick: () => clipSyncDialog(c, async () => { await selectMatch(state.details.match.id); playClip(c); }).catch(fail) }, "Audio sync"),
     !state.clipFile && h("button", { class: "ghost", onclick: clearClip }, "Back to full match")));
 }
 
@@ -2546,7 +2550,7 @@ function openClipPlayer(c) {
       h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-weight:650" }, c.title || "Clip"), h("div", { class: "sub" }, dateText(c.created_at))),
       c.match_id !== null && state.matches.some((m) => m.id === c.match_id) && h("button", { title: "Watch it on the match's timeline", onclick: async () => { closeModal(); await openInMatch(c); } }, "Open in match"),
       h("button", { title: "Copy the clip to paste into Discord", onclick: () => copyForDiscord(c) }, "Copy for Discord"),
-      !c.file_offset && h("button", { title: "Move this clip's sound earlier or later", onclick: () => { closeModal(); clipSyncDialog(c, async () => openClipPlayer(c)).catch(fail); } }, "Audio sync"),
+      !c.source && !c.file_offset && h("button", { title: "Move this clip's sound earlier or later", onclick: () => { closeModal(); clipSyncDialog(c, async () => openClipPlayer(c)).catch(fail); } }, "Audio sync"),
       h("button", { onclick: () => invoke("show_in_folder", { path: c.path }).catch(fail) }, "File"),
       h("button", { onclick: closeModal }, "Close")));
 }

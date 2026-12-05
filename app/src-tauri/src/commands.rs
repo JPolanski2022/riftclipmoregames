@@ -164,8 +164,8 @@ pub fn set_clip_audio_sync(state: State<AppState>, clip_id: i64, total_ms: f64) 
     }
     let lib = lib(&state)?;
     let clip = lib.get_clip(clip_id).map_err(|e| e.to_string())?;
-    if clip.file_offset.is_some() {
-        return Err("This clip is a piece of an Insights highlight file, shared with its other pieces; move the sound of the whole match instead.".into());
+    if !clip.source.is_empty() || clip.file_offset.is_some() {
+        return Err("Only clips Riftclip made have their own Audio sync; move the sound of the whole match instead.".into());
     }
     if !Path::new(&clip.path).is_file() {
         return Err("The clip's file is gone.".into());
