@@ -78,6 +78,16 @@ impl LiveClient {
     }
 }
 
+/// What the League client says about one player.
+#[derive(Debug, Clone, Default)]
+pub struct Summoner {
+    /// (game name, tag line), when the client reveals it.
+    pub riot_id: Option<(String, String)>,
+    pub level: u32,
+    /// Profile icon id; 0 when unknown.
+    pub icon: u32,
+}
+
 /// League client (lobby) API.
 pub struct LcuClient {
     http: reqwest::blocking::Client,
@@ -122,13 +132,13 @@ impl LcuClient {
 
     /// `(gameName, tagLine)` for a player, if the client will reveal it.
     pub fn riot_id(&self, puuid: &str) -> Result<Option<(String, String)>> {
-        Ok(self.summoner(puuid)?.0)
+        Ok(self.summoner(puuid)?.riot_id)
     }
 
     /// A player's Riot ID (if the client reveals it), account level and profile icon id.
-    pub fn summoner(&self, puuid: &str) -> Result<(Option<(String, String)>, u32, u32)> {
+    pub fn summoner(&self, puuid: &str) -> Result<Summoner> {
         let v = self.get(&format!("/lol-summoner/v2/summoners/puuid/{puuid}"))?;
-        Ok((lcu::riot_id_from_summoner(&v), lcu::summoner_level(&v), lcu::profile_icon(&v)))
+        Ok(Summoner { riot_id: lcu::riot_id_from_summoner(&v), level: lcu::summoner_level(&v), icon: lcu::profile_icon(&v) })
     }
 
     /// The signed-in player's puuid.
@@ -158,8 +168,8 @@ impl LcuClient {
             .players
             .iter()
             .map(|p| {
-                let (id, level, icon) = self.summoner(&p.puuid).unwrap_or_default();
-                let (game_name, tag_line) = id.unwrap_or_default();
+                let Summoner { riot_id, level, icon } = self.summoner(&p.puuid).unwrap_or_default();
+                let (game_name, tag_line) = riot_id.unwrap_or_default();
                 crate::ranks::ClientPlayer {
                     puuid: p.puuid.clone(),
                     team: p.team,
