@@ -1,6 +1,6 @@
-//! Thin wrapper around the `ffmpeg` executable for the three file operations
-//! the library needs. All of them copy streams without re-encoding except the
-//! thumbnail.
+//! Thin wrapper around the `ffmpeg` executable for the file operations the
+//! library needs. They copy the picture without re-encoding; only thumbnails,
+//! shrunk copies and a moved sound track are encoded again.
 
 use crate::{Error, Result};
 use std::ffi::OsString;
@@ -43,20 +43,147 @@ pub fn cut_args(src: &Path, start: f64, end: f64, dst: &Path) -> Vec<OsString> {
 }
 
 /// Arguments to copy `src` to `dst` (made seekable) with the sound moved
-/// `audio_earlier_ms` earlier relative to the picture (negative: later),
-/// without re-encoding: the other track is started that much later.
-pub fn sync_args(src: &Path, dst: &Path, audio_earlier_ms: f64) -> Vec<OsString> {
-    let shift = format!("{:.3}", audio_earlier_ms.abs() / 1000.0);
-    let (video_offset, audio_offset) = if audio_earlier_ms >= 0.0 { (shift, "0".to_string()) } else { ("0".to_string(), shift) };
+/// `audio_earlier_ms` earlier relative to the picture (negative: later).
+///
+/// The move is made in the sound itself: its start is cut off (earlier) or
+/// silence is put before it (later), and only the sound is encoded again; the
+/// picture is copied as it is. (Moving a whole track only adds an edit list
+/// to the file, which many players, Riftclip's own and Discord's among them,
+/// do not follow: the sound then stays where it was.)
+///
+/// `starts` is when the picture and the sound begin in `src` (seconds; see
+/// [`track_starts`]): a file moved the old way begins one of them late, and
+/// that is undone here, so it counts in the move.
+pub fn sync_args(src: &Path, dst: &Path, audio_earlier_ms: f64, starts: (f64, f64)) -> Vec<OsString> {
+    let (video_start, audio_start) = starts;
+    // How much earlier the sound must end up than it is in the data.
+    let earlier = audio_earlier_ms / 1000.0 + (video_start - audio_start);
+    let filter = if earlier >= 0.0005 {
+        format!("atrim=start={earlier:.3},asetpts=PTS-STARTPTS")
+    } else if earlier <= -0.0005 {
+        format!("adelay={:.0}:all=1,asetpts=PTS-STARTPTS", -earlier * 1000.0)
+    } else {
+        "asetpts=PTS-STARTPTS".to_string()
+    };
     vec![
         "-y".into(), "-v".into(), "error".into(),
-        "-itsoffset".into(), video_offset.into(), "-i".into(), src.into(),
-        "-itsoffset".into(), audio_offset.into(), "-i".into(), src.into(),
+        "-itsoffset".into(), format!("{:.3}", -video_start).into(), "-i".into(), src.into(),
+        "-itsoffset".into(), format!("{:.3}", -audio_start).into(), "-i".into(), src.into(),
         "-map".into(), "0:v:0".into(), "-map".into(), "1:a:0?".into(),
-        "-c".into(), "copy".into(),
+        "-c:v".into(), "copy".into(),
+        "-af".into(), filter.into(),
+        "-c:a".into(), "aac".into(), "-b:a".into(), "192k".into(),
         "-movflags".into(), "+faststart".into(),
         dst.into(),
     ]
+}
+
+/// When the picture and the sound begin in an MP4 file (seconds), from the
+/// empty edits at the start of each track; (0, 0) when it has none or cannot
+/// be read.
+pub fn track_starts(file: &Path) -> (f64, f64) {
+    read_track_starts(file).unwrap_or((0.0, 0.0))
+}
+
+fn read_track_starts(file: &Path) -> Option<(f64, f64)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(file).ok()?;
+    let len = f.metadata().ok()?.len();
+    // Find the movie box among the top-level boxes (skipping the media data).
+    let mut at = 0u64;
+    let moov = loop {
+        if at + 8 > len {
+            return None;
+        }
+        f.seek(SeekFrom::Start(at)).ok()?;
+        let mut head = [0u8; 16];
+        f.read_exact(&mut head[..8]).ok()?;
+        let mut size = u32::from_be_bytes(head[..4].try_into().ok()?) as u64;
+        let mut header = 8;
+        if size == 1 {
+            f.read_exact(&mut head[8..16]).ok()?;
+            size = u64::from_be_bytes(head[8..16].try_into().ok()?);
+            header = 16;
+        } else if size == 0 {
+            size = len - at;
+        }
+        if size < header {
+            return None;
+        }
+        if &head[4..8] == b"moov" {
+            if size > 256 * 1024 * 1024 {
+                return None;
+            }
+            let mut body = vec![0u8; (size - header) as usize];
+            f.read_exact(&mut body).ok()?;
+            break body;
+        }
+        at += size;
+    };
+    let boxes = |data: &[u8]| -> Vec<([u8; 4], std::ops::Range<usize>)> {
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i + 8 <= data.len() {
+            let size = u32::from_be_bytes(data[i..i + 4].try_into().unwrap()) as usize;
+            let kind: [u8; 4] = data[i + 4..i + 8].try_into().unwrap();
+            let (size, header) = if size == 1 && i + 16 <= data.len() {
+                (u64::from_be_bytes(data[i + 8..i + 16].try_into().unwrap()) as usize, 16)
+            } else if size == 0 {
+                (data.len() - i, 8)
+            } else {
+                (size, 8)
+            };
+            if size < header || i + size > data.len() {
+                break;
+            }
+            out.push((kind, i + header..i + size));
+            i += size;
+        }
+        out
+    };
+    let find = |data: &[u8], kind: &[u8; 4]| boxes(data).into_iter().find(|(k, _)| k == kind).map(|(_, r)| r);
+    let mvhd = &moov[find(&moov, b"mvhd")?];
+    let timescale = if mvhd.first() == Some(&1) { u32::from_be_bytes(mvhd.get(20..24)?.try_into().ok()?) } else { u32::from_be_bytes(mvhd.get(12..16)?.try_into().ok()?) };
+    if timescale == 0 {
+        return None;
+    }
+    let (mut video, mut audio) = (0.0, 0.0);
+    for (kind, r) in boxes(&moov) {
+        if &kind != b"trak" {
+            continue;
+        }
+        let trak = &moov[r];
+        let Some(mdia) = find(trak, b"mdia").map(|r| &trak[r]) else { continue };
+        let Some(hdlr) = find(mdia, b"hdlr").map(|r| &mdia[r]) else { continue };
+        let handler = hdlr.get(8..12).unwrap_or_default();
+        // Leading empty edits (media time -1) delay the track.
+        let mut start = 0u64;
+        if let Some(elst) = find(trak, b"edts").map(|r| &trak[r]).and_then(|edts| find(edts, b"elst").map(|r| &edts[r])) {
+            let v1 = elst.first() == Some(&1);
+            let n = elst.get(4..8).map(|b| u32::from_be_bytes(b.try_into().unwrap())).unwrap_or(0) as usize;
+            let step = if v1 { 20 } else { 12 };
+            for k in 0..n.min(64) {
+                let o = 8 + k * step;
+                let Some(e) = elst.get(o..o + step) else { break };
+                let (dur, media_time) = if v1 {
+                    (u64::from_be_bytes(e[..8].try_into().unwrap()), i64::from_be_bytes(e[8..16].try_into().unwrap()))
+                } else {
+                    (u32::from_be_bytes(e[..4].try_into().unwrap()) as u64, i32::from_be_bytes(e[4..8].try_into().unwrap()) as i64)
+                };
+                if media_time != -1 {
+                    break;
+                }
+                start += dur;
+            }
+        }
+        let secs = start as f64 / timescale as f64;
+        match handler {
+            b"vide" => video = secs,
+            b"soun" => audio = secs,
+            _ => {}
+        }
+    }
+    Some((video, audio))
 }
 
 /// Arguments to join recordings end to end without re-encoding. `list` is a
@@ -337,7 +464,7 @@ impl Ffmpeg {
         if audio_earlier_ms.abs() < 0.5 {
             self.remux(src, dst)
         } else {
-            self.run(sync_args(src, dst, audio_earlier_ms))
+            self.run(sync_args(src, dst, audio_earlier_ms, track_starts(src)))
         }
     }
 
@@ -349,7 +476,7 @@ impl Ffmpeg {
     /// [`Ffmpeg::shift_audio`], reporting progress through `length` seconds.
     pub fn shift_audio_with_progress(&self, file: &Path, audio_earlier_ms: f64, length: f64, progress: &mut dyn FnMut(f64)) -> Result<()> {
         let tmp = file.with_extension("sync.mp4");
-        if let Err(e) = self.run_with_progress(sync_args(file, &tmp, audio_earlier_ms), length, progress) {
+        if let Err(e) = self.run_with_progress(sync_args(file, &tmp, audio_earlier_ms, track_starts(file)), length, progress) {
             let _ = std::fs::remove_file(&tmp);
             return Err(e);
         }

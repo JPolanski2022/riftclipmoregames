@@ -69,3 +69,66 @@ fn remux_cut_and_thumbnail() {
     assert!(matches!(err, library::Error::Ffmpeg(_)));
     assert!(!Ffmpeg::new(dir.path().join("no-such-ffmpeg")).is_available());
 }
+
+/// Where the first sound after silence starts in `path` (seconds).
+fn beep_at(path: &Path) -> f64 {
+    let out = Command::new("ffmpeg").args(["-v", "info", "-i"]).arg(path).args(["-af", "silencedetect=n=-40dB:d=0.2", "-f", "null", "-"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stderr);
+    let end = text.split("silence_end: ").nth(1).expect("a beep after silence");
+    end.split_whitespace().next().unwrap().parse().unwrap()
+}
+
+fn starts(path: &Path) -> String {
+    let out = Command::new("ffprobe").args(["-v", "error", "-show_entries", "stream=start_time", "-of", "csv=p=0"]).arg(path).output().unwrap();
+    String::from_utf8_lossy(&out.stdout).split_whitespace().map(|s| format!("{:.2}", s.parse::<f64>().unwrap_or(9.0))).collect::<Vec<_>>().join(",")
+}
+
+#[test]
+fn moving_the_sound_moves_it_in_the_data() {
+    if !have("ffmpeg") || !have("ffprobe") {
+        eprintln!("skipping: ffmpeg/ffprobe not installed");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("src.mp4");
+    // A beep 2 s in.
+    let status = Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=30", "-f", "lavfi", "-i", "sine=frequency=1000:duration=0.3,adelay=2000:all=1,apad"])
+        .args(["-t", "6", "-c:v", "libx264", "-preset", "ultrafast", "-g", "30", "-bf", "0", "-pix_fmt", "yuv420p", "-c:a", "aac"])
+        .arg(&src)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let ff = Ffmpeg::locate(None);
+    assert!((beep_at(&src) - 2.0).abs() < 0.05, "beep at {}", beep_at(&src));
+
+    // 500 ms earlier: the beep comes at 1.5 s, both tracks from 0, no edit-list trick.
+    let early = dir.path().join("early.mp4");
+    std::fs::copy(&src, &early).unwrap();
+    ff.shift_audio(&early, 500.0).unwrap();
+    assert!((beep_at(&early) - 1.5).abs() < 0.05, "earlier: beep at {}", beep_at(&early));
+    assert_eq!(starts(&early), "0.00,0.00");
+    assert_eq!(library::ffmpeg::track_starts(&early), (0.0, 0.0));
+
+    // 300 ms later: the beep comes at 2.3 s.
+    let late = dir.path().join("late.mp4");
+    std::fs::copy(&src, &late).unwrap();
+    ff.shift_audio(&late, -300.0).unwrap();
+    assert!((beep_at(&late) - 2.3).abs() < 0.05, "later: beep at {}", beep_at(&late));
+    assert_eq!(starts(&late), "0.00,0.00");
+
+    // A file moved the old way (the picture started 1 s late in an edit list)
+    // is read for what it meant, and moving it again builds on that.
+    let old = dir.path().join("old.mp4");
+    let status = Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-itsoffset", "1.000", "-i"]).arg(&src).args(["-itsoffset", "0", "-i"]).arg(&src)
+        .args(["-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-movflags", "+faststart"]).arg(&old)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let (v, a) = library::ffmpeg::track_starts(&old);
+    assert!((v - 1.0).abs() < 0.01 && a == 0.0, "old file starts: {v} {a}");
+    ff.shift_audio(&old, 200.0).unwrap();
+    assert!((beep_at(&old) - 0.8).abs() < 0.05, "old + 200 ms: beep at {}", beep_at(&old));
+    assert_eq!(starts(&old), "0.00,0.00");
+}
