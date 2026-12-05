@@ -3,7 +3,7 @@
 // update. They use the helpers each look's app.js defines (h, $, invoke,
 // toast, fail, openModal, closeModal, confirmBox, showTab, trashDays).
 /* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state, tauri, champIcon, wantIcons, openMatch, openClipPlayer, playerMenu, queueKey, renderHistory, RiftInsights */
-/* exported copyForDiscord, insightsOptions, lpChip, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
+/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
 "use strict";
 
 // ================================================================ accounts
@@ -63,6 +63,38 @@ function modeButton(m) {
   if (m.game === "custom") return null;
   return h("button", { type: "button", class: "ghost vk-btn mode-btn", title: "Click to set this game's mode", onclick: () => setModeDialog([m]).catch(fail) },
     vague(mode) ? "Set mode" : "Mode", " ✎");
+}
+
+/** "Fix drift …" on a match page: measure how far the sound falls behind by
+ *  the end of an old recording, and stretch the picture back in line. */
+async function driftDialog(matchId) {
+  let r;
+  try {
+    r = await invoke("fix_drift", { matchId, apply: false });
+  } catch (e) {
+    return toast(String(e));
+  }
+  const behind = r.behind_at_end;
+  const none = Math.abs(behind) < 0.3;
+  const go = await new Promise((resolve) => {
+    openModal(false,
+      h("h3", {}, "Fix drift"),
+      h("div", { class: "sub" }, `The picture lasts ${r.picture.toFixed(1)} s and the sound ${r.sound.toFixed(1)} s. `,
+        none ? "They match, so the sound does not drift in this recording. If it is off by the same amount all game, use Audio sync instead."
+          : `By the end the sound is ${Math.abs(behind).toFixed(1)} s ${behind > 0 ? "behind" : "ahead of"} the picture. Fixing stretches the picture's timing to the sound's length (no quality is lost), in the recording and its clips. It takes a moment for a long game.`),
+      h("div", { class: "btns" }, h("button", { onclick: () => resolve(false) }, none ? "Close" : "Cancel"),
+        none ? null : h("button", { class: "primary", onclick: () => resolve(true) }, "Fix it")));
+  });
+  closeModal();
+  if (!go) return;
+  toast("Fixing the drift …");
+  try {
+    const done = await invoke("fix_drift", { matchId, apply: true });
+    toast(`Fixed: ${done.fixed} file${done.fixed === 1 ? "" : "s"} now keep the sound in line.`);
+    if (typeof openMatch === "function") openMatch(matchId);
+  } catch (e) {
+    toast(String(e));
+  }
 }
 
 /** "W ✎" / "Set result" on a match page: set whether I won or lost by hand. */
@@ -297,6 +329,7 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.35", items: ["Fix drift (on a match, next to Audio sync): for games recorded before 0.2.34 where the sound falls further behind as the game goes on. It measures the picture and the sound, and stretches the picture back in line in the recording and its clips."] },
   { v: "0.2.34", items: ["Recordings: the picture and the sound now both start at the very beginning of the file. When the game's first frame came late (a slow loading screen), the picture could end up ahead of the sound for that whole game, which is why only some games were off.", "Recordings: each frame now lasts exactly until the next one. Before, every frame lasted a fixed 1/60 s, so whenever the game skipped a frame or the encoder dropped one, the picture got a little ahead of the sound, and the gap grew as the game went on.",
     "riftclip.log now says, after each game, how long after the recording began the sound and the picture started, and how many frames were kept, skipped and dropped."] },
   { v: "0.2.33", items: ["The rank panel has a close button (✕, top right) for when it stays up; Tab shows it again.", "The rank panel no longer gets stuck when Tab was held as a game started or ended."] },

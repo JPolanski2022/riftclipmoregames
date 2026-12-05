@@ -81,6 +81,58 @@ pub fn sync_args(src: &Path, dst: &Path, audio_earlier_ms: f64, starts: (f64, f6
     a
 }
 
+/// How long the picture and the sound last in an MP4 file (seconds), from
+/// each track's header; None when the file cannot be read.
+pub fn track_durations(file: &Path) -> Option<(f64, f64)> {
+    let moov = read_moov(file)?;
+    let (mut video, mut audio) = (None, None);
+    for (kind, r) in mp4_boxes(&moov) {
+        if &kind != b"trak" {
+            continue;
+        }
+        let trak = &moov[r];
+        let Some(mdia) = mp4_find(trak, b"mdia").map(|r| &trak[r]) else { continue };
+        let Some(hdlr) = mp4_find(mdia, b"hdlr").map(|r| &mdia[r]) else { continue };
+        let Some(mdhd) = mp4_find(mdia, b"mdhd").map(|r| &mdia[r]) else { continue };
+        let (scale, dur) = if mdhd.first() == Some(&1) {
+            (u32::from_be_bytes(mdhd.get(20..24)?.try_into().ok()?) as f64, u64::from_be_bytes(mdhd.get(24..32)?.try_into().ok()?) as f64)
+        } else {
+            (u32::from_be_bytes(mdhd.get(12..16)?.try_into().ok()?) as f64, u32::from_be_bytes(mdhd.get(16..20)?.try_into().ok()?) as f64)
+        };
+        if scale <= 0.0 {
+            continue;
+        }
+        match hdlr.get(8..12)? {
+            b"vide" if video.is_none() => video = Some(dur / scale),
+            b"soun" if audio.is_none() => audio = Some(dur / scale),
+            _ => {}
+        }
+    }
+    Some((video?, audio?))
+}
+
+/// Arguments to copy `src` to `dst` with the picture's timing stretched by
+/// `scale` (frames kept, only their times change) and the sound moved
+/// `audio_earlier` seconds earlier (cut from its start, encoded again).
+pub fn drift_args(src: &Path, dst: &Path, scale: f64, audio_earlier: f64) -> Vec<OsString> {
+    let mut a: Vec<OsString> = vec![
+        "-y".into(), "-v".into(), "error".into(),
+        "-itsscale".into(), format!("{scale:.6}").into(), "-i".into(), src.into(),
+        "-i".into(), src.into(),
+        "-map".into(), "0:v:0".into(), "-map".into(), "1:a:0?".into(),
+        "-c:v".into(), "copy".into(),
+    ];
+    if audio_earlier >= 0.0005 {
+        a.extend(["-af".into(), format!("atrim=start={audio_earlier:.3},asetpts=PTS-STARTPTS").into(), "-c:a".into(), "aac".into(), "-b:a".into(), "192k".into()]);
+    } else if audio_earlier <= -0.0005 {
+        a.extend(["-af".into(), format!("adelay={:.0}:all=1,asetpts=PTS-STARTPTS", -audio_earlier * 1000.0).into(), "-c:a".into(), "aac".into(), "-b:a".into(), "192k".into()]);
+    } else {
+        a.extend(["-c:a".into(), "copy".into()]);
+    }
+    a.extend(["-movflags".into(), "+faststart".into(), dst.into()]);
+    a
+}
+
 /// When the picture and the sound begin in an MP4 file (seconds), from the
 /// empty edits at the start of each track; (0, 0) when it has none or cannot
 /// be read.
@@ -88,13 +140,13 @@ pub fn track_starts(file: &Path) -> (f64, f64) {
     read_track_starts(file).unwrap_or((0.0, 0.0))
 }
 
-fn read_track_starts(file: &Path) -> Option<(f64, f64)> {
+fn read_moov(file: &Path) -> Option<Vec<u8>> {
     use std::io::{Read, Seek, SeekFrom};
     let mut f = std::fs::File::open(file).ok()?;
     let len = f.metadata().ok()?.len();
     // Find the movie box among the top-level boxes (skipping the media data).
     let mut at = 0u64;
-    let moov = loop {
+    loop {
         if at + 8 > len {
             return None;
         }
@@ -119,32 +171,42 @@ fn read_track_starts(file: &Path) -> Option<(f64, f64)> {
             }
             let mut body = vec![0u8; (size - header) as usize];
             f.read_exact(&mut body).ok()?;
-            break body;
+            return Some(body);
         }
         at += size;
-    };
-    let boxes = |data: &[u8]| -> Vec<([u8; 4], std::ops::Range<usize>)> {
-        let mut out = Vec::new();
-        let mut i = 0;
-        while i + 8 <= data.len() {
-            let size = u32::from_be_bytes(data[i..i + 4].try_into().unwrap()) as usize;
-            let kind: [u8; 4] = data[i + 4..i + 8].try_into().unwrap();
-            let (size, header) = if size == 1 && i + 16 <= data.len() {
-                (u64::from_be_bytes(data[i + 8..i + 16].try_into().unwrap()) as usize, 16)
-            } else if size == 0 {
-                (data.len() - i, 8)
-            } else {
-                (size, 8)
-            };
-            if size < header || i + size > data.len() {
-                break;
-            }
-            out.push((kind, i + header..i + size));
-            i += size;
+    }
+}
+
+fn mp4_boxes(data: &[u8]) -> Vec<([u8; 4], std::ops::Range<usize>)> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 8 <= data.len() {
+        let size = u32::from_be_bytes(data[i..i + 4].try_into().unwrap()) as usize;
+        let kind: [u8; 4] = data[i + 4..i + 8].try_into().unwrap();
+        let (size, header) = if size == 1 && i + 16 <= data.len() {
+            (u64::from_be_bytes(data[i + 8..i + 16].try_into().unwrap()) as usize, 16)
+        } else if size == 0 {
+            (data.len() - i, 8)
+        } else {
+            (size, 8)
+        };
+        if size < header || i + size > data.len() {
+            break;
         }
-        out
-    };
-    let find = |data: &[u8], kind: &[u8; 4]| boxes(data).into_iter().find(|(k, _)| k == kind).map(|(_, r)| r);
+        out.push((kind, i + header..i + size));
+        i += size;
+    }
+    out
+}
+
+fn mp4_find(data: &[u8], kind: &[u8; 4]) -> Option<std::ops::Range<usize>> {
+    mp4_boxes(data).into_iter().find(|(k, _)| k == kind).map(|(_, r)| r)
+}
+
+fn read_track_starts(file: &Path) -> Option<(f64, f64)> {
+    let moov = read_moov(file)?;
+    let boxes = mp4_boxes;
+    let find = mp4_find;
     let mvhd = &moov[find(&moov, b"mvhd")?];
     let timescale = if mvhd.first() == Some(&1) { u32::from_be_bytes(mvhd.get(20..24)?.try_into().ok()?) } else { u32::from_be_bytes(mvhd.get(12..16)?.try_into().ok()?) };
     if timescale == 0 {
@@ -487,6 +549,21 @@ impl Ffmpeg {
             let _ = std::fs::remove_file(&tmp);
             Error::Ffmpeg(format!("could not replace {} (is it open somewhere?): {e}", file.display()))
         })
+    }
+
+    /// Undo drift in `file`: when its picture is shorter than its sound (the
+    /// old recorder's frames each lasted a fixed 1/60 s, so skipped and
+    /// dropped frames made the picture run fast), stretch the picture to the
+    /// sound's length (`scale`, see [`track_durations`]), and move the sound
+    /// `audio_earlier` seconds earlier (for a clip cut late in such a game).
+    pub fn fix_drift(&self, file: &Path, scale: f64, audio_earlier: f64) -> Result<()> {
+        let tmp = file.with_extension("drift.mp4");
+        if let Err(e) = self.run(drift_args(file, &tmp, scale, audio_earlier)) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+        std::fs::rename(&tmp, file).inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
+        Ok(())
     }
 
     /// Take out a sound move made the old way (an edit list starting one

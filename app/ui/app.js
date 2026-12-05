@@ -1495,6 +1495,7 @@ function setGround(path) {
 function matchMenu(m, d, live) {
   const items = [
     !live && (m.recording_path || d.clips.length) && h("button", { onclick: () => audioSyncDialog(m.id).catch(fail) }, "Audio sync …"),
+    !live && m.recording_path && !m.source && h("button", { title: "For older recordings where the sound gets further behind as the game goes on", onclick: () => driftDialog(m.id).catch(fail) }, "Fix drift …"),
     m.recording_path && h("button", { onclick: () => invoke("show_in_folder", { path: m.recording_path }).catch(fail) }, "Show file in Explorer"),
     !live && h("hr"),
     !live && h("button", { class: "danger", onclick: () => deleteDialog().catch(fail) }, "Delete …"),

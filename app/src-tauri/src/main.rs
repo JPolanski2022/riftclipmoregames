@@ -588,6 +588,7 @@ fn main() {
             commands::assign_account,
             commands::set_match_mode,
             commands::set_match_result,
+            commands::fix_drift,
             commands::fill_modes,
             commands::fill_from_riot,
             commands::stop_riot,

@@ -148,6 +148,64 @@ pub fn set_audio_sync(app: AppHandle, state: State<AppState>, match_id: i64, tot
     Ok(())
 }
 
+#[derive(Serialize)]
+pub struct DriftReport {
+    /// How long the picture and the sound last in the recording (seconds).
+    picture: f64,
+    sound: f64,
+    /// How far the sound is behind by the end (seconds; negative: ahead).
+    behind_at_end: f64,
+    /// Files changed (the recording and its clips), when asked to fix.
+    fixed: usize,
+}
+
+/// Measure (and with `apply`, undo) drift in a match Riftclip recorded: the
+/// old recorder made the picture run fast when frames were skipped or
+/// dropped, so the sound fell further behind through the game. The picture's
+/// timing is stretched to the sound's length; each clip is stretched too, and
+/// its sound moved by how far into the game it starts.
+#[tauri::command(async)]
+pub fn fix_drift(state: State<AppState>, match_id: i64, apply: bool) -> Result<DriftReport, String> {
+    if state.status.lock().unwrap().match_id == Some(match_id) {
+        return Err("This match is still being recorded.".into());
+    }
+    let lib = lib(&state)?;
+    let m = lib.get_match(match_id).map_err(|e| e.to_string())?;
+    if !m.source.is_empty() {
+        return Err("This recording is from Insights Capture or another app; only Riftclip's own recordings can be fixed here.".into());
+    }
+    let file = m.recording_path.clone().filter(|p| Path::new(p).is_file()).ok_or("The full recording of this match is gone, so the drift cannot be measured.")?;
+    let ffmpeg = Ffmpeg::locate(lib.settings().map_err(|e| e.to_string())?.ffmpeg_path.as_deref());
+    if !ffmpeg.is_available() {
+        return Err("ffmpeg was not found (Settings > Recording).".into());
+    }
+    // A sound move from before (an edit list) would count as drift: take it out first.
+    if apply {
+        ffmpeg.undo_old_sync(Path::new(&file)).map_err(|e| e.to_string())?;
+    }
+    let (picture, sound) = library::ffmpeg::track_durations(Path::new(&file)).ok_or("Could not read the recording's track lengths.")?;
+    let mut report = DriftReport { picture, sound, behind_at_end: sound - picture, fixed: 0 };
+    crate::log(&state.base_dir, &format!("drift: match {match_id}: picture {picture:.2} s, sound {sound:.2} s"));
+    if !apply || picture <= 0.0 || report.behind_at_end.abs() < 0.3 {
+        return Ok(report);
+    }
+    let scale = sound / picture;
+    ffmpeg.fix_drift(Path::new(&file), scale, 0.0).map_err(|e| e.to_string())?;
+    report.fixed += 1;
+    for c in lib.clips(Some(match_id)).map_err(|e| e.to_string())? {
+        if !c.source.is_empty() || c.file_offset.is_some() || !Path::new(&c.path).is_file() {
+            continue;
+        }
+        // Cut at `start` in the recording: its picture is that much further ahead.
+        match ffmpeg.fix_drift(Path::new(&c.path), scale, c.start * (scale - 1.0)) {
+            Ok(()) => report.fixed += 1,
+            Err(e) => crate::log(&state.base_dir, &format!("drift: could not fix clip {}: {e}", c.path)),
+        }
+    }
+    crate::log(&state.base_dir, &format!("drift: match {match_id}: picture stretched by {scale:.5} in {} files", report.fixed));
+    Ok(report)
+}
+
 /// Once, after updating: take out the sound moves made the old way. They were
 /// only edit lists, which Riftclip's player and other players follow
 /// differently (so the same file sounded in sync in one and not the other);

@@ -161,3 +161,34 @@ fn an_old_sound_move_is_taken_out() {
     assert!(!ff.undo_old_sync(&old).unwrap(), "nothing left to take out");
     assert!(!ff.undo_old_sync(&src).unwrap(), "a file never moved is left alone");
 }
+
+#[test]
+fn a_picture_that_runs_fast_is_stretched_to_the_sound() {
+    if !have("ffmpeg") || !have("ffprobe") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("src.mp4");
+    assert!(Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=30", "-f", "lavfi", "-i", "sine=frequency=1000:duration=0.3,adelay=2000:all=1,apad"])
+        .args(["-t", "20", "-c:v", "libx264", "-preset", "ultrafast", "-g", "30", "-bf", "0", "-pix_fmt", "yuv420p", "-c:a", "aac"])
+        .arg(&src)
+        .status()
+        .unwrap()
+        .success());
+    // The old recorder's drift: the picture's timeline 3 % short.
+    let drifted = dir.path().join("drifted.mp4");
+    assert!(Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-itsscale", "0.97", "-i"]).arg(&src).args(["-i"]).arg(&src)
+        .args(["-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-movflags", "+faststart"]).arg(&drifted)
+        .status()
+        .unwrap()
+        .success());
+    let (v, a) = library::ffmpeg::track_durations(&drifted).unwrap();
+    assert!((v - 19.4).abs() < 0.1 && (a - 20.0).abs() < 0.1, "drifted: picture {v}, sound {a}");
+    let ff = Ffmpeg::locate(None);
+    ff.fix_drift(&drifted, a / v, 0.0).unwrap();
+    let (v2, a2) = library::ffmpeg::track_durations(&drifted).unwrap();
+    assert!((v2 - a2).abs() < 0.1, "fixed: picture {v2}, sound {a2}");
+    assert_eq!(starts(&drifted), "0.00,0.00");
+}
