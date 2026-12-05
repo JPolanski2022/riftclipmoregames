@@ -2252,13 +2252,19 @@ async function deleteDialog() {
   const d = state.details, m = d.match;
   const choices = deleteChoices(m, d.clips);
   let chosen = null;
-  const info = h("div", { class: "sub del-info" }, "Pick what to delete. Point at a choice to see what it does.");
+  // Every explanation sits in the same spot, only the current one shown: the
+  // box keeps the height of the longest, so pointing at a choice never moves
+  // the choices (which made the pointer leave it, and so on).
+  const hint = { text: "Pick what to delete. Point at a choice to see what it does." };
+  const texts = new Map([hint, ...choices].map((c) => [c, h("span", { class: "del-text" }, c.text)]));
+  const info = h("div", { class: "sub del-info" }, ...texts.values());
   const go = h("button", { class: "danger", disabled: true }, "Delete");
-  const show = (c) => { info.textContent = c.text; };
+  const show = (c) => { for (const [k, el] of texts) el.classList.toggle("on", k === c); };
+  show(hint);
   const rows = choices.map((c) => {
     const row = h("button", { type: "button", class: "del-opt", title: c.text,
       onmouseenter: () => show(c), onfocus: () => show(c),
-      onmouseleave: () => show(chosen || { text: "Pick what to delete. Point at a choice to see what it does." }),
+      onmouseleave: () => show(chosen || hint),
       onclick: () => {
         chosen = c;
         for (const r of rows) r.classList.toggle("on", r === row);
