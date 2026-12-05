@@ -1374,7 +1374,7 @@ function renderHeroInfo() {
     h("div", { class: "kicker" },
       result && h("span", { class: m.result === "win" ? "up" : m.result === "loss" ? "down" : "" }, result),
       result && (queueText(m) || m.game_mode) ? " · " : "", queueText(m) || (m.source ? "" : m.game_mode) || "", " ",
-      !live && (m.recording_path || d.clips.length) && h("button", { class: "ghost vk-btn", title: "What this video is: click to change it", onclick: () => editVideoKind(m).catch(fail) }, kindBadge(m), " ✎"),
+      !live && (m.recording_path || state.details.clips.length) && h("button", { class: "ghost vk-btn", title: "What this video is: click to change it", onclick: () => editVideoKind(m).catch(fail) }, kindBadge(m), " ✎"),
       !live && modeButton(m),
         !live && resultButton(m)),
     h("h1", {}, matchName(m)),
