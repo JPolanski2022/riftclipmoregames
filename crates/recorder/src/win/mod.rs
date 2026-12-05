@@ -7,7 +7,7 @@ pub(crate) mod window;
 use crate::{Error, Result, Settings, Stats, Target};
 use encoder::Encoder;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use windows::Win32::Foundation::HWND;
@@ -51,6 +51,11 @@ pub(crate) struct Shared {
     pub frames_dropped: AtomicU64,
     /// How much the audio had to be realigned, written when audio stops.
     pub audio_sync: std::sync::Mutex<Option<String>>,
+    /// Recording time (100 ns) of the first captured frame; -1 until then.
+    /// That frame is written at 0, as the sound is: the file's writer may
+    /// line up each track's first sample, and a late first frame would then
+    /// put the whole picture ahead of the sound.
+    pub first_frame_at: AtomicI64,
 }
 
 pub(crate) struct Recording {
@@ -99,6 +104,7 @@ pub(crate) fn start(target: &Target, output: &Path, settings: &Settings) -> Resu
         frames_paced_out: AtomicU64::new(0),
         frames_dropped: AtomicU64::new(0),
         audio_sync: std::sync::Mutex::new(None),
+        first_frame_at: AtomicI64::new(-1),
     });
 
     let audio = pending_audio.map(|a| a.begin(shared.clone()));

@@ -136,8 +136,11 @@ impl AudioThread {
                 }
 
                 // Each source is placed by the capture time WASAPI gives its
-                // packets, on the same clock as the video (see sync.rs).
-                let base = (qpc_100ns() - shared.start).max(0);
+                // packets, on the same clock as the video (see sync.rs). The
+                // sound starts at 0 like the picture (silence until the first
+                // packet), so both tracks share one starting point in the file.
+                let started_after = (qpc_100ns() - shared.start).max(0);
+                let base = 0;
                 let lanes = sources.iter().map(|s| Lane::new(s.name, AUDIO_RATE, base, s.gain)).collect();
                 let mut mixer = Mixer::new(AUDIO_RATE, base, lanes);
                 let mut latency_sum: i64 = 0;
@@ -203,6 +206,12 @@ impl AudioThread {
                     })
                     .collect();
                 let mut note = format!("audio: {}; capture latency about {latency} ms", lanes.join("; "));
+                let first = shared.first_frame_at.load(Ordering::SeqCst);
+                note.push_str(&format!(
+                    "; sound started {} ms and the picture {} after the recording (both written from 0)",
+                    started_after / 10_000,
+                    if first < 0 { "never".to_string() } else { format!("{} ms", first / 10_000) }
+                ));
                 if let Some(m) = mic_note {
                     note.push_str("; ");
                     note.push_str(&m);

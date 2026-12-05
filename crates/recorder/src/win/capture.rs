@@ -178,11 +178,19 @@ fn on_frame(
     let Ok(texture) = texture else { return };
 
     let interval = pacing.lock().unwrap().interval;
-    match shared.encoder.write_video(&texture, content.Width.max(0) as u32, content.Height.max(0) as u32, pts, interval) {
+    // The first frame starts at 0 like the sound, lasting until the next one:
+    // the picture then stays on the same timeline as the sound even if the
+    // file's writer lines up each track's start.
+    let first = shared.first_frame_at.compare_exchange(-1, pts, Ordering::SeqCst, Ordering::SeqCst).is_ok();
+    let (at, length) = if first { (0, pts + interval) } else { (pts, interval) };
+    match shared.encoder.write_video(&texture, content.Width.max(0) as u32, content.Height.max(0) as u32, at, length) {
         Ok(true) => {
             shared.frames_written.fetch_add(1, Ordering::Relaxed);
         }
         _ => {
+            if first {
+                shared.first_frame_at.store(-1, Ordering::SeqCst);
+            }
             shared.frames_dropped.fetch_add(1, Ordering::Relaxed);
         }
     }
