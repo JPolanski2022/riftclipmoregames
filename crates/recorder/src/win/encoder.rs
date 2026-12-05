@@ -26,6 +26,8 @@ pub(crate) struct Encoder {
     audio_stream: Option<u32>,
     width: u32,
     height: u32,
+    /// The last frame, written once the next one arrives (see `write_video`).
+    pending: std::sync::Mutex<Option<(IMFSample, i64)>>,
     // Kept alive for the lifetime of the writer.
     _manager: IMFDXGIDeviceManager,
 }
@@ -157,7 +159,7 @@ impl Encoder {
             writer.BeginWriting().ctx("begin writing")?;
 
             let context = device.GetImmediateContext().ctx("get D3D context")?;
-            Ok(Encoder { writer, allocator, context, video_stream, audio_stream, width, height, _manager: manager })
+            Ok(Encoder { writer, allocator, context, video_stream, audio_stream, width, height, pending: std::sync::Mutex::new(None), _manager: manager })
         }
     }
 
@@ -193,9 +195,25 @@ impl Encoder {
             buffer.SetCurrentLength(len).ctx("frame length")?;
             sample.SetSampleTime(pts).ctx("frame time")?;
             sample.SetSampleDuration(duration).ctx("frame time")?;
-            self.writer.WriteSample(self.video_stream, &sample).ctx("write video frame")?;
+            // Each frame lasts until the next one really came. With a fixed
+            // length, every frame the game skipped or the encoder dropped
+            // made the picture's timeline shorter than the sound's, and the
+            // sound fell further behind as the game went on.
+            let previous = self.pending.lock().unwrap().replace((sample, pts));
+            if let Some((prev, prev_pts)) = previous {
+                prev.SetSampleDuration((pts - prev_pts).max(1)).ctx("frame time")?;
+                self.writer.WriteSample(self.video_stream, &prev).ctx("write video frame")?;
+            }
             Ok(true)
         }
+    }
+
+    /// Write the last frame, kept back by `write_video` (with its own length).
+    fn flush_video(&self) -> Result<()> {
+        if let Some((sample, _)) = self.pending.lock().unwrap().take() {
+            unsafe { self.writer.WriteSample(self.video_stream, &sample) }.ctx("write video frame")?;
+        }
+        Ok(())
     }
 
     /// Queue interleaved 16-bit stereo PCM starting at `pts` (100 ns units).
@@ -224,6 +242,7 @@ impl Encoder {
 
     /// Flush the encoders and close the file.
     pub fn finish(&self) -> Result<()> {
+        self.flush_video()?;
         unsafe { self.writer.Finalize() }.ctx("finalize file")
     }
 }

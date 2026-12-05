@@ -147,6 +147,20 @@ impl Recording {
             a.join();
         }
         stats.audio_sync = self.shared.audio_sync.lock().unwrap().take();
+        // How the picture went, beside the sound: frames kept, skipped for the
+        // frame rate, and dropped because the encoder was busy.
+        let frames = format!(
+            "picture: {} frames over {:.0} s ({:.1} a second), {} skipped for the frame rate, {} dropped while the encoder was busy",
+            stats.frames_written,
+            stats.duration.as_secs_f64(),
+            stats.frames_written as f64 / stats.duration.as_secs_f64().max(1.0),
+            stats.frames_paced_out,
+            stats.frames_dropped
+        );
+        stats.audio_sync = Some(match stats.audio_sync.take() {
+            Some(a) => format!("{a}; {frames}"),
+            None => frames,
+        });
         self.shared.encoder.finish()?;
         Ok(stats)
     }

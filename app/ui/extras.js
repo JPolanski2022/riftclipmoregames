@@ -297,7 +297,8 @@ async function renderStorage() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
-  { v: "0.2.34", items: ["Recordings: the picture and the sound now both start at the very beginning of the file. When the game's first frame came late (a slow loading screen), the picture could end up ahead of the sound for that whole game, which is why only some games were off.", "riftclip.log now says, after each game, how long after the recording began the sound and the picture started."] },
+  { v: "0.2.34", items: ["Recordings: the picture and the sound now both start at the very beginning of the file. When the game's first frame came late (a slow loading screen), the picture could end up ahead of the sound for that whole game, which is why only some games were off.", "Recordings: each frame now lasts exactly until the next one. Before, every frame lasted a fixed 1/60 s, so whenever the game skipped a frame or the encoder dropped one, the picture got a little ahead of the sound, and the gap grew as the game went on.",
+    "riftclip.log now says, after each game, how long after the recording began the sound and the picture started, and how many frames were kept, skipped and dropped."] },
   { v: "0.2.33", items: ["The rank panel has a close button (✕, top right) for when it stays up; Tab shows it again.", "The rank panel no longer gets stuck when Tab was held as a game started or ended."] },
   { v: "0.2.32", items: ["Audio sync: your recordings were in sync all along; the amount you set was only a mark in each file, which Riftclip's player and Media Player read differently. Those marks are taken out once after this update (every file plays as recorded, everywhere), and new recordings are no longer moved. Moving the sound again now really moves it.",
     "Dragging groups in the match list works now (the cursor showed a red no-entry sign before).",
