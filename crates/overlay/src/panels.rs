@@ -275,6 +275,10 @@ pub fn demo_messages() -> Vec<Message> {
         mastery_level: if games > 0 { (games as i64 / 40 + 1).min(10) } else { 0 },
         mastery_points: games as i64 * 1_150,
         opgg: if name.is_empty() { String::new() } else { format!("https://www.op.gg/summoners/na/{name}-NA1") },
+        // Sample account level.
+        account_level: if name.is_empty() { 0 } else { 30 + games * 2 },
+        // Sample icon ids; their images come with --emblems as icon-<id>.png.
+        profile_icon: if name.is_empty() { 0 } else { [29, 588, 4568, 5208, 785, 1665, 3505, 4884, 23, 6][(games % 10) as usize] },
     };
     let lane = |pos: &str, row: u32, diff: i64| GoldLane { position: pos.into(), diff, row, ..Default::default() };
     vec![

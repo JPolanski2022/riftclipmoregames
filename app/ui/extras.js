@@ -373,6 +373,7 @@ function driftCard() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.39", items: ["From the original Riftclip: summoner icons and account levels on the in-game page.", "From the original Riftclip: the overlay keeps its see-through background whatever changes the window (checked every frame).", "From the original Riftclip: a multikill is one timeline marker with its number of kills, and tooltips always sit above what they point at."] },
   { v: "0.2.38", items: ["A match whose full recording you deleted but whose clips you kept shows as Highlights (its clips play in order) instead of No video; click the badge to call it Clips instead.", "Pop-ups no longer show the word \"null\" under their choices.", "Menus no longer jump around when you point at a choice (the Delete menu grew and shrank with each explanation, moving the choice away from the pointer); pop-ups stay put near the top."] },
   { v: "0.2.37", items: ["Storage > Sound drift: fix every old recording at once.", "After each game, Riftclip checks that the picture lasts as long as the sound and fixes it on its own if not, before the clips are cut."] },
   { v: "0.2.36", items: ["Fix drift works on every game: it lets go of the video playing on the match first (Windows would not let the file be replaced), shows its progress, and says what went wrong if it cannot."] },

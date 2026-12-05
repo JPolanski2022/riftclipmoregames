@@ -173,9 +173,12 @@ function showTip(text, x, y) {
   const tip = $("tip");
   tip.textContent = text;
   tip.hidden = false;
-  const w = tip.offsetWidth;
+  const w = tip.offsetWidth, ht = tip.offsetHeight;
   tip.style.left = clamp(x - w / 2, 6, window.innerWidth - w - 6) + "px";
-  tip.style.top = y - 34 + "px";
+  // Above the point by the tip's own height (it can be several lines); below
+  // it when there is no room above.
+  const above = y - ht - 8;
+  tip.style.top = (above >= 6 ? above : y + 28) + "px";
 }
 const hideTip = () => { $("tip").hidden = true; };
 
@@ -1598,6 +1601,34 @@ function renderTransport() {
 
 // ================================================================ timeline
 
+const MULTI_COUNT = { "Double kill": 2, "Triple kill": 3, "Quadra kill": 4, "Penta kill": 5 };
+
+/**
+ * Multikills as single moments. League reports each step ("Double kill" at
+ * the second kill, "Triple kill" at the third, ...) after the kills
+ * themselves; each group takes the killer's latest kills up to that event,
+ * and a later step replaces the group it grew from. Returns the groups and
+ * every event they replace on the timeline.
+ */
+function multikillGroups(events) {
+  const groups = [];
+  const kills = events.filter((e) => e.type === "champion_kill");
+  for (const m of events.filter((e) => e.type === "multikill").sort((a, b) => a.rec_time - b.rec_time)) {
+    const [word, killer] = m.detail.split(" by ");
+    const n = MULTI_COUNT[word];
+    if (!n || !killer) continue;
+    const mine = kills.filter((k) => k.detail.startsWith(killer + " killed ") && k.rec_time <= m.rec_time + 1 && k.rec_time >= m.rec_time - 40)
+      .sort((a, b) => a.rec_time - b.rec_time).slice(-n);
+    if (mine.length < 2) continue;
+    const grewFrom = groups.findIndex((g) => g.kills.some((k) => mine.includes(k)));
+    const group = { multi: m, kills: mine, steps: [m] };
+    if (grewFrom >= 0) { group.steps = [...groups[grewFrom].steps, m]; groups.splice(grewFrom, 1); }
+    groups.push(group);
+  }
+  const merged = new Set(groups.flatMap((g) => [...g.kills, ...g.steps]));
+  return { groups, merged };
+}
+
 function renderTimeline() {
   const box = $("timeline");
   if (!box || !state.details) return;
@@ -1629,7 +1660,20 @@ function renderTimeline() {
     stars.push(star);
   }
 
-  const markers = visibleEvents(state.details.events).filter((e) => e.rec_time >= lo - 0.5 && e.rec_time <= hi + 0.5).map((e) => {
+  const shown = visibleEvents(state.details.events).filter((e) => e.rec_time >= lo - 0.5 && e.rec_time <= hi + 0.5);
+  const { groups, merged } = multikillGroups(shown);
+  const multiMarkers = groups.map((g) => {
+    const first = g.kills[0];
+    const mk = eventBadge(g.multi, "tl-marker multi" + (playable(first.rec_time) ? "" : " off"));
+    mk.append(h("b", { class: "mk-n" }, String(g.kills.length)));
+    mk.style.left = pct(first.rec_time);
+    const victims = g.kills.map((k) => `${clock(k.rec_time)} ${k.detail}`).join("\n");
+    mk.addEventListener("mouseenter", () => { const r = mk.getBoundingClientRect(); showTip(`${g.multi.detail}\n${victims}`, r.left + r.width / 2, r.top); });
+    mk.addEventListener("mouseleave", hideTip);
+    mk.addEventListener("click", (ev) => { ev.stopPropagation(); seekToEvent(first); });
+    return mk;
+  });
+  const markers = shown.filter((e) => !merged.has(e)).map((e) => {
     const mk = eventBadge(e, "tl-marker" + (playable(e.rec_time) ? "" : " off"));
     mk.style.left = pct(e.rec_time);
     const note = playable(e.rec_time) ? "" : "  (not in a clip)";
@@ -1642,7 +1686,7 @@ function renderTimeline() {
   const playhead = h("div", { class: "tl-playhead" });
   const hStart = h("div", { class: "tl-handle", hidden: true, title: "Drag to move the clip start" });
   const hEnd = h("div", { class: "tl-handle", hidden: true, title: "Drag to move the clip end" });
-  box.replaceChildren(track, ...markers, ...stars, playhead, hStart, hEnd);
+  box.replaceChildren(track, ...markers, ...multiMarkers, ...stars, playhead, hStart, hEnd);
   tl = { box, track, progress, sel, playhead, hStart, hEnd };
 
   const timeAt = (clientX) => {

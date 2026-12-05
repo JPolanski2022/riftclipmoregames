@@ -239,6 +239,9 @@ table.players .champ { width: 28px; height: 28px; background-size: 112%; border-
 .tl-marker { position: absolute; top: 2px; margin-left: -10px; cursor: pointer; z-index: 1; box-shadow: 0 0 0 2px var(--bg); transition: transform .1s; }
 .tl-marker.big { margin-left: -11px; top: 1px; }
 .tl-marker:hover { transform: translateY(-2px); z-index: 4; }
+/* A multikill: one marker with the number of kills on its corner. */
+.tl-marker.multi { z-index: 2; }
+.tl-marker .mk-n { position: absolute; top: -7px; right: -8px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; display: grid; place-items: center; font-size: 10px; font-weight: 750; line-height: 1; background: var(--text); color: #0e0f13; box-shadow: 0 0 0 2px var(--bg); font-variant-numeric: tabular-nums; }
 .transport { display: flex; align-items: center; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
 .transport .time { color: var(--dim); margin: 0 6px; font-size: 13px; }
 .transport .time b { color: var(--text); font-weight: 600; }
@@ -386,7 +389,7 @@ body.large .view { overflow: hidden; }
 .toasts { position: fixed; right: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 8px; z-index: 60; }
 .toast { background: var(--s2); border-radius: var(--r-lg); border: 1px solid var(--line2); box-shadow: var(--shadow); padding: 10px 14px; max-width: 420px; user-select: text; }
 .toast.error { color: #ffb3bd; border-color: rgba(242, 89, 107, .45); }
-.tip { position: fixed; z-index: 70; background: #050608; border-radius: var(--r-sm); border: 1px solid var(--line2); padding: 4px 9px; font-size: 12.5px; pointer-events: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tip { position: fixed; z-index: 70; background: #050608; border-radius: var(--r-sm); border: 1px solid var(--line2); padding: 4px 9px; font-size: 12.5px; pointer-events: none; white-space: pre; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 1250px) {
   .row2 { grid-template-columns: 1fr; }

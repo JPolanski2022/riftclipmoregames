@@ -48,6 +48,8 @@ pub fn rank_rows(players: &[RankedPlayer], region: &str) -> Vec<RankRow> {
         mastery_level: p.mastery.map_or(0, |m| m.level),
         mastery_points: p.mastery.map_or(0, |m| m.points),
         opgg: league::opgg::profile_url(region, &p.riot_id).unwrap_or_default(),
+        account_level: p.level,
+        profile_icon: p.icon,
     };
     // Allies first, each side in the order given.
     let allies = players.iter().filter(|p| p.team == mine).map(row);
@@ -300,6 +302,8 @@ mod tests {
             position: String::new(),
             rank: Rank { tier: tier.into(), division: if tier.is_empty() { "" } else { "II" }.into(), lp: 10, wins: 6, losses: 4 },
             mastery: me.then_some(league::lcu::Mastery { level: 7, points: 245_000 }),
+            level: if me { 312 } else { 0 },
+            icon: 0,
         };
         vec![p("ORDER", false, "Foe", "GOLD"), p("CHAOS", true, "Me", "SILVER"), p("ORDER", false, "", "")]
     }

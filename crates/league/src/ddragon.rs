@@ -229,6 +229,27 @@ mod fetch {
         Some(path)
     }
 
+    /// A summoner's profile icon by its id, cached under
+    /// `cache/<patch>/profileicon/<id>.png`, downloaded the first time.
+    pub fn profile_icon(cache: &Path, id: u32) -> Option<PathBuf> {
+        let version = newest_cached(cache)?;
+        let path = cache.join(&version).join("profileicon").join(format!("{id}.png"));
+        if path.is_file() {
+            return Some(path);
+        }
+        let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(15)).build().ok()?;
+        let resp = client.get(format!("{BASE}/cdn/{version}/img/profileicon/{id}.png")).send().ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let bytes = resp.bytes().ok()?;
+        std::fs::create_dir_all(path.parent()?).ok()?;
+        let tmp = path.with_extension("part");
+        std::fs::write(&tmp, &bytes).ok()?;
+        std::fs::rename(&tmp, &path).ok()?;
+        Some(path)
+    }
+
     /// The League client's ranked emblem for a tier ("GOLD", "Emerald", ...),
     /// as `dir/emblem-<tier>.png`, downloaded from Community Dragon (a mirror
     /// of the client's images) the first time it is needed. `None` for an
@@ -326,7 +347,7 @@ mod fetch {
 }
 
 #[cfg(feature = "client")]
-pub use fetch::{ability_icons, cached_champion_names, champion_icon, load, rank_emblem};
+pub use fetch::{ability_icons, cached_champion_names, champion_icon, load, profile_icon, rank_emblem};
 
 #[cfg(test)]
 mod tests {

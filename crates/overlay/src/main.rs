@@ -218,6 +218,11 @@ impl eframe::App for Overlay {
         if (ctx.zoom_factor() - state.scale).abs() > 0.001 {
             ctx.set_zoom_factor(state.scale);
         }
+        // Keep the background see-through whatever changed the window.
+        if state.anything_visible() && self.window.keep_overlay() {
+            log("window styles were changed; transparency restored");
+            ctx.request_repaint();
+        }
         if state.page_open != self.page_was_open {
             self.page_was_open = state.page_open;
             log(&format!(
@@ -306,6 +311,8 @@ fn emblem_files(dir: &std::path::Path) -> Vec<(String, String)> {
                 tier.to_ascii_uppercase()
             } else if let Some(champ) = stem.strip_prefix("champ-") {
                 format!("CHAMP:{champ}")
+            } else if let Some(icon) = stem.strip_prefix("icon-") {
+                format!("ICON:{icon}")
             } else {
                 format!("MASTERY{}", stem.strip_prefix("mastery-")?.parse::<u32>().ok()?)
             };
