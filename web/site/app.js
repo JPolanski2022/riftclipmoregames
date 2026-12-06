@@ -1085,6 +1085,50 @@ function goldCard(s, m) {
 const OBJECTIVES = new Set(["dragon", "baron", "herald", "voidgrubs", "atakhan", "turret", "inhibitor"]);
 let timelineAll = pref("timelineAll", "0") === "1";
 
+const EV_PATHS = {
+  sword: "M6.2 3l7.6 7.6-2.2 2.2L4 5.2V3zm11.6 0H20v2.2l-7.6 7.6-2.2-2.2zM3.5 16.9l3.6-3.6 3.6 3.6-1.4 1.4-.7-.7-2.2 2.2.7.7L5.7 22l-3.6-3.6 1.4-1.4.7.7 2.2-2.2zm17 0-1.4 1.4-.7-.7-2.2 2.2.7.7-1.4 1.4-3.6-3.6 1.4-1.4.7.7 2.2-2.2-.7-.7 1.4-1.4z",
+  skull: "M12 2C7 2 3.5 5.6 3.5 10.3c0 2.7 1.2 4.9 3.3 6.3V20a1 1 0 0 0 1 1h1.7v-2h1.5v2h2v-2h1.5v2h1.7a1 1 0 0 0 1-1v-3.4c2.1-1.4 3.3-3.6 3.3-6.3C20.5 5.6 17 2 12 2zm-3.3 7.3a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm6.6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM12 14.2l1.3 2.3h-2.6z",
+  assist: "M12 3.5l2.4 5 5.4.6-4 3.7 1.1 5.3L12 15.4l-4.9 2.7 1.1-5.3-4-3.7 5.4-.6z",
+  dragon: "M12 2c1 3.2 4.6 4.7 4.6 9.1A4.6 4.6 0 0 1 12 15.7a4.6 4.6 0 0 1-4.6-4.6c0-2.1 1.1-3.3 2-4.2.1 1.5.8 2.6 2 3 .3-3.3-.3-5.6.6-7.9zM6 17h12v2H6zm2 3h8v2H8z",
+  baron: "M4 7l4 3.5L12 4l4 6.5L20 7l-1.6 11H5.6zm1.6 12.5h12.8V21H5.6z",
+  eye: "M12 5C6.5 5 2.7 9.3 2 12c.7 2.7 4.5 7 10 7s9.3-4.3 10-7c-.7-2.7-4.5-7-10-7zm0 11.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-6.8a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6z",
+  tower: "M7 2h2v2h2V2h2v2h2V2h2v5l-2 2v9l2 2v2H5v-2l2-2V9L5 7V2h2zm3 9v4h4v-4z",
+  crystal: "M12 2l6 7-6 13L6 9zm0 4.2L9.2 9 12 15.3 14.8 9z",
+  flag: "M5 2h2v20H5zm3 1h10.5l-2.3 4 2.3 4H8z",
+  dot: "M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10z",
+};
+/** Which icon a moment gets, as on the desktop timeline. */
+function evIconName(e) {
+  switch (e.type) {
+    case "manual": return "flag";
+    case "dragon": return "dragon";
+    case "baron": case "atakhan": return "baron";
+    case "herald": case "voidgrubs": return "eye";
+    case "turret": return "tower";
+    case "inhibitor": return "crystal";
+  }
+  if (e.involvement === "victim") return "skull";
+  if (e.involvement === "assist") return "assist";
+  if (e.involvement === "killer") return "sword";
+  if (e.type === "champion_kill" || e.type === "ace" || e.type === "multikill") return e.involvement === "enemy" ? "skull" : "sword";
+  return "dot";
+}
+/** Its colour, as on the desktop timeline. */
+function evClass(e) {
+  if (e.type === "manual") return "k-mark";
+  const mine = ["killer", "assist", "team"].includes(e.involvement);
+  if (OBJECTIVES.has(e.type)) return mine ? "k-obj" : "k-enemy";
+  if (e.involvement === "killer") return "k-kill";
+  if (e.involvement === "victim") return "k-death";
+  if (e.involvement === "assist") return "k-assist";
+  return e.type === "ace" ? "k-enemy" : "k-other";
+}
+function evBadge(e, big) {
+  const el = h("span", { class: `ev-badge ${evClass(e)}${big ? " big" : ""}` });
+  el.innerHTML = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${EV_PATHS[evIconName(e)]}"/></svg>`;
+  return el;
+}
+
 const MULTI_COUNT = { "Double kill": 2, "Triple kill": 3, "Quadra kill": 4, "Penta kill": 5 };
 
 /**
@@ -1136,7 +1180,7 @@ function timelineCard(events, clips, m) {
   const card = h("div", { class: "card tlc" });
   const stage = h("div", { class: "tl-stage", hidden: true });
   const readout = h("div", { class: "tl-read" });
-  let video = null, picked = null;
+  let video = null, picked = null, listOpen = false;
 
   async function play(c, at) {
     stage.hidden = false;
@@ -1177,31 +1221,49 @@ function timelineCard(events, clips, m) {
     const shownEvents = shown.map(([e]) => e);
     const { groups, merged } = multikillGroups(shownEvents);
 
-    // The bar.
-    const bar = h("div", { class: "tl-bar", role: "group", "aria-label": "Timeline of the match" });
-    const items = [];
-    for (const c of clips) {
-      const band = h("div", { class: "tl-band" + (c.favorite ? " fav" : "") });
-      band.style.left = pct(c.start);
-      band.style.width = clamp((c.end - c.start) / len, 0.006, 1) * 100 + "%";
-      bar.append(band);
-    }
-    bar.append(h("div", { class: "tl-line" }));
-    const marker = (t, k, lane, label, n) => {
-      const el = h("span", { class: `tl-mk ${k} ${lane}` + (clipAt(t) ? " in" : "") }, n ? h("b", {}, String(n)) : null);
-      el.style.left = pct(t);
-      bar.append(el);
-      items.push({ t, label, el });
-    };
+    // The bar: badges above a thin track; badges that would overlap go up a row.
+    const width = Math.max(200, (card.clientWidth || Math.min(window.innerWidth, 900) - 64) - 32);
+    const marks = [];
     for (const [e, k] of shown) {
       if (merged.has(e)) continue;
       // First blood and aces land on a kill already shown; the list keeps them.
       if ((e.type === "first_blood" || e.type === "ace") && shown.some(([o]) => o.type === "champion_kill" && Math.abs(o.rec_time - e.rec_time) < 1.5)) continue;
-      const lane = k === "ours" || k === "theirs" ? "down" : "up";
-      marker(e.rec_time, k, lane, e.detail || e.type);
+      marks.push({ t: e.rec_time, e, big: e.type === "baron" || e.type === "atakhan", label: e.detail || e.type });
     }
-    // Multikills last, on top of anything at the same moment.
-    for (const g of groups) marker(g.kills[0].rec_time, "kill", "up multi", `${g.multi.detail.split(" by ")[0]}: ${g.kills.map((k) => k.detail.split(" killed ")[1]).join(", ")}`, g.kills.length);
+    for (const g of groups) marks.push({ t: g.kills[0].rec_time, e: g.multi, big: true, n: g.kills.length,
+      label: `${g.multi.detail.split(" by ")[0]}: ${g.kills.map((k) => k.detail.split(" killed ")[1]).join(", ")}` });
+    marks.sort((a, b) => a.t - b.t || (a.n ? 1 : 0) - (b.n ? 1 : 0));
+    const ROW = 26, GAP = 24, MAXROWS = 4, ends = [];
+    for (const mk of marks) {
+      const x = (mk.t / len) * width;
+      let row = ends.findIndex((end) => x - end >= GAP);
+      if (row < 0) row = ends.length < MAXROWS ? ends.length : ends.indexOf(Math.min(...ends));
+      ends[row] = x;
+      mk.row = row;
+    }
+    const rows = Math.max(1, ends.length);
+    const bar = h("div", { class: "tl-bar", role: "group", "aria-label": "Timeline of the match" });
+    bar.style.height = rows * ROW + 16 + "px";
+    const track = h("div", { class: "tl-track" });
+    track.style.top = rows * ROW + 2 + "px";
+    for (const c of clips) {
+      const band = h("div", { class: "tl-band" + (c.favorite ? " fav" : "") });
+      band.style.left = pct(c.start);
+      band.style.width = clamp((c.end - c.start) / len, 0, 1) * 100 + "%";
+      track.append(band);
+    }
+    bar.append(track);
+    const items = [];
+    for (const mk of marks) {
+      const el = evBadge(mk.e, mk.big);
+      el.classList.add("tl-mk");
+      if (!clipAt(mk.t) && clips.length) el.classList.add("off");
+      if (mk.n) { el.classList.add("multi"); el.append(h("b", { class: "mk-n" }, String(mk.n))); }
+      el.style.left = pct(mk.t);
+      el.style.top = (rows - 1 - mk.row) * ROW + (mk.big ? 0 : 1) + "px";
+      bar.append(el);
+      items.push({ t: mk.t, label: mk.label, el });
+    }
     items.sort((a, b) => a.t - b.t);
     const cursor = h("div", { class: "tl-cursor", hidden: true });
     bar.append(cursor);
@@ -1232,18 +1294,23 @@ function timelineCard(events, clips, m) {
     const list = shown.length ? h("ul", { class: "tl" }, ...shown.map(([e, k]) => {
       const c = clipAt(e.rec_time);
       return h("li", { class: k + (c ? " has-clip" : ""), onclick: c ? () => { show({ t: e.rec_time, label: e.detail || e.type }); play(c, e.rec_time); } : null },
-        h("span", { class: "t num" }, clock(e.game_time)), h("span", { class: "dot", "aria-hidden": "true" }), h("span", {}, e.detail || e.type),
+        h("span", { class: "t num" }, clock(e.game_time)), evBadge(e), h("span", {}, e.detail || e.type),
         c ? h("span", { class: "tl-play", "aria-label": "Play the clip" }, icon("play")) : null);
     })) : h("div", { class: "dim" }, events.length ? "Nothing of yours on the timeline. Choose All to see every kill." : "No timeline for this match.");
 
-    card.replaceChildren(
+    const toggle = shown.length ? h("button", { type: "button", class: "tl-toggle", "aria-expanded": String(listOpen),
+      onclick: () => { listOpen = !listOpen; draw(); } }, listOpen ? "Hide the list" : `Show all moments (${shown.length})`, h("span", { class: "chev" + (listOpen ? " open" : "") }, icon("chev"))) : null;
+    put(card,
       h("h3", { class: "tl-head" }, "Timeline", clips.length ? h("span", { class: "tl-count dim" }, plural(clips.length, "clip")) : null, chips),
       stage,
       events.length || clips.length ? h("div", { class: "tl-wrap" }, bar, axis, readout) : null,
-      list);
+      shown.length ? toggle : list,
+      shown.length && listOpen ? list : null);
     show(picked && items.find((i) => i.t === picked.t) || null);
   };
   draw();
+  // Lay the badges out again once the card's real width is known.
+  requestAnimationFrame(() => { if (card.clientWidth) draw(); });
   return card;
 }
 
