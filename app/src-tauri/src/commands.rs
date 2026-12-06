@@ -662,6 +662,34 @@ pub fn assign_account(state: State<AppState>, riot_id: String, match_ids: Vec<i6
     Ok(moved)
 }
 
+/// Set a match's champion and my K/D/A by hand.
+#[tauri::command]
+pub fn edit_match_stats(state: State<AppState>, match_id: i64, champion: String, kills: i64, deaths: i64, assists: i64) -> Result<(), String> {
+    let champion = champion.trim();
+    if champion.chars().count() > 40 {
+        return Err("A champion's name is at most 40 characters.".into());
+    }
+    if [kills, deaths, assists].iter().any(|n| !(0..=999).contains(n)) {
+        return Err("Kills, deaths and assists are numbers from 0 to 999.".into());
+    }
+    let mut lib = lib(&state)?;
+    lib.get_match(match_id).map_err(|e| e.to_string())?;
+    if !champion.is_empty() {
+        lib.set_match_champion(match_id, champion).map_err(|e| e.to_string())?;
+    }
+    let mut players = lib.players(match_id).map_err(|e| e.to_string())?;
+    match players.iter_mut().find(|p| p.is_me) {
+        Some(me) => {
+            (me.kills, me.deaths, me.assists) = (kills, deaths, assists);
+            if !champion.is_empty() {
+                me.champion = champion.to_string();
+            }
+        }
+        None => players.push(library::PlayerRow { is_me: true, name: "You".into(), champion: champion.to_string(), kills, deaths, assists, ..Default::default() }),
+    }
+    lib.set_players(match_id, &players).map_err(|e| e.to_string())
+}
+
 /// Set the mode of matches by hand (Settings of a match, or the "Mode not
 /// known" group). Returns how many changed.
 #[tauri::command]

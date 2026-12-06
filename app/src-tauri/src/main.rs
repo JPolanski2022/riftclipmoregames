@@ -608,6 +608,7 @@ fn main() {
             commands::assign_account,
             commands::set_match_mode,
             commands::set_match_result,
+            commands::edit_match_stats,
             commands::fix_drift,
             commands::clip_audio_sync,
             commands::set_clip_audio_sync,

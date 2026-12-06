@@ -721,7 +721,7 @@ function matchRow(m, withDate) {
   const time = withDate
     ? new Date(m.started_at * 1000).toLocaleDateString([], { month: "short", day: "numeric", year: new Date(m.started_at * 1000).getFullYear() === new Date().getFullYear() ? undefined : "2-digit" })
     : new Date(m.started_at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  return h("div", { class: "wl" + (m.id === state.selectedId ? " selected" : ""), onclick: () => { if (state.tab !== "matches") showTab("matches"); selectMatch(m.id).catch(fail); } },
+  return h("div", { class: "wl" + (m.id === state.selectedId ? " selected" : ""), onclick: () => { if (state.tab !== "matches") showTab("matches"); selectMatch(m.id).catch(fail); }, oncontextmenu: (e) => matchMenu(e, m).catch(fail) },
     av,
     h("div", { class: "who" }, h("b", {}, matchName(m), !live && kindBadge(m)), h("span", {}, live ? "Playing now" : [time, isLeague(m) || m.game === "custom" ? "" : gameTag(m), queueText(m)].filter(Boolean).join(" · "))),
     h("div", { class: "r num" },

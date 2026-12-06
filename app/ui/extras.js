@@ -2,8 +2,8 @@
 // copying a clip for Discord, the Storage page and "What's new" after an
 // update. They use the helpers each look's app.js defines (h, $, invoke,
 // toast, fail, openModal, closeModal, confirmBox, showTab, trashDays).
-/* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state, tauri, champIcon, wantIcons, openMatch, openClipPlayer, playerMenu, queueKey, renderHistory, RiftInsights */
-/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, clipSyncDialog, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
+/* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state, tauri, champIcon, wantIcons, openMatch, openClipPlayer, playerMenu, queueKey, renderHistory, RiftInsights, closeSiteMenu, closeSiteMenuOutside, selectMatch, audioSyncDialog, editVideoKind, deleteDialog, matchName, renderMatchList, refreshDetails */
+/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, clipSyncDialog, matchMenu, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
 "use strict";
 
 // ================================================================ accounts
@@ -63,6 +63,77 @@ function modeButton(m) {
   if (m.game === "custom") return null;
   return h("button", { type: "button", class: "ghost vk-btn mode-btn", title: "Click to set this game's mode", onclick: () => setModeDialog([m]).catch(fail) },
     vague(mode) ? "Set mode" : "Mode", " ✎");
+}
+
+// ---- right-click a match
+
+/** A menu of actions at the pointer: items { label, run, disabled, why } or "-" for a line. */
+function actionMenu(e, title, items) {
+  e.preventDefault(); e.stopPropagation();
+  closeSiteMenu();
+  const menu = h("div", { class: "site-menu", id: "site-menu", role: "menu" },
+    title ? h("div", { class: "sm-title" }, title) : null,
+    ...items.filter(Boolean).map((it) => it === "-" ? h("div", { class: "sm-sep" }) :
+      h("button", { type: "button", disabled: !!it.disabled, title: it.disabled ? it.why || "" : it.title || "",
+        onclick: () => { closeSiteMenu(); Promise.resolve().then(it.run).catch(fail); } }, it.label)));
+  document.body.append(menu);
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.min(e.clientX, window.innerWidth - r.width - 8) + "px";
+  menu.style.top = Math.max(8, Math.min(e.clientY, window.innerHeight - r.height - 8)) + "px";
+  setTimeout(() => document.addEventListener("pointerdown", closeSiteMenuOutside, true), 0);
+}
+
+/** Right-click a match in the list: everything about its video and the game
+ *  in one place. The match is opened first (the actions work on it there). */
+async function matchMenu(e, m) {
+  e.preventDefault();
+  const at = { clientX: e.clientX, clientY: e.clientY, preventDefault() {}, stopPropagation() {} };
+  if (state.selectedId !== m.id || !state.details || state.details.match.id !== m.id) {
+    if (state.tab !== "matches") showTab("matches");
+    await selectMatch(m.id);
+  }
+  const d = state.details, row = d.match;
+  const live = state.status.match_id === m.id;
+  const own = !row.source;
+  const hasVideo = !!(row.recording_path || d.clips.length);
+  const noVideo = "This match has no video.";
+  const league = isLeague(m);
+  actionMenu(at, matchName(m), [
+    { label: "Audio sync …", run: () => audioSyncDialog(m.id), disabled: live || !hasVideo, why: live ? "Still being recorded." : noVideo },
+    own ? { label: "Fix drift …", run: () => driftDialog(m.id), disabled: live || !row.recording_path, why: live ? "Still being recorded." : "The full recording is gone." } : null,
+    { label: "What the video is …", run: () => editVideoKind(row), disabled: live || !hasVideo, why: noVideo },
+    { label: "Show file in Explorer", run: () => invoke("show_in_folder", { path: row.recording_path || d.clips[0].path }), disabled: !hasVideo, why: noVideo },
+    "-",
+    { label: "Set the mode …", run: () => setModeDialog([m]), disabled: live, why: "Still being played." },
+    { label: "Set whether you won …", run: () => setResultDialog([m]), disabled: live, why: "Still being played." },
+    league ? { label: "Champion and K/D/A …", run: () => statsDialog(m), disabled: live, why: "Still being played." } : null,
+    "-",
+    { label: "Delete …", run: () => deleteDialog(), disabled: live, why: "Still being recorded." },
+  ]);
+}
+
+/** Set a match's champion and K/D/A by hand. */
+async function statsDialog(m) {
+  const num = (v) => h("input", { type: "number", min: 0, max: 999, value: v || 0, style: "width:70px" });
+  const champ = h("input", { type: "text", value: m.champion || "", list: "champ-names", placeholder: "Champion", style: "width:180px" });
+  const k = num(m.kills), d = num(m.deaths), a = num(m.assists);
+  const names = [...new Set(state.matches.filter(isLeague).map((x) => x.champion).filter(Boolean))].sort();
+  const go = await new Promise((resolve) => {
+    openModal(false,
+      h("h3", {}, "Champion and K/D/A"),
+      h("div", { class: "sub" }, "Saved on the game: it counts in your stats, trends and the Champions card."),
+      h("datalist", { id: "champ-names" }, ...names.map((n) => h("option", { value: n }))),
+      h("div", { class: "field-row", style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap" }, champ),
+      h("div", { class: "field-row", style: "display:flex;gap:6px;align-items:center" }, k, "/", d, "/", a, h("span", { class: "dim" }, "kills / deaths / assists")),
+      h("div", { class: "btns" }, h("button", { onclick: () => resolve(false) }, "Cancel"), h("button", { class: "primary", onclick: () => resolve(true) }, "Save")));
+  });
+  closeModal();
+  if (!go) return;
+  await invoke("edit_match_stats", { matchId: m.id, champion: champ.value, kills: Number(k.value) || 0, deaths: Number(d.value) || 0, assists: Number(a.value) || 0 });
+  toast("Saved");
+  await loadMatches();
+  if (typeof renderMatchList === "function") renderMatchList();
+  if (typeof refreshDetails === "function" && state.selectedId === m.id) await refreshDetails();
 }
 
 /** "Audio sync" for one clip: move its own sound (its file only), then
@@ -406,6 +477,7 @@ function driftCard() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.42", items: ["Right-click a match in the list for everything about it: Audio sync, Fix drift, what the video is, Show file, the mode, whether you won, champion and K/D/A, and Delete."] },
   { v: "0.2.41", items: ["From the original Riftclip: clips and instant replays keep the sound in step with the picture (new ffmpeg versions started the sound up to a second before the picture in each clip).", "Settings › Re-cut clips (both looks): cuts your old clips again from their full recording, fixing drift in it first. Clips from Insights are left alone."] },
   { v: "0.2.40", items: ["Audio sync for a single clip: in the clip player, and on a match whose full recording is gone. It moves that clip's sound only."] },
   { v: "0.2.39", items: ["From the original Riftclip: summoner icons and account levels on the in-game page.", "From the original Riftclip: the overlay keeps its see-through background whatever changes the window (checked every frame).", "From the original Riftclip: a multikill is one timeline marker with its number of kills, and tooltips always sit above what they point at."] },
