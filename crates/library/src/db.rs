@@ -82,6 +82,14 @@ CREATE TABLE IF NOT EXISTS cloud_sync (
     match_id INTEGER PRIMARY KEY,
     hash     TEXT NOT NULL
 );
+-- Clips in the online history: their web copy's hash and size, and a hash
+-- of what was said about them (title, favorite, ...).
+CREATE TABLE IF NOT EXISTS cloud_clips (
+    clip_id   INTEGER PRIMARY KEY,
+    file_hash TEXT NOT NULL,
+    meta_hash TEXT NOT NULL,
+    bytes     INTEGER NOT NULL DEFAULT 0
+);
 ";
 
 #[derive(Debug, Clone, Default)]
@@ -900,6 +908,32 @@ impl Library {
     /// uploads the whole library again.
     pub fn clear_cloud_synced(&self) -> Result<()> {
         self.conn.execute("DELETE FROM cloud_sync", [])?;
+        self.conn.execute("DELETE FROM cloud_clips", [])?;
+        Ok(())
+    }
+
+    /// Clips online: id → (file hash, meta hash, bytes of the web copy).
+    pub fn cloud_clips(&self) -> Result<std::collections::HashMap<i64, (String, String, i64)>> {
+        let mut stmt = self.conn.prepare("SELECT clip_id, file_hash, meta_hash, bytes FROM cloud_clips")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn set_cloud_clip(&self, clip_id: i64, file_hash: &str, meta_hash: &str, bytes: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO cloud_clips (clip_id, file_hash, meta_hash, bytes) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(clip_id) DO UPDATE SET file_hash = excluded.file_hash, meta_hash = excluded.meta_hash, bytes = excluded.bytes",
+            params![clip_id, file_hash, meta_hash, bytes],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_cloud_clips(&mut self, ids: &[i64]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for id in ids {
+            tx.execute("DELETE FROM cloud_clips WHERE clip_id = ?1", [id])?;
+        }
+        tx.commit()?;
         Ok(())
     }
 

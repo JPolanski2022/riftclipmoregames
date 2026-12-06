@@ -62,7 +62,9 @@ pub fn create_clip(state: State<AppState>, match_id: i64, start: f64, end: f64, 
     if !ffmpeg.is_available() {
         return Err("ffmpeg was not found. Install it (winget install Gyan.FFmpeg) or set its path in Settings.".into());
     }
-    manage::create_clip(&lib, &ffmpeg, &state.base_dir, match_id, start, end, &title, now_unix())
+    let clip = manage::create_clip(&lib, &ffmpeg, &state.base_dir, match_id, start, end, &title, now_unix())?;
+    state.cloud.kick();
+    Ok(clip)
 }
 
 /// How many ms a match's sound is moved earlier now, and the setting new
@@ -153,17 +155,24 @@ pub fn rename_clip(state: State<AppState>, id: i64, title: String) -> Result<(),
     if title.is_empty() {
         return Err("A clip needs a name.".into());
     }
-    lib(&state)?.rename_clip(id, title).map_err(|_| "That clip no longer exists.".to_string())
+    lib(&state)?.rename_clip(id, title).map_err(|_| "That clip no longer exists.".to_string())?;
+    state.cloud.kick();
+    Ok(())
 }
 
 #[tauri::command]
 pub fn set_favorite(state: State<AppState>, id: i64, favorite: bool) -> Result<(), String> {
-    lib(&state)?.set_favorite(id, favorite).map_err(|_| "That clip no longer exists.".to_string())
+    lib(&state)?.set_favorite(id, favorite).map_err(|_| "That clip no longer exists.".to_string())?;
+    // A new favorite goes online (and an old one leaves) with the next upload.
+    state.cloud.kick();
+    Ok(())
 }
 
 #[tauri::command]
 pub fn delete_clip(state: State<AppState>, id: i64) -> Result<(), String> {
-    manage::delete_clip(&lib(&state)?, id)
+    manage::delete_clip(&lib(&state)?, id)?;
+    state.cloud.kick();
+    Ok(())
 }
 
 #[tauri::command]
@@ -821,11 +830,16 @@ pub struct CloudInfo {
 pub fn cloud_status(state: State<AppState>) -> Result<CloudInfo, String> {
     let lib = lib(&state)?;
     let session = cloud::load_session(&lib);
+    let mut status = state.cloud.status.lock().unwrap().clone();
+    if let Ok(clips) = lib.cloud_clips() {
+        status.clips_online = clips.len();
+        status.clips_bytes = clips.values().map(|c| c.2).sum();
+    }
     Ok(CloudInfo {
         signed_in: session.is_some(),
         email: session.map(|s| s.email).unwrap_or_default(),
         uploaded: lib.cloud_synced().map(|m| m.len()).unwrap_or(0),
-        status: state.cloud.status.lock().unwrap().clone(),
+        status,
     })
 }
 
@@ -916,6 +930,7 @@ pub fn recut_clips(app: AppHandle, state: State<AppState>) -> Result<manage::Rec
     let report = manage::recut_clips(&lib, &ffmpeg, recording, &mut |done, total| {
         let _ = app.emit("recut-progress", (done, total));
     })?;
+    state.cloud.kick();
     crate::log(&state.base_dir, &format!("clips cut again: {} done, {} without a recording, {} failed", report.recut, report.no_recording, report.failed.len()));
     for f in report.failed.iter().take(20) {
         crate::log(&state.base_dir, &format!("  not cut again: {f}"));

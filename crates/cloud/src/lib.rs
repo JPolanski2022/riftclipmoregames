@@ -6,9 +6,11 @@
 //! user alone.
 
 mod api;
+mod clips;
 mod sync;
 
 pub use api::{Client, Config, Error, Session};
+pub use clips::{sync_clips, ClipOptions, ClipReport};
 pub use sync::{payload, sync, Report};
 
 use library::Library;

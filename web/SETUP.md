@@ -13,6 +13,8 @@ browser, with your PC off. No video is uploaded.
    website; the database rules below keep your data private. Never use the
    service role or secret key.
 2. SQL Editor → New query → paste all of `web/supabase/schema.sql` → Run.
+   Then a second query with all of `web/supabase/clips.sql` → Run (the clips
+   table and the private `clips` storage bucket).
 3. Authentication → Sign In / Providers → Email: keep it **on**; magic links
    are the default.
 4. Leave the email templates as they are (changing them needs your own
@@ -63,8 +65,16 @@ never changes your matches.
 
 What is uploaded per match: champion, queue, result, date, length, K/D/A,
 all ten players (Riot IDs, champions, ranks, scores), the timeline of kills
-and objectives, the gold lead (one point per 15 s) and op.gg links. Not
-uploaded: videos, clips, thumbnails, file paths.
+and objectives, the gold lead (one point per 15 s) and op.gg links. Full
+recordings and file paths are never uploaded.
+
+**Clips** go online as a 720p60 copy (about 4 Mbps, roughly 10 MB for a 20 s
+clip) plus a thumbnail, into a private bucket only you can read. Which clips:
+Settings → Online history → *Favorites* (on by default) and *clips from the
+last N days* (7 by default; 0 = none). A clip that no longer qualifies, or is
+deleted, is removed online too. The free plan has 1 GB of storage, about 100
+clips of 20 s; the card shows how much is in use. They appear in the
+website's **Clips** tab and on each match's page.
 
 Deleting a match in Riftclip deletes it online too. **Sign out** stops
 uploads; what is online stays (delete it in the Supabase Table Editor if

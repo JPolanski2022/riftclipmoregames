@@ -170,6 +170,53 @@ impl Client {
         signed_in(check(reply)).map(|_| ())
     }
 
+    /// Put a file in the project's private "clips" storage bucket at `path`
+    /// ("<user id>/<clip id>.mp4"), replacing any file there.
+    pub fn upload_file(&self, session: &Session, path: &str, bytes: Vec<u8>, content_type: &str) -> Result<(), Error> {
+        let reply = self
+            .http
+            .post(format!("{}/storage/v1/object/clips/{path}", self.config.url))
+            .header("apikey", &self.config.anon_key)
+            .bearer_auth(&session.access_token)
+            .header("x-upsert", "true")
+            .header("Content-Type", content_type)
+            .timeout(Duration::from_secs(300))
+            .body(bytes)
+            .send();
+        signed_in(check(reply)).map(|_| ())
+    }
+
+    /// Remove files from the "clips" bucket.
+    pub fn delete_files(&self, session: &Session, paths: &[String]) -> Result<(), Error> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let reply = self
+            .http
+            .delete(format!("{}/storage/v1/object/clips", self.config.url))
+            .header("apikey", &self.config.anon_key)
+            .bearer_auth(&session.access_token)
+            .json(&json!({ "prefixes": paths }))
+            .send();
+        signed_in(check(reply)).map(|_| ())
+    }
+
+    /// Delete rows of a table by id (rows of other users are out of reach).
+    pub fn delete_rows(&self, session: &Session, table: &str, ids: &[i64]) -> Result<(), Error> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let list: Vec<String> = ids.iter().map(|i| i.to_string()).collect();
+        let reply = self
+            .http
+            .delete(format!("{}/rest/v1/{table}?id=in.({})", self.config.url, list.join(",")))
+            .header("apikey", &self.config.anon_key)
+            .bearer_auth(&session.access_token)
+            .header("Prefer", "return=minimal")
+            .send();
+        signed_in(check(reply)).map(|_| ())
+    }
+
     /// Delete matches (their details go with them).
     pub fn delete_matches(&self, session: &Session, ids: &[i64]) -> Result<(), Error> {
         if ids.is_empty() {

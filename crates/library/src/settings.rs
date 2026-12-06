@@ -142,11 +142,15 @@ pub struct CloudSettings {
     pub anon_key: String,
     /// Upload new and changed matches by itself.
     pub auto_upload: bool,
+    /// Put favorite clips online (as 720p60 web copies).
+    pub clips_favorites: bool,
+    /// Also put online every clip from this many recent days (0: none).
+    pub clips_recent_days: u32,
 }
 
 impl Default for CloudSettings {
     fn default() -> Self {
-        CloudSettings { url: String::new(), anon_key: String::new(), auto_upload: true }
+        CloudSettings { url: String::new(), anon_key: String::new(), auto_upload: true, clips_favorites: true, clips_recent_days: 7 }
     }
 }
 

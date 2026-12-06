@@ -2270,6 +2270,8 @@ function renderSettings(info) {
       field("Project URL", "From Supabase: Project Settings > API.", h("input", { type: "text", id: "s-cloud-url", value: s.cloud?.url || "", placeholder: "https://abcd.supabase.co", style: "width:260px" })),
       field("Public key", "The anon or publishable key from Project Settings > API Keys (never the service role or secret key).", h("input", { type: "text", id: "s-cloud-key", value: s.cloud?.anon_key || "", style: "width:260px" })),
       field("Upload new matches automatically", "After each match, and every 15 minutes if anything changed. Never during a game.", check("s-cloud-auto", s.cloud?.auto_upload !== false)),
+      field("Put favorite clips online", "As 720p60 copies (about 7 MB for 15 seconds) that play on your phone. Un-starring a clip takes it down again.", check("s-cloud-favs", s.cloud?.clips_favorites !== false)),
+      field("Also clips from the last … days", "Every clip made in these days, whether starred or not; older ones come down by themselves. 0 turns this off. Supabase's free plan holds about 1 GB.", num("s-cloud-days", s.cloud?.clips_recent_days ?? 7, 0, 365)),
       h("div", { id: "cloud-box", class: "cloud-box" })),
     card("Updates",
       field("Version", info.version ? `${info.version}${info.version_date ? " · " + new Date(info.version_date).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" }) : ""}` : "Unknown (built without git)",
@@ -2316,7 +2318,8 @@ $("settings-form").addEventListener("submit", async (e) => {
     scoreboard: { x: n("s-sb-x") / 100, first_row: n("s-sb-first") / 100, row_step: n("s-sb-step") / 100, total_y: n("s-sb-total") / 100 } };
   s.replay = { ...s.replay, enabled: $("s-replay").checked, length_secs: n("s-replay-len"), corner: $("s-replay-corner").value, size_pct: n("s-replay-size") };
   s.ffmpeg_path = $("s-ffmpeg").value.trim() || null;
-  s.cloud = { ...s.cloud, url: $("s-cloud-url").value.trim(), anon_key: $("s-cloud-key").value.trim(), auto_upload: $("s-cloud-auto").checked };
+  s.cloud = { ...s.cloud, url: $("s-cloud-url").value.trim(), anon_key: $("s-cloud-key").value.trim(), auto_upload: $("s-cloud-auto").checked,
+    clips_favorites: $("s-cloud-favs").checked, clips_recent_days: Math.max(0, Math.round(n("s-cloud-days"))) };
   try {
     const warning = await invoke("save_settings", { settings: s });
     if (warning) toast(warning, true); else toast("Settings saved");
@@ -2394,12 +2397,13 @@ function renderCloud(box, st) {
     return;
   }
   let line;
-  if (st.busy) line = st.total ? `Uploading … ${n(st.done)} of ${n(st.total)}` : "Looking for changes …";
+  if (st.busy) line = st.total ? `Uploading ${st.stage === "clips" ? "clips" : "matches"} … ${n(st.done)} of ${n(st.total)}` : "Looking for changes …";
   else if (st.last_error) line = st.last_error;
   else if (st.last_sync) line = `${st.last_result}, ${new Date(st.last_sync * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`;
   else line = "";
   box.replaceChildren(
-    h("div", { class: "card-note" }, `Signed in as ${st.email}. ${n(st.uploaded)} match${st.uploaded === 1 ? "" : "es"} online.`),
+    h("div", { class: "card-note" }, `Signed in as ${st.email}. ${n(st.uploaded)} match${st.uploaded === 1 ? "" : "es"} online` +
+      (st.clips_online ? `, and ${n(st.clips_online)} clip${st.clips_online === 1 ? "" : "s"} (${(st.clips_bytes / 1048576).toFixed(0)} MB).` : ".")),
     ...(line ? [h("div", { class: "card-note dim" }, line)] : []),
     h("div", { class: "import-row" },
       ...(st.busy

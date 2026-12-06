@@ -24,6 +24,11 @@ pub struct CloudStatus {
     /// What the last upload did, in plain words.
     pub last_result: String,
     pub last_error: String,
+    /// "matches" or "clips": what the progress counts.
+    pub stage: String,
+    /// Clips online and the space their web copies take.
+    pub clips_online: usize,
+    pub clips_bytes: i64,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -115,6 +120,7 @@ fn run(app: &AppHandle, job: Job) {
         s.busy = true;
         s.done = 0;
         s.total = 0;
+        s.stage = "matches".into();
         s.last_error.clear();
     });
     let result = cloud::sync(
@@ -130,14 +136,53 @@ fn run(app: &AppHandle, job: Job) {
         // Give way to a game.
         &|| cloud.stop.load(Ordering::Relaxed) || in_match(),
     );
+    // Then the clips: web copies of favorites and recent clips.
+    let opts = cloud::ClipOptions { favorites: settings.cloud.clips_favorites, recent_days: settings.cloud.clips_recent_days };
+    let clips = match &result {
+        Ok(_) => {
+            set(&|s| {
+                s.stage = "clips".into();
+                s.done = 0;
+                s.total = 0;
+            });
+            let ffmpeg = library::Ffmpeg::locate(settings.ffmpeg_path.as_deref());
+            Some(cloud::sync_clips(
+                &mut lib,
+                &client,
+                &mut session,
+                &ffmpeg,
+                &state.base_dir.join("web-cache"),
+                opts,
+                crate::commands::now_unix(),
+                &mut |done, total| set(&|s| {
+                    s.done = done;
+                    s.total = total;
+                }),
+                &|| cloud.stop.load(Ordering::Relaxed) || in_match(),
+            ))
+        }
+        Err(_) => None,
+    };
     let mut s = cloud.status.lock().unwrap();
     s.busy = false;
-    match result {
-        Ok(report) => {
+    match result.and_then(|r| match clips { Some(Ok(c)) => Ok((r, c)), Some(Err(e)) => Err(e), None => Ok((r, cloud::ClipReport::default())) }) {
+        Ok((report, clips)) => {
             s.last_sync = Some(crate::commands::now_unix());
-            s.last_result = report.describe();
-            if report.uploaded + report.deleted > 0 {
-                crate::log(&state.base_dir, &format!("online history: {} ({} unchanged)", s.last_result, report.unchanged));
+            let mut said = report.describe();
+            if clips.uploaded + clips.removed > 0 {
+                said = format!("{said}; clips: {} uploaded, {} removed", clips.uploaded, clips.removed);
+            }
+            s.last_result = said;
+            s.clips_online = clips.online;
+            s.clips_bytes = clips.online_bytes;
+            if report.uploaded + report.deleted + clips.uploaded + clips.removed + clips.updated > 0 {
+                crate::log(&state.base_dir, &format!("online history: {} ({} matches unchanged, {} clips unchanged)", s.last_result, report.unchanged, clips.unchanged));
+            }
+            for f in clips.failed.iter().take(10) {
+                crate::log(&state.base_dir, &format!("online history: clip not uploaded: {f}"));
+            }
+            if !clips.failed.is_empty() {
+                s.last_error = format!("{} clip(s) could not be uploaded; see riftclip.log.", clips.failed.len());
             }
         }
         Err(e) => {

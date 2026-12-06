@@ -18,13 +18,15 @@ struct Fake {
     refresh: String,
     refreshes: u32,
     log: Vec<String>,
+    /// Storage: path → size of the file.
+    files: BTreeMap<String, usize>,
 }
 
 fn reply(status: u16, body: &str) -> (u16, String) {
     (status, body.to_string())
 }
 
-fn handle(fake: &mut Fake, method: &str, path: &str, headers: &BTreeMap<String, String>, body: &str) -> (u16, String) {
+fn handle(fake: &mut Fake, method: &str, path: &str, headers: &BTreeMap<String, String>, body: &str, body_len: usize) -> (u16, String) {
     fake.log.push(format!("{method} {path}"));
     if headers.get("apikey").map(String::as_str) != Some("anon") {
         return reply(401, r#"{"message":"No API key found in request"}"#);
@@ -65,6 +67,19 @@ fn handle(fake: &mut Fake, method: &str, path: &str, headers: &BTreeMap<String, 
             if headers.get("authorization") != Some(&format!("Bearer {}", fake.access)) {
                 return reply(401, r#"{"message":"JWT expired"}"#);
             }
+            if let Some(file) = path.strip_prefix("/storage/v1/object/clips/") {
+                assert_eq!(method, "POST");
+                assert_eq!(headers.get("x-upsert").map(String::as_str), Some("true"));
+                fake.files.insert(file.to_string(), body_len);
+                return reply(200, r#"{"Key":"clips/x"}"#);
+            }
+            if path == "/storage/v1/object/clips" {
+                assert_eq!(method, "DELETE");
+                for p in v["prefixes"].as_array().unwrap() {
+                    fake.files.remove(p.as_str().unwrap());
+                }
+                return reply(200, "[]");
+            }
             if method == "POST" {
                 let table = path.strip_prefix("/rest/v1/").unwrap().split('?').next().unwrap().to_string();
                 assert!(path.ends_with("?on_conflict=user_id,id"));
@@ -75,6 +90,12 @@ fn handle(fake: &mut Fake, method: &str, path: &str, headers: &BTreeMap<String, 
                     fake.rows.insert((table.clone(), row["id"].as_i64().unwrap()), row.clone());
                 }
                 reply(201, "")
+            } else if method == "DELETE" && path.starts_with("/rest/v1/clips?id=in.(") {
+                let list = path.strip_prefix("/rest/v1/clips?id=in.(").unwrap().trim_end_matches(')');
+                for id in list.split(',') {
+                    fake.rows.remove(&("clips".into(), id.parse().unwrap()));
+                }
+                reply(204, "")
             } else if method == "DELETE" {
                 let list = path.strip_prefix("/rest/v1/matches?id=in.(").unwrap().trim_end_matches(')');
                 for id in list.split(',') {
@@ -118,7 +139,7 @@ fn serve() -> (String, Arc<Mutex<Fake>>) {
             let len: usize = headers.get("content-length").and_then(|l| l.parse().ok()).unwrap_or(0);
             let mut body = vec![0; len];
             reader.read_exact(&mut body).unwrap();
-            let (status, out) = handle(&mut shared.lock().unwrap(), &method, &path, &headers, &String::from_utf8_lossy(&body));
+            let (status, out) = handle(&mut shared.lock().unwrap(), &method, &path, &headers, &String::from_utf8_lossy(&body), body.len());
             let _ = write!(stream, "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}", out.len());
         }
     });
@@ -231,4 +252,76 @@ fn sign_in_upload_change_and_delete() {
     cloud::sign_out(&lib).unwrap();
     assert!(cloud::load_session(&lib).is_none());
     assert!(lib.cloud_synced().unwrap().is_empty());
+}
+
+#[test]
+fn clips_go_online_and_leave_again() {
+    let have_ffmpeg = std::process::Command::new("ffmpeg").arg("-version").output().is_ok_and(|o| o.status.success());
+    if !have_ffmpeg {
+        eprintln!("skipping: ffmpeg not installed");
+        return;
+    }
+    let (url, fake) = serve();
+    let client = Client::new(Config::new(&url, "anon").unwrap()).unwrap();
+    let mut session = client.verify("me@example.com", "123456").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    // A 3 s source clip at 1440p60.
+    let src = dir.path().join("src.mp4");
+    let ok = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=2560x1440:rate=60", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000"])
+        .args(["-t", "3", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac"])
+        .arg(&src)
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok);
+    let mut lib = library_with_matches(1);
+    let now = 1_800_000_000;
+    let add = |lib: &Library, title: &str, created_at: i64| {
+        lib.insert_clip(&library::NewClip { match_id: Some(1), start: 10.0, end: 13.0, path: src.to_str().unwrap().into(), thumbnail_path: None, title: title.into(), auto: true, created_at }).unwrap()
+    };
+    let fav = add(&lib, "Pentakill", now - 30 * 86_400);
+    lib.set_favorite(fav, true).unwrap();
+    let recent = add(&lib, "Double kill", now - 3600);
+    let _old = add(&lib, "Old kill", now - 30 * 86_400);
+    let opts = cloud::ClipOptions { favorites: true, recent_days: 7 };
+    let work = dir.path().join("web-cache");
+    let ff = library::Ffmpeg::new("ffmpeg");
+    let run = |lib: &mut Library, session: &mut Session| cloud::sync_clips(lib, &client, session, &ff, &work, opts, now, &mut |_, _| {}, &|| false).unwrap();
+
+    let r = run(&mut lib, &mut session);
+    assert_eq!((r.uploaded, r.unchanged, r.removed, r.failed.len(), r.online), (2, 0, 0, 0, 2), "{r:?}");
+    {
+        let f = fake.lock().unwrap();
+        let video = f.files.get(&format!("user-1/{fav}.mp4")).copied().unwrap_or(0);
+        assert!(video > 10_000, "a web copy was uploaded: {video} bytes");
+        assert!(f.files.contains_key(&format!("user-1/{fav}.jpg")), "with its thumbnail");
+        let row = &f.rows[&("clips".to_string(), fav)];
+        assert_eq!(row["info"]["title"], "Pentakill");
+        assert_eq!(row["info"]["video"], format!("user-1/{fav}.mp4"));
+        assert_eq!(row["match_id"], 1);
+    }
+    assert!(std::fs::read_dir(&work).unwrap().next().is_none(), "web copies are removed once sent");
+
+    // Nothing changed: nothing sent.
+    let r = run(&mut lib, &mut session);
+    assert_eq!((r.uploaded, r.updated, r.unchanged), (0, 0, 2));
+
+    // Renamed: only its details; no longer a favorite (and old): removed online.
+    lib.rename_clip(recent, "Double kill at drake").unwrap();
+    lib.set_favorite(fav, false).unwrap();
+    let r = run(&mut lib, &mut session);
+    assert_eq!((r.uploaded, r.updated, r.removed, r.online), (0, 1, 1, 1), "{r:?}");
+    {
+        let f = fake.lock().unwrap();
+        assert!(!f.files.contains_key(&format!("user-1/{fav}.mp4")) && !f.files.contains_key(&format!("user-1/{fav}.jpg")));
+        assert!(!f.rows.contains_key(&("clips".to_string(), fav)));
+        assert_eq!(f.rows[&("clips".to_string(), recent)]["info"]["title"], "Double kill at drake");
+    }
+
+    // A deleted clip leaves too.
+    lib.delete_clip(recent).unwrap();
+    let r = run(&mut lib, &mut session);
+    assert_eq!((r.removed, r.online), (1, 0));
+    assert!(fake.lock().unwrap().files.is_empty());
 }

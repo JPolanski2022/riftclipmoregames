@@ -74,6 +74,8 @@ const ICONS = {
   chev: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   tabMatches: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   tabChamps: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.4-3 8.2-7 10-4-1.8-7-5.6-7-10V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
+  tabClips: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 9.2v5.6l4.6-2.8z" fill="currentColor"/></svg>',
+  star: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z" fill="currentColor"/></svg>',
   tabInsights: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   tabMe: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   out: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -141,12 +143,13 @@ function rankText(p) {
 
 const TABS = {
   matches: { title: "Matches", root: "#/matches", icon: "tabMatches" },
+  clips: { title: "Clips", root: "#/clips", icon: "tabClips" },
   champions: { title: "Champions", root: "#/champions", icon: "tabChamps" },
   insights: { title: "Insights", root: "#/insights", icon: "tabInsights" },
   me: { title: "Me", root: "#/me", icon: "tabMe" },
 };
 const shell = { top: $("top"), views: $("views"), tabbar: $("tabbar"), ptr: $("ptr") };
-const stacks = { matches: [], champions: [], insights: [], me: [] };
+const stacks = { matches: [], clips: [], champions: [], insights: [], me: [] };
 let curTab = TABS[pref("tab", "")] ? pref("tab", "") : "matches";
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -155,7 +158,8 @@ function parse(hash) {
   let m;
   if ((m = hash.match(/^#\/m\/(\d+)$/))) return { kind: "match", id: Number(m[1]) };
   if ((m = hash.match(/^#\/c\/(.+)$/))) return { kind: "champion", name: decodeURIComponent(m[1]) };
-  const tab = (hash.match(/^#\/(matches|champions|insights|me)$/) || [])[1];
+  if ((m = hash.match(/^#\/clip\/(\d+)$/))) return { kind: "clip", id: Number(m[1]) };
+  const tab = (hash.match(/^#\/(matches|clips|champions|insights|me)$/) || [])[1];
   return { kind: "root", tab: tab || "matches" };
 }
 
@@ -170,7 +174,10 @@ function makeScreen(hash) {
   const scr = { hash, el, body, title: "", large: false, refreshable: true, compact: false, build: null };
   if (r.kind === "root") {
     scr.title = TABS[r.tab].title; scr.large = true;
-    scr.build = { matches: buildMatches, champions: buildChampions, insights: buildInsights, me: buildMe }[r.tab];
+    scr.build = { matches: buildMatches, clips: buildClips, champions: buildChampions, insights: buildInsights, me: buildMe }[r.tab];
+  } else if (r.kind === "clip") {
+    scr.title = "Clip";
+    scr.build = (s) => buildClip(s, r.id);
   } else if (r.kind === "champion") {
     scr.title = r.name;
     scr.build = (s) => buildChampion(s, r.name);
@@ -313,6 +320,7 @@ function switchTab(tab) {
 async function refreshAll() {
   data.index = null;
   data.facts = null;
+  data.clips = null;
   data.details.clear();
   data.players.clear();
   for (const t of Object.keys(stacks)) for (const s of stacks[t]) s.stale = true;
@@ -404,7 +412,7 @@ function start(hash) {
   shell.views.replaceChildren();
   drawTabbar();
   const r = parse(hash);
-  curTab = r.kind === "root" ? r.tab : r.kind === "champion" ? "champions" : (hash ? "matches" : curTab);
+  curTab = r.kind === "root" ? r.tab : r.kind === "champion" ? "champions" : r.kind === "clip" ? "clips" : (hash ? "matches" : curTab);
   const root = makeScreen(TABS[curTab].root);
   stacks[curTab].push(root);
   shell.views.append(root.el);
@@ -488,7 +496,7 @@ async function signOut() {
 
 // ================================================================ data
 
-const data = { index: null, facts: null, loadedAt: 0, players: new Map(), details: new Map() };
+const data = { index: null, facts: null, clips: null, loadedAt: 0, players: new Map(), details: new Map() };
 const COLS = "id,started_at,c:summary->>champion,q:summary->>queue,gm:summary->>game_mode,r:summary->>result,k:summary->kills,d:summary->deaths,a:summary->assists,dur:summary->duration,acct:summary->>account";
 let indexLoading = null;
 
@@ -683,6 +691,117 @@ async function buildChampion(scr, name) {
   put(scr.body, head, matchList(scr, games));
 }
 
+// ================================================================ clips
+//
+// Web copies (720p60) of favorite and recent clips, uploaded by Riftclip on
+// the PC to the private "clips" bucket. Files are reached through links that
+// expire after an hour.
+
+/** Every clip online, newest first. */
+async function loadClips() {
+  if (data.clips) return data.clips;
+  const all = [];
+  for (let from = 0; ; from += 1000) {
+    const { data: rows, error } = await sb.from("clips").select("id,match_id,created_at,info").order("created_at", { ascending: false }).range(from, from + 999);
+    if (error) {
+      // No clips table yet (web/supabase/clips.sql not run): no clips.
+      if (/clips|relation|schema cache/i.test(error.message || "")) { data.clips = []; return []; }
+      throw error;
+    }
+    all.push(...rows.map((r) => ({ id: r.id, match_id: r.match_id, created_at: r.created_at, ...r.info })));
+    if (rows.length < 1000) break;
+  }
+  data.clips = all;
+  return all;
+}
+
+const signedUrls = new Map(); // storage path -> { url, until }
+/** Links to files in the bucket, made in batches and kept until shortly before they expire. */
+async function fileUrls(paths) {
+  const now = Date.now();
+  const want = [...new Set(paths.filter((p) => p && !(signedUrls.get(p)?.until > now)))];
+  for (let i = 0; i < want.length; i += 100) {
+    const { data: rows, error } = await sb.storage.from("clips").createSignedUrls(want.slice(i, i + 100), 3600);
+    if (error) throw error;
+    for (const r of rows || []) if (r.signedUrl) signedUrls.set(r.path, { url: r.signedUrl, until: now + 50 * 60 * 1000 });
+  }
+  return new Map(paths.map((p) => [p, signedUrls.get(p)?.url || null]));
+}
+
+const clipLength = (c) => `${Math.max(1, Math.round((c.end || 0) - (c.start || 0)))} s`;
+function clipChampion(c) {
+  const m = data.index && data.index.find((x) => x.id === c.match_id);
+  return m ? m.c : "";
+}
+
+/** A clip's card: thumbnail with its length, then its title and when. */
+function clipCard(c, thumbs) {
+  const th = h("span", { class: "cl-th" }, h("span", { class: "cl-len num" }, clipLength(c)), c.favorite ? h("span", { class: "cl-star", "aria-label": "Favorite" }, icon("star")) : null);
+  const url = thumbs.get(c.thumb);
+  if (url) th.style.backgroundImage = `url("${url}")`;
+  const champ = clipChampion(c);
+  return h("a", { class: "cl-card", href: `#/clip/${c.id}`, onclick: (e) => { e.preventDefault(); go(`#/clip/${c.id}`); } },
+    th, h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, [champ, dayLabel(c.created_at)].filter(Boolean).join(" · ")));
+}
+
+/** The clips of one match, on its page. */
+function clipStrip(list) {
+  const row = h("div", { class: "cl-strip" });
+  const card = h("div", { class: "card" }, h("h3", {}, "Clips", h("span", { class: "r dim" }, `${list.length}`)), row);
+  fileUrls(list.map((c) => c.thumb)).then((thumbs) => row.replaceChildren(...list.map((c) => clipCard(c, thumbs)))).catch(() => {});
+  row.replaceChildren(...list.map((c) => clipCard(c, new Map())));
+  return card;
+}
+
+let clipFilter = pref("clipFilter", "all");
+
+async function buildClips(scr) {
+  const title = largeTitle(scr, "Clips");
+  if (!data.clips) put(scr.body, title, h("div", { class: "cl-grid" }, ...Array.from({ length: 6 }, () => h("div", { class: "cl-card sk" }, h("span", { class: "cl-th" })))));
+  const [all] = await Promise.all([loadClips(), loadIndex().catch(() => [])]);
+  if (!all.length) {
+    put(scr.body, title, h("div", { class: "card empty" }, h("h2", {}, "No clips online yet"),
+      h("p", {}, "Riftclip on your PC puts your favorite clips, and every clip from the last few days, online after each upload. Settings › Online history chooses which.")));
+    return;
+  }
+  const list = all.filter((c) => clipFilter === "all" || c.favorite);
+  const chips = h("div", { class: "chips", role: "tablist", "aria-label": "Which clips" }, ...[["all", "All"], ["fav", "Favorites"]].map(([k, label]) =>
+    h("button", { type: "button", role: "tab", class: k === clipFilter ? "on" : "", "aria-selected": String(k === clipFilter), onclick: () => { clipFilter = k; setPref("clipFilter", k); buildClips(scr); } }, label)));
+  const grid = h("div", { class: "cl-grid" });
+  put(scr.body, title, h("div", { class: "sticky-chips" }, chips),
+    list.length ? grid : h("div", { class: "empty" }, "No favorites online. Star a clip in Riftclip to put it here."));
+  // Thumbnails in batches as the grid is drawn.
+  const BATCHC = 40;
+  for (let i = 0; i < list.length; i += BATCHC) {
+    const part = list.slice(i, i + BATCHC);
+    const thumbs = await fileUrls(part.map((c) => c.thumb)).catch(() => new Map());
+    grid.append(...part.map((c) => clipCard(c, thumbs)));
+  }
+}
+
+async function buildClip(scr, id) {
+  const all = await loadClips();
+  await loadIndex().catch(() => []);
+  const c = all.find((x) => x.id === id);
+  if (!c) {
+    put(scr.body, h("div", { class: "card empty" }, h("h2", {}, "Clip not online"), h("p", {}, "It may have been un-starred, or be older than the days Riftclip keeps online.")));
+    return;
+  }
+  scr.title = c.title || "Clip";
+  const urls = await fileUrls([c.video, c.thumb]);
+  const video = h("video", { class: "cl-video", controls: true, playsInline: true, preload: "auto", src: urls.get(c.video) || "", poster: urls.get(c.thumb) || "" });
+  video.setAttribute("playsinline", "");
+  const m = data.index && data.index.find((x) => x.id === c.match_id);
+  put(scr.body,
+    h("div", { class: "cl-stage" }, video),
+    h("div", { class: "card cl-info" },
+      h("h2", {}, c.title || "Clip", c.favorite ? h("span", { class: "cl-fav" }, icon("star")) : null),
+      h("p", { class: "dim num" }, [clipChampion(c), dateText(c.created_at), clipLength(c)].filter(Boolean).join(" · ")),
+      m ? h("button", { type: "button", onclick: () => go(`#/m/${m.id}`) }, `Open the match: ${m.c || "match"}, ${m.r === "win" ? "Victory" : m.r === "loss" ? "Defeat" : "no result"}`) : null));
+  // Starts at once when the browser allows it (it usually does after a tap).
+  video.play().catch(() => {});
+}
+
 // ================================================================ Insights tab
 
 /** Each match's analytics facts (uploaded inside its summary), by id. */
@@ -815,7 +934,8 @@ async function buildMatch(scr, id) {
       opgg.allies ? ext(opgg.allies, "Your team") : null,
       opgg.enemies ? ext(opgg.enemies, "Enemy team") : null) : null);
 
-  put(scr.body, head, teamsCard(players, opgg.players || []), h("div", { class: "two" }, goldCard(s, m), timelineCard(d.events || [])));
+  const clipsHere = (await loadClips().catch(() => [])).filter((c) => c.match_id === id);
+  put(scr.body, head, clipsHere.length ? clipStrip(clipsHere) : null, teamsCard(players, opgg.players || []), h("div", { class: "two" }, goldCard(s, m), timelineCard(d.events || [])));
 }
 
 /** Win rate, average K/D/A and most played champions of the last 20 shown. */
