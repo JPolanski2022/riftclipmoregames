@@ -349,6 +349,80 @@ function champIcon(name, cls) {
   return el;
 }
 
+// ================================================================ items, spells, runes
+//
+// Names and pictures from Riot's Data Dragon, by id. The data is kept in
+// local storage per patch; pictures load straight from Data Dragon.
+
+const gameData = { v: null, items: new Map(), spells: new Map(), runes: new Map() };
+const DD = "https://ddragon.leagueoflegends.com";
+async function loadGameData() {
+  try {
+    const v = (await (await fetch(`${DD}/api/versions.json`)).json())[0];
+    let d = null;
+    try { const c = JSON.parse(localStorage.getItem("riftclip.gamedata") || "null"); if (c && c.v === v) d = c; } catch (_) { /* none */ }
+    if (!d) {
+      const base = `${DD}/cdn/${v}/data/en_US`;
+      const [items, spells, runes] = await Promise.all(["item.json", "summoner.json", "runesReforged.json"].map((f) => fetch(`${base}/${f}`).then((r) => r.json())));
+      d = {
+        v,
+        items: Object.entries(items.data).map(([id, it]) => [Number(id), it.name]),
+        spells: Object.values(spells.data).map((sp) => [Number(sp.key), sp.id, sp.name]),
+        runes: runes.flatMap((st) => [[st.id, st.icon, st.name], ...st.slots.flatMap((sl) => sl.runes.map((r) => [r.id, r.icon, r.name]))]),
+      };
+      try { localStorage.setItem("riftclip.gamedata", JSON.stringify(d)); } catch (_) { /* full */ }
+    }
+    gameData.v = v;
+    for (const [id, name] of d.items) gameData.items.set(id, name);
+    for (const [id, key, name] of d.spells) gameData.spells.set(id, { key, name });
+    for (const [id, icon, name] of d.runes) gameData.runes.set(id, { icon, name });
+    for (const el of document.querySelectorAll("span.gi[data-id]")) paintGI(el);
+    for (const el of document.querySelectorAll("[data-gname]")) el.textContent = giName(el.dataset.k, Number(el.dataset.gname)) || el.textContent;
+  } catch (_) { /* offline: empty squares */ }
+}
+function giName(kind, id) {
+  if (kind === "item") return gameData.items.get(id) || "";
+  if (kind === "spell") return (gameData.spells.get(id) || {}).name || "";
+  return (gameData.runes.get(id) || {}).name || "";
+}
+function paintGI(el) {
+  const id = Number(el.dataset.id), kind = el.dataset.k, v = gameData.v;
+  if (!id || !v) return;
+  let url = null;
+  if (kind === "item") url = `${DD}/cdn/${v}/img/item/${id}.png`;
+  else if (kind === "spell") { const sp = gameData.spells.get(id); if (sp) url = `${DD}/cdn/${v}/img/spell/${sp.key}.png`; }
+  else { const r = gameData.runes.get(id); if (r) url = `${DD}/cdn/img/${r.icon}`; }
+  if (url) el.style.backgroundImage = `url("${url}")`;
+  const name = giName(kind, id);
+  if (name) { el.title = name; el.setAttribute("aria-label", name); el.setAttribute("role", "img"); }
+}
+/** An item, summoner spell or rune; an empty square for an empty slot. */
+function gi(kind, id, cls) {
+  const el = h("span", { class: `gi ${kind}${cls ? " " + cls : ""}${id ? "" : " gi-empty"}`, "data-k": kind, "data-id": String(id || 0) });
+  paintGI(el);
+  return el;
+}
+function giText(kind, id) { return h("span", { "data-k": kind, "data-gname": String(id) }, giName(kind, id) || "…"); }
+/** Summoner spells and runes (keystone, secondary tree), 2×2. */
+function loadout(b, cls) {
+  if (!b) return null;
+  return h("span", { class: "loadout" + (cls ? " " + cls : "") }, gi("spell", (b.spells || [])[0]), gi("rune", b.keystone, "key"), gi("spell", (b.spells || [])[1]), gi("rune", b.secondary, "tree"));
+}
+/** Six items and the trinket. */
+function itemsRow(b, cls) {
+  if (!b) return null;
+  const it = b.items || [];
+  return h("span", { class: "items" + (cls ? " " + cls : "") }, ...[0, 1, 2, 3, 4, 5].map((i) => gi("item", it[i])), gi("item", it[6], "trinket"));
+}
+/** A champion portrait with the level reached on its corner. */
+function champLevel(name, level, cls) {
+  return h("span", { class: "lvl-pic" }, champIcon(name, cls), level ? h("b", { class: "lvl num" }, String(level)) : null);
+}
+const MULTI_NAMES = { 2: "Double kill", 3: "Triple kill", 4: "Quadra kill", 5: "Penta kill" };
+const multiBadge = (b) => { const n = MULTI_NAMES[Math.min(5, (b && b.multikill) || 0)]; return n ? h("span", { class: "multi-badge" }, n) : null; };
+const shortNum = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + "k" : String(n || 0));
+loadGameData();
+
 // ================================================================ profile icons
 
 const profileIcons = new Map(); // icon id -> image URL, or null when there is none
@@ -1016,7 +1090,7 @@ function renderHeroInfo() {
   const stat = (value, label, cls) => h("div", {}, h("span", { class: "v num " + (cls || "") }, value), h("small", {}, label));
   const clipCount = d.clips.length;
   wantIcons([m.champion]);
-  const portrait = champIcon(m.champion, "portrait");
+  const portrait = h("span", { class: "lvl-pic portrait-wrap" }, champIcon(m.champion, "portrait"), me && me.build && me.build.level ? h("b", { class: "lvl num" }, String(me.build.level)) : null);
   const meta = [m.queue || m.game_mode, shortDate(m.started_at), clock(m.duration), `${clipCount} clip${clipCount === 1 ? "" : "s"}`].filter(Boolean);
   box.replaceChildren(
     portrait,
@@ -1024,7 +1098,9 @@ function renderHeroInfo() {
       h("h1", {}, matchName(m)),
       h("div", { class: "meta" },
         result && h("span", { class: "result " + (m.result === "win" ? "up" : m.result === "loss" ? "down" : live ? "live" : "") }, result),
-        ...meta.map((t, i) => h("span", { class: "mi" + (i ? " num" : "") }, i ? h("span", { class: "sep" }, "·") : null, t)))),
+        ...meta.map((t, i) => h("span", { class: "mi" + (i ? " num" : "") }, i ? h("span", { class: "sep" }, "·") : null, t)),
+        me && multiBadge(me.build)),
+      me && me.build ? h("div", { class: "hbuild" }, loadout(me.build, "sm"), itemsRow(me.build)) : null),
     h("div", { class: "hstats" },
       me && stat(`${me.kills}/${me.deaths}/${me.assists}`, "K/D/A"),
       s && s.cs_per_min !== null && s.cs_per_min !== undefined && stat(s.cs_per_min.toFixed(1), "CS / min"),
@@ -1500,7 +1576,7 @@ function renderBelow() {
   const side = $("side");
   if (side) side.replaceChildren(moments(true));
   if (state.matchMode === "review") {
-    box.replaceChildren(...[performanceRow(), parCard(), playersCard()].filter(Boolean));
+    box.replaceChildren(...[performanceRow(), parCard(), playersCard(), teamCompareCard(), buildCard()].filter(Boolean));
   } else {
     box.replaceChildren(h("div", { class: "sec-title" }, h("h2", {}, "Clips"), h("span", { class: "dim" }, d.clips.length ? `${d.clips.length} from this game` : "")), highlights());
   }
@@ -1748,23 +1824,89 @@ function playersCard() {
   const firstEnemy = ordered.findIndex((p) => p.team !== myTeam);
   const mins = (d.match.duration || 0) / 60;
   const anyIcon = d.players.some((p) => p.profile_icon > 0);
+  const anyBuild = d.players.some((p) => p.build);
+  const maxDmg = Math.max(1, ...d.players.map((p) => (p.build && p.build.damage) || 0));
   const rows = ordered.map((p, i) => h("tr", { class: [i === firstEnemy && i > 0 ? "sep" : "", p.is_me ? "me-row" : ""].filter(Boolean).join(" ") },
-    h("td", { class: p.is_me ? "me" : "" }, h("span", { class: "champ-cell" }, champIcon(p.champion), p.champion || "?")),
+    h("td", { class: p.is_me ? "me" : "" }, h("span", { class: "champ-cell" }, champLevel(p.champion, p.build && p.build.level), loadout(p.build, "sm"), p.champion || "?")),
     h("td", {}, h("span", { class: "player-cell" }, anyIcon ? profileIcon(p.profile_icon || 0) : null, p.opgg
       ? h("a", { href: "#", class: "opgg", title: "Open on op.gg", onclick: (e) => { e.preventDefault(); invoke("open_opgg", { url: p.opgg }).catch(fail); } }, p.name)
       : p.name)),
     h("td", {}, p.rank_tier ? rankCell(p.rank_tier, rankText(p)) : h("span", { class: "dim" }, "—")),
     h("td", {}, masteryCell(p.mastery_level || 0, p.mastery_points || 0)),
     h("td", { class: "numc" }, `${p.kills}/${p.deaths}/${p.assists}`),
-    h("td", { class: "numc" }, String(p.cs), mins > 0 ? h("span", { class: "dim cspm" }, (p.cs / mins).toFixed(1)) : null)));
+    anyBuild ? h("td", { class: "numc dmgc" }, ((p.build && p.build.damage) || 0).toLocaleString(), h("span", { class: "dmg-bar" + (p.team === myTeam ? " us" : "") }, h("i", { style: `width:${Math.round(100 * ((p.build && p.build.damage) || 0) / maxDmg)}%` }))) : null,
+    h("td", { class: "numc" }, String(p.cs), mins > 0 ? h("span", { class: "dim cspm" }, (p.cs / mins).toFixed(1)) : null),
+    anyBuild ? h("td", {}, itemsRow(p.build)) : null));
   const team = (url, label) => url && h("button", { class: "ghost", onclick: () => invoke("open_opgg", { url }).catch(fail) }, label);
   return h("div", { class: "card", id: "players-card" },
     h("h3", {}, "Players", h("span", { class: "r", style: "display:flex;gap:4px" },
       team(state.links && state.links.allies, "Your team on op.gg"),
       team(state.links && state.links.enemies, "Enemy team on op.gg"))),
     h("table", { class: "players" },
-      h("tr", {}, h("th", {}, "Champion"), h("th", {}, "Player"), h("th", {}, "Rank"), h("th", {}, "Mastery"), h("th", { style: "text-align:right" }, "K/D/A"), h("th", { style: "text-align:right" }, "CS", h("span", { class: "dim cspm" }, "/min"))),
+      h("tr", {}, h("th", {}, "Champion"), h("th", {}, "Player"), h("th", {}, "Rank"), h("th", {}, "Mastery"), h("th", { style: "text-align:right" }, "K/D/A"), anyBuild ? h("th", { style: "text-align:right" }, "Damage") : null, h("th", { style: "text-align:right" }, "CS", h("span", { class: "dim cspm" }, "/min")), anyBuild ? h("th", {}, "Items") : null),
       ...rows));
+}
+
+let compareStat = loadPref("compareStat", "damage");
+
+/** Your team against the enemy for kills, gold, damage, damage taken, wards
+ *  and CS; pick one to see all ten players for it. */
+function teamCompareCard() {
+  const d = state.details;
+  const players = d.players;
+  const me = players.find((p) => p.is_me);
+  const sides = [...new Set(players.map((p) => p.team))];
+  if (sides.length !== 2) return null;
+  if (me) sides.sort((x, y) => (y === me.team) - (x === me.team));
+  const hasBuild = players.some((p) => p.build);
+  const b = (p) => p.build || {};
+  const STATS = [
+    ["kills", "Kills", (p) => p.kills || 0],
+    ["gold", "Gold earned", (p) => b(p).gold || 0, true],
+    ["damage", "Damage to champions", (p) => b(p).damage || 0, true],
+    ["taken", "Damage taken", (p) => b(p).taken || 0, true],
+    ["wards", "Wards placed", (p) => b(p).wards || 0, true],
+    ["cs", "CS", (p) => p.cs || 0],
+  ].filter((x) => !x[3] || hasBuild);
+  const pick = STATS.find((x) => x[0] === compareStat) || STATS[0];
+  const card = h("div", { class: "card", id: "compare-card" });
+  const splits = STATS.map(([key, name, f]) => {
+    const [x, y] = sides.map((t) => players.filter((p) => p.team === t).reduce((n, p) => n + f(p), 0));
+    const share = x + y ? (100 * x) / (x + y) : 50;
+    return h("button", { class: "split" + (key === pick[0] ? " on" : ""), "aria-pressed": String(key === pick[0]),
+      onclick: () => { compareStat = key; savePref("compareStat", key); card.replaceWith(teamCompareCard()); } },
+      h("span", { class: "split-h" }, h("b", { class: "num us" }, x.toLocaleString()), h("span", {}, name), h("b", { class: "num them" }, y.toLocaleString())),
+      h("span", { class: "split-bar" }, h("i", { class: "us", style: `width:${share}%` }), h("i", { class: "them", style: `width:${100 - share}%` })));
+  });
+  const f = pick[2];
+  const peak = Math.max(1, ...players.map(f));
+  const list = sides.flatMap((t) => players.filter((p) => p.team === t)).map((p) => h("div", { class: "pbar" + (p.is_me ? " me" : "") },
+    champIcon(p.champion),
+    h("span", { class: "pbar-n" }, (p.riot_id || p.name || p.champion || "").split("#")[0]),
+    h("span", { class: "pbar-bar " + (me && p.team === me.team ? "us" : "them") }, h("i", { style: `width:${Math.round(100 * f(p) / peak)}%` })),
+    h("b", { class: "num" }, f(p).toLocaleString())));
+  card.append(...[
+    h("h3", {}, "Team comparison", h("span", { class: "r legend" }, h("i", { class: "us" }), "Your team", h("i", { class: "them" }), "Enemy team")),
+    h("div", { class: "compare" }, h("div", { class: "splits" }, ...splits), h("div", { class: "pbars" }, h("div", { class: "pbars-h dim" }, pick[1]), ...list)),
+    hasBuild ? null : h("p", { class: "dim note" }, "Gold, damage and wards appear once Riftclip has read this game from the League client's match history (it does so by itself while the client is open)."),
+  ].filter(Boolean));
+  return card;
+}
+
+/** My rune page, summoner spells and items, by name. */
+function buildCard() {
+  const me = myPlayer();
+  const b = me && me.build;
+  if (!b) return null;
+  const perks = b.perks || [];
+  const rune = (id, cls) => h("div", { class: "rune-row " + (cls || "") }, gi("rune", id), giText("rune", id));
+  return h("div", { class: "card", id: "build-card" },
+    h("h3", {}, "Build", h("span", { class: "r dim num" }, `${(b.gold || 0).toLocaleString()} gold earned`)),
+    h("div", { class: "build-grid" },
+      h("div", { class: "rune-col" }, h("div", { class: "rune-tree" }, gi("rune", b.primary), giText("rune", b.primary)), rune(perks[0], "key"), rune(perks[1]), rune(perks[2]), rune(perks[3])),
+      h("div", { class: "rune-col" }, h("div", { class: "rune-tree" }, gi("rune", b.secondary), giText("rune", b.secondary)), rune(perks[4]), rune(perks[5]),
+        h("div", { class: "rune-tree spells-h" }, "Summoner spells"), ...(b.spells || []).map((id) => h("div", { class: "rune-row" }, gi("spell", id), giText("spell", id)))),
+      h("div", { class: "named-items" }, ...(b.items || []).map((id, i) => id ? h("div", {}, gi("item", id, i === 6 ? "trinket" : ""), giText("item", id)) : null))));
 }
 
 async function refreshAfterClipChange() {
@@ -1983,13 +2125,18 @@ function historyRow(m) {
       h("span", {}, queueKey(m)),
       h("span", { class: "num" }, ago),
       h("span", { class: "num" }, clock(m.duration))),
-    h("div", { class: "hr-champ" }, champIcon(m.champion, "hr"), h("b", {}, matchName(m))),
+    h("div", { class: "hr-champ" + (me && me.build ? " built" : "") },
+      champLevel(m.champion, me && me.build && me.build.level, "hr"),
+      me && me.build ? loadout(me.build, "sm") : h("b", {}, matchName(m)),
+      me && me.build ? itemsRow(me.build, "hr-items") : null),
     h("div", { class: "hr-kda" },
       h("div", { class: "num hr-k" }, `${m.kills} / `, h("span", { class: "down" }, String(m.deaths)), ` / ${m.assists}`),
-      h("span", { class: "num" }, kda + " KDA")),
+      h("span", { class: "num" }, kda + " KDA"),
+      me && multiBadge(me.build)),
     h("div", { class: "hr-stats" },
       me && me.cs ? h("span", { class: "num" }, `${me.cs} CS (${(me.cs / Math.max(1, mins)).toFixed(1)})`) : null,
       kp !== null ? h("span", { class: "num" }, `${kp}% kill share`) : null,
+      me && me.build && me.build.damage ? h("span", { class: "num" }, `${shortNum(me.build.damage)} damage`) : null,
       m.clip_count ? h("span", { class: "num" }, `${m.clip_count} clip${m.clip_count === 1 ? "" : "s"}`) : null),
     h("div", { class: "hr-teams" }, ...(sides.length === 2 ? sides.map(team) : [])));
 }
