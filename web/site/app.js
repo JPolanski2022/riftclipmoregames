@@ -87,6 +87,30 @@ const TIERS = ["IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMO
 const pref = (k, d) => { try { return localStorage.getItem("rc." + k) ?? d; } catch { return d; } };
 const setPref = (k, v) => { try { localStorage.setItem("rc." + k, v); } catch { /* private mode */ } };
 
+// Two looks: "classic" (cards) and "scoreboard" (dense rows tinted by
+// result, a rank header and full scoreboards). Chosen on the Me tab.
+let look = pref("look", "classic") === "scoreboard" ? "scoreboard" : "classic";
+document.documentElement.dataset.look = look;
+const scoreboard = () => look === "scoreboard";
+/** "2 hours ago", "3 days ago". */
+function ago(unix) {
+  const s = Date.now() / 1000 - unix;
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min ago`;
+  if (s < 86400) return plural(Math.round(s / 3600), "hour") + " ago";
+  if (s < 30 * 86400) return plural(Math.round(s / 86400), "day") + " ago";
+  return new Date(unix * 1000).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+}
+/** "50m ago", "23h ago", "2d ago": for narrow rows. */
+function shortAgo(unix) {
+  const s = Date.now() / 1000 - unix;
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m ago`;
+  if (s < 86400) return `${Math.round(s / 3600)}h ago`;
+  if (s < 30 * 86400) return `${Math.round(s / 86400)}d ago`;
+  return new Date(unix * 1000).toLocaleDateString([], { month: "short", day: "numeric" });
+}
+const durText = (secs) => `${Math.floor((secs || 0) / 60)}m ${String(Math.floor((secs || 0) % 60)).padStart(2, "0")}s`;
+const tierName = (t) => { t = (t || "").toUpperCase(); return TIERS.includes(t) ? t[0] + t.slice(1).toLowerCase() : ""; };
+
 // ================================================================ icons (Riot's Data Dragon, CommunityDragon)
 
 const icons = { version: null, ids: new Map() };
@@ -622,7 +646,7 @@ async function buildMatches(scr) {
     h("button", { class: q === queueFilter ? "on" : "", role: "tab", "aria-selected": String(q === queueFilter), type: "button", onclick: () => {
       queueFilter = q; setPref("queue", q); scr.el.scrollTop = 0; buildMatches(scr);
     } }, q === "all" ? "All" : shortQueue(q))));
-  put(scr.body, title, h("div", { class: "sticky-chips" }, chips), summary(list),
+  put(scr.body, title, scoreboard() ? sbProfile(index) : null, h("div", { class: "sticky-chips" }, chips), scoreboard() ? sbSummary(list) : summary(list),
     list.length ? matchList(scr, list) : h("div", { class: "empty" }, "No matches in this queue."));
 }
 
@@ -879,6 +903,10 @@ async function buildMe(scr) {
       h("div", { class: "qlist" }, ...queues.map(([q, e]) => h("div", {}, h("span", {}, q), h("span", { class: "num dim" }, `${plural(e.n, "game")} · `, h("span", { class: (e.pct = winPct(e.w, e.l)) === null ? "dim" : e.pct >= 50 ? "up" : "down" }, e.pct === null ? "—" : `${e.pct}%`)))))),
     accounts.length > 1 ? h("div", { class: "card" }, h("h3", {}, "Accounts"),
       h("div", { class: "qlist" }, ...accounts.map(([a, n]) => h("div", {}, h("span", {}, a), h("span", { class: "num dim" }, plural(n, "game")))))) : null,
+    h("div", { class: "card" }, h("h3", {}, "Look"),
+      h("div", { class: "chips", role: "tablist", "aria-label": "Look" }, ...[["classic", "Classic"], ["scoreboard", "Scoreboard"]].map(([k, label]) =>
+        h("button", { class: k === look ? "on" : "", role: "tab", "aria-selected": String(k === look), type: "button", onclick: () => { if (k !== look) { setPref("look", k); location.reload(); } } }, label))),
+      h("p", { class: "dim note" }, "Scoreboard: dense match rows tinted by result, your rank on top, and full scoreboards on each match.")),
     passwordCard(),
     h("div", { class: "card" }, h("h3", {}, "Online history"),
       h("p", { class: "dim note" }, `${plural(index.length, "match", "matches")} online. Newest: ${newest ? `${newest.c || "a match"}, ${/^(today|yesterday)$/i.test(dayLabel(newest.started_at)) ? dayLabel(newest.started_at).toLowerCase() : dayLabel(newest.started_at)} at ${timeOfDay(newest.started_at)}` : "none"}. Riftclip on your PC uploads after each game; pull down on any page to refresh.`),
@@ -945,6 +973,10 @@ async function buildMatch(scr, id) {
       opgg.enemies ? ext(opgg.enemies, "Enemy team") : null) : null);
 
   const clipsHere = (await loadClips().catch(() => [])).filter((c) => c.match_id === id);
+  if (scoreboard()) {
+    put(scr.body, sbMatchHead(m, s, me, players, opgg), sbScoreboard(players, opgg.players || [], m), timelineCard(d.events || [], clipsHere, m), goldCard(s, m));
+    return;
+  }
   put(scr.body, head, timelineCard(d.events || [], clipsHere, m), teamsCard(players, opgg.players || []), goldCard(s, m));
 }
 
@@ -983,6 +1015,7 @@ function summary(list) {
 }
 
 function matchRow(m) {
+  if (scoreboard()) return sbRow(m);
   const players = data.players.get(m.id) || [];
   const win = m.r === "win", loss = m.r === "loss";
   const me = players.find((p) => p.is_me);
@@ -1002,6 +1035,198 @@ function matchRow(m) {
       h("b", {}, `${m.k ?? 0} / `, h("span", { class: "down" }, String(m.d ?? 0)), ` / ${m.a ?? 0}`),
       h("div", {}, kdaText(m.k || 0, m.d || 0, m.a || 0) + " KDA")),
     h("div", { class: "teams", "aria-hidden": "true" }, ...(teams.length === 2 ? teams.map(team) : [])));
+}
+
+// ================================================================ the scoreboard look
+
+/** My row in a match's players, and the numbers worked out from it. */
+function myNumbers(m, players) {
+  const me = players.find((p) => p.is_me);
+  if (!me) return null;
+  const teamKills = players.filter((p) => p.team === me.team).reduce((n, p) => n + (p.kills || 0), 0);
+  const mins = (m.dur ?? m.duration ?? 0) / 60;
+  return {
+    me,
+    kp: teamKills ? Math.round(100 * ((me.kills || 0) + (me.assists || 0)) / teamKills) : null,
+    csm: mins > 1 && me.cs ? (me.cs / mins).toFixed(1) : null,
+  };
+}
+
+/** A match as one dense row: result strip, champion, K/D/A, numbers, both teams. */
+function sbRow(m) {
+  const players = data.players.get(m.id) || [];
+  const win = m.r === "win", loss = m.r === "loss";
+  const res = win ? "Victory" : loss ? "Defeat" : "Remake";
+  const n = myNumbers(m, players);
+  const k = m.k ?? 0, d = m.d ?? 0, a = m.a ?? 0;
+  const kda = h("div", { class: "sb-kda" },
+    h("b", { class: "num" }, `${k} / `, h("span", { class: "sb-d" }, String(d)), ` / ${a}`),
+    h("span", { class: "num" }, `${kdaText(k, d, a)}:1 KDA`));
+  const stats = h("div", { class: "sb-stats num" },
+    n?.kp != null ? h("span", {}, `P/Kill ${n.kp}%`) : null,
+    n?.me?.cs ? h("span", {}, `CS ${n.me.cs}${n.csm ? ` (${n.csm})` : ""}`) : null,
+    n && tierName(n.me.rank_tier) ? h("span", { class: "sb-tier" }, tierName(n.me.rank_tier) + (["MASTER", "GRANDMASTER", "CHALLENGER"].includes(n.me.rank_tier) ? "" : " " + (n.me.rank_division || ""))) : null);
+  const me = players.find((p) => p.is_me);
+  const sides = [...new Set(players.map((p) => p.team))];
+  if (me) sides.sort((x, y) => (y === me.team) - (x === me.team));
+  const teams = sides.length === 2 ? h("div", { class: "sb-teams", "aria-hidden": "true" }, ...sides.map((t) => h("div", {},
+    ...players.filter((p) => p.team === t).map((p) => h("div", { class: p.is_me ? "me" : "" }, champ(p.champion), h("span", {}, (p.riot_id || p.name || p.champion || "").split("#")[0])))))) : null;
+  return h("a", { class: "sb-row " + (win ? "win" : loss ? "loss" : "remake"), href: `#/m/${m.id}`,
+    "aria-label": `${res}, ${m.c || "Unknown champion"}, ${k} kills ${d} deaths ${a} assists, ${queueKey(m)}, ${ago(m.started_at)}`,
+    onclick: (e) => { e.preventDefault(); go(`#/m/${m.id}`); } },
+    h("div", { class: "sb-meta" },
+      h("b", { class: "sb-q" }, shortQueue(queueKey(m))),
+      h("span", { class: "sb-ago" }, shortAgo(m.started_at)),
+      h("i", { class: "sb-rule" }),
+      h("b", { class: "sb-res" }, res),
+      h("span", { class: "sb-dur num" }, m.dur ? durText(m.dur) : "")),
+    h("div", { class: "sb-champ" }, champ(m.c, "sbc"), h("span", { class: "sb-cname" }, m.c || "Unknown")),
+    kda, stats, teams,
+    h("span", { class: "sb-chev", "aria-hidden": "true" }, icon("chev")));
+}
+
+/** The header: my profile icon, Riot ID and solo rank from my newest ranked game. */
+function sbProfile(index) {
+  const card = h("div", { class: "sb-profile" });
+  const fill = () => {
+    let me = null, ranked = null;
+    for (const m of index.slice(0, 40)) {
+      const p = (data.players.get(m.id) || []).find((x) => x.is_me);
+      if (!p) continue;
+      me = me || p;
+      if (!ranked && TIERS.includes((p.rank_tier || "").toUpperCase())) ranked = p;
+      if (me && ranked && me.profile_icon) break;
+    }
+    const iconP = index.slice(0, 40).map((m) => (data.players.get(m.id) || []).find((x) => x.is_me && x.profile_icon > 0)).find(Boolean);
+    const acct = (me?.riot_id || index[0]?.acct || "").split("#");
+    const games = ranked ? ranked.wins + ranked.losses : 0;
+    const pct = ranked && ranked.losses > 0 ? winPct(ranked.wins, ranked.losses) : null;
+    const big = h("span", { class: "sb-emblem" });
+    if (ranked) big.style.backgroundImage = `url("https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-${ranked.rank_tier.toLowerCase()}.png")`;
+    put(card,
+      h("div", { class: "sb-id" },
+        h("div", { class: "sb-face" }, profileIcon(iconP?.profile_icon || 0)),
+        h("div", {},
+          h("h2", {}, acct[0] || "Your games", acct[1] ? h("span", { class: "sb-tag" }, " #" + acct[1]) : null),
+          h("div", { class: "dim sb-upd" }, index[0] ? `Last game ${ago(index[0].started_at)}` : ""))),
+      h("div", { class: "sb-rank" },
+        h("div", { class: "sb-rank-h" }, "Ranked Solo/Duo"),
+        ranked ? h("div", { class: "sb-rank-b" }, big,
+          h("div", {},
+            h("b", {}, tierName(ranked.rank_tier) + (["MASTER", "GRANDMASTER", "CHALLENGER"].includes(ranked.rank_tier.toUpperCase()) ? "" : " " + (ranked.rank_division || ""))),
+            h("div", { class: "num" }, `${ranked.rank_lp} LP`)),
+          h("div", { class: "sb-wl num" },
+            h("div", {}, games ? `${ranked.wins}W ${ranked.losses}L` : ""),
+            pct !== null ? h("div", { class: "dim" }, `Win rate ${pct}%`) : null))
+          : h("div", { class: "dim sb-unranked" }, "Unranked")));
+  };
+  fill();
+  loadPlayers(index.slice(0, 40).map((m) => m.id)).then(fill).catch(() => {});
+  return card;
+}
+
+/** The last 20 games: record ring, average K/D/A and kill share, top champions. */
+function sbSummary(list) {
+  const recent = list.slice(0, 20);
+  if (!recent.length) return null;
+  const card = h("div", { class: "sb-sum" });
+  const fill = () => {
+    let w = 0, l = 0, k = 0, d = 0, a = 0, kpSum = 0, kpN = 0;
+    const by = new Map();
+    for (const m of recent) {
+      w += m.r === "win"; l += m.r === "loss"; k += m.k || 0; d += m.d || 0; a += m.a || 0;
+      const n = myNumbers(m, data.players.get(m.id) || []);
+      if (n?.kp != null) { kpSum += n.kp; kpN++; }
+      if (!m.c) continue;
+      const e = by.get(m.c) || { n: 0, w: 0, l: 0, k: 0, d: 0, a: 0 };
+      e.n++; e.w += m.r === "win"; e.l += m.r === "loss"; e.k += m.k || 0; e.d += m.d || 0; e.a += m.a || 0;
+      by.set(m.c, e);
+    }
+    const n = recent.length, decided = w + l, pct = decided ? Math.round(100 * w / decided) : null;
+    const r = 30, c = 2 * Math.PI * r;
+    const ring = h("div", { class: "sb-ring", role: "img", "aria-label": pct === null ? "No results" : `${pct}% win rate` });
+    ring.innerHTML = `<svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="${r}" class="l"/>` +
+      (decided ? `<circle cx="36" cy="36" r="${r}" class="w" stroke-dasharray="${(w / decided * c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 36 36)"/>` : "") + "</svg>";
+    ring.append(h("b", { class: "num", "aria-hidden": "true" }, pct === null ? "–" : pct + "%"));
+    const top = [...by].sort((x, y) => y[1].n - x[1].n).slice(0, 3);
+    put(card,
+      h("div", { class: "sb-sum-h num" }, `${n}G ${w}W ${l}L`),
+      h("div", { class: "sb-sum-b" },
+        ring,
+        h("div", { class: "sb-avg" },
+          h("div", { class: "num" }, `${(k / n).toFixed(1)} / `, h("span", { class: "sb-d" }, (d / n).toFixed(1)), ` / ${(a / n).toFixed(1)}`),
+          h("b", { class: "num" }, `${kdaText(k, d, a)}:1`),
+          kpN ? h("div", { class: "sb-kp num" }, `P/Kill ${Math.round(kpSum / kpN)}%`) : null),
+        h("div", { class: "sb-top" }, ...top.map(([name, e]) => h("div", {},
+          champ(name, "xs"),
+          h("span", { class: "num" }, h("b", { class: e.w >= e.l ? "sb-good" : "sb-bad" }, `${Math.round(100 * e.w / Math.max(1, e.w + e.l))}%`), ` (${e.w}W ${e.l}L)`),
+          h("span", { class: "num dim" }, `${kdaText(e.k, e.d, e.a)} KDA`))))));
+  };
+  fill();
+  loadPlayers(recent.map((m) => m.id)).then(fill).catch(() => {});
+  return card;
+}
+
+/** A match page's header in the scoreboard look. */
+function sbMatchHead(m, s, me, players, opgg) {
+  const win = m.result === "win", loss = m.result === "loss";
+  const queue = m.queue || (m.game_mode === "ARAM" ? "ARAM" : m.game_mode === "OUTPLAYED" ? "Imported" : "");
+  const k = s.kills ?? me?.kills ?? 0, d = s.deaths ?? me?.deaths ?? 0, a = s.assists ?? me?.assists ?? 0;
+  const n = myNumbers(m, players);
+  const ext = (href, label) => h("a", { href, target: "_blank", rel: "noopener", "aria-label": `${label} on op.gg` }, label, h("span", { class: "dim" }, "op.gg"), icon("out"));
+  return h("div", { class: "sb-mhead " + (win ? "win" : loss ? "loss" : "remake") },
+    h("div", { class: "sb-mh-top" },
+      h("b", { class: "sb-res" }, win ? "Victory" : loss ? "Defeat" : "Remake"),
+      h("span", {}, queue),
+      h("span", { class: "dim num" }, `${durText(m.duration)} · ${dateText(m.started_at)}`)),
+    h("div", { class: "sb-mh-main" },
+      champ(m.champion, "sbc lg"),
+      h("div", { class: "sb-kda" },
+        h("b", { class: "num" }, `${k} / `, h("span", { class: "sb-d" }, String(d)), ` / ${a}`),
+        h("span", { class: "num" }, `${kdaText(k, d, a)}:1 KDA`)),
+      h("div", { class: "sb-stats num" },
+        n?.kp != null ? h("span", {}, `P/Kill ${n.kp}%`) : null,
+        me?.cs ? h("span", {}, `CS ${me.cs}${n?.csm ? ` (${n.csm})` : ""}`) : null,
+        s.gold_final != null ? h("span", { class: s.gold_final >= 0 ? "sb-good" : "sb-bad" }, `Gold ${signedShort(s.gold_final)}`) : null)),
+    (opgg.allies || opgg.enemies) ? h("div", { class: "links" },
+      opgg.allies ? ext(opgg.allies, "Your team") : null,
+      opgg.enemies ? ext(opgg.enemies, "Enemy team") : null) : null);
+}
+
+/** Both teams as tables: champion and player, K/D/A with kill share, CS, rank. */
+function sbScoreboard(players, links, m) {
+  if (!players.length) return h("div", { class: "card" }, h("h3", {}, "Players"), h("div", { class: "dim" }, "No player information for this match (imported from Outplayed)."));
+  const me = players.find((p) => p.is_me);
+  const sides = [...new Set(players.map((p) => p.team))];
+  if (me) sides.sort((x, y) => (y === me.team) - (x === me.team));
+  const mins = (m.duration || 0) / 60;
+  const anyIcon = players.some((p) => p.profile_icon > 0);
+  const table = (t) => {
+    const mine = me && t === me.team;
+    const result = !me || m.result === "remake" || !m.result ? "" : (mine === (m.result === "win")) ? "Victory" : "Defeat";
+    const list = players.filter((p) => p.team === t);
+    const kills = list.reduce((n, p) => n + (p.kills || 0), 0);
+    const cls = result === "Victory" ? "win" : result === "Defeat" ? "loss" : "";
+    return h("div", { class: "sb-team " + cls },
+      h("div", { class: "sb-th" },
+        h("span", {}, h("b", {}, result || "Team"), ` (${t === "ORDER" ? "Blue" : t === "CHAOS" ? "Red" : t} Team)`),
+        h("span", { class: "num" }, "KDA"), h("span", { class: "num" }, "CS"), h("span", { class: "sb-th-r" }, "Rank")),
+      ...list.map((p) => {
+        const link = links[players.indexOf(p)];
+        const name = (p.riot_id || p.name || "").split("#")[0] || p.champion;
+        const kp = kills ? Math.round(100 * ((p.kills || 0) + (p.assists || 0)) / kills) : null;
+        const body = [
+          h("span", { class: "sb-who" }, champ(p.champion, "sm"),
+            h("span", { class: "sb-nm" }, anyIcon ? profileIcon(p.profile_icon || 0) : null, h("b", {}, name), h("span", { class: "dim" }, POSITIONS[p.position] || p.champion))),
+          h("span", { class: "sb-c num" }, h("b", {}, `${p.kills}/`, h("span", { class: "sb-d" }, String(p.deaths)), `/${p.assists}`), h("span", { class: "dim" }, `${kdaText(p.kills, p.deaths, p.assists)}${kp !== null ? ` · ${kp}%` : ""}`)),
+          h("span", { class: "sb-c num" }, h("b", {}, String(p.cs)), mins > 1 ? h("span", { class: "dim" }, `${(p.cs / mins).toFixed(1)}/m`) : null),
+          h("span", { class: "sb-c sb-rk" }, emblem(p.rank_tier), h("span", { class: "dim" }, tierName(p.rank_tier) ? tierName(p.rank_tier).slice(0, 1) + (["MASTER", "GRANDMASTER", "CHALLENGER"].includes(p.rank_tier) ? "" : ({ I: 1, II: 2, III: 3, IV: 4 })[p.rank_division] || "") : "–")),
+        ];
+        return link ? h("a", { class: "sb-tr" + (p.is_me ? " me" : ""), href: link, target: "_blank", rel: "noopener", title: `${p.riot_id || name} on op.gg` }, ...body)
+          : h("div", { class: "sb-tr" + (p.is_me ? " me" : "") }, ...body);
+      }));
+  };
+  return h("div", { class: "sb-board" }, ...sides.map(table));
 }
 
 function teamsCard(players, links) {
