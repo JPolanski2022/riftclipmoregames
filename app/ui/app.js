@@ -745,7 +745,7 @@ function matchRow(m, withDate) {
   const time = withDate
     ? new Date(m.started_at * 1000).toLocaleDateString([], { month: "short", day: "numeric", year: new Date(m.started_at * 1000).getFullYear() === new Date().getFullYear() ? undefined : "2-digit" })
     : new Date(m.started_at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  return h("div", { class: "wl" + (m.id === state.selectedId ? " selected" : ""), onclick: () => { if (state.tab !== "matches") showTab("matches"); selectMatch(m.id).catch(fail); }, oncontextmenu: (e) => matchMenu(e, m).catch(fail) },
+  return h("div", { class: "wl" + (m.id === state.selectedId ? " selected" : ""), onclick: () => { if (state.tab !== "matches") showTab("matches"); selectMatch(m.id).catch(fail); }, oncontextmenu: (e) => matchActions(e, m).catch(fail) },
     av,
     h("div", { class: "who" }, h("b", {}, matchName(m), !live && kindBadge(m)), h("span", {}, live ? "Playing now" : [time, isLeague(m) || m.game === "custom" ? "" : gameTag(m), queueText(m)].filter(Boolean).join(" · "))),
     h("div", { class: "r num" },
@@ -3068,89 +3068,6 @@ async function loadSettings() {
   renderSettings(info);
 }
 
-// ---------------------------------------------------------------- Insights Capture
-
-function insightsCard(card, field, check) {
-  const i = state.settings.insights || {};
-  return card("Insights Capture",
-    h("p", { class: "dim card-note" }, "Use Riftclip as the library for Insights Capture: Insights records your games and finds the kills and deaths, and Riftclip shows its recordings, highlights and clips with those moments. Videos stay where Insights saves them; Riftclip never deletes them. While this is on, Riftclip records only League (turn League recording off in Insights)."),
-    field("Show Insights Capture's videos", "New ones appear within a minute of Insights saving them.", check("s-ins-on", !!i.enabled)),
-    field("Your Valorant names", "Your main and alt accounts, one per line (e.g. Justin#NA1), so your kills and deaths in the kill feed are found on all of them. Changing this updates matches already in the library.",
-      h("textarea", { id: "s-ins-val", rows: 3, style: "width:220px", value: (i.valorant_names || []).join("\n") })),
-    field("Insights library file", "Leave empty for the usual place (AppData\\Roaming\\Insights Capture\\db.sqlite3).",
-      h("input", { type: "text", id: "s-ins-db", value: i.db_path || "", placeholder: "automatic", style: "width:260px" })));
-}
-
-// ---------------------------------------------------------------- other games
-
-/** Settings card listing the games the user added, with a way to add one
- * by picking an open window or typing its .exe name. */
-function otherGamesCard(card, field, check) {
-  state.customGames = structuredClone(state.settings.custom_games || []);
-  return card("Other games",
-    state.settings.insights && state.settings.insights.enabled && h("p", { class: "card-note" }, "Insights Capture is on, so Riftclip does not record these games (Insights does). The settings below apply when it is off."),
-    h("p", { class: "dim card-note" }, "Add a game for Riftclip to record when Insights Capture is not doing it: it is recorded from when its window opens until the game closes, as one recording. Use the mark hotkey for moments you want to find again."),
-    h("div", { id: "cg-list" }),
-    h("div", { class: "cg-add" },
-      h("select", { id: "cg-pick", onchange: (e) => pickWindow(e.target.value) }, h("option", { value: "" }, "Pick an open game window …")),
-      h("button", { type: "button", onclick: () => loadWindows().catch(fail) }, "Refresh")),
-    h("div", { class: "cg-add" },
-      h("input", { type: "text", id: "cg-name", placeholder: "Name, e.g. Lethal Company", style: "width:180px" }),
-      h("input", { type: "text", id: "cg-exe", placeholder: "Program, e.g. Lethal Company.exe", style: "width:200px" }),
-      h("button", { type: "button", onclick: addCustomGame }, "Add game")),
-    h("p", { class: "dim card-note" }, "Start the game first, then pick it from the list. Press Save settings to keep changes."));
-}
-
-function renderCustomGames() {
-  const list = $("cg-list");
-  if (!list) return;
-  list.replaceChildren(...(state.customGames.length
-    ? state.customGames.map((g, i) => h("div", { class: "cg-row" },
-        h("input", { type: "checkbox", id: `s-cg-on-${i}`, checked: g.enabled, title: "Record this game" }),
-        h("input", { type: "text", id: `s-cg-name-${i}`, value: g.name, style: "width:180px" }),
-        h("span", { class: "dim" }, g.process),
-        h("button", { type: "button", onclick: () => { keepCustomEdits(); state.customGames.splice(i, 1); renderCustomGames(); } }, "Remove")))
-    : [h("p", { class: "dim" }, "No games added yet.")]));
-}
-
-/** Keep names typed into the list before it is redrawn. */
-function keepCustomEdits() {
-  state.customGames.forEach((g, i) => {
-    const n = $(`s-cg-name-${i}`), on = $(`s-cg-on-${i}`);
-    if (n) g.name = n.value.trim();
-    if (on) g.enabled = on.checked;
-  });
-}
-
-let openWindows = [];
-
-async function loadWindows() {
-  openWindows = await invoke("game_windows");
-  const sel = $("cg-pick");
-  if (!sel) return;
-  sel.replaceChildren(h("option", { value: "" }, openWindows.length ? "Pick an open game window …" : "No game windows open"),
-    ...openWindows.map((w, i) => h("option", { value: i }, `${w.title || w.process} (${w.process}, ${w.width}×${w.height})`)));
-}
-
-function pickWindow(i) {
-  const w = openWindows[i];
-  if (!w) return;
-  $("cg-exe").value = w.process;
-  $("cg-name").value = w.title && w.title.length <= 40 ? w.title : w.process.replace(/\.exe$/i, "");
-}
-
-function addCustomGame() {
-  const name = $("cg-name").value.trim(), process = $("cg-exe").value.trim().replace(/^"|"$/g, "");
-  if (!name || !process) { toast("Enter a name and the program (.exe)", true); return; }
-  const exe = process.split(/[\\/]/).pop();
-  if (state.customGames.some((g) => g.process.toLowerCase() === exe.toLowerCase())) { toast(`${exe} is already in the list`, true); return; }
-  keepCustomEdits();
-  state.customGames.push({ name, process: exe, enabled: true });
-  $("cg-name").value = ""; $("cg-exe").value = ""; $("cg-pick").value = "";
-  renderCustomGames();
-  toast(`Added ${name}. Press Save settings to keep it.`);
-}
-
 function renderSettings(info) {
   const s = state.settings;
   const a = s.auto_clips;
@@ -3271,44 +3188,6 @@ function renderSettings(info) {
 
 // ================================================================ Audio settings
 
-const audioSettings = () => ({ desktop: false, output_device: "", mic: false, mic_device: "", mic_volume: 100, ...(state.settings.audio || {}) });
-
-function audioCard(card, field, check) {
-  const a = audioSettings();
-  const toggle = () => {
-    $("s-au-out").disabled = $("s-au-sound").value !== "desktop";
-    $("s-au-mic-dev").disabled = $("s-au-vol").disabled = !$("s-au-mic").checked;
-  };
-  const el = card("Audio",
-    field("Sound to record", "Game only: just the game's own sound. Whole desktop: everything you hear (game, Discord, music, notifications).",
-      h("select", { id: "s-au-sound", onchange: toggle },
-        h("option", { value: "game", selected: !a.desktop }, "Game only"),
-        h("option", { value: "desktop", selected: a.desktop }, "Whole desktop"))),
-    field("Output device", "The speakers or headset whose sound is recorded for Whole desktop.", h("select", { id: "s-au-out" }, h("option", { value: a.output_device }, "Loading …")), true),
-    field("Record my microphone", "Mixed into the same audio track.", check("s-au-mic", a.mic)),
-    field("Microphone", null, h("select", { id: "s-au-mic-dev" }, h("option", { value: a.mic_device }, "Loading …")), true),
-    field("Microphone volume (%)", "100 is as it comes. Up to 400.", h("input", { type: "number", id: "s-au-vol", value: a.mic_volume, min: 0, max: 400, step: 5 }), true));
-  el.addEventListener("change", (e) => { if (e.target.id === "s-au-mic") toggle(); });
-  queueMicrotask(toggle);
-  return el;
-}
-
-async function loadAudioDevices() {
-  const list = await invoke("audio_devices");
-  const a = audioSettings();
-  const fill = (id, devices, chosen) => {
-    const sel = $(id);
-    if (!sel) return;
-    const def = devices.find((d) => d.default);
-    const opts = [h("option", { value: "" }, "Windows default" + (def ? ` (${def.name})` : ""))];
-    for (const d of devices) opts.push(h("option", { value: d.id }, d.name));
-    if (chosen && !devices.some((d) => d.id === chosen)) opts.push(h("option", { value: chosen }, "Saved device (not connected)"));
-    sel.replaceChildren(...opts);
-    sel.value = chosen || "";
-  };
-  fill("s-au-out", list.outputs, a.output_device);
-  fill("s-au-mic-dev", list.inputs, a.mic_device);
-}
 
 $("settings-form").addEventListener("submit", async (e) => {
   e.preventDefault();

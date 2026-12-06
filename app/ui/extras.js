@@ -3,7 +3,7 @@
 // update. They use the helpers each look's app.js defines (h, $, invoke,
 // toast, fail, openModal, closeModal, confirmBox, showTab, trashDays).
 /* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state, tauri, champIcon, wantIcons, openMatch, openClipPlayer, playerMenu, queueKey, renderHistory, RiftInsights, closeSiteMenu, closeSiteMenuOutside, selectMatch, audioSyncDialog, editVideoKind, deleteDialog, matchName, renderMatchList, refreshDetails */
-/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, clipSyncDialog, matchMenu, recutOne, recutDialog, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
+/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, clipSyncDialog, matchActions, audioCard, loadAudioDevices, insightsCard, otherGamesCard, renderCustomGames, loadWindows, recutOne, recutDialog, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
 "use strict";
 
 // ================================================================ accounts
@@ -85,12 +85,16 @@ function actionMenu(e, title, items) {
 
 /** Right-click a match in the list: everything about its video and the game
  *  in one place. The match is opened first (the actions work on it there). */
-async function matchMenu(e, m) {
+async function matchActions(e, m) {
   e.preventDefault();
   const at = { clientX: e.clientX, clientY: e.clientY, preventDefault() {}, stopPropagation() {} };
   if (state.selectedId !== m.id || !state.details || state.details.match.id !== m.id) {
-    if (state.tab !== "matches") showTab("matches");
-    await selectMatch(m.id);
+    // The Home look loads the match without leaving the page.
+    if (typeof window.forkMenuOpen === "function") await window.forkMenuOpen(m.id);
+    else {
+      if (state.tab !== "matches") showTab("matches");
+      await selectMatch(m.id);
+    }
   }
   const d = state.details, row = d.match;
   const live = state.status.match_id === m.id;
@@ -553,11 +557,135 @@ function driftCard() {
     status);
 }
 
+// ================================================================ settings shared by the looks
+
+// Settings › Audio, Insights Capture and Other games (each look's Save
+// settings reads their fields).
+function audioCard(card, field, check) {
+  const a = audioSettings();
+  const toggle = () => {
+    $("s-au-out").disabled = $("s-au-sound").value !== "desktop";
+    $("s-au-mic-dev").disabled = $("s-au-vol").disabled = !$("s-au-mic").checked;
+  };
+  const el = card("Audio",
+    field("Sound to record", "Game only: just the game's own sound. Whole desktop: everything you hear (game, Discord, music, notifications).",
+      h("select", { id: "s-au-sound", onchange: toggle },
+        h("option", { value: "game", selected: !a.desktop }, "Game only"),
+        h("option", { value: "desktop", selected: a.desktop }, "Whole desktop"))),
+    field("Output device", "The speakers or headset whose sound is recorded for Whole desktop.", h("select", { id: "s-au-out" }, h("option", { value: a.output_device }, "Loading …")), true),
+    field("Record my microphone", "Mixed into the same audio track.", check("s-au-mic", a.mic)),
+    field("Microphone", null, h("select", { id: "s-au-mic-dev" }, h("option", { value: a.mic_device }, "Loading …")), true),
+    field("Microphone volume (%)", "100 is as it comes. Up to 400.", h("input", { type: "number", id: "s-au-vol", value: a.mic_volume, min: 0, max: 400, step: 5 }), true));
+  el.addEventListener("change", (e) => { if (e.target.id === "s-au-mic") toggle(); });
+  queueMicrotask(toggle);
+  return el;
+}
+
+async function loadAudioDevices() {
+  const list = await invoke("audio_devices");
+  const a = audioSettings();
+  const fill = (id, devices, chosen) => {
+    const sel = $(id);
+    if (!sel) return;
+    const def = devices.find((d) => d.default);
+    const opts = [h("option", { value: "" }, "Windows default" + (def ? ` (${def.name})` : ""))];
+    for (const d of devices) opts.push(h("option", { value: d.id }, d.name));
+    if (chosen && !devices.some((d) => d.id === chosen)) opts.push(h("option", { value: chosen }, "Saved device (not connected)"));
+    sel.replaceChildren(...opts);
+    sel.value = chosen || "";
+  };
+  fill("s-au-out", list.outputs, a.output_device);
+  fill("s-au-mic-dev", list.inputs, a.mic_device);
+}
+
+const audioSettings = () => ({ desktop: false, output_device: "", mic: false, mic_device: "", mic_volume: 100, ...(state.settings.audio || {}) });
+
+function insightsCard(card, field, check) {
+  const i = state.settings.insights || {};
+  return card("Insights Capture",
+    h("p", { class: "dim card-note" }, "Use Riftclip as the library for Insights Capture: Insights records your games and finds the kills and deaths, and Riftclip shows its recordings, highlights and clips with those moments. Videos stay where Insights saves them; Riftclip never deletes them. While this is on, Riftclip records only League (turn League recording off in Insights)."),
+    field("Show Insights Capture's videos", "New ones appear within a minute of Insights saving them.", check("s-ins-on", !!i.enabled)),
+    field("Your Valorant names", "Your main and alt accounts, one per line (e.g. Justin#NA1), so your kills and deaths in the kill feed are found on all of them. Changing this updates matches already in the library.",
+      h("textarea", { id: "s-ins-val", rows: 3, style: "width:220px", value: (i.valorant_names || []).join("\n") })),
+    field("Insights library file", "Leave empty for the usual place (AppData\\Roaming\\Insights Capture\\db.sqlite3).",
+      h("input", { type: "text", id: "s-ins-db", value: i.db_path || "", placeholder: "automatic", style: "width:260px" })));
+}
+
+/** Settings card listing the games the user added, with a way to add one
+ * by picking an open window or typing its .exe name. */
+function otherGamesCard(card, field, check) {
+  state.customGames = structuredClone(state.settings.custom_games || []);
+  return card("Other games",
+    state.settings.insights && state.settings.insights.enabled && h("p", { class: "card-note" }, "Insights Capture is on, so Riftclip does not record these games (Insights does). The settings below apply when it is off."),
+    h("p", { class: "dim card-note" }, "Add a game for Riftclip to record when Insights Capture is not doing it: it is recorded from when its window opens until the game closes, as one recording. Use the mark hotkey for moments you want to find again."),
+    h("div", { id: "cg-list" }),
+    h("div", { class: "cg-add" },
+      h("select", { id: "cg-pick", onchange: (e) => pickWindow(e.target.value) }, h("option", { value: "" }, "Pick an open game window …")),
+      h("button", { type: "button", onclick: () => loadWindows().catch(fail) }, "Refresh")),
+    h("div", { class: "cg-add" },
+      h("input", { type: "text", id: "cg-name", placeholder: "Name, e.g. Lethal Company", style: "width:180px" }),
+      h("input", { type: "text", id: "cg-exe", placeholder: "Program, e.g. Lethal Company.exe", style: "width:200px" }),
+      h("button", { type: "button", onclick: addCustomGame }, "Add game")),
+    h("p", { class: "dim card-note" }, "Start the game first, then pick it from the list. Press Save settings to keep changes."));
+}
+
+function renderCustomGames() {
+  const list = $("cg-list");
+  if (!list) return;
+  list.replaceChildren(...(state.customGames.length
+    ? state.customGames.map((g, i) => h("div", { class: "cg-row" },
+        h("input", { type: "checkbox", id: `s-cg-on-${i}`, checked: g.enabled, title: "Record this game" }),
+        h("input", { type: "text", id: `s-cg-name-${i}`, value: g.name, style: "width:180px" }),
+        h("span", { class: "dim" }, g.process),
+        h("button", { type: "button", onclick: () => { keepCustomEdits(); state.customGames.splice(i, 1); renderCustomGames(); } }, "Remove")))
+    : [h("p", { class: "dim" }, "No games added yet.")]));
+}
+
+/** Keep names typed into the list before it is redrawn. */
+function keepCustomEdits() {
+  state.customGames.forEach((g, i) => {
+    const n = $(`s-cg-name-${i}`), on = $(`s-cg-on-${i}`);
+    if (n) g.name = n.value.trim();
+    if (on) g.enabled = on.checked;
+  });
+}
+
+let openWindows = [];
+
+async function loadWindows() {
+  openWindows = await invoke("game_windows");
+  const sel = $("cg-pick");
+  if (!sel) return;
+  sel.replaceChildren(h("option", { value: "" }, openWindows.length ? "Pick an open game window …" : "No game windows open"),
+    ...openWindows.map((w, i) => h("option", { value: i }, `${w.title || w.process} (${w.process}, ${w.width}×${w.height})`)));
+}
+
+function pickWindow(i) {
+  const w = openWindows[i];
+  if (!w) return;
+  $("cg-exe").value = w.process;
+  $("cg-name").value = w.title && w.title.length <= 40 ? w.title : w.process.replace(/\.exe$/i, "");
+}
+
+function addCustomGame() {
+  const name = $("cg-name").value.trim(), process = $("cg-exe").value.trim().replace(/^"|"$/g, "");
+  if (!name || !process) { toast("Enter a name and the program (.exe)", true); return; }
+  const exe = process.split(/[\\/]/).pop();
+  if (state.customGames.some((g) => g.process.toLowerCase() === exe.toLowerCase())) { toast(`${exe} is already in the list`, true); return; }
+  keepCustomEdits();
+  state.customGames.push({ name, process: exe, enabled: true });
+  $("cg-name").value = ""; $("cg-exe").value = ""; $("cg-pick").value = "";
+  renderCustomGames();
+  toast(`Added ${name}. Press Save settings to keep it.`);
+}
+
 // ================================================================ what's new
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
   { v: "0.2.45", items: ["New look: Home. Settings › Appearance › Look › Home (Linen & Ink) opens the original Riftclip's rebuilt library window: a Home page with your last game against your usual numbers, this session and your form, Matches with day headers, and Watch and Review modes on a match. Its own themes: Linen & Ink, Frost Glass and Original. The New and Classic looks stay as they are, and you can switch back from its Settings.",
+    "The Home look has this fork's extras too: right-click a match (Matches or Home) for Audio sync, Fix drift, the video kind, mode, result, champion and K/D/A and Delete; Look up / Fill from Riot / Set mode above Matches for games without a mode; Settings for Audio, League recording, recordings folder, Trash, Discord, Insights Capture, Other games, Riot API, Re-cut clips and Fix drift; and the champions card, session recap and LP on Insights. Its own themes stay in place of the color settings.",
+    "Fixed right-clicking a match in the New look's list (the menu could fail to open).",
     "From the original Riftclip: profile icons and CS per minute in the Players table.",
     "From the original Riftclip: favorite clips (and clips from the last 7 days) can go online as 720p copies for the website, with a Clips tab, a match timeline and a Scoreboard look there. Settings › Online history. Needs web/supabase/clips.sql run once in your Supabase project."] },
   { v: "0.2.44", items: ["Fixed the sound falling further behind through games recorded on 0.2.34 and later (your Brand game): Riftclip took the picture ending a moment before the sound (the game window closes first), and the length changes Audio sync makes, for drift, and stretched the picture, which caused the drift. Those games are put back once after updating (their clips cut again), and games recorded with timed frames are never stretched again.",
