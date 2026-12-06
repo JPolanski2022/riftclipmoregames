@@ -229,11 +229,15 @@ pub struct CloudSettings {
     pub anon_key: String,
     /// Upload new and changed matches by itself.
     pub auto_upload: bool,
+    /// Put favorite clips online (as 720p60 web copies).
+    pub clips_favorites: bool,
+    /// Also put online every clip from this many recent days (0: none).
+    pub clips_recent_days: u32,
 }
 
 impl Default for CloudSettings {
     fn default() -> Self {
-        CloudSettings { url: String::new(), anon_key: String::new(), auto_upload: true }
+        CloudSettings { url: String::new(), anon_key: String::new(), auto_upload: true, clips_favorites: true, clips_recent_days: 7 }
     }
 }
 
@@ -256,9 +260,13 @@ pub struct AppSettings {
     /// Font for headings in the library window ("inter" is the default;
     /// the others are bundled with the window).
     pub heading_font: String,
-    /// The library window's look: "new" (Frost Glass) or "classic" (as
+    /// The library window's look: "new" (Frost Glass), "linen" (the Home
+    /// window: Linen & Ink and other themes) or "classic" (as
     /// before the redesign). Settings > Appearance.
     pub look: String,
+    /// Theme of the "linen" look's window: "linen"
+    /// (Linen & Ink), "frost" (Frost Glass) or "original".
+    pub home_theme: String,
     /// Where player links in Match history open: "opgg" or "ugg".
     pub stats_site: String,
     /// Discord's upload limit in MB: clips copied for Discord are made
@@ -316,6 +324,7 @@ impl Default for AppSettings {
             start_with_windows: true,
             heading_font: "inter".into(),
             look: "new".into(),
+            home_theme: "linen".into(),
             stats_site: "opgg".into(),
             discord_limit_mb: 10,
             riot_api_key: String::new(),

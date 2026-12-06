@@ -63,7 +63,9 @@ pub fn create_clip(state: State<AppState>, match_id: i64, start: f64, end: f64, 
         return Err("ffmpeg was not found. Install it (winget install Gyan.FFmpeg) or set its path in Settings.".into());
     }
     let videos = lib.settings().map(|s| s.video_dir(&state.base_dir)).unwrap_or_else(|_| state.base_dir.clone());
-    manage::create_clip(&lib, &ffmpeg, &videos, match_id, start, end, &title, now_unix())
+    let clip = manage::create_clip(&lib, &ffmpeg, &videos, match_id, start, end, &title, now_unix())?;
+    state.cloud.kick();
+    Ok(clip)
 }
 
 /// How many ms a match's sound is moved earlier now, and the setting new
@@ -477,18 +479,25 @@ pub fn rename_clip(state: State<AppState>, id: i64, title: String) -> Result<(),
     if title.is_empty() {
         return Err("A clip needs a name.".into());
     }
-    lib(&state)?.rename_clip(id, title).map_err(|_| "That clip no longer exists.".to_string())
+    lib(&state)?.rename_clip(id, title).map_err(|_| "That clip no longer exists.".to_string())?;
+    state.cloud.kick();
+    Ok(())
 }
 
 #[tauri::command]
 pub fn set_favorite(state: State<AppState>, id: i64, favorite: bool) -> Result<(), String> {
-    lib(&state)?.set_favorite(id, favorite).map_err(|_| "That clip no longer exists.".to_string())
+    lib(&state)?.set_favorite(id, favorite).map_err(|_| "That clip no longer exists.".to_string())?;
+    // A new favorite goes online (and an old one leaves) with the next upload.
+    state.cloud.kick();
+    Ok(())
 }
 
 #[tauri::command]
 pub fn delete_clip(state: State<AppState>, id: i64, delete_file: Option<bool>) -> Result<(), String> {
     let lib = lib(&state)?;
-    delete_one_clip(&lib, id, delete_file)
+    delete_one_clip(&lib, id, delete_file)?;
+    state.cloud.kick();
+    Ok(())
 }
 
 /// Delete several clips and their files (to the Trash when it is on).
@@ -518,6 +527,9 @@ pub fn delete_clips(state: State<AppState>, ids: Vec<i64>) -> Result<usize, Stri
             }
         }
         done.extend(group);
+    }
+    if deleted > 0 {
+        state.cloud.kick();
     }
     match first_error {
         Some(e) if deleted == 0 => Err(e),
@@ -1834,6 +1846,19 @@ pub fn set_match_kda(state: State<AppState>, match_id: i64, kills: i64, deaths: 
         return Err("Kills, deaths and assists must be between 0 and 999.".into());
     }
     lib(&state)?.set_my_kda(match_id, kills, deaths, assists).map_err(|e| e.to_string())
+
+}
+
+/// Summoner profile icon image files by icon id, for the ids that have one;
+/// downloaded once and cached in the data folder.
+#[tauri::command(async)]
+pub fn profile_icons(state: State<AppState>, ids: Vec<u32>) -> std::collections::HashMap<u32, String> {
+    let cache = state.base_dir.join("ddragon");
+    ids.into_iter()
+        .filter(|&i| i > 0)
+        .take(16)
+        .filter_map(|i| league::ddragon::profile_icon(&cache, i).map(|p| (i, p.to_string_lossy().into_owned())))
+        .collect()
 }
 
 /// Ranked emblem image files by tier (as given), for the tiers that have one.
@@ -1853,11 +1878,11 @@ pub fn get_champ_select(state: State<AppState>) -> Option<engine::champselect::C
     state.champ_select.lock().unwrap().clone()
 }
 
-/// Switch the library window between the new look and the classic one
+/// Switch the library window between its looks (new, linen, classic)
 /// (Settings > Appearance). The window reloads in the other look.
 #[tauri::command]
 pub fn set_look(app: AppHandle, state: State<AppState>, look: String) -> Result<(), String> {
-    if !matches!(look.as_str(), "new" | "classic") {
+    if !matches!(look.as_str(), "new" | "linen" | "classic") {
         return Err("Unknown look.".into());
     }
     {
@@ -1871,7 +1896,7 @@ pub fn set_look(app: AppHandle, state: State<AppState>, look: String) -> Result<
     if let Some(w) = app.get_webview_window("library") {
         let classic = look == "classic";
         let mut url = w.url().map_err(|e| e.to_string())?;
-        url.set_path(crate::look_page(classic));
+        url.set_path(crate::look_page(&look));
         // The classic look uses Windows' own title bar; the new one draws its own.
         let _ = w.set_decorations(classic);
         w.navigate(url).map_err(|e| e.to_string())?;
@@ -2136,11 +2161,16 @@ pub struct CloudInfo {
 pub fn cloud_status(state: State<AppState>) -> Result<CloudInfo, String> {
     let lib = lib(&state)?;
     let session = cloud::load_session(&lib);
+    let mut status = state.cloud.status.lock().unwrap().clone();
+    if let Ok(clips) = lib.cloud_clips() {
+        status.clips_online = clips.len();
+        status.clips_bytes = clips.values().map(|c| c.2).sum();
+    }
     Ok(CloudInfo {
         signed_in: session.is_some(),
         email: session.map(|s| s.email).unwrap_or_default(),
         uploaded: lib.cloud_synced().map(|m| m.len()).unwrap_or(0),
-        status: state.cloud.status.lock().unwrap().clone(),
+        status,
     })
 }
 
@@ -2268,6 +2298,7 @@ pub fn recut_clips(app: AppHandle, state: State<AppState>, match_id: Option<i64>
     let report = manage::recut_some(&lib, &ffmpeg, recording, &pick, &mut |done, total| {
         let _ = app.emit("recut-progress", (done, total));
     })?;
+    state.cloud.kick();
     crate::log(&state.base_dir, &format!("clips cut again: {} done, {} without a recording, {} failed", report.recut, report.no_recording, report.failed.len()));
     for f in report.failed.iter().take(20) {
         crate::log(&state.base_dir, &format!("  not cut again: {f}"));

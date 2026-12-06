@@ -27,6 +27,29 @@ pub fn remux_args(src: &Path, dst: &Path) -> Vec<OsString> {
     ]
 }
 
+/// Arguments to make the web copy of a clip: 720p at 60 fps, about 4 Mbps,
+/// H.264 and AAC, able to start playing before it has fully loaded. `encoder`
+/// is "h264_nvenc" (the graphics card, when there is one) or "libx264".
+pub fn web_copy_args(src: &Path, dst: &Path, encoder: &str) -> Vec<OsString> {
+    let mut a: Vec<OsString> = vec![
+        "-y".into(), "-v".into(), "error".into(),
+        "-i".into(), src.into(),
+        "-vf".into(), "scale=-2:720:flags=lanczos,fps=60".into(),
+        "-c:v".into(), encoder.into(),
+    ];
+    if encoder == "h264_nvenc" {
+        a.extend(["-preset", "p5", "-rc", "vbr"].map(OsString::from));
+    } else {
+        a.extend(["-preset", "medium"].map(OsString::from));
+    }
+    a.extend(
+        ["-profile:v", "high", "-pix_fmt", "yuv420p", "-b:v", "4M", "-maxrate", "5M", "-bufsize", "8M", "-g", "120", "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-movflags", "+faststart"]
+            .map(OsString::from),
+    );
+    a.push(dst.into());
+    a
+}
+
 /// Arguments to list the keyframes of `src` between `from` and `to` seconds
 /// (only keyframes are decoded, so this is quick). `showinfo` prints each
 /// one's time on stderr; see [`parse_keyframes`].
@@ -648,6 +671,24 @@ impl Ffmpeg {
         // keyframe before it.
         self.run(cut_args(src, from + 0.002, end, dst))?;
         Ok(from)
+    }
+
+    /// Make the web copy of a clip (see [`web_copy_args`]): on the graphics
+    /// card when it can, else on the processor.
+    pub fn web_copy(&self, src: &Path, dst: &Path) -> Result<()> {
+        self.run(web_copy_args(src, dst, "h264_nvenc")).or_else(|_| self.run(web_copy_args(src, dst, "libx264")))
+    }
+
+    /// The web copy of one piece of a file that holds several clips (an
+    /// Insights highlight): `length` seconds from `start`.
+    pub fn web_copy_piece(&self, src: &Path, start: f64, length: f64, dst: &Path) -> Result<()> {
+        let piece = |enc: &str| {
+            let mut a = web_copy_args(src, dst, enc);
+            let at = a.iter().position(|x| x == "-i").unwrap_or(0);
+            a.splice(at..at, ["-ss".into(), format!("{start:.3}").into(), "-t".into(), format!("{length:.3}").into()]);
+            a
+        };
+        self.run(piece("h264_nvenc")).or_else(|_| self.run(piece("libx264")))
     }
 
     /// The last keyframe at or before `t` (within the 2.5 s before it), if found.

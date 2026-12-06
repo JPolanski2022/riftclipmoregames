@@ -357,6 +357,30 @@ function champIcon(name, cls) {
   return el;
 }
 
+// ================================================================ profile icons
+
+const profileIcons = new Map(); // icon id -> image URL, or null when there is none
+
+function wantProfileIcons(ids) {
+  const missing = [...new Set(ids.filter((i) => i > 0 && !profileIcons.has(i)))];
+  if (!missing.length) return;
+  for (const i of missing) profileIcons.set(i, null);
+  invoke("profile_icons", { ids: missing }).then((found) => {
+    let any = false;
+    for (const [id, path] of Object.entries(found || {})) { profileIcons.set(Number(id), fileUrl(path)); any = true; }
+    const pc = any && $("players-card");
+    if (pc && state.details) pc.replaceWith(playersCard());
+  }).catch(() => {});
+}
+
+/** A player's profile icon; an empty round placeholder when unknown. */
+function profileIcon(id) {
+  const url = profileIcons.get(id);
+  const el = h("span", { class: "picon" });
+  if (url) el.style.backgroundImage = `url("${url}")`;
+  return el;
+}
+
 // ================================================================ rank emblems
 
 const rankIcons = new Map(); // tier ("GOLD") -> image URL, or null when there is none
@@ -2236,6 +2260,7 @@ function parCard() {
 function playersCard() {
   const d = state.details;
   wantIcons(d.players.map((p) => p.champion));
+  wantProfileIcons(d.players.map((p) => p.profile_icon || 0));
   wantRanks([...d.players.map((p) => p.rank_tier), ...d.players.filter((p) => p.mastery_level > 0).map((p) => "MASTERY" + Math.min(p.mastery_level, 10))]);
   if (!d.players.length) return h("div", { class: "card", id: "players-card" }, h("h3", {}, "Players"), h("div", { class: "empty" }, "No player information for this match."));
   const myTeam = (d.players.find((p) => p.is_me) || d.players[0]).team;
@@ -2243,22 +2268,24 @@ function playersCard() {
   d.players.forEach((p, i) => { p.opgg = links[i] || null; });
   const ordered = [...d.players.filter((p) => p.team === myTeam), ...d.players.filter((p) => p.team !== myTeam)];
   const firstEnemy = ordered.findIndex((p) => p.team !== myTeam);
+  const mins = (d.match.duration || 0) / 60;
+  const anyIcon = d.players.some((p) => p.profile_icon > 0);
   const rows = ordered.map((p, i) => h("tr", { class: [i === firstEnemy && i > 0 ? "sep" : "", p.is_me ? "me-row" : ""].filter(Boolean).join(" ") },
     h("td", { class: p.is_me ? "me" : "" }, h("span", { class: "champ-cell" }, champIcon(p.champion), p.champion || "?")),
-    h("td", {}, p.opgg
+    h("td", {}, h("span", { class: "player-cell" }, anyIcon ? profileIcon(p.profile_icon || 0) : null, p.opgg
       ? h("a", { href: "#", class: "opgg", title: "Open on op.gg", onclick: (e) => { e.preventDefault(); invoke("open_opgg", { url: p.opgg }).catch(fail); } }, p.name)
-      : p.name),
+      : p.name)),
     h("td", {}, p.rank_tier ? rankCell(p.rank_tier, rankText(p)) : h("span", { class: "dim" }, "—")),
     h("td", {}, masteryCell(p.mastery_level || 0, p.mastery_points || 0)),
     h("td", { class: "numc" }, `${p.kills}/${p.deaths}/${p.assists}`),
-    h("td", { class: "numc" }, String(p.cs))));
+    h("td", { class: "numc" }, String(p.cs), mins > 0 ? h("span", { class: "dim cspm" }, (p.cs / mins).toFixed(1)) : null)));
   const team = (url, label) => url && h("button", { class: "ghost", onclick: () => invoke("open_opgg", { url }).catch(fail) }, label);
   return h("div", { class: "card", id: "players-card" },
     h("h3", {}, "Players", h("span", { class: "r", style: "display:flex;gap:4px" },
       team(state.links && state.links.allies, "Your team on op.gg"),
       team(state.links && state.links.enemies, "Enemy team on op.gg"))),
     h("table", { class: "players" },
-      h("tr", {}, h("th", {}, "Champion"), h("th", {}, "Player"), h("th", {}, "Rank"), h("th", {}, "Mastery"), h("th", { style: "text-align:right" }, "K/D/A"), h("th", { style: "text-align:right" }, "CS")),
+      h("tr", {}, h("th", {}, "Champion"), h("th", {}, "Player"), h("th", {}, "Rank"), h("th", {}, "Mastery"), h("th", { style: "text-align:right" }, "K/D/A"), h("th", { style: "text-align:right" }, "CS", h("span", { class: "dim cspm" }, "/min"))),
       ...rows));
 }
 
@@ -3143,9 +3170,10 @@ function renderSettings(info) {
       field("Video quality (Mbps)", "Higher looks better and uses more disk. 20 Mbps is about 9 GB per hour.", num("s-bitrate", s.bitrate_kbps / 1000, 1, 100, 1))),
     audioCard(card, field, check),
     card("Appearance",
-      field("Look", "New: the Frost Glass design. Classic: Riftclip as it looked before. Switches right away (unsaved changes on this page are lost); your library, settings and clips stay the same.",
+      field("Look", "New: the Frost Glass design. Home: the rebuilt library window (Home page, Linen & Ink and other themes). Classic: Riftclip as it looked before. Switches right away (unsaved changes on this page are lost); your library, settings and clips stay the same.",
         h("select", { id: "s-look", onchange: (e) => invoke("set_look", { look: e.target.value }).catch(fail) },
           h("option", { value: "new", selected: true }, "New (Frost Glass)"),
+          h("option", { value: "linen", selected: false }, "Home (Linen & Ink)"),
           h("option", { value: "classic", selected: false }, "Classic"))),
       field("Heading font", "Used for the champion name, page titles and section headings. Shown right away; Save keeps it.",
         h("select", { id: "s-font", onchange: (e) => applyHeadingFont(e.target.value) },
@@ -3207,6 +3235,8 @@ function renderSettings(info) {
       field("Project URL", "From Supabase: Project Settings > API.", h("input", { type: "text", id: "s-cloud-url", value: s.cloud?.url || "", placeholder: "https://abcd.supabase.co", style: "width:260px" })),
       field("Public key", "The anon or publishable key from Project Settings > API Keys (never the service role or secret key).", h("input", { type: "text", id: "s-cloud-key", value: s.cloud?.anon_key || "", style: "width:260px" })),
       field("Upload new matches automatically", "After each match, and every 15 minutes if anything changed. Never during a game.", check("s-cloud-auto", s.cloud?.auto_upload !== false)),
+      field("Put favorite clips online", "As 720p60 copies (about 7 MB for 15 seconds) that play on your phone. Un-starring a clip takes it down again.", check("s-cloud-favs", s.cloud?.clips_favorites !== false)),
+      field("Also clips from the last … days", "Every clip made in these days, whether starred or not; older ones come down by themselves. 0 turns this off. Supabase's free plan holds about 1 GB.", num("s-cloud-days", s.cloud?.clips_recent_days ?? 7, 0, 365)),
       h("div", { id: "cloud-box", class: "cloud-box" })),
     card("Updates",
       field("Version", info.version ? `Riftclip ${info.version}. New versions are looked for when Riftclip starts.` : null,
@@ -3316,7 +3346,8 @@ $("settings-form").addEventListener("submit", async (e) => {
       mic_device: $("s-au-mic-dev").value, mic_volume: Math.max(0, Math.min(400, Math.round(n("s-au-vol")))) };
   }
   s.custom_games = state.customGames.map((g, i) => ({ ...g, name: ($(`s-cg-name-${i}`)?.value ?? g.name).trim(), enabled: $(`s-cg-on-${i}`)?.checked ?? g.enabled }));
-  s.cloud = { ...s.cloud, url: $("s-cloud-url").value.trim(), anon_key: $("s-cloud-key").value.trim(), auto_upload: $("s-cloud-auto").checked };
+  s.cloud = { ...s.cloud, url: $("s-cloud-url").value.trim(), anon_key: $("s-cloud-key").value.trim(), auto_upload: $("s-cloud-auto").checked,
+    clips_favorites: $("s-cloud-favs").checked, clips_recent_days: Math.max(0, Math.round(n("s-cloud-days"))) };
   try {
     const warning = await invoke("save_settings", { settings: s });
     if (warning) toast(warning, true); else toast("Settings saved");

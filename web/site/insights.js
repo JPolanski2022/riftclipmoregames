@@ -546,5 +546,13 @@ window.RiftInsights = (() => {
   style.textContent = css;
   document.head.append(style);
 
-  return { render, ladder, rankName, rec, sessionsOf, card, h };
+  /** The top findings for a library, with the page's default selection
+   * (Solo/Duo when there are 20 games of it, else every queue). */
+  function highlights(matches) {
+    const solo = matches.filter((m) => queueOf(m) === "Ranked Solo/Duo");
+    const games = solo.length >= 20 ? solo : matches;
+    return findings(games, matches, sessionsOf(games));
+  }
+
+  return { render, ladder, rankName, rec, sessionsOf, card, h, highlights };
 })();

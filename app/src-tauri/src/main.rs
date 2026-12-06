@@ -174,8 +174,9 @@ fn open_library(app: &AppHandle) {
         let _ = window.set_focus();
         return;
     }
-    let classic = current_settings(&app.state::<AppState>()).look == "classic";
-    let built = WebviewWindowBuilder::new(app, "library", WebviewUrl::App(look_page(classic).trim_start_matches('/').into()))
+    let look = current_settings(&app.state::<AppState>()).look;
+    let classic = look == "classic";
+    let built = WebviewWindowBuilder::new(app, "library", WebviewUrl::App(look_page(&look).trim_start_matches('/').into()))
         .title("Riftclip")
         .inner_size(1280.0, 800.0)
         .min_inner_size(900.0, 600.0)
@@ -190,9 +191,14 @@ fn open_library(app: &AppHandle) {
     }
 }
 
-/// The library window's page for the new look or the classic one.
-pub fn look_page(classic: bool) -> &'static str {
-    if classic { "/classic/index.html" } else { "/index.html" }
+/// The library window's page for a look: "new", "linen" (the Home window)
+/// or "classic".
+pub fn look_page(look: &str) -> &'static str {
+    match look {
+        "classic" => "/classic/index.html",
+        "linen" => "/home/index.html",
+        _ => "/index.html",
+    }
 }
 
 /// Open the library window on a tab, or switch an open window to it.
@@ -639,6 +645,7 @@ fn main() {
             commands::match_stats,
             commands::champion_icons,
             commands::rank_icons,
+            commands::profile_icons,
             commands::match_par,
             commands::audio_sync,
             commands::outplayed_scan,

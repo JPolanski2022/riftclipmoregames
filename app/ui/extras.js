@@ -557,6 +557,9 @@ function driftCard() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.45", items: ["New look: Home. Settings › Appearance › Look › Home (Linen & Ink) opens the original Riftclip's rebuilt library window: a Home page with your last game against your usual numbers, this session and your form, Matches with day headers, and Watch and Review modes on a match. Its own themes: Linen & Ink, Frost Glass and Original. The New and Classic looks stay as they are, and you can switch back from its Settings.",
+    "From the original Riftclip: profile icons and CS per minute in the Players table.",
+    "From the original Riftclip: favorite clips (and clips from the last 7 days) can go online as 720p copies for the website, with a Clips tab, a match timeline and a Scoreboard look there. Settings › Online history. Needs web/supabase/clips.sql run once in your Supabase project."] },
   { v: "0.2.44", items: ["Fixed the sound falling further behind through games recorded on 0.2.34 and later (your Brand game): Riftclip took the picture ending a moment before the sound (the game window closes first), and the length changes Audio sync makes, for drift, and stretched the picture, which caused the drift. Those games are put back once after updating (their clips cut again), and games recorded with timed frames are never stretched again.",
     "Audio sync on a match changes only that match; it no longer becomes the setting for new recordings (a correction for an old game made new games' sound 2 s early)."] },
   { v: "0.2.43", items: ["Re-cut clips is per clip now: Settings › Re-cut clips opens a list of every clip that can be cut again, with a search box and a checkbox on each. One match's clips: right-click the match. One clip: Re-cut in the clip player."] },
