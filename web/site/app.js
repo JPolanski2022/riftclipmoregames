@@ -75,6 +75,7 @@ const ICONS = {
   tabMatches: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   tabChamps: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.4-3 8.2-7 10-4-1.8-7-5.6-7-10V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
   tabClips: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 9.2v5.6l4.6-2.8z" fill="currentColor"/></svg>',
+  play: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg>',
   star: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z" fill="currentColor"/></svg>',
   tabInsights: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   tabMe: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
@@ -103,6 +104,7 @@ async function loadIcons() {
     icons.version = v;
     for (const [name, id] of data) { icons.ids.set(name.toLowerCase(), id); icons.ids.set(id.toLowerCase(), id); }
     for (const el of document.querySelectorAll("span.champ[data-name]")) paintChamp(el);
+    for (const el of document.querySelectorAll("span.picon[data-icon]")) paintProfile(el);
   } catch { /* letters instead of portraits */ }
 }
 function champUrl(name) {
@@ -117,6 +119,14 @@ function paintChamp(el) {
 function champ(name, cls) {
   const el = h("span", { class: "champ " + (cls || ""), title: name || "", "data-name": name || "" }, (name || "?").slice(0, 1));
   paintChamp(el);
+  return el;
+}
+function paintProfile(el) {
+  if (icons.version && el.dataset.icon > 0) el.style.backgroundImage = `url("https://ddragon.leagueoflegends.com/cdn/${icons.version}/img/profileicon/${el.dataset.icon}.png")`;
+}
+function profileIcon(id) {
+  const el = h("span", { class: "picon", "aria-hidden": "true", "data-icon": String(id || 0) });
+  paintProfile(el);
   return el;
 }
 function emblem(tier) {
@@ -935,7 +945,7 @@ async function buildMatch(scr, id) {
       opgg.enemies ? ext(opgg.enemies, "Enemy team") : null) : null);
 
   const clipsHere = (await loadClips().catch(() => [])).filter((c) => c.match_id === id);
-  put(scr.body, head, clipsHere.length ? clipStrip(clipsHere) : null, teamsCard(players, opgg.players || []), h("div", { class: "two" }, goldCard(s, m), timelineCard(d.events || [])));
+  put(scr.body, head, timelineCard(d.events || [], clipsHere, m), teamsCard(players, opgg.players || []), goldCard(s, m));
 }
 
 /** Win rate, average K/D/A and most played champions of the last 20 shown. */
@@ -1000,6 +1010,8 @@ function teamsCard(players, links) {
   const sides = [...new Set(players.map((p) => p.team))];
   if (me) sides.sort((x, y) => (y === me.team) - (x === me.team));
   const teamKills = (t) => players.filter((p) => p.team === t).reduce((n, p) => n + p.kills, 0);
+  // Profile icons are saved for games played since they were added.
+  const anyIcon = players.some((p) => p.profile_icon > 0);
   const row = (p) => {
     const link = links[players.indexOf(p)];
     const name = (p.riot_id || p.name || "").split("#")[0] || p.champion;
@@ -1008,7 +1020,7 @@ function teamsCard(players, links) {
     const body = [
       champ(p.champion, "sm"),
       h("div", { class: "info" },
-        h("div", { class: "nm" }, name),
+        h("div", { class: "nm" }, anyIcon ? profileIcon(p.profile_icon || 0) : null, name),
         h("div", { class: "sub" }, POSITIONS[p.position] ? POSITIONS[p.position] + " · " : "", emblem(p.rank_tier), rankText(p), wr !== null ? ` · ${wr}%` : "")),
       h("div", { class: "sc num" }, `${p.kills} / ${p.deaths} / ${p.assists}`, h("div", {}, `${p.cs} CS`)),
     ];
@@ -1073,7 +1085,36 @@ function goldCard(s, m) {
 const OBJECTIVES = new Set(["dragon", "baron", "herald", "voidgrubs", "atakhan", "turret", "inhibitor"]);
 let timelineAll = pref("timelineAll", "0") === "1";
 
-function timelineCard(events) {
+const MULTI_COUNT = { "Double kill": 2, "Triple kill": 3, "Quadra kill": 4, "Penta kill": 5 };
+
+/**
+ * Multikills with the kills they are made of: a multikill event takes the
+ * killer's latest kills up to it; a triple replaces the double it grew from.
+ * Returns the groups and every event they stand in for.
+ */
+function multikillGroups(events) {
+  const groups = [];
+  const kills = events.filter((e) => e.type === "champion_kill");
+  for (const m of events.filter((e) => e.type === "multikill").sort((a, b) => a.rec_time - b.rec_time)) {
+    const [word, killer] = (m.detail || "").split(" by ");
+    const n = MULTI_COUNT[word];
+    if (!n || !killer) continue;
+    const mine = kills.filter((k) => (k.detail || "").startsWith(killer + " killed ") && k.rec_time <= m.rec_time + 1 && k.rec_time >= m.rec_time - 40)
+      .sort((a, b) => a.rec_time - b.rec_time).slice(-n);
+    if (mine.length < 2) continue;
+    const grewFrom = groups.findIndex((g) => g.kills.some((k) => mine.includes(k)));
+    if (grewFrom >= 0) groups.splice(grewFrom, 1);
+    groups.push({ multi: m, kills: mine });
+  }
+  return { groups, merged: new Set(groups.flatMap((g) => [...g.kills, g.multi])) };
+}
+
+/**
+ * The match as a bar: my kills, deaths and assists above, objectives below,
+ * the clips that are online as bands. Tap or drag along it to pick a moment;
+ * a moment inside an online clip plays right here.
+ */
+function timelineCard(events, clips, m) {
   const kind = (e) => {
     if (e.type === "champion_kill") return { killer: "kill", victim: "death", assist: "assist" }[e.involvement] || "other";
     if (OBJECTIVES.has(e.type)) return e.involvement === "enemy" ? "theirs" : "ours";
@@ -1081,15 +1122,126 @@ function timelineCard(events) {
     if (e.type === "manual") return "mark";
     return null;
   };
-  const card = h("div", { class: "card" });
+  const lastT = Math.max(0, ...events.map((e) => e.rec_time || 0), ...clips.map((c) => c.end || 0));
+  const len = Math.max(m.duration || 0, lastT) || 1;
+  const pct = (t) => clamp(t / len, 0, 1) * 100 + "%";
+  const clipAt = (t) => clips.find((c) => t >= c.start - 0.5 && t <= c.end + 0.5) || null;
+  // The game clock for a recording time, from the nearest event (they carry both).
+  const gameClock = (t) => {
+    let best = null;
+    for (const e of events) if (e.game_time != null && (!best || Math.abs(e.rec_time - t) < Math.abs(best.rec_time - t))) best = e;
+    return clock(best ? Math.max(0, t - best.rec_time + best.game_time) : t);
+  };
+
+  const card = h("div", { class: "card tlc" });
+  const stage = h("div", { class: "tl-stage", hidden: true });
+  const readout = h("div", { class: "tl-read" });
+  let video = null, picked = null;
+
+  async function play(c, at) {
+    stage.hidden = false;
+    const urls = await fileUrls([c.video, c.thumb]).catch(() => new Map());
+    const src = urls.get(c.video);
+    if (!src) { stage.replaceChildren(h("div", { class: "dim tl-miss" }, "Couldn't load this clip.")); return; }
+    if (!video || video.dataset.clip !== String(c.id)) {
+      video = h("video", { class: "cl-video", controls: true, playsInline: true, preload: "auto", src, poster: urls.get(c.thumb) || "" });
+      video.setAttribute("playsinline", "");
+      video.dataset.clip = String(c.id);
+      stage.replaceChildren(video,
+        h("div", { class: "tl-now" }, h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, clipLength(c)),
+          h("button", { type: "button", class: "ghost sm", onclick: () => go(`#/clip/${c.id}`) }, "Open")));
+    }
+    const off = clamp((at ?? c.start) - c.start - 3, 0, Math.max(0, c.end - c.start - 0.5));
+    const seek = () => { video.currentTime = off; video.play().catch(() => {}); };
+    if (video.readyState >= 1) seek(); else video.addEventListener("loadedmetadata", seek, { once: true });
+  }
+
+  function show(item) {
+    picked = item;
+    for (const el of card.querySelectorAll(".tl-mk.on")) el.classList.remove("on");
+    if (item?.el) item.el.classList.add("on");
+    if (!item) {
+      readout.replaceChildren(h("span", { class: "dim" }, clips.length ? "Tap a moment or a clip band to play it." : "Tap a moment. No clips of this match are online."));
+      return;
+    }
+    const c = clipAt(item.t);
+    readout.replaceChildren(
+      h("span", { class: "num tl-t" }, gameClock(item.t)),
+      h("span", { class: "tl-what" }, item.label),
+      c ? h("button", { type: "button", class: "primary sm", onclick: () => play(c, item.t) }, icon("play"), "Play")
+        : h("span", { class: "dim tl-noclip" }, clips.length ? "not in a clip" : ""));
+  }
+
   const draw = () => {
     const shown = events.map((e) => [e, kind(e)]).filter(([, k]) => k && (timelineAll || k !== "other"));
+    const shownEvents = shown.map(([e]) => e);
+    const { groups, merged } = multikillGroups(shownEvents);
+
+    // The bar.
+    const bar = h("div", { class: "tl-bar", role: "group", "aria-label": "Timeline of the match" });
+    const items = [];
+    for (const c of clips) {
+      const band = h("div", { class: "tl-band" + (c.favorite ? " fav" : "") });
+      band.style.left = pct(c.start);
+      band.style.width = clamp((c.end - c.start) / len, 0.006, 1) * 100 + "%";
+      bar.append(band);
+    }
+    bar.append(h("div", { class: "tl-line" }));
+    const marker = (t, k, lane, label, n) => {
+      const el = h("span", { class: `tl-mk ${k} ${lane}` + (clipAt(t) ? " in" : "") }, n ? h("b", {}, String(n)) : null);
+      el.style.left = pct(t);
+      bar.append(el);
+      items.push({ t, label, el });
+    };
+    for (const [e, k] of shown) {
+      if (merged.has(e)) continue;
+      // First blood and aces land on a kill already shown; the list keeps them.
+      if ((e.type === "first_blood" || e.type === "ace") && shown.some(([o]) => o.type === "champion_kill" && Math.abs(o.rec_time - e.rec_time) < 1.5)) continue;
+      const lane = k === "ours" || k === "theirs" ? "down" : "up";
+      marker(e.rec_time, k, lane, e.detail || e.type);
+    }
+    // Multikills last, on top of anything at the same moment.
+    for (const g of groups) marker(g.kills[0].rec_time, "kill", "up multi", `${g.multi.detail.split(" by ")[0]}: ${g.kills.map((k) => k.detail.split(" killed ")[1]).join(", ")}`, g.kills.length);
+    items.sort((a, b) => a.t - b.t);
+    const cursor = h("div", { class: "tl-cursor", hidden: true });
+    bar.append(cursor);
+
+    // Tap or drag: the nearest moment within a finger's width, else the clip there.
+    const pick = (ev) => {
+      const r = bar.getBoundingClientRect();
+      const x = clamp(ev.clientX - r.left, 0, r.width);
+      const t = (x / r.width) * len;
+      cursor.hidden = false; cursor.style.left = pct(t);
+      let best = null;
+      for (const it of items) if (!best || Math.abs(it.t - t) < Math.abs(best.t - t)) best = it;
+      if (best && Math.abs(best.t - t) / len * r.width <= 22) return show(best);
+      const c = clipAt(t);
+      show(c ? { t: Math.max(c.start, t - 0), label: c.title || "Clip" } : { t, label: "" });
+    };
+    bar.addEventListener("pointerdown", (e) => { bar.setPointerCapture(e.pointerId); pick(e); });
+    bar.addEventListener("pointermove", (e) => { if (bar.hasPointerCapture(e.pointerId)) pick(e); });
+    const release = () => { cursor.hidden = true; };
+    bar.addEventListener("pointerup", release);
+    bar.addEventListener("pointercancel", release);
+
+    const q = (f) => gameClock(len * f);
+    const axis = h("div", { class: "axis num" }, h("span", {}, q(0)), h("span", {}, q(1 / 3)), h("span", {}, q(2 / 3)), h("span", {}, q(1)));
+
     const chips = h("div", { class: "chips sm", role: "tablist", "aria-label": "Which moments" }, ...[[false, "Mine"], [true, "All"]].map(([all, label]) =>
       h("button", { class: all === timelineAll ? "on" : "", role: "tab", "aria-selected": String(all === timelineAll), type: "button", onclick: () => { timelineAll = all; setPref("timelineAll", all ? "1" : "0"); draw(); } }, label)));
-    card.replaceChildren(h("h3", { class: "tl-head" }, "Timeline", chips),
-      shown.length ? h("ul", { class: "tl" }, ...shown.map(([e, k]) => h("li", { class: k },
-        h("span", { class: "t num" }, clock(e.game_time)), h("span", { class: "dot", "aria-hidden": "true" }), h("span", {}, e.detail || e.type))))
-        : h("div", { class: "dim" }, events.length ? "Nothing of yours on the timeline. Choose All to see every kill." : "No timeline for this match."));
+    const list = shown.length ? h("ul", { class: "tl" }, ...shown.map(([e, k]) => {
+      const c = clipAt(e.rec_time);
+      return h("li", { class: k + (c ? " has-clip" : ""), onclick: c ? () => { show({ t: e.rec_time, label: e.detail || e.type }); play(c, e.rec_time); } : null },
+        h("span", { class: "t num" }, clock(e.game_time)), h("span", { class: "dot", "aria-hidden": "true" }), h("span", {}, e.detail || e.type),
+        c ? h("span", { class: "tl-play", "aria-label": "Play the clip" }, icon("play")) : null);
+    })) : h("div", { class: "dim" }, events.length ? "Nothing of yours on the timeline. Choose All to see every kill." : "No timeline for this match.");
+
+    card.replaceChildren(
+      h("h3", { class: "tl-head" }, "Timeline", clips.length ? h("span", { class: "tl-count dim" }, plural(clips.length, "clip")) : null, chips),
+      stage,
+      events.length || clips.length ? h("div", { class: "tl-wrap" }, bar, axis, readout) : null,
+      list);
+    show(picked && items.find((i) => i.t === picked.t) || null);
   };
   draw();
   return card;
