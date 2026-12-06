@@ -75,6 +75,7 @@ const ICONS = {
   tabMatches: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   tabChamps: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.4-3 8.2-7 10-4-1.8-7-5.6-7-10V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
   tabClips: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 9.2v5.6l4.6-2.8z" fill="currentColor"/></svg>',
+  playBig: '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>',
   play: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg>',
   star: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z" fill="currentColor"/></svg>',
   tabInsights: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
@@ -1569,9 +1570,11 @@ function multikillGroups(events) {
 }
 
 /**
- * The match as a bar: my kills, deaths and assists above, objectives below,
- * the clips that are online as bands. Tap or drag along it to pick a moment;
- * a moment inside an online clip plays right here.
+ * The match as on the desktop timeline: the moments as badges above a thin
+ * track, the clips that are online as bands on it, a star under each
+ * favorite. Moments outside the online clips are faded. Tap a moment to
+ * watch the clip it is in, in a pop-up; drag along the bar (or hover with a
+ * mouse) to read what each one was.
  */
 function timelineCard(events, clips, m) {
   const kind = (e) => {
@@ -1591,142 +1594,158 @@ function timelineCard(events, clips, m) {
     for (const e of events) if (e.game_time != null && (!best || Math.abs(e.rec_time - t) < Math.abs(best.rec_time - t))) best = e;
     return clock(best ? Math.max(0, t - best.rec_time + best.game_time) : t);
   };
-
   const card = h("div", { class: "card tlc" });
-  const stage = h("div", { class: "tl-stage", hidden: true });
-  const readout = h("div", { class: "tl-read" });
-  let video = null, picked = null, listOpen = false;
-
-  async function play(c, at) {
-    stage.hidden = false;
-    const urls = await fileUrls([c.video, c.thumb]).catch(() => new Map());
-    const src = urls.get(c.video);
-    if (!src) { stage.replaceChildren(h("div", { class: "dim tl-miss" }, "Couldn't load this clip.")); return; }
-    if (!video || video.dataset.clip !== String(c.id)) {
-      video = h("video", { class: "cl-video", controls: true, playsInline: true, preload: "auto", src, poster: urls.get(c.thumb) || "" });
-      video.setAttribute("playsinline", "");
-      video.dataset.clip = String(c.id);
-      stage.replaceChildren(video,
-        h("div", { class: "tl-now" }, h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, clipLength(c)),
-          h("button", { type: "button", class: "ghost sm", onclick: () => go(`#/clip/${c.id}`) }, "Open")));
-    }
-    const off = clamp((at ?? c.start) - c.start - 3, 0, Math.max(0, c.end - c.start - 0.5));
-    const seek = () => { video.currentTime = off; video.play().catch(() => {}); };
-    if (video.readyState >= 1) seek(); else video.addEventListener("loadedmetadata", seek, { once: true });
-  }
-
-  function show(item) {
-    picked = item;
-    for (const el of card.querySelectorAll(".tl-mk.on")) el.classList.remove("on");
-    if (item?.el) item.el.classList.add("on");
-    if (!item) {
-      readout.replaceChildren(h("span", { class: "dim" }, clips.length ? "Tap a moment or a clip band to play it." : "Tap a moment. No clips of this match are online."));
-      return;
-    }
-    const c = clipAt(item.t);
-    readout.replaceChildren(
-      h("span", { class: "num tl-t" }, gameClock(item.t)),
-      h("span", { class: "tl-what" }, item.label),
-      c ? h("button", { type: "button", class: "primary sm", onclick: () => play(c, item.t) }, icon("play"), "Play")
-        : h("span", { class: "dim tl-noclip" }, clips.length ? "not in a clip" : ""));
-  }
+  let listOpen = false;
 
   const draw = () => {
     const shown = events.map((e) => [e, kind(e)]).filter(([, k]) => k && (timelineAll || k !== "other"));
-    const shownEvents = shown.map(([e]) => e);
-    const { groups, merged } = multikillGroups(shownEvents);
+    const { groups, merged } = multikillGroups(shown.map(([e]) => e));
 
-    // The bar: badges above a thin track; badges that would overlap go up a row.
-    const width = Math.max(200, (card.clientWidth || Math.min(window.innerWidth, 900) - 64) - 32);
-    const marks = [];
-    for (const [e, k] of shown) {
-      if (merged.has(e)) continue;
-      // First blood and aces land on a kill already shown; the list keeps them.
-      if ((e.type === "first_blood" || e.type === "ace") && shown.some(([o]) => o.type === "champion_kill" && Math.abs(o.rec_time - e.rec_time) < 1.5)) continue;
-      marks.push({ t: e.rec_time, e, big: e.type === "baron" || e.type === "atakhan", label: e.detail || e.type });
-    }
-    for (const g of groups) marks.push({ t: g.kills[0].rec_time, e: g.multi, big: true, n: g.kills.length,
-      label: `${g.multi.detail.split(" by ")[0]}: ${g.kills.map((k) => k.detail.split(" killed ")[1]).join(", ")}` });
-    marks.sort((a, b) => a.t - b.t || (a.n ? 1 : 0) - (b.n ? 1 : 0));
-    const ROW = 26, GAP = 24, MAXROWS = 4, ends = [];
-    for (const mk of marks) {
-      const x = (mk.t / len) * width;
-      let row = ends.findIndex((end) => x - end >= GAP);
-      if (row < 0) row = ends.length < MAXROWS ? ends.length : ends.indexOf(Math.min(...ends));
-      ends[row] = x;
-      mk.row = row;
-    }
-    const rows = Math.max(1, ends.length);
     const bar = h("div", { class: "tl-bar", role: "group", "aria-label": "Timeline of the match" });
-    bar.style.height = rows * ROW + 16 + "px";
-    const track = h("div", { class: "tl-track" });
-    track.style.top = rows * ROW + 2 + "px";
+    const track = h("div", { class: "tl-track" + (clips.length ? " gaps" : "") });
+    bar.append(track);
     for (const c of clips) {
-      const band = h("div", { class: "tl-band" + (c.favorite ? " fav" : "") });
+      const band = h("div", { class: "tl-clip" });
       band.style.left = pct(c.start);
       band.style.width = clamp((c.end - c.start) / len, 0, 1) * 100 + "%";
       track.append(band);
+      if (c.favorite) {
+        const star = h("span", { class: "tl-star", "aria-hidden": "true" }, icon("star"));
+        star.style.left = pct((c.start + c.end) / 2);
+        bar.append(star);
+      }
     }
-    bar.append(track);
     const items = [];
-    for (const mk of marks) {
-      const el = evBadge(mk.e, mk.big);
-      el.classList.add("tl-mk");
-      if (!clipAt(mk.t) && clips.length) el.classList.add("off");
-      if (mk.n) { el.classList.add("multi"); el.append(h("b", { class: "mk-n" }, String(mk.n))); }
-      el.style.left = pct(mk.t);
-      el.style.top = (rows - 1 - mk.row) * ROW + (mk.big ? 0 : 1) + "px";
+    const add = (t, e, label, n) => {
+      const big = n || e.type === "baron" || e.type === "atakhan";
+      const el = evBadge(e, big);
+      el.classList.add("tl-marker");
+      if (clips.length && !clipAt(t)) el.classList.add("off");
+      if (n) { el.classList.add("multi"); el.append(h("b", { class: "mk-n" }, String(n))); }
+      el.style.left = pct(t);
       bar.append(el);
-      items.push({ t: mk.t, label: mk.label, el });
+      items.push({ t, label, el });
+    };
+    for (const [e] of shown) {
+      if (merged.has(e)) continue;
+      // First blood and aces land on a kill already shown; the list keeps them.
+      if ((e.type === "first_blood" || e.type === "ace") && shown.some(([o]) => o.type === "champion_kill" && Math.abs(o.rec_time - e.rec_time) < 1.5)) continue;
+      add(e.rec_time, e, e.detail || e.type);
     }
+    for (const g of groups) add(g.kills[0].rec_time, g.multi, `${g.multi.detail}\n${g.kills.map((k) => k.detail).join("\n")}`, g.kills.length);
     items.sort((a, b) => a.t - b.t);
-    const cursor = h("div", { class: "tl-cursor", hidden: true });
-    bar.append(cursor);
 
-    // Tap or drag: the nearest moment within a finger's width, else the clip there.
-    const pick = (ev) => {
+    // The tooltip: what a moment was, and whether it can be watched.
+    const tip = h("div", { class: "tl-tip", hidden: true, role: "status" });
+    bar.append(tip);
+    let tipFor = null;
+    const showTip = (it) => {
+      tipFor = it;
+      for (const el of bar.querySelectorAll(".tl-marker.on")) el.classList.remove("on");
+      if (!it) { tip.hidden = true; return; }
+      it.el?.classList.add("on");
+      const c = clipAt(it.t);
+      put(tip, h("b", { class: "num" }, gameClock(it.t)), " ", it.label,
+        h("span", { class: "tl-tip-note" }, c ? "Tap to watch" : clips.length ? "Not in a clip that's online" : "No clips of this match are online"));
+      tip.hidden = false;
+      const w = bar.clientWidth, x = (it.t / len) * w, half = Math.min(140, w / 2);
+      tip.style.left = clamp(x, half, w - half) + "px";
+    };
+    const nearest = (clientX, reach) => {
       const r = bar.getBoundingClientRect();
-      const x = clamp(ev.clientX - r.left, 0, r.width);
-      const t = (x / r.width) * len;
-      cursor.hidden = false; cursor.style.left = pct(t);
+      const t = (clamp(clientX - r.left, 0, r.width) / r.width) * len;
       let best = null;
       for (const it of items) if (!best || Math.abs(it.t - t) < Math.abs(best.t - t)) best = it;
-      if (best && Math.abs(best.t - t) / len * r.width <= 22) return show(best);
+      if (best && Math.abs(best.t - t) / len * r.width <= reach) return best;
       const c = clipAt(t);
-      show(c ? { t: Math.max(c.start, t - 0), label: c.title || "Clip" } : { t, label: "" });
+      return c ? { t: c.start + 3, label: c.title || "Clip", clip: c } : null;
     };
-    bar.addEventListener("pointerdown", (e) => { bar.setPointerCapture(e.pointerId); pick(e); });
-    bar.addEventListener("pointermove", (e) => { if (bar.hasPointerCapture(e.pointerId)) pick(e); });
-    const release = () => { cursor.hidden = true; };
-    bar.addEventListener("pointerup", release);
-    bar.addEventListener("pointercancel", release);
+    let down = null;
+    bar.addEventListener("pointerdown", (e) => { down = { x: e.clientX, moved: false }; bar.setPointerCapture(e.pointerId); showTip(nearest(e.clientX, 22)); });
+    bar.addEventListener("pointermove", (e) => {
+      if (down) { if (Math.abs(e.clientX - down.x) > 8) down.moved = true; showTip(nearest(e.clientX, 22)); }
+      else if (e.pointerType === "mouse") showTip(nearest(e.clientX, 12));
+    });
+    let moved = false;
+    bar.addEventListener("pointerup", () => { moved = !!down?.moved; down = null; if (moved) showTip(null); });
+    bar.addEventListener("pointercancel", () => { down = null; showTip(null); });
+    // A tap (not a drag): watch the clip the moment is in; else keep its tooltip up.
+    bar.addEventListener("click", (e) => {
+      if (moved) { moved = false; return; }
+      const it = nearest(e.clientX, 22);
+      const c = it && (it.clip || clipAt(it.t));
+      if (c) { showTip(null); openClipSheet(c, it.t, it.label.split("\n")[0], gameClock(it.t)); }
+      else showTip(it);
+    });
+    bar.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse" && !down) showTip(null); });
 
     const q = (f) => gameClock(len * f);
     const axis = h("div", { class: "axis num" }, h("span", {}, q(0)), h("span", {}, q(1 / 3)), h("span", {}, q(2 / 3)), h("span", {}, q(1)));
-
     const chips = h("div", { class: "chips sm", role: "tablist", "aria-label": "Which moments" }, ...[[false, "Mine"], [true, "All"]].map(([all, label]) =>
       h("button", { class: all === timelineAll ? "on" : "", role: "tab", "aria-selected": String(all === timelineAll), type: "button", onclick: () => { timelineAll = all; setPref("timelineAll", all ? "1" : "0"); draw(); } }, label)));
     const list = shown.length ? h("ul", { class: "tl" }, ...shown.map(([e, k]) => {
       const c = clipAt(e.rec_time);
-      return h("li", { class: k + (c ? " has-clip" : ""), onclick: c ? () => { show({ t: e.rec_time, label: e.detail || e.type }); play(c, e.rec_time); } : null },
+      return h("li", { class: k + (c ? " has-clip" : ""), onclick: c ? () => openClipSheet(c, e.rec_time, e.detail || e.type, clock(e.game_time)) : null },
         h("span", { class: "t num" }, clock(e.game_time)), evBadge(e), h("span", {}, e.detail || e.type),
-        c ? h("span", { class: "tl-play", "aria-label": "Play the clip" }, icon("play")) : null);
+        c ? h("span", { class: "tl-play", "aria-label": "Watch the clip" }, icon("play")) : null);
     })) : h("div", { class: "dim" }, events.length ? "Nothing of yours on the timeline. Choose All to see every kill." : "No timeline for this match.");
-
     const toggle = shown.length ? h("button", { type: "button", class: "tl-toggle", "aria-expanded": String(listOpen),
       onclick: () => { listOpen = !listOpen; draw(); } }, listOpen ? "Hide the list" : `Show all moments (${shown.length})`, h("span", { class: "chev" + (listOpen ? " open" : "") }, icon("chev"))) : null;
     put(card,
       h("h3", { class: "tl-head" }, "Timeline", clips.length ? h("span", { class: "tl-count dim" }, plural(clips.length, "clip")) : null, chips),
-      stage,
-      events.length || clips.length ? h("div", { class: "tl-wrap" }, bar, axis, readout) : null,
+      events.length || clips.length ? h("div", { class: "tl-wrap" }, bar, axis) : null,
       shown.length ? toggle : list,
       shown.length && listOpen ? list : null);
-    show(picked && items.find((i) => i.t === picked.t) || null);
   };
   draw();
-  // Lay the badges out again once the card's real width is known.
-  requestAnimationFrame(() => { if (card.clientWidth) draw(); });
   return card;
+}
+
+/**
+ * A clip in a pop-up, for a moment on the timeline: its thumbnail and a play
+ * button first. The video is asked for only when play is pressed, then
+ * starts a few seconds before the moment.
+ */
+async function openClipSheet(c, at, label, when) {
+  document.querySelector(".sheet-back")?.remove();
+  const stage = h("div", { class: "sheet-stage" });
+  const play = h("button", { type: "button", class: "sheet-play", "aria-label": "Play the clip" }, icon("playBig"));
+  const back = h("div", { class: "sheet-back" });
+  const sheet = h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": c.title || "Clip" },
+    stage,
+    h("div", { class: "sheet-info" },
+      h("b", {}, label || c.title || "Clip"),
+      h("span", { class: "dim num" }, [when, c.title && c.title !== label ? c.title : "", clipLength(c)].filter(Boolean).join(" · "))),
+    h("div", { class: "sheet-actions" },
+      h("button", { type: "button", onclick: () => { close(); go(`#/clip/${c.id}`); } }, "Open the clip page"),
+      h("button", { type: "button", class: "primary", onclick: () => close() }, "Close")));
+  back.append(sheet);
+  let video = null;
+  const close = () => {
+    if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
+    document.removeEventListener("keydown", onKey);
+    back.classList.add("closing");
+    setTimeout(() => back.remove(), 180);
+  };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  back.addEventListener("click", (e) => { if (e.target === back) close(); });
+  put(stage, play);
+  document.body.append(back);
+  // Only the small thumbnail now.
+  fileUrls([c.thumb]).then((u) => { const url = u.get(c.thumb); if (url) stage.style.backgroundImage = `url("${url}")`; }).catch(() => {});
+  play.addEventListener("click", async () => {
+    play.disabled = true;
+    play.classList.add("busy");
+    const url = (await fileUrls([c.video]).catch(() => new Map())).get(c.video);
+    if (!url) { put(stage, h("div", { class: "sheet-miss" }, "Couldn't load this clip.")); return; }
+    video = h("video", { class: "sheet-video", controls: true, playsInline: true, preload: "auto", src: url });
+    video.setAttribute("playsinline", "");
+    const off = clamp((at ?? c.start) - c.start - 3, 0, Math.max(0, c.end - c.start - 0.5));
+    video.addEventListener("loadedmetadata", () => { video.currentTime = off; }, { once: true });
+    put(stage, video);
+    video.play().catch(() => {});
+  });
 }
 
 // ================================================================ start
