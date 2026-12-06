@@ -130,6 +130,10 @@ pub struct MatchSummary {
     pub account: String,
 }
 
+fn build_text(b: &Option<league::lcu::PlayerBuild>) -> String {
+    b.as_ref().and_then(|b| serde_json::to_string(b).ok()).unwrap_or_default()
+}
+
 fn is_zero(n: &i64) -> bool {
     *n == 0
 }
@@ -158,6 +162,10 @@ pub struct PlayerRow {
     /// Summoner profile icon id (0 when unknown).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub profile_icon: i64,
+    /// Items, runes and end-of-game numbers, once read from the League
+    /// client's match history after the game.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<league::lcu::PlayerBuild>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -291,6 +299,7 @@ impl Library {
         add_column(&conn, "players", "mastery_level", "INTEGER NOT NULL DEFAULT 0")?;
         add_column(&conn, "players", "mastery_points", "INTEGER NOT NULL DEFAULT 0")?;
         add_column(&conn, "players", "profile_icon", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column(&conn, "players", "build", "TEXT NOT NULL DEFAULT ''")?;
         // My lead over my lane opponent (item gold), for par; NULL before this.
         add_column(&conn, "gold_samples", "lane_diff", "INTEGER")?;
         if add_column(&conn, "matches", "post_done", "INTEGER NOT NULL DEFAULT 1")? {
@@ -587,12 +596,12 @@ impl Library {
         for p in players {
             tx.execute(
                 "INSERT INTO players (match_id, team, is_me, name, champion, position, rank_tier, rank_division,
-                                      rank_lp, wins, losses, kills, deaths, assists, cs, riot_id, mastery_level, mastery_points, profile_icon)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+                                      rank_lp, wins, losses, kills, deaths, assists, cs, riot_id, mastery_level, mastery_points, profile_icon, build)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
                 params![
                     match_id, p.team, p.is_me, p.name, p.champion, p.position, p.rank_tier, p.rank_division,
                     p.rank_lp, p.wins, p.losses, p.kills, p.deaths, p.assists, p.cs, p.riot_id, p.mastery_level, p.mastery_points,
-                    p.profile_icon
+                    p.profile_icon, build_text(&p.build)
                 ],
             )?;
         }
@@ -603,7 +612,7 @@ impl Library {
     pub fn players(&self, match_id: i64) -> Result<Vec<PlayerRow>> {
         let mut stmt = self.conn.prepare(
             "SELECT team, is_me, name, champion, position, rank_tier, rank_division, rank_lp, wins, losses,
-                    kills, deaths, assists, cs, riot_id, mastery_level, mastery_points, profile_icon
+                    kills, deaths, assists, cs, riot_id, mastery_level, mastery_points, profile_icon, build
              FROM players WHERE match_id = ?1 ORDER BY id",
         )?;
         let rows = stmt.query_map([match_id], |r| {
@@ -626,9 +635,28 @@ impl Library {
                 mastery_level: r.get(15)?,
                 mastery_points: r.get(16)?,
                 profile_icon: r.get(17)?,
+                build: serde_json::from_str(&r.get::<_, String>(18)?).ok(),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Store builds for a match's players, by their place in `players()`
+    /// order; players without one keep what they have.
+    pub fn set_player_builds(&mut self, match_id: i64, builds: &[Option<league::lcu::PlayerBuild>]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        let ids: Vec<i64> = {
+            let mut stmt = tx.prepare("SELECT id FROM players WHERE match_id = ?1 ORDER BY id")?;
+            let rows = stmt.query_map([match_id], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        for (id, b) in ids.iter().zip(builds) {
+            if b.is_some() {
+                tx.execute("UPDATE players SET build = ?1 WHERE id = ?2", params![build_text(b), id])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// The players of several matches at once (the match history page asks
