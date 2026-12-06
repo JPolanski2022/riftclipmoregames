@@ -406,6 +406,7 @@ function driftCard() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.41", items: ["From the original Riftclip: clips and instant replays keep the sound in step with the picture (new ffmpeg versions started the sound up to a second before the picture in each clip).", "Settings › Re-cut clips (both looks): cuts your old clips again from their full recording, fixing drift in it first. Clips from Insights are left alone."] },
   { v: "0.2.40", items: ["Audio sync for a single clip: in the clip player, and on a match whose full recording is gone. It moves that clip's sound only."] },
   { v: "0.2.39", items: ["From the original Riftclip: summoner icons and account levels on the in-game page.", "From the original Riftclip: the overlay keeps its see-through background whatever changes the window (checked every frame).", "From the original Riftclip: a multikill is one timeline marker with its number of kills, and tooltips always sit above what they point at."] },
   { v: "0.2.38", items: ["A match whose full recording you deleted but whose clips you kept shows as Highlights (its clips play in order) instead of No video; click the badge to call it Clips instead.", "Pop-ups no longer show the word \"null\" under their choices.", "Menus no longer jump around when you point at a choice (the Delete menu grew and shrank with each explanation, moving the choice away from the pointer); pop-ups stay put near the top."] },

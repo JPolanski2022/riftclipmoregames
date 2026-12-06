@@ -52,7 +52,8 @@ pub fn create_clip(
         n += 1;
     }
     let clip = dir.join(format!("{name}.mp4"));
-    ffmpeg.cut(Path::new(&recording), start, end, &clip).map_err(|e| format!("Could not cut the clip: {e}"))?;
+    // The clip really starts on the keyframe at or before `start`.
+    let start = ffmpeg.cut(Path::new(&recording), start, end, &clip).map_err(|e| format!("Could not cut the clip: {e}"))?;
     let thumb = dir.join(format!("{name}.jpg"));
     let thumb_ok = ffmpeg.thumbnail(&clip, (end - start) * 0.5, &thumb).is_ok();
 
@@ -169,4 +170,70 @@ pub fn apply_retention(lib: &Library, policy: &library::retention::Policy, now_u
         deleted += 1;
     }
     Ok(deleted)
+}
+
+/// What [`recut_clips`] did.
+#[derive(Debug, Default, Clone, PartialEq, serde::Serialize)]
+pub struct RecutReport {
+    /// Clips cut again from their match's recording.
+    pub recut: usize,
+    /// Clips whose match recording is no longer kept (or that belong to no match).
+    pub no_recording: usize,
+    /// Clips that could not be cut again, with why.
+    pub failed: Vec<String>,
+}
+
+/// Cut every clip again from its match's full recording, where that is still
+/// kept, replacing the clip's file and thumbnail. Clips cut by older versions
+/// could have their sound up to a second ahead of the picture (see
+/// [`Ffmpeg::cut`]); cut again they are in step. `skip_match` (the match
+/// being recorded) is left alone. `progress(done, total)` follows the work.
+pub fn recut_clips(lib: &Library, ffmpeg: &Ffmpeg, skip_match: Option<i64>, progress: &mut dyn FnMut(usize, usize)) -> Result<RecutReport, String> {
+    let clips = lib.clips(None).map_err(|e| e.to_string())?;
+    let mut report = RecutReport::default();
+    let mut work = Vec::new();
+    for c in clips {
+        // Only clips Riftclip cut itself. A clip from Insights is Insights'
+        // own file, and pieces of an Insights highlight all point at the
+        // highlight file itself: cutting "again" would overwrite it.
+        if !c.source.is_empty() || c.file_offset.is_some() {
+            continue;
+        }
+        let recording = c
+            .match_id
+            .filter(|id| Some(*id) != skip_match)
+            .and_then(|id| lib.get_match(id).ok())
+            .and_then(|m| m.recording_path)
+            // A finished match's recording (a match still being recorded has a .rec.mp4).
+            .filter(|p| Path::new(p).is_file() && !p.ends_with(".rec.mp4"));
+        match recording {
+            Some(r) => work.push((c, r)),
+            None => report.no_recording += 1,
+        }
+    }
+    let total = work.len();
+    progress(0, total);
+    for (i, (c, recording)) in work.into_iter().enumerate() {
+        let path = Path::new(&c.path);
+        // Cut beside the clip, then replace it, so a failure leaves the old one.
+        let tmp = path.with_extension("recut.mp4");
+        let result = ffmpeg.cut(Path::new(&recording), c.start, c.end, &tmp).map_err(|e| e.to_string()).and_then(|start| {
+            std::fs::rename(&tmp, path).map_err(|e| format!("could not replace the file (is it playing?): {e}"))?;
+            if let Some(thumb) = &c.thumbnail_path {
+                let _ = ffmpeg.thumbnail(path, (c.end - start) * 0.5, Path::new(thumb));
+            }
+            lib.set_clip_start(c.id, start).map_err(|e| e.to_string())?;
+            // A new cut: any sound move made on the old file is gone with it.
+            lib.set_clip_audio_shift(c.id, 0.0).map_err(|e| e.to_string())
+        });
+        match result {
+            Ok(()) => report.recut += 1,
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                report.failed.push(format!("{}: {e}", if c.title.is_empty() { "Clip" } else { &c.title }));
+            }
+        }
+        progress(i + 1, total);
+    }
+    Ok(report)
 }
