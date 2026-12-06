@@ -447,7 +447,7 @@ function showTab(tab) {
   for (const t of ["home", "history", "matches", "champselect", "clips", "insights", "settings"]) $("view-" + t).hidden = t !== shown;
   if (tab === "champselect") renderChampSelect();
   // A font picked in Settings but not saved is only a preview.
-  if (tab !== "settings" && state.settings) applyHeadingFont(state.settings.heading_font);
+  if (tab !== "settings" && state.settings) { applyHeadingFont(state.settings.heading_font); applyTheme(state.settings.theme); }
   for (const x of $("clip-filter").children) x.classList.toggle("active", x.dataset.filter === state.clipFilter);
   if (tab !== "matches" && video) video.pause();
   if (tab === "matches") loadMatches().catch(fail);
@@ -2143,7 +2143,7 @@ function renderChampSelect() {
 
 /** Heading fonts offered in Settings > Appearance; their faces are in style.css. */
 const HEADING_FONTS = [
-  ["inter", "Geist (default)"],
+  ["inter", "The theme's own (default)"],
   ["barlow", "Barlow Semi Condensed"],
   ["oswald", "Oswald"],
   ["saira", "Saira Semi Condensed"],
@@ -2161,6 +2161,21 @@ const HEADING_FONTS = [
   ["fraunces", "Fraunces"],
 ];
 
+/** Looks for the library window; their stylesheets are linked in index.html. */
+const THEMES = [
+  ["linen", "Linen & Ink", "Warm paper and ink, flat and quiet. Light or dark follows Windows."],
+  ["frost", "Frost Glass", "Dark frosted glass over the match's own picture, with an ice-blue accent."],
+  ["original", "Original", "The first look: a dark, neutral console with a blue accent."],
+];
+
+/** Switch to a look right away (Save keeps it). */
+function applyTheme(id) {
+  const t = THEMES.some(([k]) => k === id) ? id : "linen";
+  document.documentElement.dataset.theme = t;
+  for (const l of document.querySelectorAll("link[data-theme]")) l.disabled = l.dataset.theme !== t;
+  try { localStorage.setItem("riftclip.theme", t); } catch (_) { /* fine */ }
+}
+
 function applyHeadingFont(id) {
   const known = HEADING_FONTS.some(([f]) => f === id);
   if (!known || id === "inter") delete document.documentElement.dataset.font;
@@ -2171,6 +2186,7 @@ async function loadSettings() {
   const [settings, info] = await Promise.all([invoke("get_settings"), invoke("app_info")]);
   state.settings = settings;
   applyHeadingFont(settings.heading_font);
+  applyTheme(settings.theme);
   state.padBefore = settings.auto_clips.pad_before;
   state.padAfter = settings.auto_clips.pad_after;
   renderSettings(info);
@@ -2194,6 +2210,15 @@ function renderSettings(info) {
       field("Frame rate", null, fps),
       field("Video quality (Mbps)", "Higher looks better and uses more disk. 20 Mbps is about 9 GB per hour.", num("s-bitrate", s.bitrate_kbps / 1000, 1, 100, 1))),
     card("Appearance",
+      field("Theme", "How the window looks. Shown right away; Save keeps it.",
+        h("select", { id: "s-theme", onchange: (e) => applyTheme(e.target.value) },
+          ...THEMES.map(([v, l]) => h("option", { value: v, selected: (s.theme || "linen") === v }, l)))),
+      h("div", { class: "theme-cards" }, ...THEMES.map(([v, l, d]) => h("button", { type: "button", class: "theme-card" + ((s.theme || "linen") === v ? " on" : ""), "data-theme-pick": v,
+        onclick: () => {
+          $("s-theme").value = v;
+          applyTheme(v);
+          for (const b of document.querySelectorAll(".theme-card")) b.classList.toggle("on", b.dataset.themePick === v);
+        } }, h("span", { class: "swatch sw-" + v }, h("i"), h("i"), h("i")), h("b", {}, l), h("span", { class: "dim" }, d)))),
       field("Heading font", "Used for the champion name, page titles and section headings. Shown right away; Save keeps it.",
         h("select", { id: "s-font", onchange: (e) => applyHeadingFont(e.target.value) },
           ...HEADING_FONTS.map(([v, l]) => h("option", { value: v, selected: (s.heading_font || "inter") === v }, l))))),
@@ -2275,6 +2300,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.start_with_windows = $("s-autostart").checked;
   s.open_on_champ_select = $("s-cs-open").checked;
   s.heading_font = $("s-font").value;
+  s.theme = $("s-theme").value;
   s.archive_dir = $("s-archive").value.trim().replace(/^"|"$/g, "") || null;
   s.fps = n("s-fps");
   s.bitrate_kbps = Math.round(n("s-bitrate") * 1000);
@@ -2614,6 +2640,8 @@ window.addEventListener("focus", () => {
   try {
     const settings = await invoke("get_settings");
     applyHeadingFont(settings.heading_font);
+    applyTheme(settings.theme);
+    state.settings = settings;
     state.padBefore = settings.auto_clips.pad_before;
     state.padAfter = settings.auto_clips.pad_after;
   } catch (_) { /* defaults are fine */ }

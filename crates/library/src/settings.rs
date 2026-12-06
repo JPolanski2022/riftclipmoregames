@@ -169,6 +169,9 @@ pub struct AppSettings {
     /// Font for headings in the library window ("inter" is the default;
     /// the others are bundled with the window).
     pub heading_font: String,
+    /// The library window's look: "linen" (Linen & Ink), "frost" (Frost
+    /// Glass) or "original".
+    pub theme: String,
     pub bitrate_kbps: u32,
     pub fps: u32,
     /// Move the sound of new recordings this many ms earlier, to make up for
@@ -198,6 +201,7 @@ impl Default for AppSettings {
             open_on_champ_select: true,
             start_with_windows: true,
             heading_font: "inter".into(),
+            theme: "linen".into(),
             bitrate_kbps: 20_000,
             fps: 60,
             audio_shift_ms: 0.0,

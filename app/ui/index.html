@@ -5,7 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Riftclip</title>
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="linen.css">
+<link rel="stylesheet" href="layout.css">
+<link rel="stylesheet" href="frost.css" data-theme="frost" disabled>
+<link rel="stylesheet" href="linen.css" data-theme="linen">
+<script>
+  // The chosen look, before anything is drawn (Settings › Appearance › Theme;
+  // app.js keeps this copy in step with the saved setting).
+  (function () {
+    var t = "linen";
+    try { t = localStorage.getItem("riftclip.theme") || t; } catch (e) {}
+    document.documentElement.dataset.theme = t;
+    var links = document.querySelectorAll("link[data-theme]");
+    for (var i = 0; i < links.length; i++) links[i].disabled = links[i].dataset.theme !== t;
+  })();
+</script>
 </head>
 <body>
 <div id="ground" aria-hidden="true"></div>
