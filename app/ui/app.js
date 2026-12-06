@@ -349,6 +349,30 @@ function champIcon(name, cls) {
   return el;
 }
 
+// ================================================================ profile icons
+
+const profileIcons = new Map(); // icon id -> image URL, or null when there is none
+
+function wantProfileIcons(ids) {
+  const missing = [...new Set(ids.filter((i) => i > 0 && !profileIcons.has(i)))];
+  if (!missing.length) return;
+  for (const i of missing) profileIcons.set(i, null);
+  invoke("profile_icons", { ids: missing }).then((found) => {
+    let any = false;
+    for (const [id, path] of Object.entries(found || {})) { profileIcons.set(Number(id), fileUrl(path)); any = true; }
+    const pc = any && $("players-card");
+    if (pc) pc.replaceWith(playersCard());
+  }).catch(() => {});
+}
+
+/** A player's profile icon; an empty round placeholder when unknown. */
+function profileIcon(id) {
+  const url = profileIcons.get(id);
+  const el = h("span", { class: "picon" });
+  if (url) el.style.backgroundImage = `url("${url}")`;
+  return el;
+}
+
 // ================================================================ rank emblems
 
 const rankIcons = new Map(); // tier ("GOLD") -> image URL, or null when there is none
@@ -1714,6 +1738,7 @@ function parCard() {
 function playersCard() {
   const d = state.details;
   wantIcons(d.players.map((p) => p.champion));
+  wantProfileIcons(d.players.map((p) => p.profile_icon || 0));
   wantRanks([...d.players.map((p) => p.rank_tier), ...d.players.filter((p) => p.mastery_level > 0).map((p) => "MASTERY" + Math.min(p.mastery_level, 10))]);
   if (!d.players.length) return h("div", { class: "card", id: "players-card" }, h("h3", {}, "Players"), h("div", { class: "empty" }, "No player information for this match."));
   const myTeam = (d.players.find((p) => p.is_me) || d.players[0]).team;
@@ -1721,22 +1746,24 @@ function playersCard() {
   d.players.forEach((p, i) => { p.opgg = links[i] || null; });
   const ordered = [...d.players.filter((p) => p.team === myTeam), ...d.players.filter((p) => p.team !== myTeam)];
   const firstEnemy = ordered.findIndex((p) => p.team !== myTeam);
+  const mins = (d.match.duration || 0) / 60;
+  const anyIcon = d.players.some((p) => p.profile_icon > 0);
   const rows = ordered.map((p, i) => h("tr", { class: [i === firstEnemy && i > 0 ? "sep" : "", p.is_me ? "me-row" : ""].filter(Boolean).join(" ") },
     h("td", { class: p.is_me ? "me" : "" }, h("span", { class: "champ-cell" }, champIcon(p.champion), p.champion || "?")),
-    h("td", {}, p.opgg
+    h("td", {}, h("span", { class: "player-cell" }, anyIcon ? profileIcon(p.profile_icon || 0) : null, p.opgg
       ? h("a", { href: "#", class: "opgg", title: "Open on op.gg", onclick: (e) => { e.preventDefault(); invoke("open_opgg", { url: p.opgg }).catch(fail); } }, p.name)
-      : p.name),
+      : p.name)),
     h("td", {}, p.rank_tier ? rankCell(p.rank_tier, rankText(p)) : h("span", { class: "dim" }, "—")),
     h("td", {}, masteryCell(p.mastery_level || 0, p.mastery_points || 0)),
     h("td", { class: "numc" }, `${p.kills}/${p.deaths}/${p.assists}`),
-    h("td", { class: "numc" }, String(p.cs))));
+    h("td", { class: "numc" }, String(p.cs), mins > 0 ? h("span", { class: "dim cspm" }, (p.cs / mins).toFixed(1)) : null)));
   const team = (url, label) => url && h("button", { class: "ghost", onclick: () => invoke("open_opgg", { url }).catch(fail) }, label);
   return h("div", { class: "card", id: "players-card" },
     h("h3", {}, "Players", h("span", { class: "r", style: "display:flex;gap:4px" },
       team(state.links && state.links.allies, "Your team on op.gg"),
       team(state.links && state.links.enemies, "Enemy team on op.gg"))),
     h("table", { class: "players" },
-      h("tr", {}, h("th", {}, "Champion"), h("th", {}, "Player"), h("th", {}, "Rank"), h("th", {}, "Mastery"), h("th", { style: "text-align:right" }, "K/D/A"), h("th", { style: "text-align:right" }, "CS")),
+      h("tr", {}, h("th", {}, "Champion"), h("th", {}, "Player"), h("th", {}, "Rank"), h("th", {}, "Mastery"), h("th", { style: "text-align:right" }, "K/D/A"), h("th", { style: "text-align:right" }, "CS", h("span", { class: "dim cspm" }, "/min"))),
       ...rows));
 }
 

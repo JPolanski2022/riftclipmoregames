@@ -130,6 +130,10 @@ pub struct MatchSummary {
     pub account: String,
 }
 
+fn is_zero(n: &i64) -> bool {
+    *n == 0
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct PlayerRow {
     pub team: String,
@@ -151,6 +155,9 @@ pub struct PlayerRow {
     /// Mastery of the champion played (0 when unknown).
     pub mastery_level: i64,
     pub mastery_points: i64,
+    /// Summoner profile icon id (0 when unknown).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub profile_icon: i64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -283,6 +290,7 @@ impl Library {
         add_column(&conn, "matches", "audio_shift_ms", "REAL NOT NULL DEFAULT 0")?;
         add_column(&conn, "players", "mastery_level", "INTEGER NOT NULL DEFAULT 0")?;
         add_column(&conn, "players", "mastery_points", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column(&conn, "players", "profile_icon", "INTEGER NOT NULL DEFAULT 0")?;
         // My lead over my lane opponent (item gold), for par; NULL before this.
         add_column(&conn, "gold_samples", "lane_diff", "INTEGER")?;
         if add_column(&conn, "matches", "post_done", "INTEGER NOT NULL DEFAULT 1")? {
@@ -579,11 +587,12 @@ impl Library {
         for p in players {
             tx.execute(
                 "INSERT INTO players (match_id, team, is_me, name, champion, position, rank_tier, rank_division,
-                                      rank_lp, wins, losses, kills, deaths, assists, cs, riot_id, mastery_level, mastery_points)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+                                      rank_lp, wins, losses, kills, deaths, assists, cs, riot_id, mastery_level, mastery_points, profile_icon)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
                 params![
                     match_id, p.team, p.is_me, p.name, p.champion, p.position, p.rank_tier, p.rank_division,
-                    p.rank_lp, p.wins, p.losses, p.kills, p.deaths, p.assists, p.cs, p.riot_id, p.mastery_level, p.mastery_points
+                    p.rank_lp, p.wins, p.losses, p.kills, p.deaths, p.assists, p.cs, p.riot_id, p.mastery_level, p.mastery_points,
+                    p.profile_icon
                 ],
             )?;
         }
@@ -594,7 +603,7 @@ impl Library {
     pub fn players(&self, match_id: i64) -> Result<Vec<PlayerRow>> {
         let mut stmt = self.conn.prepare(
             "SELECT team, is_me, name, champion, position, rank_tier, rank_division, rank_lp, wins, losses,
-                    kills, deaths, assists, cs, riot_id, mastery_level, mastery_points
+                    kills, deaths, assists, cs, riot_id, mastery_level, mastery_points, profile_icon
              FROM players WHERE match_id = ?1 ORDER BY id",
         )?;
         let rows = stmt.query_map([match_id], |r| {
@@ -616,6 +625,7 @@ impl Library {
                 riot_id: r.get(14)?,
                 mastery_level: r.get(15)?,
                 mastery_points: r.get(16)?,
+                profile_icon: r.get(17)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

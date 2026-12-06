@@ -532,6 +532,7 @@ fn main() {
             commands::match_stats,
             commands::champion_icons,
             commands::rank_icons,
+            commands::profile_icons,
             commands::match_par,
             commands::audio_sync,
             commands::outplayed_scan,

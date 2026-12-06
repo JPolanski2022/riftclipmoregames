@@ -529,6 +529,18 @@ pub fn champion_icons(state: State<AppState>, names: Vec<String>) -> std::collec
     out
 }
 
+/// Summoner profile icon image files by icon id, for the ids that have one;
+/// downloaded once and cached in the data folder.
+#[tauri::command(async)]
+pub fn profile_icons(state: State<AppState>, ids: Vec<u32>) -> std::collections::HashMap<u32, String> {
+    let cache = state.base_dir.join("ddragon");
+    ids.into_iter()
+        .filter(|&i| i > 0)
+        .take(16)
+        .filter_map(|i| league::ddragon::profile_icon(&cache, i).map(|p| (i, p.to_string_lossy().into_owned())))
+        .collect()
+}
+
 /// Ranked emblem image files by tier (as given), for the tiers that have one.
 #[tauri::command]
 pub fn rank_icons(state: State<AppState>, tiers: Vec<String>) -> std::collections::HashMap<String, String> {
