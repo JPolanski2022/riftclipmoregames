@@ -664,7 +664,10 @@ fn main() {
             app.state::<AppState>().cloud.spawn(handle.clone());
             {
                 let base = app.state::<AppState>().base_dir.clone();
-                std::thread::spawn(move || commands::undo_old_audio_sync(&base));
+                std::thread::spawn(move || {
+                    commands::undo_old_audio_sync(&base);
+                    commands::repair_wrong_drift_fixes(&base);
+                });
             }
             let status = MenuItem::with_id(app, "status", "Starting …", false, None::<&str>)?;
             let open = MenuItem::with_id(app, "open", "Open library", true, None::<&str>)?;

@@ -398,6 +398,11 @@ impl Library {
         // How long the game itself lasted (from the match history), 0 when
         // not known: a highlight's video is much shorter than its game.
         add_column(&conn, "matches", "game_secs", "REAL NOT NULL DEFAULT 0")?;
+        // Recorded by the recorder that times every frame (0.2.34 on): its
+        // picture and sound cannot drift, so it is never stretched.
+        add_column(&conn, "matches", "timed_frames", "INTEGER NOT NULL DEFAULT 0")?;
+        // How much the picture was stretched in all (1: not at all), so it can be undone.
+        add_column(&conn, "matches", "drift_scale", "REAL NOT NULL DEFAULT 1")?;
         // Whether the after-match work (finalize, picture, automatic clips)
         // completed. Matches from before this column whose recording is kept
         // but that have no automatic clips are finished once more.
@@ -705,6 +710,26 @@ impl Library {
 
     /// Point a clip at its file (and thumbnail) after it was moved.
     /// Where a clip starts in its match (it was cut again and starts elsewhere).
+    pub fn timed_frames(&self, id: i64) -> Result<bool> {
+        Ok(self.conn.query_row("SELECT timed_frames FROM matches WHERE id = ?1", [id], |r| r.get::<_, i64>(0))? != 0)
+    }
+
+    pub fn set_timed_frames(&self, id: i64) -> Result<()> {
+        self.changed(self.conn.execute("UPDATE matches SET timed_frames = 1 WHERE id = ?1", [id])?)
+    }
+
+    pub fn drift_scale(&self, id: i64) -> Result<f64> {
+        Ok(self.conn.query_row("SELECT drift_scale FROM matches WHERE id = ?1", [id], |r| r.get(0))?)
+    }
+
+    pub fn set_drift_scale(&self, id: i64, scale: f64) -> Result<()> {
+        self.changed(self.conn.execute("UPDATE matches SET drift_scale = ?2 WHERE id = ?1", params![id, scale])?)
+    }
+
+    pub fn set_clip_range(&self, id: i64, start: f64, end: f64) -> Result<()> {
+        self.changed(self.conn.execute("UPDATE clips SET start_time = ?2, end_time = ?3 WHERE id = ?1", params![id, start, end])?)
+    }
+
     pub fn set_clip_start(&self, id: i64, start: f64) -> Result<()> {
         self.changed(self.conn.execute("UPDATE clips SET start_time = ?2 WHERE id = ?1", params![id, start])?)
     }

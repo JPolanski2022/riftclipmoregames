@@ -160,7 +160,7 @@ async function audioSyncDialog(matchId) {
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") apply(); if (e.key === "Escape") closeModal(); });
   openModal(false,
     h("h3", {}, "Audio sync"),
-    h("p", { class: "dim" }, "If the sound comes after the picture, move it earlier: try 40 to 80 ms, apply, and watch a fight. Applies to this match's recording and clips, and to new recordings."),
+    h("p", { class: "dim" }, "If the sound comes after the picture, move it earlier: try 40 to 80 ms, apply, and watch a fight. Applies to this match's recording and clips only."),
     h("label", { class: "sync-row" }, "Move sound earlier by", input, "ms"),
     h("div", { class: "sync-nudge" },
       ...[-100, -10, 10, 100].map((d) => h("button", { type: "button", onclick: () => { input.value = String(Math.max(-5000, Math.min(5000, (Number(input.value) || 0) + d))); } }, (d > 0 ? "+" : "−") + Math.abs(d))),

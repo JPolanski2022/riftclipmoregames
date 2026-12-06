@@ -256,6 +256,9 @@ async function driftDialog(matchId) {
     return toast(String(e));
   }
   const behind = r.behind_at_end;
+  if (r.timed) {
+    return toast("This game was recorded with every frame timed (0.2.34 and later): its sound cannot drift, so there is nothing to fix. If it is off by the same amount all game, use Audio sync.");
+  }
   const none = Math.abs(behind) < 0.3;
   const go = await new Promise((resolve) => {
     openModal(false,
@@ -545,7 +548,7 @@ function driftCard() {
   } }, "Fix drift in all recordings");
   return h("div", { class: "card st-clean" },
     h("h3", {}, "Sound drift"),
-    h("p", { class: "dim" }, "Recordings made before 0.2.34 can have the sound fall a few seconds behind by the end of a game. This checks every full recording you kept and stretches the picture back in line where needed, in its clips too (no quality is lost). New games are checked and fixed on their own after each match."),
+    h("p", { class: "dim" }, "Recordings made before 0.2.34 can have the sound fall a few seconds behind by the end of a game. This checks every full recording you kept from before then and stretches the picture back in line where needed, in its clips too (no quality is lost). Newer games time every frame and never need it."),
     h("div", { class: "st-clean-row" }, run),
     status);
 }
@@ -554,6 +557,8 @@ function driftCard() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.44", items: ["Fixed the sound falling further behind through games recorded on 0.2.34 and later (your Brand game): Riftclip took the picture ending a moment before the sound (the game window closes first), and the length changes Audio sync makes, for drift, and stretched the picture, which caused the drift. Those games are put back once after updating (their clips cut again), and games recorded with timed frames are never stretched again.",
+    "Audio sync on a match changes only that match; it no longer becomes the setting for new recordings (a correction for an old game made new games' sound 2 s early)."] },
   { v: "0.2.43", items: ["Re-cut clips is per clip now: Settings › Re-cut clips opens a list of every clip that can be cut again, with a search box and a checkbox on each. One match's clips: right-click the match. One clip: Re-cut in the clip player."] },
   { v: "0.2.42", items: ["Right-click a match in the list for everything about it: Audio sync, Fix drift, what the video is, Show file, the mode, whether you won, champion and K/D/A, and Delete."] },
   { v: "0.2.41", items: ["From the original Riftclip: clips and instant replays keep the sound in step with the picture (new ffmpeg versions started the sound up to a second before the picture in each clip).", "Settings › Re-cut clips (both looks): cuts your old clips again from their full recording, fixing drift in it first. Clips from Insights are left alone."] },

@@ -288,6 +288,9 @@ pub struct AppSettings {
     /// Sound moves made the old way (edit lists, which players treat
     /// differently) have been taken out of the files (see `undo_old_audio_sync`).
     pub audio_sync_v2: bool,
+    /// Wrong drift fixes on recordings with timed frames were undone once
+    /// (see `repair_wrong_drift_fixes`).
+    pub drift_repair_v1: bool,
     pub auto_clips: AutoClipRules,
     /// Delete full recordings older than this many days (0 = never).
     pub retention_days: u32,
@@ -326,6 +329,7 @@ impl Default for AppSettings {
             fps: 60,
             audio_shift_ms: 0.0,
             audio_sync_v2: false,
+            drift_repair_v1: false,
             auto_clips: AutoClipRules::default(),
             retention_days: 14,
             keep_recent_recordings: 3,

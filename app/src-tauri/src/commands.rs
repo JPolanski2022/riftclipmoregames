@@ -107,7 +107,7 @@ pub fn set_audio_sync(app: AppHandle, state: State<AppState>, match_id: i64, tot
         return Err("This match is still being recorded.".into());
     }
     let lib = lib(&state)?;
-    let mut settings = lib.settings().map_err(|e| e.to_string())?;
+    let settings = lib.settings().map_err(|e| e.to_string())?;
     let ffmpeg = Ffmpeg::locate(settings.ffmpeg_path.as_deref());
     if !ffmpeg.is_available() {
         return Err("ffmpeg was not found. Install it (winget install Gyan.FFmpeg) or set its path in Settings.".into());
@@ -142,9 +142,7 @@ pub fn set_audio_sync(app: AppHandle, state: State<AppState>, match_id: i64, tot
         lib.set_audio_shift(match_id, total_ms).map_err(|e| e.to_string())?;
         crate::log(&state.base_dir, &format!("audio of match {match_id} moved {delta:+.0} ms ({} files), now {total_ms:+.0} ms", files.len()));
     }
-    settings.audio_shift_ms = total_ms;
-    lib.save_settings(&settings).map_err(|e| e.to_string())?;
-    state.send(Command::ReloadSettings);
+    // A match's move is for that match only: new recordings are in sync.
     Ok(())
 }
 
@@ -207,6 +205,8 @@ pub struct DriftReport {
     behind_at_end: f64,
     /// Files changed (the recording and its clips), when asked to fix.
     fixed: usize,
+    /// Recorded with every frame timed: cannot drift, never stretched.
+    timed: bool,
 }
 
 /// Measure (and with `apply`, undo) drift in a match Riftclip recorded: the
@@ -242,7 +242,15 @@ fn drift_of_match(lib: &Library, ffmpeg: &Ffmpeg, base_dir: &Path, match_id: i64
         })?;
     }
     let (picture, sound) = library::ffmpeg::track_durations(Path::new(&file)).ok_or("Could not read the recording's track lengths.")?;
-    let mut report = DriftReport { picture, sound, behind_at_end: sound - picture, fixed: 0 };
+    // Audio sync cut the sound's start (earlier) or put silence before it
+    // (later): count the sound as it was recorded.
+    let sound = sound + lib.audio_shift(match_id).unwrap_or(0.0) / 1000.0;
+    let timed = lib.timed_frames(match_id).map_err(|e| e.to_string())?;
+    let mut report = DriftReport { picture, sound, behind_at_end: sound - picture, fixed: 0, timed };
+    if timed {
+        // Its picture ending before the sound is the game window closing first.
+        return Ok(report);
+    }
     crate::log(base_dir, &format!("drift: match {match_id}: picture {picture:.2} s, sound {sound:.2} s"));
     if !apply || picture <= 0.0 || report.behind_at_end.abs() < 0.3 {
         return Ok(report);
@@ -252,6 +260,8 @@ fn drift_of_match(lib: &Library, ffmpeg: &Ffmpeg, base_dir: &Path, match_id: i64
         crate::log(base_dir, &format!("drift: match {match_id}: could not fix the recording: {e}"));
         e.to_string()
     })?;
+    let so_far = lib.drift_scale(match_id).unwrap_or(1.0);
+    let _ = lib.set_drift_scale(match_id, so_far * scale);
     report.fixed += 1;
     for c in lib.clips(Some(match_id)).map_err(|e| e.to_string())? {
         if !c.source.is_empty() || c.file_offset.is_some() || !Path::new(&c.path).is_file() {
@@ -297,6 +307,7 @@ pub fn fix_drift_all(app: AppHandle, state: State<AppState>) -> Result<DriftAll,
         .map_err(|e| e.to_string())?
         .into_iter()
         .filter(|m| m.row.source.is_empty() && Some(m.row.id) != live && m.row.recording_path.as_deref().is_some_and(|p| Path::new(p).is_file()))
+        .filter(|m| !lib.timed_frames(m.row.id).unwrap_or(false))
         .map(|m| m.row.id)
         .collect();
     let mut out = DriftAll { checked: 0, fixed: 0, files: 0, failed: 0 };
@@ -317,6 +328,93 @@ pub fn fix_drift_all(app: AppHandle, state: State<AppState>) -> Result<DriftAll,
     let _ = app.emit("drift-progress", DriftProgress { done: total, total, fixed: out.fixed });
     crate::log(&state.base_dir, &format!("drift: checked {} recordings, fixed {} ({} files), {} could not be fixed", out.checked, out.fixed, out.files, out.failed));
     Ok(out)
+}
+
+/// Once: undo the stretches wrongly applied to recordings made with timed
+/// frames (0.2.34 on). Their picture ends before the sound only because the
+/// game window closes first, and Audio sync changes the sound's length, but
+/// both were taken for drift and the picture was stretched, which made it
+/// fall behind the sound more and more through the game. How much each was
+/// stretched is read from riftclip.log (stretches were not kept before).
+pub fn repair_wrong_drift_fixes(base_dir: &Path) {
+    let run = || -> Result<(), String> {
+        let lib = Library::open(&db_path(base_dir)).map_err(|e| e.to_string())?;
+        let mut settings = lib.settings().map_err(|e| e.to_string())?;
+        if settings.drift_repair_v1 {
+            return Ok(());
+        }
+        let ffmpeg = Ffmpeg::locate(settings.ffmpeg_path.as_deref());
+        if !ffmpeg.is_available() {
+            return Ok(()); // next time
+        }
+        let log = std::fs::read_to_string(base_dir.join("riftclip.log")).unwrap_or_default();
+        let by_path: std::collections::HashMap<String, i64> = lib
+            .list_matches()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .filter_map(|m| m.row.recording_path.clone().map(|p| (p.to_lowercase(), m.row.id)))
+            .collect();
+        let mut timed: Vec<i64> = Vec::new();
+        let mut scale: std::collections::HashMap<i64, f64> = std::collections::HashMap::new();
+        let (mut after_update, mut last_saved): (bool, Option<i64>) = (false, None);
+        let number = |text: &str| text.split_whitespace().next().and_then(|n| n.trim_end_matches(|c: char| !c.is_ascii_digit()).parse::<f64>().ok());
+        for line in log.lines() {
+            if line.contains("installing update 0.2.34") || line.contains("installing update 0.2.35") {
+                after_update = true;
+            }
+            if let Some(rest) = line.split("saved recording: Some(\"").nth(1) {
+                let path = rest.split("\")").next().unwrap_or("").replace("\\\\", "\\").to_lowercase();
+                last_saved = by_path.get(&path).copied();
+                if after_update {
+                    timed.extend(last_saved);
+                }
+            } else if line.contains("match started as") {
+                last_saved = None;
+            } else if let Some(rest) = line.split("recording: drift fixed: picture stretched by ").nth(1) {
+                if let (Some(id), Some(f)) = (last_saved, number(rest)) {
+                    *scale.entry(id).or_insert(1.0) *= f;
+                }
+            } else if let Some(rest) = line.split("drift: match ").nth(1) {
+                let mut parts = rest.splitn(2, ": picture stretched by ");
+                if let (Some(id), Some(f)) = (parts.next().and_then(|i| i.trim().parse::<i64>().ok()), parts.next().and_then(number)) {
+                    *scale.entry(id).or_insert(1.0) *= f;
+                }
+            }
+        }
+        let mut fixed = 0;
+        for id in timed {
+            let _ = lib.set_timed_frames(id);
+            let f = scale.get(&id).copied().unwrap_or(1.0);
+            if (f - 1.0).abs() < 1e-6 {
+                continue;
+            }
+            let Ok(m) = lib.get_match(id) else { continue };
+            let Some(file) = m.recording_path.filter(|p| Path::new(p).is_file()) else { continue };
+            if let Err(e) = ffmpeg.fix_drift(Path::new(&file), 1.0 / f, 0.0) {
+                crate::log(base_dir, &format!("drift repair: match {id}: could not undo the stretch: {e}"));
+                return Ok(()); // try again next start
+            }
+            let _ = lib.set_drift_scale(id, 1.0);
+            // Its clips were cut from the stretched picture: put them back on
+            // the recording's real timeline and cut them again from it.
+            for c in lib.clips(Some(id)).map_err(|e| e.to_string())? {
+                if c.source.is_empty() && c.file_offset.is_none() {
+                    let _ = lib.set_clip_range(c.id, c.start / f, c.end / f);
+                }
+            }
+            let report = engine::manage::recut_some(&lib, &ffmpeg, None, &|c: &library::ClipRow| c.match_id == Some(id), &mut |_, _| {})?;
+            fixed += 1;
+            crate::log(base_dir, &format!("drift repair: match {id}: wrong stretch of {f:.5} undone; {} clips cut again ({} failed)", report.recut, report.failed.len()));
+        }
+        settings.drift_repair_v1 = true;
+        settings.audio_shift_ms = 0.0;
+        lib.save_settings(&settings).map_err(|e| e.to_string())?;
+        crate::log(base_dir, &format!("drift repair: done ({fixed} recordings put back)"));
+        Ok(())
+    };
+    if let Err(e) = run() {
+        crate::log(base_dir, &format!("drift repair: {e}"));
+    }
 }
 
 /// Once, after updating: take out the sound moves made the old way. They were
@@ -2147,12 +2245,21 @@ pub fn recut_clips(app: AppHandle, state: State<AppState>, match_id: Option<i64>
             continue;
         }
         let Ok(m) = lib.get_match(id) else { continue };
+        // Recorded with timed frames: nothing to fix (and its lengths differ
+        // only because the picture ends first, or after an Audio sync).
+        if lib.timed_frames(id).unwrap_or(false) || lib.drift_scale(id).unwrap_or(1.0) != 1.0 {
+            continue;
+        }
         let Some(file) = m.recording_path.filter(|p| m.source.is_empty() && Path::new(p).is_file() && !p.ends_with(".rec.mp4")) else { continue };
         if let Some((picture, sound)) = library::ffmpeg::track_durations(Path::new(&file)) {
+            let sound = sound + lib.audio_shift(id).unwrap_or(0.0) / 1000.0;
             if picture > 0.0 && (sound - picture).abs() >= 0.3 {
                 let _ = ffmpeg.undo_old_sync(Path::new(&file));
                 match ffmpeg.fix_drift(Path::new(&file), sound / picture, 0.0) {
-                    Ok(()) => crate::log(&state.base_dir, &format!("drift: match {id}: picture stretched by {:.5} before cutting its clips again", sound / picture)),
+                    Ok(()) => {
+                        let _ = lib.set_drift_scale(id, sound / picture);
+                        crate::log(&state.base_dir, &format!("drift: match {id}: picture stretched by {:.5} before cutting its clips again", sound / picture))
+                    }
                     Err(e) => crate::log(&state.base_dir, &format!("drift: match {id}: could not fix before cutting its clips again: {e}")),
                 }
             }
