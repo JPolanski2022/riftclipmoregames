@@ -2123,7 +2123,8 @@ pub fn insight_matches(state: State<AppState>) -> Result<Vec<library::analytics:
 /// so its sound is in step with the picture (older cuts could be up to a
 /// second apart). Reports progress as "recut-progress".
 #[tauri::command(async)]
-pub fn recut_clips(app: AppHandle, state: State<AppState>) -> Result<manage::RecutReport, String> {
+/// With `match_id` only that match's clips, with `clip_id` only that clip.
+pub fn recut_clips(app: AppHandle, state: State<AppState>, match_id: Option<i64>, clip_id: Option<i64>) -> Result<manage::RecutReport, String> {
     let lib = lib(&state)?;
     let ffmpeg = Ffmpeg::locate(lib.settings().map_err(|e| e.to_string())?.ffmpeg_path.as_deref());
     if !ffmpeg.is_available() {
@@ -2132,7 +2133,12 @@ pub fn recut_clips(app: AppHandle, state: State<AppState>) -> Result<manage::Rec
     let recording = state.status.lock().unwrap().match_id;
     // Cut from recordings without drift: fix it first where an old recording
     // has it (its clips are cut again just after, so only the recording).
-    let with_clips: std::collections::HashSet<i64> = lib.clips(None).map_err(|e| e.to_string())?.into_iter().filter(|c| c.source.is_empty()).filter_map(|c| c.match_id).collect();
+    let pick = |c: &library::ClipRow| match (clip_id, match_id) {
+        (Some(id), _) => c.id == id,
+        (None, Some(m)) => c.match_id == Some(m),
+        (None, None) => true,
+    };
+    let with_clips: std::collections::HashSet<i64> = lib.clips(None).map_err(|e| e.to_string())?.into_iter().filter(|c| c.source.is_empty() && pick(c)).filter_map(|c| c.match_id).collect();
     for id in with_clips {
         if Some(id) == recording {
             continue;
@@ -2149,7 +2155,7 @@ pub fn recut_clips(app: AppHandle, state: State<AppState>) -> Result<manage::Rec
             }
         }
     }
-    let report = manage::recut_clips(&lib, &ffmpeg, recording, &mut |done, total| {
+    let report = manage::recut_some(&lib, &ffmpeg, recording, &pick, &mut |done, total| {
         let _ = app.emit("recut-progress", (done, total));
     })?;
     crate::log(&state.base_dir, &format!("clips cut again: {} done, {} without a recording, {} failed", report.recut, report.no_recording, report.failed.len()));

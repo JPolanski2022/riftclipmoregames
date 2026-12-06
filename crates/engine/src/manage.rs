@@ -189,7 +189,12 @@ pub struct RecutReport {
 /// [`Ffmpeg::cut`]); cut again they are in step. `skip_match` (the match
 /// being recorded) is left alone. `progress(done, total)` follows the work.
 pub fn recut_clips(lib: &Library, ffmpeg: &Ffmpeg, skip_match: Option<i64>, progress: &mut dyn FnMut(usize, usize)) -> Result<RecutReport, String> {
-    let clips = lib.clips(None).map_err(|e| e.to_string())?;
+    recut_some(lib, ffmpeg, skip_match, &|_| true, progress)
+}
+
+/// [`recut_clips`] for the clips `pick` chooses only (one match's, or one clip).
+pub fn recut_some(lib: &Library, ffmpeg: &Ffmpeg, skip_match: Option<i64>, pick: &dyn Fn(&library::ClipRow) -> bool, progress: &mut dyn FnMut(usize, usize)) -> Result<RecutReport, String> {
+    let clips: Vec<_> = lib.clips(None).map_err(|e| e.to_string())?.into_iter().filter(|c| pick(c)).collect();
     let mut report = RecutReport::default();
     let mut work = Vec::new();
     for c in clips {
