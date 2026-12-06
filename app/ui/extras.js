@@ -3,7 +3,7 @@
 // update. They use the helpers each look's app.js defines (h, $, invoke,
 // toast, fail, openModal, closeModal, confirmBox, showTab, trashDays).
 /* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state, tauri, champIcon, wantIcons, openMatch, openClipPlayer, playerMenu, queueKey, renderHistory, RiftInsights, closeSiteMenu, closeSiteMenuOutside, selectMatch, audioSyncDialog, editVideoKind, deleteDialog, matchName, renderMatchList, refreshDetails */
-/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, clipSyncDialog, matchMenu, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
+/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, clipSyncDialog, matchMenu, recutOne, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
 "use strict";
 
 // ================================================================ accounts
@@ -103,6 +103,9 @@ async function matchMenu(e, m) {
     own ? { label: "Fix drift …", run: () => driftDialog(m.id), disabled: live || !row.recording_path, why: live ? "Still being recorded." : "The full recording is gone." } : null,
     { label: "What the video is …", run: () => editVideoKind(row), disabled: live || !hasVideo, why: noVideo },
     { label: "Show file in Explorer", run: () => invoke("show_in_folder", { path: row.recording_path || d.clips[0].path }), disabled: !hasVideo, why: noVideo },
+    own ? { label: "Re-cut its clips in sync", title: "Cut this match's clips again from the full recording, so their sound is in step with the picture",
+      run: () => recutOne({ matchId: m.id }, async () => { state.allClips = await invoke("list_clips"); await selectMatch(m.id); }),
+      disabled: live || !row.recording_path || !d.clips.some((c) => !c.source), why: live ? "Still being recorded." : !row.recording_path ? "The full recording is gone." : "No clips Riftclip made." } : null,
     "-",
     { label: "Set the mode …", run: () => setModeDialog([m]), disabled: live, why: "Still being played." },
     { label: "Set whether you won …", run: () => setResultDialog([m]), disabled: live, why: "Still being played." },
@@ -110,6 +113,24 @@ async function matchMenu(e, m) {
     "-",
     { label: "Delete …", run: () => deleteDialog(), disabled: live, why: "Still being recorded." },
   ]);
+}
+
+/** Re-cut one match's clips, or one clip, from its full recording (so the
+ *  sound is in step), then `after()`. */
+async function recutOne(which, after) {
+  for (const v of document.querySelectorAll("video")) { v.dataset.released = "1"; v.pause(); v.removeAttribute("src"); v.load(); }
+  toast(which.clipId ? "Cutting the clip again …" : "Cutting this match's clips again …");
+  try {
+    const r = await invoke("recut_clips", which);
+    const msg = r.recut
+      ? `${r.recut} clip${r.recut === 1 ? "" : "s"} cut again, now in sync.`
+      : r.no_recording ? "Its full recording is no longer kept, so it cannot be cut again (use Audio sync on the clip instead)."
+        : r.failed.length ? `Could not cut it again: ${r.failed[0]}` : "Nothing to cut again (clips from Insights stay as they are).";
+    toast(msg);
+  } catch (e) {
+    fail(e);
+  }
+  if (after) await after();
 }
 
 /** Set a match's champion and K/D/A by hand. */
@@ -477,6 +498,7 @@ function driftCard() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.43", items: ["Re-cut one match's clips (right-click the match) or one clip (in the clip player), instead of all at once."] },
   { v: "0.2.42", items: ["Right-click a match in the list for everything about it: Audio sync, Fix drift, what the video is, Show file, the mode, whether you won, champion and K/D/A, and Delete."] },
   { v: "0.2.41", items: ["From the original Riftclip: clips and instant replays keep the sound in step with the picture (new ffmpeg versions started the sound up to a second before the picture in each clip).", "Settings › Re-cut clips (both looks): cuts your old clips again from their full recording, fixing drift in it first. Clips from Insights are left alone."] },
   { v: "0.2.40", items: ["Audio sync for a single clip: in the clip player, and on a match whose full recording is gone. It moves that clip's sound only."] },

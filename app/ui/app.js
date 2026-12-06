@@ -2743,6 +2743,7 @@ function openClipPlayer(c) {
       h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-weight:650" }, c.title || "Clip"), h("div", { class: "sub" }, dateText(c.created_at))),
       c.match_id !== null && state.matches.some((m) => m.id === c.match_id) && h("button", { title: "Watch it on the match's timeline", onclick: async () => { closeModal(); await openInMatch(c); } }, "Open in match"),
       h("button", { title: "Copy the clip to paste into Discord", onclick: () => copyForDiscord(c) }, "Copy for Discord"),
+      !c.source && !c.file_offset && c.match_id !== null && h("button", { title: "Cut this clip again from its match's full recording, so its sound is in step with the picture", onclick: () => { closeModal(); recutOne({ clipId: c.id }, async () => { state.allClips = await invoke("list_clips"); openClipPlayer(state.allClips.find((x) => x.id === c.id) || c); }).catch(fail); } }, "Re-cut"),
       !c.source && !c.file_offset && h("button", { title: "Move this clip's sound earlier or later", onclick: () => { closeModal(); clipSyncDialog(c, async () => openClipPlayer(c)).catch(fail); } }, "Audio sync"),
       h("button", { onclick: () => invoke("show_in_folder", { path: c.path }).catch(fail) }, "File"),
       h("button", { onclick: closeModal }, "Close")));
