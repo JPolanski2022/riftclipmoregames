@@ -991,6 +991,7 @@ function passwordCard() {
 // ================================================================ one match
 
 async function buildMatch(scr, id) {
+  scr.body.classList.add("wide");
   if (!data.details.has(id)) put(scr.body, h("div", { class: "card sk-card tall", "aria-busy": "true", "aria-label": "Loading match" }));
   const d = await loadDetails(id);
   if (!d) {
@@ -1041,7 +1042,7 @@ async function buildMatch(scr, id) {
     put(scr.body, sbMatchHead(m, s, me, players, opgg), timelineCard(d.events || [], clipsHere, m), tabsBox);
     return;
   }
-  put(scr.body, head, timelineCard(d.events || [], clipsHere, m), teamsCard(players, opgg.players || []), goldCard(s, m));
+  put(scr.body, head, timelineCard(d.events || [], clipsHere, m), h("div", { class: "mw-below" }, teamsCard(players, opgg.players || []), goldCard(s, m)));
 }
 
 /** Win rate, average K/D/A and most played champions of the last 20 shown. */
@@ -1570,11 +1571,14 @@ function multikillGroups(events) {
 }
 
 /**
- * The match as on the desktop timeline: the moments as badges above a thin
- * track, the clips that are online as bands on it, a star under each
- * favorite. Moments outside the online clips are faded. Tap a moment to
- * watch the clip it is in, in a pop-up; drag along the bar (or hover with a
- * mouse) to read what each one was.
+ * The match as in the desktop app: a player on top, the timeline under it
+ * (the moments as badges above a thin track, online clips as bands, a star
+ * under favorites, moments outside the online clips faded), and the list of
+ * moments beside it on wide screens or folded under it on phones.
+ *
+ * Tapping a moment loads the clip it is in into the player, showing its
+ * thumbnail and a play button: the video is fetched only once play is
+ * pressed. After that, other moments play straight away.
  */
 function timelineCard(events, clips, m) {
   const kind = (e) => {
@@ -1594,7 +1598,66 @@ function timelineCard(events, clips, m) {
     for (const e of events) if (e.game_time != null && (!best || Math.abs(e.rec_time - t) < Math.abs(best.rec_time - t))) best = e;
     return clock(best ? Math.max(0, t - best.rec_time + best.game_time) : t);
   };
-  const card = h("div", { class: "card tlc" });
+
+  // ---- the player
+  const stage = h("div", { class: "pl-stage" });
+  const cap = h("div", { class: "pl-cap" });
+  const player = clips.length ? h("div", { class: "pl" }, stage, cap) : null;
+  let cur = null, video = null, started = false, bandEls = new Map(), playhead = null;
+  const markBands = () => { for (const [id, el] of bandEls) el.classList.toggle("active", !!cur && cur.c.id === id); };
+  const movePlayhead = () => {
+    if (!playhead) return;
+    if (!video || !cur) { playhead.hidden = true; return; }
+    playhead.hidden = false;
+    playhead.style.left = pct(cur.c.start + (video.currentTime || 0));
+  };
+  const stop = () => { if (video) { video.pause(); video.removeAttribute("src"); video.load(); video = null; } movePlayhead(); };
+  async function start() {
+    if (!cur) return;
+    started = true;
+    const { c, at } = cur;
+    const btn = stage.querySelector(".pl-play");
+    if (btn) { btn.disabled = true; btn.classList.add("busy"); }
+    const url = (await fileUrls([c.video]).catch(() => new Map())).get(c.video);
+    if (!cur || cur.c !== c) return;
+    if (!url) { put(stage, h("div", { class: "pl-miss" }, "Couldn't load this clip.")); return; }
+    stop();
+    video = h("video", { class: "pl-video", controls: true, playsInline: true, preload: "auto", src: url });
+    video.setAttribute("playsinline", "");
+    const off = clamp((at ?? c.start) - c.start - 3, 0, Math.max(0, c.end - c.start - 0.5));
+    video.addEventListener("loadedmetadata", () => { video.currentTime = off; }, { once: true });
+    video.addEventListener("timeupdate", movePlayhead);
+    put(stage, video);
+    video.play().catch(() => {});
+  }
+  function load(c, at, label, when, play) {
+    if (!player) return;
+    const same = cur && cur.c.id === c.id;
+    cur = { c, at };
+    markBands();
+    if (same && video) {
+      // Same clip: just jump to the moment.
+      video.currentTime = clamp((at ?? c.start) - c.start - 3, 0, Math.max(0, c.end - c.start - 0.5));
+      video.play().catch(() => {});
+    } else {
+      stop();
+      stage.style.backgroundImage = "";
+      fileUrls([c.thumb]).then((u) => { const url = u.get(c.thumb); if (url && cur?.c === c) stage.style.backgroundImage = `url("${url}")`; }).catch(() => {});
+      put(stage, h("button", { type: "button", class: "pl-play", "aria-label": `Play: ${c.title || "clip"}`, onclick: start }, icon("playBig")));
+      if (play) start();
+    }
+    put(cap,
+      h("span", { class: "pl-what" }, h("b", {}, label || c.title || "Clip"),
+        h("span", { class: "dim num" }, [when, c.title && c.title !== label ? c.title : "", clipLength(c)].filter(Boolean).join(" · "))),
+      h("a", { class: "pl-open", href: `#/clip/${c.id}`, onclick: (e) => { e.preventDefault(); go(`#/clip/${c.id}`); } }, "Clip page", icon("chev")));
+    const r = player.getBoundingClientRect();
+    if (r.top < 60 || r.bottom > window.innerHeight) player.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  const pick = (c, t, label, when) => load(c, t, label, when, started);
+
+  // ---- the timeline and the moments
+  const tlBox = h("div", { class: "tl-wrap" });
+  const side = h("div", { class: "card mw-side" });
   let listOpen = false;
 
   const draw = () => {
@@ -1604,21 +1667,23 @@ function timelineCard(events, clips, m) {
     const bar = h("div", { class: "tl-bar", role: "group", "aria-label": "Timeline of the match" });
     const track = h("div", { class: "tl-track" + (clips.length ? " gaps" : "") });
     bar.append(track);
+    bandEls = new Map();
     for (const c of clips) {
       const band = h("div", { class: "tl-clip" });
       band.style.left = pct(c.start);
       band.style.width = clamp((c.end - c.start) / len, 0, 1) * 100 + "%";
       track.append(band);
+      bandEls.set(c.id, band);
       if (c.favorite) {
         const star = h("span", { class: "tl-star", "aria-hidden": "true" }, icon("star"));
         star.style.left = pct((c.start + c.end) / 2);
         bar.append(star);
       }
     }
+    markBands();
     const items = [];
     const add = (t, e, label, n) => {
-      const big = n || e.type === "baron" || e.type === "atakhan";
-      const el = evBadge(e, big);
+      const el = evBadge(e, n || e.type === "baron" || e.type === "atakhan");
       el.classList.add("tl-marker");
       if (clips.length && !clipAt(t)) el.classList.add("off");
       if (n) { el.classList.add("multi"); el.append(h("b", { class: "mk-n" }, String(n))); }
@@ -1634,13 +1699,14 @@ function timelineCard(events, clips, m) {
     }
     for (const g of groups) add(g.kills[0].rec_time, g.multi, `${g.multi.detail}\n${g.kills.map((k) => k.detail).join("\n")}`, g.kills.length);
     items.sort((a, b) => a.t - b.t);
+    playhead = h("div", { class: "tl-playhead", hidden: true });
+    bar.append(playhead);
+    movePlayhead();
 
     // The tooltip: what a moment was, and whether it can be watched.
     const tip = h("div", { class: "tl-tip", hidden: true, role: "status" });
     bar.append(tip);
-    let tipFor = null;
     const showTip = (it) => {
-      tipFor = it;
       for (const el of bar.querySelectorAll(".tl-marker.on")) el.classList.remove("on");
       if (!it) { tip.hidden = true; return; }
       it.el?.classList.add("on");
@@ -1658,94 +1724,49 @@ function timelineCard(events, clips, m) {
       for (const it of items) if (!best || Math.abs(it.t - t) < Math.abs(best.t - t)) best = it;
       if (best && Math.abs(best.t - t) / len * r.width <= reach) return best;
       const c = clipAt(t);
-      return c ? { t: c.start + 3, label: c.title || "Clip", clip: c } : null;
+      return c ? { t: Math.max(c.start, t), label: c.title || "Clip", clip: c } : null;
     };
-    let down = null;
-    bar.addEventListener("pointerdown", (e) => { down = { x: e.clientX, moved: false }; bar.setPointerCapture(e.pointerId); showTip(nearest(e.clientX, 22)); });
+    let down = null, moved = false;
+    bar.addEventListener("pointerdown", (e) => { down = { x: e.clientX, moved: false }; showTip(nearest(e.clientX, 22)); });
     bar.addEventListener("pointermove", (e) => {
       if (down) { if (Math.abs(e.clientX - down.x) > 8) down.moved = true; showTip(nearest(e.clientX, 22)); }
       else if (e.pointerType === "mouse") showTip(nearest(e.clientX, 12));
     });
-    let moved = false;
     bar.addEventListener("pointerup", () => { moved = !!down?.moved; down = null; if (moved) showTip(null); });
     bar.addEventListener("pointercancel", () => { down = null; showTip(null); });
-    // A tap (not a drag): watch the clip the moment is in; else keep its tooltip up.
+    bar.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse" && !down) showTip(null); });
+    // A tap (not a drag): load the clip the moment is in; else keep its tooltip up.
     bar.addEventListener("click", (e) => {
       if (moved) { moved = false; return; }
       const it = nearest(e.clientX, 22);
       const c = it && (it.clip || clipAt(it.t));
-      if (c) { showTip(null); openClipSheet(c, it.t, it.label.split("\n")[0], gameClock(it.t)); }
+      if (c) { showTip(null); pick(c, it.t, it.label.split("\n")[0], gameClock(it.t)); }
       else showTip(it);
     });
-    bar.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse" && !down) showTip(null); });
-
     const q = (f) => gameClock(len * f);
-    const axis = h("div", { class: "axis num" }, h("span", {}, q(0)), h("span", {}, q(1 / 3)), h("span", {}, q(2 / 3)), h("span", {}, q(1)));
+    put(tlBox, bar, h("div", { class: "axis num" }, h("span", {}, q(0)), h("span", {}, q(1 / 3)), h("span", {}, q(2 / 3)), h("span", {}, q(1))));
+
     const chips = h("div", { class: "chips sm", role: "tablist", "aria-label": "Which moments" }, ...[[false, "Mine"], [true, "All"]].map(([all, label]) =>
       h("button", { class: all === timelineAll ? "on" : "", role: "tab", "aria-selected": String(all === timelineAll), type: "button", onclick: () => { timelineAll = all; setPref("timelineAll", all ? "1" : "0"); draw(); } }, label)));
-    const list = shown.length ? h("ul", { class: "tl" }, ...shown.map(([e, k]) => {
+    const list = shown.length ? h("ul", { class: "tl" + (listOpen ? "" : " folded") }, ...shown.map(([e, k]) => {
       const c = clipAt(e.rec_time);
-      return h("li", { class: k + (c ? " has-clip" : ""), onclick: c ? () => openClipSheet(c, e.rec_time, e.detail || e.type, clock(e.game_time)) : null },
+      const playing = c && cur && cur.c.id === c.id;
+      return h("li", { class: k + (c ? " has-clip" : "") + (playing ? " playing" : ""), onclick: c ? () => { pick(c, e.rec_time, e.detail || e.type, clock(e.game_time)); draw(); } : null },
         h("span", { class: "t num" }, clock(e.game_time)), evBadge(e), h("span", {}, e.detail || e.type),
-        c ? h("span", { class: "tl-play", "aria-label": "Watch the clip" }, icon("play")) : null);
+        c ? h("span", { class: "tl-play", "aria-label": "Watch" }, icon("play")) : null);
     })) : h("div", { class: "dim" }, events.length ? "Nothing of yours on the timeline. Choose All to see every kill." : "No timeline for this match.");
     const toggle = shown.length ? h("button", { type: "button", class: "tl-toggle", "aria-expanded": String(listOpen),
       onclick: () => { listOpen = !listOpen; draw(); } }, listOpen ? "Hide the list" : `Show all moments (${shown.length})`, h("span", { class: "chev" + (listOpen ? " open" : "") }, icon("chev"))) : null;
-    put(card,
-      h("h3", { class: "tl-head" }, "Timeline", clips.length ? h("span", { class: "tl-count dim" }, plural(clips.length, "clip")) : null, chips),
-      events.length || clips.length ? h("div", { class: "tl-wrap" }, bar, axis) : null,
-      shown.length ? toggle : list,
-      shown.length && listOpen ? list : null);
+    put(side, h("h3", { class: "tl-head" }, "Moments", h("span", { class: "tl-count dim num" }, String(shown.length)), chips), toggle, list);
   };
   draw();
-  return card;
-}
-
-/**
- * A clip in a pop-up, for a moment on the timeline: its thumbnail and a play
- * button first. The video is asked for only when play is pressed, then
- * starts a few seconds before the moment.
- */
-async function openClipSheet(c, at, label, when) {
-  document.querySelector(".sheet-back")?.remove();
-  const stage = h("div", { class: "sheet-stage" });
-  const play = h("button", { type: "button", class: "sheet-play", "aria-label": "Play the clip" }, icon("playBig"));
-  const back = h("div", { class: "sheet-back" });
-  const sheet = h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": c.title || "Clip" },
-    stage,
-    h("div", { class: "sheet-info" },
-      h("b", {}, label || c.title || "Clip"),
-      h("span", { class: "dim num" }, [when, c.title && c.title !== label ? c.title : "", clipLength(c)].filter(Boolean).join(" · "))),
-    h("div", { class: "sheet-actions" },
-      h("button", { type: "button", onclick: () => { close(); go(`#/clip/${c.id}`); } }, "Open the clip page"),
-      h("button", { type: "button", class: "primary", onclick: () => close() }, "Close")));
-  back.append(sheet);
-  let video = null;
-  const close = () => {
-    if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
-    document.removeEventListener("keydown", onKey);
-    back.classList.add("closing");
-    setTimeout(() => back.remove(), 180);
-  };
-  const onKey = (e) => { if (e.key === "Escape") close(); };
-  document.addEventListener("keydown", onKey);
-  back.addEventListener("click", (e) => { if (e.target === back) close(); });
-  put(stage, play);
-  document.body.append(back);
-  // Only the small thumbnail now.
-  fileUrls([c.thumb]).then((u) => { const url = u.get(c.thumb); if (url) stage.style.backgroundImage = `url("${url}")`; }).catch(() => {});
-  play.addEventListener("click", async () => {
-    play.disabled = true;
-    play.classList.add("busy");
-    const url = (await fileUrls([c.video]).catch(() => new Map())).get(c.video);
-    if (!url) { put(stage, h("div", { class: "sheet-miss" }, "Couldn't load this clip.")); return; }
-    video = h("video", { class: "sheet-video", controls: true, playsInline: true, preload: "auto", src: url });
-    video.setAttribute("playsinline", "");
-    const off = clamp((at ?? c.start) - c.start - 3, 0, Math.max(0, c.end - c.start - 0.5));
-    video.addEventListener("loadedmetadata", () => { video.currentTime = off; }, { once: true });
-    put(stage, video);
-    video.play().catch(() => {});
-  });
+  if (clips.length) {
+    const first = clips.slice().sort((a, b) => (b.favorite - a.favorite) || (a.start - b.start))[0];
+    load(first, first.start, first.title || "Clip", gameClock(first.start), false);
+  }
+  return h("div", { class: "mw" + (player ? " has-player" : "") },
+    h("div", { class: "card mw-main tlc" }, h("h3", { class: "tl-head" }, "Timeline", clips.length ? h("span", { class: "tl-count dim" }, plural(clips.length, "clip") + " online") : null), player, tlBox),
+    side);
 }
 
 // ================================================================ start

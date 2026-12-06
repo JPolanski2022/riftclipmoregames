@@ -279,25 +279,37 @@ a.prow:active { background: var(--s2); }
 .tl-tip b { font-weight: 650; }
 .tl-tip-note { display: block; opacity: .65; font-size: 11.5px; margin-top: 2px; }
 
-/* a clip in a pop-up */
-.sheet-back { position: fixed; inset: 0; z-index: 50; display: grid; align-items: end; justify-items: center; background: rgba(0, 0, 0, .45); animation: sheet-fade .18s var(--ease); }
-.sheet-back.closing { opacity: 0; transition: opacity .18s var(--ease); }
-.sheet { width: min(100%, 640px); background: var(--glass); border-radius: 14px 14px 0 0; padding-bottom: calc(14px + env(safe-area-inset-bottom)); overflow: hidden; animation: sheet-up .22s var(--ease); }
-@media (min-width: 700px) { .sheet-back { align-items: center; } .sheet { border-radius: 12px; padding-bottom: 14px; } }
-.sheet-stage { position: relative; aspect-ratio: 16 / 9; display: grid; place-items: center; background: #000 center / cover no-repeat; }
-.sheet-video { width: 100%; height: 100%; background: #000; }
-.sheet-play { width: 64px; height: 64px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .92); color: #111; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
-.sheet-play .ic { display: inline-flex; margin-left: 3px; }
-.sheet-play.busy { opacity: .6; }
-.sheet-miss { color: #fff; font-size: 14px; }
-.sheet-info { display: grid; gap: 2px; padding: 12px 16px 4px; }
-.sheet-info b { font-size: 16px; font-weight: 600; }
-.sheet-info .dim { font-size: 13px; }
-.sheet-actions { display: flex; gap: 8px; justify-content: flex-end; padding: 8px 16px 0; }
-.sheet-actions button { min-height: var(--tap); }
-@keyframes sheet-up { from { transform: translateY(24px); opacity: 0; } }
-@keyframes sheet-fade { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .sheet, .sheet-back { animation: none; } }
+/* the match page as in the desktop app: player, timeline, moments beside */
+.screen-body.wide { max-width: 1240px; }
+.mw { display: grid; gap: 12px; }
+.mw-main > h3 { margin-bottom: 10px; }
+.pl { margin: 0 -16px 6px; }
+.pl-stage { position: relative; aspect-ratio: 16 / 9; display: grid; place-items: center; background: #000 center / cover no-repeat; }
+.pl-video { width: 100%; height: 100%; background: #000; }
+.pl-play { width: 64px; height: 64px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .92); color: #111; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
+.pl-play .ic { display: inline-flex; margin-left: 3px; }
+.pl-play.busy { opacity: .6; }
+.pl-miss { color: #fff; font-size: 14px; }
+.pl-cap { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.pl-what { display: grid; min-width: 0; }
+.pl-what b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-what .dim { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-open { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; min-height: var(--tap); font-size: 13px; color: var(--dim); white-space: nowrap; }
+.tl-clip.active { background: #c08532; opacity: 1; top: -4px; bottom: -4px; }
+.tl-playhead { position: absolute; top: 25px; width: 2px; height: 16px; margin-left: -1px; border-radius: 1px; background: var(--text); z-index: 3; pointer-events: none; box-shadow: 0 0 0 1px var(--glass); }
+.mw-side .tl.folded { display: none; }
+.tl li.playing { background: var(--accent-soft); border-radius: 6px; }
+.mw-below { display: grid; gap: 12px; }
+@media (min-width: 900px) {
+  .mw.has-player { grid-template-columns: minmax(0, 1fr) 340px; align-items: stretch; }
+  .mw.has-player .mw-side { contain: size; display: flex; flex-direction: column; min-height: 0; }
+  .mw.has-player .mw-side .tl { overflow-y: auto; min-height: 0; flex: 1; margin-right: -8px; padding-right: 8px; }
+  .mw-side .tl.folded { display: block; }
+  .mw-side .tl-toggle { display: none; }
+  .pl { margin: 0 0 6px; border-radius: 8px; overflow: hidden; }
+  .pl-cap { padding: 10px 2px; }
+  .mw-below { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+}
 .ev-badge { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 999px; flex: none; }
 .ev-badge .ico { width: 11px; height: 11px; fill: #fcfcfb; }
 .ev-badge.big { width: 22px; height: 22px; }
