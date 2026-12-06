@@ -3028,7 +3028,7 @@ function renderSettings(info) {
       field("Also delete full recordings after (days)", "0 turns this off.", num("s-days", s.retention_days, 0, 3650)),
       field("Also keep at most (GB) of full recordings", "0 means no limit. The oldest go first.", num("s-gb", s.max_recordings_gb, 0, 100000)),
       field("Re-cut clips in sync", "Clips made before the December 2026 update can have their sound up to a second ahead of the picture. This cuts them again from their match's full recording (fixing drift in it first); clips whose recording is no longer kept, and clips from Insights, stay as they are.",
-        h("button", { type: "button", id: "recut", onclick: () => recutClips().catch(fail) }, "Re-cut clips")),
+        h("button", { type: "button", id: "recut", onclick: () => recutDialog().catch(fail) }, "Re-cut clips …")),
       h("div", { class: "card-note", id: "recut-result" })),
     card("Hotkey and tools",
       field("Mark a moment while playing", "Adds a marker to the timeline. Examples: F9, Ctrl+F8, Alt+M.", h("input", { type: "text", id: "s-mark", value: s.hotkeys.mark })),
@@ -3126,35 +3126,6 @@ $("settings-form").addEventListener("submit", async (e) => {
     await loadSettings();
   } catch (err) { fail(err); }
 });
-
-async function recutClips() {
-  const btn = $("recut"), out = $("recut-result");
-  btn.disabled = true;
-  out.textContent = "Looking for clips to cut again …";
-  let unlisten = null;
-  if (tauri.event) unlisten = await tauri.event.listen("recut-progress", (e) => {
-    const [done, total] = e.payload;
-    out.textContent = total ? `Cutting clips again … ${done.toLocaleString()} of ${total.toLocaleString()}` : "";
-  }).catch(() => null);
-  try {
-    const r = await invoke("recut_clips");
-    const n = (x, one, many) => `${x.toLocaleString()} ${x === 1 ? one : many}`;
-    const parts = [];
-    parts.push(r.recut ? `${n(r.recut, "clip", "clips")} cut again, now in sync.` : "No clips could be cut again.");
-    if (r.no_recording) parts.push(`${n(r.no_recording, "clip has", "clips have")} no full recording left to cut from and stay as they are.`);
-    if (r.failed.length) parts.push(`${n(r.failed.length, "clip", "clips")} could not be replaced (if one is playing, close it and try again): ${r.failed.slice(0, 3).join("; ")}`);
-    out.textContent = parts.join(" ");
-    toast(parts[0]);
-    state.allClips = await invoke("list_clips");
-    if (state.selectedId !== null) await refreshDetails();
-  } catch (e) {
-    out.textContent = "";
-    throw e;
-  } finally {
-    btn.disabled = false;
-    if (unlisten) unlisten();
-  }
-}
 
 // ================================================================ online history
 

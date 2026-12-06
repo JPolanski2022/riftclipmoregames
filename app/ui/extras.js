@@ -3,7 +3,7 @@
 // update. They use the helpers each look's app.js defines (h, $, invoke,
 // toast, fail, openModal, closeModal, confirmBox, showTab, trashDays).
 /* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state, tauri, champIcon, wantIcons, openMatch, openClipPlayer, playerMenu, queueKey, renderHistory, RiftInsights, closeSiteMenu, closeSiteMenuOutside, selectMatch, audioSyncDialog, editVideoKind, deleteDialog, matchName, renderMatchList, refreshDetails */
-/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, clipSyncDialog, matchMenu, recutOne, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
+/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, clipSyncDialog, matchMenu, recutOne, recutDialog, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
 "use strict";
 
 // ================================================================ accounts
@@ -115,11 +115,67 @@ async function matchMenu(e, m) {
   ]);
 }
 
+/** Re-cut clips: every clip that can be cut again, searchable, each with a
+ *  checkbox; only the ones ticked are cut again. `onlyMatch` ticks one
+ *  match's clips to start with. */
+async function recutDialog(onlyMatch) {
+  const [clips, matches] = await Promise.all([invoke("list_clips"), invoke("list_matches")]);
+  const byId = new Map(matches.map((m) => [m.id, m]));
+  // Clips Riftclip made, whose match still has its full recording.
+  const can = clips.filter((c) => !c.source && !c.file_offset && c.match_id !== null && byId.get(c.match_id) && byId.get(c.match_id).recording_path)
+    .sort((a, b) => b.created_at - a.created_at);
+  const left = clips.filter((c) => !c.source && !c.file_offset).length - can.length;
+  if (!can.length) return toast("No clips can be cut again: their full recordings are no longer kept.");
+  const picked = new Set(onlyMatch ? can.filter((c) => c.match_id === onlyMatch).map((c) => c.id) : []);
+  const search = h("input", { type: "search", placeholder: "Search by title, champion, mode or date", style: "width:100%" });
+  const list = h("div", { class: "recut-list" });
+  const go = h("button", { class: "primary" });
+  const label = (c) => {
+    const m = byId.get(c.match_id);
+    return [c.title || "Clip", m && (m.champion || gameName(m)), m && queueKey(m), new Date(c.created_at * 1000).toLocaleDateString()].filter(Boolean).join(" · ");
+  };
+  const shown = () => {
+    const q = search.value.trim().toLowerCase();
+    return q ? can.filter((c) => label(c).toLowerCase().includes(q)) : can;
+  };
+  const draw = () => {
+    const rows = shown();
+    list.replaceChildren(...rows.slice(0, 400).map((c) => h("label", { class: "recut-row" },
+      h("input", { type: "checkbox", checked: picked.has(c.id), onchange: (e) => { if (e.target.checked) picked.add(c.id); else picked.delete(c.id); count(); } }),
+      h("span", {}, label(c)))),
+    rows.length > 400 ? h("div", { class: "dim" }, `… and ${rows.length - 400} more; search to narrow it down.`) : null,
+    rows.length ? null : h("div", { class: "dim" }, "No clip matches."));
+    count();
+  };
+  const count = () => { go.textContent = `Re-cut ${picked.size} clip${picked.size === 1 ? "" : "s"}`; go.disabled = !picked.size; };
+  search.addEventListener("input", draw);
+  const all = (on) => { for (const c of shown()) { if (on) picked.add(c.id); else picked.delete(c.id); } draw(); };
+  const ok = await new Promise((resolve) => {
+    go.onclick = () => resolve(true);
+    openModal(false,
+      h("h3", {}, "Re-cut clips in sync"),
+      h("div", { class: "sub" }, "Cuts the clips you tick again from their match's full recording (fixing drift in it first), so the sound is in step with the picture. Each clip's own Audio sync goes back to 0.",
+        left > 0 ? ` ${left} other clip${left === 1 ? " has" : "s have"} no full recording left and can only be fixed with Audio sync.` : ""),
+      search,
+      h("div", { class: "recut-tools" }, h("button", { onclick: () => all(true) }, "Tick all shown"), h("button", { class: "ghost", onclick: () => all(false) }, "Untick all shown")),
+      list,
+      h("div", { class: "btns" }, h("button", { onclick: () => resolve(false) }, "Cancel"), go));
+    draw();
+    search.focus();
+  });
+  closeModal();
+  if (!ok || !picked.size) return;
+  await recutOne({ clipIds: [...picked] }, async () => {
+    state.allClips = await invoke("list_clips");
+    if (state.selectedId !== null && typeof refreshDetails === "function") await refreshDetails();
+  });
+}
+
 /** Re-cut one match's clips, or one clip, from its full recording (so the
  *  sound is in step), then `after()`. */
 async function recutOne(which, after) {
   for (const v of document.querySelectorAll("video")) { v.dataset.released = "1"; v.pause(); v.removeAttribute("src"); v.load(); }
-  toast(which.clipId ? "Cutting the clip again …" : "Cutting this match's clips again …");
+  toast(which.clipId ? "Cutting the clip again …" : which.clipIds ? `Cutting ${which.clipIds.length} clip${which.clipIds.length === 1 ? "" : "s"} again …` : "Cutting this match's clips again …");
   try {
     const r = await invoke("recut_clips", which);
     const msg = r.recut
@@ -498,7 +554,7 @@ function driftCard() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
-  { v: "0.2.43", items: ["Re-cut one match's clips (right-click the match) or one clip (in the clip player), instead of all at once."] },
+  { v: "0.2.43", items: ["Re-cut clips is per clip now: Settings › Re-cut clips opens a list of every clip that can be cut again, with a search box and a checkbox on each. One match's clips: right-click the match. One clip: Re-cut in the clip player."] },
   { v: "0.2.42", items: ["Right-click a match in the list for everything about it: Audio sync, Fix drift, what the video is, Show file, the mode, whether you won, champion and K/D/A, and Delete."] },
   { v: "0.2.41", items: ["From the original Riftclip: clips and instant replays keep the sound in step with the picture (new ffmpeg versions started the sound up to a second before the picture in each clip).", "Settings › Re-cut clips (both looks): cuts your old clips again from their full recording, fixing drift in it first. Clips from Insights are left alone."] },
   { v: "0.2.40", items: ["Audio sync for a single clip: in the clip player, and on a match whose full recording is gone. It moves that clip's sound only."] },

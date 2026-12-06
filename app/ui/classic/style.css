@@ -681,3 +681,8 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 
 .site-menu .sm-sep { height: 1px; margin: 4px 6px; background: var(--line2); }
 .site-menu button:disabled { opacity: .45; }
+
+.recut-list { max-height: 46vh; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
+.recut-row { display: flex; gap: 8px; align-items: center; padding: 4px 6px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.recut-row:hover { background: rgba(255,255,255,.04); }
+.recut-tools { display: flex; gap: 6px; }

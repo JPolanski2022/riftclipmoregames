@@ -2123,8 +2123,9 @@ pub fn insight_matches(state: State<AppState>) -> Result<Vec<library::analytics:
 /// so its sound is in step with the picture (older cuts could be up to a
 /// second apart). Reports progress as "recut-progress".
 #[tauri::command(async)]
-/// With `match_id` only that match's clips, with `clip_id` only that clip.
-pub fn recut_clips(app: AppHandle, state: State<AppState>, match_id: Option<i64>, clip_id: Option<i64>) -> Result<manage::RecutReport, String> {
+/// With `match_id` only that match's clips, with `clip_id` only that clip,
+/// with `clip_ids` only those clips.
+pub fn recut_clips(app: AppHandle, state: State<AppState>, match_id: Option<i64>, clip_id: Option<i64>, clip_ids: Option<Vec<i64>>) -> Result<manage::RecutReport, String> {
     let lib = lib(&state)?;
     let ffmpeg = Ffmpeg::locate(lib.settings().map_err(|e| e.to_string())?.ffmpeg_path.as_deref());
     if !ffmpeg.is_available() {
@@ -2133,10 +2134,12 @@ pub fn recut_clips(app: AppHandle, state: State<AppState>, match_id: Option<i64>
     let recording = state.status.lock().unwrap().match_id;
     // Cut from recordings without drift: fix it first where an old recording
     // has it (its clips are cut again just after, so only the recording).
-    let pick = |c: &library::ClipRow| match (clip_id, match_id) {
-        (Some(id), _) => c.id == id,
-        (None, Some(m)) => c.match_id == Some(m),
-        (None, None) => true,
+    let chosen: Option<std::collections::HashSet<i64>> = clip_ids.map(|v| v.into_iter().collect());
+    let pick = |c: &library::ClipRow| match (clip_id, match_id, &chosen) {
+        (Some(id), _, _) => c.id == id,
+        (None, Some(m), _) => c.match_id == Some(m),
+        (None, None, Some(ids)) => ids.contains(&c.id),
+        (None, None, None) => true,
     };
     let with_clips: std::collections::HashSet<i64> = lib.clips(None).map_err(|e| e.to_string())?.into_iter().filter(|c| c.source.is_empty() && pick(c)).filter_map(|c| c.match_id).collect();
     for id in with_clips {
