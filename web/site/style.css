@@ -574,9 +574,9 @@ html[data-look=scoreboard] .day { font-size: 12px; text-transform: uppercase; le
 }
 
 /* match page */
-.sb-mhead { border-left: 6px solid var(--sb-remake); background: var(--sb-remake-bg); border-radius: 4px; padding: 12px 14px; display: grid; gap: 10px; }
-.sb-mhead.win { border-left-color: var(--sb-win); background: var(--sb-win-bg); }
-.sb-mhead.loss { border-left-color: var(--sb-loss); background: var(--sb-loss-bg); }
+.sb-mhead { background: var(--sb-remake-bg); border-radius: 4px; padding: 14px 16px; display: grid; gap: 10px; }
+.sb-mhead.win { background: var(--sb-win-bg); }
+.sb-mhead.loss { background: var(--sb-loss-bg); }
 .sb-mh-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13px; }
 .sb-mh-top .sb-res { font-size: 18px; font-weight: 700; }
 .sb-mhead.win .sb-res { color: var(--sb-win-ink); } .sb-mhead.loss .sb-res { color: var(--sb-loss-ink); }
