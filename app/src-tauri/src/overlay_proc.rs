@@ -26,7 +26,7 @@ impl OverlayProcess {
     /// The overlay executable is expected next to this app's executable.
     /// `on_event` gets what the overlay reports (a panel dragged, say), on a
     /// thread of its own.
-    pub fn spawn(log_file: &std::path::Path, transparency: &str, on_event: impl Fn(proto::Event) + Send + 'static) -> Result<Self, String> {
+    pub fn spawn(log_file: &std::path::Path, transparency: &str, show_in_captures: bool, on_event: impl Fn(proto::Event) + Send + 'static) -> Result<Self, String> {
         let name = if cfg!(windows) { "riftclip-overlay.exe" } else { "riftclip-overlay" };
         let exe = std::env::current_exe()
             .ok()
@@ -36,6 +36,9 @@ impl OverlayProcess {
         check_protocol(&exe)?;
         let mut cmd = Command::new(exe);
         cmd.arg("--log").arg(log_file).arg("--transparency").arg(transparency).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        if show_in_captures {
+            cmd.arg("--show-in-captures");
+        }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;

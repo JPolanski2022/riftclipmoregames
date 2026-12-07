@@ -1,5 +1,5 @@
 //! Window tweaks that only exist on Windows: never take focus, stay out of
-//! the taskbar and Alt+Tab, stay out of screen captures, and show/hide from
+//! the taskbar and Alt+Tab, stay out of screen captures (unless asked), and show/hide from
 //! any thread.
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -28,6 +28,12 @@ impl Transparency {
 }
 
 static MODE: std::sync::OnceLock<Transparency> = std::sync::OnceLock::new();
+static IN_CAPTURES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Let screen sharing and capture apps see the overlay (`--show-in-captures`).
+pub fn set_show_in_captures(show: bool) {
+    IN_CAPTURES.store(show, std::sync::atomic::Ordering::Relaxed);
+}
 
 pub fn set_mode(mode: Transparency) {
     let _ = MODE.set(mode);
@@ -60,7 +66,7 @@ impl Window {
         use windows::Win32::Foundation::{COLORREF, HWND};
         use windows::Win32::UI::WindowsAndMessaging::{
             GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowLongPtrW, GWL_EXSTYLE,
-            LWA_ALPHA, LWA_COLORKEY, WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+            LWA_ALPHA, LWA_COLORKEY, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
         };
         if self.0 == 0 {
             return;
@@ -88,7 +94,9 @@ impl Window {
                     Transparency::Untouched => {}
                 }
             }
-            let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+            // Hidden from screen sharing and capture unless asked otherwise.
+            let shown = IN_CAPTURES.load(std::sync::atomic::Ordering::Relaxed);
+            let _ = SetWindowDisplayAffinity(hwnd, if shown { WDA_NONE } else { WDA_EXCLUDEFROMCAPTURE });
         }
     }
 

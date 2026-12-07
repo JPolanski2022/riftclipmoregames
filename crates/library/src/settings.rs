@@ -51,6 +51,9 @@ pub struct OverlaySettings {
     /// The full in-game page (ranks, mastery, live scores), opened and closed
     /// with its hotkey.
     pub page_enabled: bool,
+    /// Let screen sharing and capture apps (Discord, OBS) see the overlay.
+    /// Off: it is hidden from them and only you see it.
+    pub show_in_captures: bool,
 }
 
 /// Fractions of the screen; see `proto::Scoreboard`.
@@ -78,6 +81,7 @@ impl Default for OverlaySettings {
             gold_pos: (0.01, 0.3),
             scale: 1.0,
             transparency: "colorkey".into(),
+            show_in_captures: false,
             scoreboard: ScoreboardLayout::default(),
             page_enabled: true,
         }

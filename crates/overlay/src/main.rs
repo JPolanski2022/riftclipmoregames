@@ -10,6 +10,7 @@
 //!   riftclip-overlay --demo-gold   show sample gold numbers where the scoreboard rows are
 //!   riftclip-overlay --demo-page   show the in-game page (Ctrl+X in a game) with sample data
 //!   --transparency colorkey|alpha|none   how the see-through background is made
+//!   --show-in-captures                   let screen sharing (Discord, OBS) see it
 //!   --log FILE                           write a diagnostic log
 //!   --protocol                           print the message version and exit
 //!   --emblems FOLDER                     images for the demo: emblem-<tier>.png, mastery-<n>.png, champ-<Name>.png
@@ -347,6 +348,7 @@ fn main() -> eframe::Result {
         .and_then(|m| platform::Transparency::parse(m))
         .unwrap_or(platform::Transparency::ColorKey);
     platform::set_mode(transparency);
+    platform::set_show_in_captures(args.iter().any(|a| a == "--show-in-captures"));
     log(&format!("overlay starting (demo: {demo}, transparency: {transparency:?})"));
     let state = Arc::new(Mutex::new(State::new()));
     if demo {

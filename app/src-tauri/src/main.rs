@@ -277,7 +277,8 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                             replay_window::prepare(&app);
                         }
                         if OVERLAY_ENABLED && overlay.is_none() && !overlay_stale {
-                            let transparency = current_settings(&app.state::<AppState>()).overlay.transparency;
+                            let overlay_settings = current_settings(&app.state::<AppState>()).overlay;
+                            let (transparency, show_in_captures) = (overlay_settings.transparency, overlay_settings.show_in_captures);
                             rotate_log(&base_dir.join("overlay.log"));
                             let handle = app.clone();
                             let on_event = move |event: proto::Event| match event {
@@ -296,7 +297,7 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                                     }
                                 }
                             };
-                            match OverlayProcess::spawn(&base_dir.join("overlay.log"), &transparency, on_event) {
+                            match OverlayProcess::spawn(&base_dir.join("overlay.log"), &transparency, show_in_captures, on_event) {
                                 Ok(mut p) => {
                                     log(&base_dir, "overlay started");
                                     p.send(&proto::Message::Emblems { files: cached_emblems(&base_dir) });
