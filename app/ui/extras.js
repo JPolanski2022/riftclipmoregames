@@ -903,6 +903,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.49", items: ["Recent matches: the Game and Date tabs are now one tab, All: every match from every account in one list, newest at the top. Mode and Champion stay as they were. The calendar button now shows on All."] },
   { v: "0.2.48", items: ["Settings › In-game overlay › Show in screen shares: lets Discord, OBS and other screen sharing show the overlay when you share your whole screen. Off by default (only you see it). Sharing just the League window never includes it, since the overlay is a window of its own."] },
   { v: "0.2.47", items: ["Recording sound, from the original Riftclip: besides the game, Discord voice chat, your microphone and everything the computer plays can each be recorded, each with its own volume (Settings › Audio). Each is kept on its own track, so every clip can have its own sound: Game, Game + Discord, Game + Discord + my voice, or Everything. Pick it when you make a clip, or later with Sound on the clip. Your output device and microphone choices stay, and the picture and sound timing fixes stay in.",
     "Storage: the full recordings largest first, to delete one by one or several at once, and what is online: the clips' share of the free 1 GB, why each clip is there, Remove from web / Allow again, and Remove everything online. Each clip's Web button keeps it online or off it whatever the rules. Insights Capture's videos are not listed and never deleted."] },

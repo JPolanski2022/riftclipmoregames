@@ -665,7 +665,8 @@ function matchRow(m, withDate) {
 
 // ---------------------------------------------------------------- grouping
 
-let groupBy = loadPref("groupBy", "date");
+// "game" is the All list: every match, newest first. The Date tab is gone.
+let groupBy = ((g) => (g === "date" ? "game" : g))(loadPref("groupBy", "game"));
 /** Game headings folded away in the Champion and Mode lists. */
 const closedDividers = new Set(loadPref("closedDividers", []));
 /** The order the user dragged the groups into, per grouping: { [prefix]: [key, …], [prefix + "div"]: [game, …] }. */
@@ -889,8 +890,11 @@ function grouped(matches, listId = "days") {
       (a, b) => (GAME_ORDER.indexOf(game(a[0])) - GAME_ORDER.indexOf(game(b[0]))) || b[1].length - a[1].length || a[0].localeCompare(b[0]),
       { labelOf: (k) => k.slice(k.indexOf("|") + 1), dividerOf: (k) => (game(k) === "custom" ? "Other games" : names.get(game(k)) || game(k)) });
   }
-  if (groupBy === "game") return bySection(matches, gameName, () => null, "game:");
-  return byDay(matches, listId);
+  // All: every match, newest first, with its date on the row.
+  const { rows, more } = firstRows("all", matches);
+  const out = rows.map((m) => matchRow(m, true));
+  if (more > 0) out.push(moreRow("all", more));
+  return out;
 }
 
 for (const b of $("group-by").children) {
@@ -917,8 +921,8 @@ const cal = { open: loadPref("calendarOpen", true), month: null }; // month: Dat
 function renderCalendar() {
   const box = $("calendar");
   $("cal-toggle").classList.toggle("on", cal.open);
-  $("cal-toggle").hidden = groupBy !== "date";
-  if (!cal.open || !state.matches.length || groupBy !== "date") { box.replaceChildren(); return; }
+  $("cal-toggle").hidden = groupBy !== "game";
+  if (!cal.open || !state.matches.length || groupBy !== "game") { box.replaceChildren(); return; }
   // Games per day, with wins and losses.
   const days = new Map();
   for (const m of state.matches) {
@@ -961,16 +965,16 @@ function renderCalendar() {
 function goToDay(key) {
   const first = state.matches.find((m) => dayKey(m.started_at) === key);
   if (!first) return;
-  if (groupBy !== "date") $("group-by").querySelector('[data-group="date"]').click();
-  ensureDrawn("days", state.matches, first.id);
+  if (groupBy !== "game") $("group-by").querySelector('[data-group="game"]').click();
+  ensureDrawn("all", state.matches, first.id);
   ensureDrawn("acct:" + accountKey(first), state.matches.filter((m) => accountKey(m) === accountKey(first)), first.id);
   // A collapsed account section hides the day: open it.
   const acct = accountKey(first);
   if (collapsedAccounts.has(acct)) { collapsedAccounts.delete(acct); savePref("collapsedAccounts", [...collapsedAccounts]); }
   if (state.tab !== "matches") showTab("matches");
   selectMatch(first.id).then(() => {
-    const head = [...document.querySelectorAll(`#match-list .day[data-day="${key}"]`)].find((el) => el.nextElementSibling);
-    if (head) head.scrollIntoView({ block: "start", behavior: "smooth" });
+    const row = document.querySelector("#match-list .wl.selected");
+    if (row) row.scrollIntoView({ block: "center", behavior: "smooth" });
     renderCalendar();
   }).catch(fail);
 }
@@ -1045,6 +1049,7 @@ function renderMatchList() {
   // The match on screen is always drawn, however far down it is.
   const sel = state.matches.find((m) => m.id === state.selectedId);
   if (sel) {
+    ensureDrawn("all", state.matches, sel.id);
     ensureDrawn("days", state.matches, sel.id);
     ensureDrawn("acct:" + accountKey(sel), state.matches.filter((m) => accountKey(m) === accountKey(sel)), sel.id);
   }
@@ -1064,7 +1069,7 @@ function renderMatchList() {
     g.matches.push(m);
   }
   const named = [...groups.keys()].filter(Boolean);
-  if (named.length <= 1) {
+  if (named.length <= 1 || groupBy === "game") {
     list.replaceChildren(...grouped(state.matches));
     return;
   }
