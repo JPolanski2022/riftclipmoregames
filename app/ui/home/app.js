@@ -1133,6 +1133,7 @@ function renderMatchView() {
   const live = state.status.match_id === m.id;
 
   const player = h("div", { class: "player", id: "player" });
+  if (typeof playerGrip === "function") player.append(playerGrip(player));
   const hero = h("div", { class: "hero", id: "hero" }, player, h("div", { id: "clip-banner" }));
   const from = state.matchFrom === "home" ? ["home", "Home"] : ["history", "Matches"];
   const at = state.matches.findIndex((x) => x.id === m.id);

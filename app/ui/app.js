@@ -1369,6 +1369,7 @@ function renderMatchView() {
   const live = state.status.match_id === m.id;
 
   const player = h("div", { class: "player", id: "player" });
+  if (typeof playerGrip === "function") player.append(playerGrip(player));
   const hero = h("div", { class: "hero", id: "hero" }, player, h("div", { id: "clip-banner" }));
   const back = h("button", { class: "ghost crumb", onclick: () => showTab("history") }, icon("chevl"), "Match history");
   const parts = [back, h("header", { class: "mhead hero-info", id: "hero-info" }), hero];

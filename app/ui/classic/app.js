@@ -1266,6 +1266,7 @@ function renderMatchView() {
   const live = state.status.match_id === m.id;
 
   const player = h("div", { class: "player", id: "player" });
+  if (typeof playerGrip === "function") player.append(playerGrip(player));
   const hero = h("div", { class: "hero", id: "hero" },
     h("div", { class: "hero-bg", style: m.thumbnail_path ? `background-image:url("${fileUrl(m.thumbnail_path)}")` : "" }),
     player,

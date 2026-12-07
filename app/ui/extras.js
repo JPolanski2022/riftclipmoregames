@@ -3,7 +3,7 @@
 // update. They use the helpers each look's app.js defines (h, $, invoke,
 // toast, fail, openModal, closeModal, confirmBox, showTab, trashDays).
 /* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state, tauri, champIcon, wantIcons, openMatch, openClipPlayer, playerMenu, queueKey, renderHistory, RiftInsights, closeSiteMenu, closeSiteMenuOutside, selectMatch, audioSyncDialog, editVideoKind, deleteDialog, matchName, renderMatchList, refreshDetails */
-/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, clipSyncDialog, matchActions, audioCard, readAudioCard, clipAudioDialog, clipWebDialog, audioPresets, clipAudioLabel, defaultPreset, loadAudioDevices, insightsCard, otherGamesCard, renderCustomGames, loadWindows, recutOne, recutDialog, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
+/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, clipSyncDialog, matchActions, playerGrip, audioCard, readAudioCard, clipAudioDialog, clipWebDialog, audioPresets, clipAudioLabel, defaultPreset, loadAudioDevices, insightsCard, otherGamesCard, renderCustomGames, loadWindows, recutOne, recutDialog, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
 "use strict";
 
 // ================================================================ accounts
@@ -736,6 +736,50 @@ async function clipWebDialog(c, after) {
   try { await invoke("set_clip_web", { id: c.id, web: pick }); toast(pick === 1 ? "Goes online with the next upload" : pick === -1 ? "Kept off the website" : "Back to the rules"); await after(); } catch (e) { fail(e); }
 }
 
+// ================================================================ player size
+
+/** Use the player width the user dragged to (0: the look's own size). */
+function applyPlayerWidth(w) {
+  if (w > 0) document.documentElement.style.setProperty("--player-w", `${Math.round(w)}px`);
+  else document.documentElement.style.removeProperty("--player-w");
+}
+
+/** A bar under the video: drag it down to make the player bigger, up to make
+ *  it smaller (it keeps 16:9 and stays centred). Double-click: back to the
+ *  usual size. Remembered for every match. */
+function playerGrip(player) {
+  try { applyPlayerWidth(Number(localStorage.getItem("riftclip.playerWidth")) || 0); } catch (_) { /* no storage */ }
+  const grip = h("div", { class: "player-grip", title: "Drag to resize the video · double-click for the usual size" });
+  grip.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    grip.setPointerCapture(e.pointerId);
+    grip.classList.add("dragging");
+    document.body.classList.add("resizing-player");
+    const startY = e.clientY, startW = player.getBoundingClientRect().width;
+    const room = (player.parentElement || player).getBoundingClientRect().width;
+    let w = startW;
+    const move = (ev) => { w = Math.max(320, Math.min(room, startW + ((ev.clientY - startY) * 16) / 9)); applyPlayerWidth(w); };
+    const up = (ev) => {
+      grip.releasePointerCapture(ev.pointerId);
+      grip.classList.remove("dragging");
+      document.body.classList.remove("resizing-player");
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", up);
+      try { localStorage.setItem("riftclip.playerWidth", String(Math.round(w))); } catch (_) { /* no storage */ }
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up);
+  });
+  grip.addEventListener("dblclick", (e) => {
+    e.stopPropagation();
+    applyPlayerWidth(0);
+    try { localStorage.removeItem("riftclip.playerWidth"); } catch (_) { /* no storage */ }
+  });
+  grip.addEventListener("click", (e) => e.stopPropagation());
+  return grip;
+}
+
 // ================================================================ settings shared by the looks
 
 // Settings › Audio, Insights Capture and Other games (each look's Save
@@ -903,6 +947,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.50", items: ["The video player can be resized: hover over the video and drag the bar along its bottom edge down to make it bigger, up to make it smaller. Double-click the bar for the usual size. It's remembered for every match. Larger and Full screen work as before."] },
   { v: "0.2.49", items: ["Recent matches: the Game and Date tabs are now one tab, All: every match from every account in one list, newest at the top. Mode and Champion stay as they were. The calendar button now shows on All."] },
   { v: "0.2.48", items: ["Settings › In-game overlay › Show in screen shares: lets Discord, OBS and other screen sharing show the overlay when you share your whole screen. Off by default (only you see it). Sharing just the League window never includes it, since the overlay is a window of its own."] },
   { v: "0.2.47", items: ["Recording sound, from the original Riftclip: besides the game, Discord voice chat, your microphone and everything the computer plays can each be recorded, each with its own volume (Settings › Audio). Each is kept on its own track, so every clip can have its own sound: Game, Game + Discord, Game + Discord + my voice, or Everything. Pick it when you make a clip, or later with Sound on the clip. Your output device and microphone choices stay, and the picture and sound timing fixes stay in.",
