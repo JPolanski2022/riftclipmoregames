@@ -31,8 +31,13 @@ pub struct ClipReport {
     pub online_bytes: i64,
 }
 
-fn wanted(c: &ClipRow, opts: ClipOptions, now: i64) -> bool {
-    (opts.favorites && c.favorite) || (opts.recent_days > 0 && now - c.created_at < opts.recent_days as i64 * 86_400)
+/// Whether a clip belongs online: the clip's own choice, else the rules.
+pub fn wanted(c: &ClipRow, opts: ClipOptions, now: i64) -> bool {
+    match c.web {
+        1 => true,
+        -1 => false,
+        _ => (opts.favorites && c.favorite) || (opts.recent_days > 0 && now - c.created_at < opts.recent_days as i64 * 86_400),
+    }
 }
 
 /// The source file changed (re-cut, replaced): its path, size and change time.
@@ -175,7 +180,7 @@ mod tests {
     use super::*;
 
     fn clip(id: i64, favorite: bool, created_at: i64) -> ClipRow {
-        ClipRow { id, favorite, match_id: Some(1), start: 0.0, end: 10.0, path: String::new(), thumbnail_path: None, title: "x".into(), auto: true, created_at, audio: String::new() }
+        ClipRow { id, favorite, match_id: Some(1), start: 0.0, end: 10.0, path: String::new(), thumbnail_path: None, title: "x".into(), auto: true, created_at, audio: String::new(), web: 0 }
     }
 
     #[test]

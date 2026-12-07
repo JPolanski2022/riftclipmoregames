@@ -222,6 +222,8 @@ pub struct ClipRow {
     pub created_at: i64,
     /// The clip's sound (an `audiomix` preset); empty for the recording's own.
     pub audio: String,
+    /// On the website: 0 by the rules (favorites, recent days), 1 always, -1 never.
+    pub web: i64,
 }
 
 /// Add a column to an existing table if it is not there yet.
@@ -279,10 +281,11 @@ fn clip_row(r: &Row) -> rusqlite::Result<ClipRow> {
         created_at: r.get(8)?,
         favorite: r.get(9)?,
         audio: r.get(10)?,
+        web: r.get(11)?,
     })
 }
 
-const CLIP_COLS: &str = "id, match_id, start_time, end_time, path, thumbnail_path, title, auto, created_at, favorite, audio";
+const CLIP_COLS: &str = "id, match_id, start_time, end_time, path, thumbnail_path, title, auto, created_at, favorite, audio, web";
 
 impl Library {
     pub fn open(path: &Path) -> Result<Self> {
@@ -300,6 +303,7 @@ impl Library {
         add_column(&conn, "matches", "region", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "matches", "audio_tracks", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "audio", "TEXT NOT NULL DEFAULT ''")?;
+        add_column(&conn, "clips", "web", "INTEGER NOT NULL DEFAULT 0")?;
         add_column(&conn, "players", "riot_id", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "favorite", "INTEGER NOT NULL DEFAULT 0")?;
         // Whether the after-match work (finalize, picture, automatic clips)
@@ -388,6 +392,11 @@ impl Library {
     pub fn set_match_audio_tracks(&self, id: i64, tracks: &[String]) -> Result<()> {
         let text = if tracks.is_empty() { String::new() } else { serde_json::to_string(tracks).unwrap_or_default() };
         self.changed(self.conn.execute("UPDATE matches SET audio_tracks = ?2 WHERE id = ?1", params![id, text])?)
+    }
+
+    /// Whether a clip goes on the website: 0 by the rules, 1 always, -1 never.
+    pub fn set_clip_web(&self, id: i64, web: i64) -> Result<()> {
+        self.changed(self.conn.execute("UPDATE clips SET web = ?2 WHERE id = ?1", params![id, web.clamp(-1, 1)])?)
     }
 
     /// Set a clip's sound (an `audiomix` preset; empty for the recording's own).
