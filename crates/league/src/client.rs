@@ -209,6 +209,12 @@ impl LcuClient {
         self.get(&format!("/lol-match-history/v1/products/lol/current-summoner/matches?begIndex={beg}&endIndex={end}"))
     }
 
+    /// One game from the client's match history, with every player's items,
+    /// runes and end-of-game numbers.
+    pub fn game(&self, game_id: i64) -> Result<Value> {
+        self.get(&format!("/lol-match-history/v1/games/{game_id}"))
+    }
+
     pub fn end_of_game_stats(&self) -> Result<Value> {
         self.get("/lol-end-of-game/v1/eog-stats-block")
     }

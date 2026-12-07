@@ -75,6 +75,7 @@ const ICONS = {
   tabMatches: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   tabChamps: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.4-3 8.2-7 10-4-1.8-7-5.6-7-10V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
   tabClips: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 9.2v5.6l4.6-2.8z" fill="currentColor"/></svg>',
+  playBig: '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>',
   play: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg>',
   star: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z" fill="currentColor"/></svg>',
   tabInsights: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
@@ -129,8 +130,58 @@ async function loadIcons() {
     for (const [name, id] of data) { icons.ids.set(name.toLowerCase(), id); icons.ids.set(id.toLowerCase(), id); }
     for (const el of document.querySelectorAll("span.champ[data-name]")) paintChamp(el);
     for (const el of document.querySelectorAll("span.picon[data-icon]")) paintProfile(el);
+    loadGameData(v);
   } catch { /* letters instead of portraits */ }
 }
+
+// Items, summoner spells and runes by id, for the scoreboard: names and icons.
+const gameData = { items: new Map(), spells: new Map(), runes: new Map() };
+async function loadGameData(v) {
+  try {
+    let d = null;
+    try { const c = JSON.parse(localStorage.getItem("rc.gamedata") || "null"); if (c && c.v === v) d = c; } catch { /* none */ }
+    if (!d) {
+      const base = `https://ddragon.leagueoflegends.com/cdn/${v}/data/en_US`;
+      const [items, spells, runes] = await Promise.all(["item.json", "summoner.json", "runesReforged.json"].map((f) => fetch(`${base}/${f}`).then((r) => r.json())));
+      d = {
+        v,
+        items: Object.entries(items.data).map(([id, it]) => [Number(id), it.name]),
+        spells: Object.values(spells.data).map((sp) => [Number(sp.key), sp.id, sp.name]),
+        runes: runes.flatMap((st) => [[st.id, st.icon, st.name, 0], ...st.slots.flatMap((sl, i) => sl.runes.map((r) => [r.id, r.icon, r.name, st.id, i]))]),
+      };
+      try { localStorage.setItem("rc.gamedata", JSON.stringify(d)); } catch { /* full */ }
+    }
+    for (const [id, name] of d.items) gameData.items.set(id, name);
+    for (const [id, key, name] of d.spells) gameData.spells.set(id, { key, name });
+    for (const [id, icon, name, style, slot] of d.runes) gameData.runes.set(id, { icon, name, style, slot });
+    for (const el of document.querySelectorAll("span.gi[data-id]")) paintGI(el);
+    for (const el of document.querySelectorAll("[data-gname]")) el.textContent = giName(el.dataset.k, Number(el.dataset.gname)) || el.textContent;
+  } catch { /* squares without pictures */ }
+}
+function giName(kind, id) {
+  if (kind === "item") return gameData.items.get(id) || "";
+  if (kind === "spell") return gameData.spells.get(id)?.name || "";
+  return gameData.runes.get(id)?.name || "";
+}
+function paintGI(el) {
+  const id = Number(el.dataset.id), kind = el.dataset.k, v = icons.version;
+  if (!id || !v) return;
+  let url = null;
+  if (kind === "item") url = `https://ddragon.leagueoflegends.com/cdn/${v}/img/item/${id}.png`;
+  else if (kind === "spell") { const sp = gameData.spells.get(id); if (sp) url = `https://ddragon.leagueoflegends.com/cdn/${v}/img/spell/${sp.key}.png`; }
+  else { const r = gameData.runes.get(id); if (r) url = `https://ddragon.leagueoflegends.com/cdn/img/${r.icon}`; }
+  if (url) el.style.backgroundImage = `url("${url}")`;
+  const name = giName(kind, id);
+  if (name) { el.title = name; el.setAttribute("aria-label", name); el.setAttribute("role", "img"); }
+}
+/** An item, summoner spell or rune icon; an empty square for an empty slot. */
+function gi(kind, id, cls) {
+  const el = h("span", { class: `gi ${kind}${cls ? " " + cls : ""}${id ? "" : " empty"}`, "data-k": kind, "data-id": String(id || 0) });
+  paintGI(el);
+  return el;
+}
+/** A name that fills in once the game data has loaded. */
+function giText(kind, id) { return h("span", { "data-k": kind, "data-gname": String(id) }, giName(kind, id) || "…"); }
 function champUrl(name) {
   if (!icons.version || !name) return null;
   const id = icons.ids.get(name.toLowerCase()) || icons.ids.get(name.replace(/[^A-Za-z]/g, "").toLowerCase());
@@ -940,6 +991,7 @@ function passwordCard() {
 // ================================================================ one match
 
 async function buildMatch(scr, id) {
+  scr.body.classList.add("wide");
   if (!data.details.has(id)) put(scr.body, h("div", { class: "card sk-card tall", "aria-busy": "true", "aria-label": "Loading match" }));
   const d = await loadDetails(id);
   if (!d) {
@@ -974,10 +1026,23 @@ async function buildMatch(scr, id) {
 
   const clipsHere = (await loadClips().catch(() => [])).filter((c) => c.match_id === id);
   if (scoreboard()) {
-    put(scr.body, sbMatchHead(m, s, me, players, opgg), sbScoreboard(players, opgg.players || [], m), timelineCard(d.events || [], clipsHere, m), goldCard(s, m));
+    const tabsBox = h("div", {});
+    const TABS_SB = [["overview", "Overview"], ["analysis", "Team analysis"], ["build", "Build"]];
+    let tab = pref("matchTab", "overview");
+    if (!TABS_SB.some(([k]) => k === tab)) tab = "overview";
+    const drawTab = () => {
+      const seg = h("div", { class: "chips sb-tabs", role: "tablist", "aria-label": "Match view" }, ...TABS_SB.map(([key, label]) =>
+        h("button", { type: "button", role: "tab", class: key === tab ? "on" : "", "aria-selected": String(key === tab), onclick: () => { tab = key; setPref("matchTab", key); drawTab(); } }, label)));
+      put(tabsBox, seg,
+        tab === "overview" ? sbScoreboard(players, opgg.players || [], m)
+          : tab === "analysis" ? [sbAnalysis(players, m, s), goldCard(s, m)]
+            : sbBuild(me));
+    };
+    drawTab();
+    put(scr.body, sbMatchHead(m, s, me, players, opgg), timelineCard(d.events || [], clipsHere, m), tabsBox);
     return;
   }
-  put(scr.body, head, timelineCard(d.events || [], clipsHere, m), teamsCard(players, opgg.players || []), goldCard(s, m));
+  put(scr.body, head, timelineCard(d.events || [], clipsHere, m), h("div", { class: "mw-below" }, teamsCard(players, opgg.players || []), goldCard(s, m)));
 }
 
 /** Win rate, average K/D/A and most played champions of the last 20 shown. */
@@ -1039,6 +1104,11 @@ function matchRow(m) {
 
 // ================================================================ the scoreboard look
 
+const MULTI_NAMES = { 2: "Double Kill", 3: "Triple Kill", 4: "Quadra Kill", 5: "Penta Kill" };
+const APEX = ["MASTER", "GRANDMASTER", "CHALLENGER"];
+const shortRank = (p) => { const t = (p.rank_tier || "").toUpperCase(); return TIERS.includes(t) ? t[0] + (APEX.includes(t) ? "" : ({ I: 1, II: 2, III: 3, IV: 4 })[p.rank_division] || "") : ""; };
+const shortNum = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + "k" : String(n || 0));
+
 /** My row in a match's players, and the numbers worked out from it. */
 function myNumbers(m, players) {
   const me = players.find((p) => p.is_me);
@@ -1052,26 +1122,47 @@ function myNumbers(m, players) {
   };
 }
 
-/** A match as one dense row: result strip, champion, K/D/A, numbers, both teams. */
+/** Champion portrait with the level reached on its corner. */
+function champLevel(name, level, cls) {
+  return h("span", { class: "sb-pic" }, champ(name, cls), level ? h("b", { class: "sb-lvl num" }, String(level)) : null);
+}
+/** Summoner spells and runes (keystone, secondary tree) as a 2×2 block. */
+function loadout(b, cls) {
+  if (!b) return null;
+  return h("span", { class: "sb-load" + (cls ? " " + cls : "") }, gi("spell", b.spells?.[0]), gi("rune", b.keystone, "key"), gi("spell", b.spells?.[1]), gi("rune", b.secondary, "tree"));
+}
+/** Six items and the trinket. */
+function itemsRow(b, cls) {
+  if (!b) return null;
+  const it = b.items || [];
+  return h("span", { class: "sb-items" + (cls ? " " + cls : "") }, ...[0, 1, 2, 3, 4, 5].map((i) => gi("item", it[i])), gi("item", it[6], "trinket"));
+}
+
+/** A match as one dense row: result strip, champion with spells and runes,
+ *  K/D/A, numbers, items, both teams. The arrow opens the scoreboard in place. */
 function sbRow(m) {
   const players = data.players.get(m.id) || [];
   const win = m.r === "win", loss = m.r === "loss";
   const res = win ? "Victory" : loss ? "Defeat" : "Remake";
   const n = myNumbers(m, players);
+  const b = n?.me?.build || null;
   const k = m.k ?? 0, d = m.d ?? 0, a = m.a ?? 0;
+  const multi = MULTI_NAMES[Math.min(5, b?.multikill || 0)];
   const kda = h("div", { class: "sb-kda" },
     h("b", { class: "num" }, `${k} / `, h("span", { class: "sb-d" }, String(d)), ` / ${a}`),
-    h("span", { class: "num" }, `${kdaText(k, d, a)}:1 KDA`));
+    h("span", { class: "num" }, `${kdaText(k, d, a)}:1 KDA`),
+    multi ? h("em", { class: "sb-multi" }, multi) : null);
   const stats = h("div", { class: "sb-stats num" },
-    n?.kp != null ? h("span", {}, `P/Kill ${n.kp}%`) : null,
+    n?.kp != null ? h("span", { class: "sb-kpv" }, `P/Kill ${n.kp}%`) : null,
     n?.me?.cs ? h("span", {}, `CS ${n.me.cs}${n.csm ? ` (${n.csm})` : ""}`) : null,
-    n && tierName(n.me.rank_tier) ? h("span", { class: "sb-tier" }, tierName(n.me.rank_tier) + (["MASTER", "GRANDMASTER", "CHALLENGER"].includes(n.me.rank_tier) ? "" : " " + (n.me.rank_division || ""))) : null);
+    b?.damage ? h("span", {}, `${shortNum(b.damage)} dmg`) : null,
+    n && shortRank(n.me) ? h("span", { class: "sb-tier" }, tierName(n.me.rank_tier) + (APEX.includes(n.me.rank_tier) ? "" : " " + (n.me.rank_division || ""))) : null);
   const me = players.find((p) => p.is_me);
   const sides = [...new Set(players.map((p) => p.team))];
   if (me) sides.sort((x, y) => (y === me.team) - (x === me.team));
   const teams = sides.length === 2 ? h("div", { class: "sb-teams", "aria-hidden": "true" }, ...sides.map((t) => h("div", {},
     ...players.filter((p) => p.team === t).map((p) => h("div", { class: p.is_me ? "me" : "" }, champ(p.champion), h("span", {}, (p.riot_id || p.name || p.champion || "").split("#")[0])))))) : null;
-  return h("a", { class: "sb-row " + (win ? "win" : loss ? "loss" : "remake"), href: `#/m/${m.id}`,
+  const link = h("a", { class: "sb-row" + (b ? " has-build" : ""), href: `#/m/${m.id}`,
     "aria-label": `${res}, ${m.c || "Unknown champion"}, ${k} kills ${d} deaths ${a} assists, ${queueKey(m)}, ${ago(m.started_at)}`,
     onclick: (e) => { e.preventDefault(); go(`#/m/${m.id}`); } },
     h("div", { class: "sb-meta" },
@@ -1080,9 +1171,24 @@ function sbRow(m) {
       h("i", { class: "sb-rule" }),
       h("b", { class: "sb-res" }, res),
       h("span", { class: "sb-dur num" }, m.dur ? durText(m.dur) : "")),
-    h("div", { class: "sb-champ" }, champ(m.c, "sbc"), h("span", { class: "sb-cname" }, m.c || "Unknown")),
-    kda, stats, teams,
-    h("span", { class: "sb-chev", "aria-hidden": "true" }, icon("chev")));
+    h("div", { class: "sb-champ" }, champLevel(m.c, b?.level, "sbc"), loadout(b)),
+    kda, stats, itemsRow(b), teams);
+  const panel = h("div", { class: "sb-panel", hidden: true });
+  const chev = h("button", { class: "sb-chev", type: "button", "aria-expanded": "false", "aria-label": `Show the scoreboard: ${m.c || "match"}` }, icon("chev"));
+  chev.addEventListener("click", async () => {
+    const open = chev.getAttribute("aria-expanded") !== "true";
+    chev.setAttribute("aria-expanded", String(open));
+    item.classList.toggle("open", open);
+    panel.hidden = !open;
+    if (open && !panel.firstChild) {
+      put(panel, h("div", { class: "dim sb-wait" }, "Loading the scoreboard…"));
+      const det = await loadDetails(m.id).catch(() => null);
+      put(panel, det ? [sbScoreboard(det.players || [], det.opgg?.players || [], det.match), h("a", { class: "sb-more", href: `#/m/${m.id}`, onclick: (e) => { e.preventDefault(); go(`#/m/${m.id}`); } }, "Open the match: timeline, team analysis and build", icon("chev"))]
+        : h("div", { class: "dim sb-wait" }, "Couldn't load this match."));
+    }
+  });
+  const item = h("div", { class: "sb-item " + (win ? "win" : loss ? "loss" : "remake") }, link, chev, panel);
+  return item;
 }
 
 /** The header: my profile icon, Riot ID and solo rank from my newest ranked game. */
@@ -1095,7 +1201,7 @@ function sbProfile(index) {
       if (!p) continue;
       me = me || p;
       if (!ranked && TIERS.includes((p.rank_tier || "").toUpperCase())) ranked = p;
-      if (me && ranked && me.profile_icon) break;
+      if (me && ranked) break;
     }
     const iconP = index.slice(0, 40).map((m) => (data.players.get(m.id) || []).find((x) => x.is_me && x.profile_icon > 0)).find(Boolean);
     const acct = (me?.riot_id || index[0]?.acct || "").split("#");
@@ -1113,7 +1219,7 @@ function sbProfile(index) {
         h("div", { class: "sb-rank-h" }, "Ranked Solo/Duo"),
         ranked ? h("div", { class: "sb-rank-b" }, big,
           h("div", {},
-            h("b", {}, tierName(ranked.rank_tier) + (["MASTER", "GRANDMASTER", "CHALLENGER"].includes(ranked.rank_tier.toUpperCase()) ? "" : " " + (ranked.rank_division || ""))),
+            h("b", {}, tierName(ranked.rank_tier) + (APEX.includes(ranked.rank_tier.toUpperCase()) ? "" : " " + (ranked.rank_division || ""))),
             h("div", { class: "num" }, `${ranked.rank_lp} LP`)),
           h("div", { class: "sb-wl num" },
             h("div", {}, games ? `${ranked.wins}W ${ranked.losses}L` : ""),
@@ -1125,18 +1231,23 @@ function sbProfile(index) {
   return card;
 }
 
-/** The last 20 games: record ring, average K/D/A and kill share, top champions. */
+const ROLE_ORDER = [["TOP", "Top"], ["JUNGLE", "Jg"], ["MIDDLE", "Mid"], ["BOTTOM", "Bot"], ["UTILITY", "Sup"]];
+const roleKey = (pos) => ({ MID: "MIDDLE", ADC: "BOTTOM", SUPPORT: "UTILITY" })[pos] || pos;
+
+/** The last 20 games: record ring, average K/D/A and kill share, top champions, roles. */
 function sbSummary(list) {
   const recent = list.slice(0, 20);
   if (!recent.length) return null;
   const card = h("div", { class: "sb-sum" });
   const fill = () => {
     let w = 0, l = 0, k = 0, d = 0, a = 0, kpSum = 0, kpN = 0;
-    const by = new Map();
+    const by = new Map(), roles = new Map();
     for (const m of recent) {
       w += m.r === "win"; l += m.r === "loss"; k += m.k || 0; d += m.d || 0; a += m.a || 0;
       const n = myNumbers(m, data.players.get(m.id) || []);
       if (n?.kp != null) { kpSum += n.kp; kpN++; }
+      const role = roleKey(n?.me?.position || "");
+      if (role) roles.set(role, (roles.get(role) || 0) + 1);
       if (!m.c) continue;
       const e = by.get(m.c) || { n: 0, w: 0, l: 0, k: 0, d: 0, a: 0 };
       e.n++; e.w += m.r === "win"; e.l += m.r === "loss"; e.k += m.k || 0; e.d += m.d || 0; e.a += m.a || 0;
@@ -1149,30 +1260,37 @@ function sbSummary(list) {
       (decided ? `<circle cx="36" cy="36" r="${r}" class="w" stroke-dasharray="${(w / decided * c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 36 36)"/>` : "") + "</svg>";
     ring.append(h("b", { class: "num", "aria-hidden": "true" }, pct === null ? "–" : pct + "%"));
     const top = [...by].sort((x, y) => y[1].n - x[1].n).slice(0, 3);
+    const roleTotal = [...roles.values()].reduce((x, y) => x + y, 0);
+    const roleBox = roleTotal ? h("div", { class: "sb-roles", role: "img", "aria-label": "Roles played: " + ROLE_ORDER.map(([key, label]) => `${label} ${roles.get(key) || 0}`).join(", ") },
+      ...ROLE_ORDER.map(([key, label]) => h("div", {}, h("span", { class: "sb-role-bar" }, h("i", { style: `height:${Math.round(100 * (roles.get(key) || 0) / roleTotal)}%` })), h("span", { class: "sb-role-l" }, label)))) : null;
     put(card,
-      h("div", { class: "sb-sum-h num" }, `${n}G ${w}W ${l}L`),
+      h("div", { class: "sb-sum-h num" }, `Recent ${n} games`, h("span", {}, `${w}W ${l}L`)),
       h("div", { class: "sb-sum-b" },
         ring,
         h("div", { class: "sb-avg" },
           h("div", { class: "num" }, `${(k / n).toFixed(1)} / `, h("span", { class: "sb-d" }, (d / n).toFixed(1)), ` / ${(a / n).toFixed(1)}`),
           h("b", { class: "num" }, `${kdaText(k, d, a)}:1`),
           kpN ? h("div", { class: "sb-kp num" }, `P/Kill ${Math.round(kpSum / kpN)}%`) : null),
+        roleBox,
         h("div", { class: "sb-top" }, ...top.map(([name, e]) => h("div", {},
           champ(name, "xs"),
-          h("span", { class: "num" }, h("b", { class: e.w >= e.l ? "sb-good" : "sb-bad" }, `${Math.round(100 * e.w / Math.max(1, e.w + e.l))}%`), ` (${e.w}W ${e.l}L)`),
-          h("span", { class: "num dim" }, `${kdaText(e.k, e.d, e.a)} KDA`))))));
+          h("span", { class: "sb-top-n" }, h("b", {}, name), h("span", { class: "num dim" }, `${kdaText(e.k, e.d, e.a)} KDA`)),
+          h("span", { class: "num sb-top-r" }, h("b", { class: e.w >= e.l ? "sb-good" : "sb-bad" }, `${Math.round(100 * e.w / Math.max(1, e.w + e.l))}%`), h("span", { class: "dim" }, `${e.w}W ${e.l}L`)))))));
   };
   fill();
   loadPlayers(recent.map((m) => m.id)).then(fill).catch(() => {});
   return card;
 }
 
-/** A match page's header in the scoreboard look. */
+/** A match page's header in the scoreboard look: result, my champion with
+ *  spells, runes and items, K/D/A and the numbers. */
 function sbMatchHead(m, s, me, players, opgg) {
   const win = m.result === "win", loss = m.result === "loss";
   const queue = m.queue || (m.game_mode === "ARAM" ? "ARAM" : m.game_mode === "OUTPLAYED" ? "Imported" : "");
   const k = s.kills ?? me?.kills ?? 0, d = s.deaths ?? me?.deaths ?? 0, a = s.assists ?? me?.assists ?? 0;
   const n = myNumbers(m, players);
+  const b = me?.build || null;
+  const multi = MULTI_NAMES[Math.min(5, b?.multikill || 0)];
   const ext = (href, label) => h("a", { href, target: "_blank", rel: "noopener", "aria-label": `${label} on op.gg` }, label, h("span", { class: "dim" }, "op.gg"), icon("out"));
   return h("div", { class: "sb-mhead " + (win ? "win" : loss ? "loss" : "remake") },
     h("div", { class: "sb-mh-top" },
@@ -1180,20 +1298,24 @@ function sbMatchHead(m, s, me, players, opgg) {
       h("span", {}, queue),
       h("span", { class: "dim num" }, `${durText(m.duration)} · ${dateText(m.started_at)}`)),
     h("div", { class: "sb-mh-main" },
-      champ(m.champion, "sbc lg"),
+      h("div", { class: "sb-champ" }, champLevel(m.champion, b?.level, "sbc lg"), loadout(b, "lg")),
       h("div", { class: "sb-kda" },
         h("b", { class: "num" }, `${k} / `, h("span", { class: "sb-d" }, String(d)), ` / ${a}`),
-        h("span", { class: "num" }, `${kdaText(k, d, a)}:1 KDA`)),
+        h("span", { class: "num" }, `${kdaText(k, d, a)}:1 KDA`),
+        multi ? h("em", { class: "sb-multi" }, multi) : null),
       h("div", { class: "sb-stats num" },
-        n?.kp != null ? h("span", {}, `P/Kill ${n.kp}%`) : null,
+        n?.kp != null ? h("span", { class: "sb-kpv" }, `P/Kill ${n.kp}%`) : null,
         me?.cs ? h("span", {}, `CS ${me.cs}${n?.csm ? ` (${n.csm})` : ""}`) : null,
-        s.gold_final != null ? h("span", { class: s.gold_final >= 0 ? "sb-good" : "sb-bad" }, `Gold ${signedShort(s.gold_final)}`) : null)),
+        b?.damage ? h("span", {}, `Damage ${b.damage.toLocaleString()}`) : null,
+        s.gold_final != null ? h("span", { class: s.gold_final >= 0 ? "sb-good" : "sb-bad" }, `Gold lead ${signedShort(s.gold_final)}`) : null),
+      itemsRow(b, "lg")),
     (opgg.allies || opgg.enemies) ? h("div", { class: "links" },
       opgg.allies ? ext(opgg.allies, "Your team") : null,
       opgg.enemies ? ext(opgg.enemies, "Enemy team") : null) : null);
 }
 
-/** Both teams as tables: champion and player, K/D/A with kill share, CS, rank. */
+/** Both teams as tables: champion with spells and runes, player and rank,
+ *  K/D/A with kill share, damage to champions, CS, items. */
 function sbScoreboard(players, links, m) {
   if (!players.length) return h("div", { class: "card" }, h("h3", {}, "Players"), h("div", { class: "dim" }, "No player information for this match (imported from Outplayed)."));
   const me = players.find((p) => p.is_me);
@@ -1201,32 +1323,102 @@ function sbScoreboard(players, links, m) {
   if (me) sides.sort((x, y) => (y === me.team) - (x === me.team));
   const mins = (m.duration || 0) / 60;
   const anyIcon = players.some((p) => p.profile_icon > 0);
+  const anyBuild = players.some((p) => p.build);
+  const maxDmg = Math.max(1, ...players.map((p) => p.build?.damage || 0));
   const table = (t) => {
     const mine = me && t === me.team;
-    const result = !me || m.result === "remake" || !m.result ? "" : (mine === (m.result === "win")) ? "Victory" : "Defeat";
+    const result = !me || !m.result || m.result === "remake" ? "" : (mine === (m.result === "win")) ? "Victory" : "Defeat";
     const list = players.filter((p) => p.team === t);
     const kills = list.reduce((n, p) => n + (p.kills || 0), 0);
+    const gold = list.reduce((n, p) => n + (p.build?.gold || 0), 0);
     const cls = result === "Victory" ? "win" : result === "Defeat" ? "loss" : "";
-    return h("div", { class: "sb-team " + cls },
+    return h("div", { class: "sb-team " + cls + (anyBuild ? " built" : "") },
       h("div", { class: "sb-th" },
-        h("span", {}, h("b", {}, result || "Team"), ` (${t === "ORDER" ? "Blue" : t === "CHAOS" ? "Red" : t} Team)`),
-        h("span", { class: "num" }, "KDA"), h("span", { class: "num" }, "CS"), h("span", { class: "sb-th-r" }, "Rank")),
+        h("span", { class: "sb-th-t" }, h("b", {}, result || "Team"), ` (${t === "ORDER" ? "Blue" : t === "CHAOS" ? "Red" : t} Team)`,
+          h("span", { class: "sb-th-sum num" }, `${kills} kills${gold ? ` · ${shortNum(gold)} gold` : ""}`)),
+        h("span", { class: "num" }, "KDA"), anyBuild ? h("span", { class: "num" }, "Damage") : null, h("span", { class: "num" }, "CS"), anyBuild ? h("span", { class: "sb-th-items" }, "Items") : null),
       ...list.map((p) => {
         const link = links[players.indexOf(p)];
         const name = (p.riot_id || p.name || "").split("#")[0] || p.champion;
         const kp = kills ? Math.round(100 * ((p.kills || 0) + (p.assists || 0)) / kills) : null;
-        const body = [
-          h("span", { class: "sb-who" }, champ(p.champion, "sm"),
-            h("span", { class: "sb-nm" }, anyIcon ? profileIcon(p.profile_icon || 0) : null, h("b", {}, name), h("span", { class: "dim" }, POSITIONS[p.position] || p.champion))),
-          h("span", { class: "sb-c num" }, h("b", {}, `${p.kills}/`, h("span", { class: "sb-d" }, String(p.deaths)), `/${p.assists}`), h("span", { class: "dim" }, `${kdaText(p.kills, p.deaths, p.assists)}${kp !== null ? ` · ${kp}%` : ""}`)),
-          h("span", { class: "sb-c num" }, h("b", {}, String(p.cs)), mins > 1 ? h("span", { class: "dim" }, `${(p.cs / mins).toFixed(1)}/m`) : null),
-          h("span", { class: "sb-c sb-rk" }, emblem(p.rank_tier), h("span", { class: "dim" }, tierName(p.rank_tier) ? tierName(p.rank_tier).slice(0, 1) + (["MASTER", "GRANDMASTER", "CHALLENGER"].includes(p.rank_tier) ? "" : ({ I: 1, II: 2, III: 3, IV: 4 })[p.rank_division] || "") : "–")),
-        ];
-        return link ? h("a", { class: "sb-tr" + (p.is_me ? " me" : ""), href: link, target: "_blank", rel: "noopener", title: `${p.riot_id || name} on op.gg` }, ...body)
-          : h("div", { class: "sb-tr" + (p.is_me ? " me" : "") }, ...body);
+        const b = p.build;
+        const rank = shortRank(p);
+        const who = h("span", { class: "sb-who" }, champLevel(p.champion, b?.level, "sm"), loadout(b, "sm"),
+          h("span", { class: "sb-nm" },
+            h("span", { class: "sb-nm-1" }, anyIcon ? profileIcon(p.profile_icon || 0) : null, link
+              ? h("a", { href: link, target: "_blank", rel: "noopener", title: `${p.riot_id || name} on op.gg` }, name)
+              : h("b", {}, name)),
+            h("span", { class: "sb-nm-2 dim" + (rank ? " ranked" : "") }, h("span", { class: "sb-pos" }, POSITIONS[p.position] || p.champion), rank ? [h("span", { class: "sb-pos" }, " · "), emblem(p.rank_tier), rank] : null)));
+        return h("div", { class: "sb-tr" + (p.is_me ? " me" : "") },
+          who,
+          h("span", { class: "sb-c sb-kdac num" }, h("b", {}, `${p.kills}/`, h("span", { class: "sb-d" }, String(p.deaths)), `/${p.assists}`), h("span", { class: "dim" }, `${kdaText(p.kills, p.deaths, p.assists)}${kp !== null ? ` · ${kp}%` : ""}`)),
+          anyBuild ? h("span", { class: "sb-c sb-dmg num" }, h("span", {}, (b?.damage || 0).toLocaleString()), h("span", { class: "sb-bar" }, h("i", { style: `width:${Math.round(100 * (b?.damage || 0) / maxDmg)}%` }))) : null,
+          h("span", { class: "sb-c sb-cs num" }, h("b", {}, String(p.cs)), mins > 1 ? h("span", { class: "dim" }, `${(p.cs / mins).toFixed(1)}/m`) : null),
+          anyBuild ? itemsRow(b) : null);
       }));
   };
   return h("div", { class: "sb-board" }, ...sides.map(table));
+}
+
+/** Team analysis: each team's share of kills, gold, damage, damage taken,
+ *  wards and CS, then every player for the chosen number. */
+function sbAnalysis(players, m, s) {
+  const me = players.find((p) => p.is_me);
+  const sides = [...new Set(players.map((p) => p.team))];
+  if (me) sides.sort((x, y) => (y === me.team) - (x === me.team));
+  const box = h("div", { class: "sb-ana" });
+  if (sides.length !== 2) return h("div", { class: "card dim" }, "Team analysis needs both teams.");
+  const hasBuild = players.some((p) => p.build);
+  const STATS = [
+    ["kills", "Kills", (p) => p.kills || 0],
+    ["gold", "Gold earned", (p) => p.build?.gold || 0, true],
+    ["damage", "Damage to champions", (p) => p.build?.damage || 0, true],
+    ["taken", "Damage taken", (p) => p.build?.taken || 0, true],
+    ["wards", "Wards placed", (p) => p.build?.wards || 0, true],
+    ["cs", "CS", (p) => p.cs || 0],
+  ].filter((x) => !x[3] || hasBuild);
+  let pick = STATS.find((x) => x[0] === pref("anaStat", "damage")) || STATS[0];
+  const label = (t) => (me ? (t === me.team ? "Your team" : "Enemy team") : t === "ORDER" ? "Blue" : "Red");
+  const draw = () => {
+    const rows = STATS.map(([key, name, f]) => {
+      const [x, y] = sides.map((t) => players.filter((p) => p.team === t).reduce((n, p) => n + f(p), 0));
+      const share = x + y ? (100 * x) / (x + y) : 50;
+      return h("button", { type: "button", class: "sb-split" + (key === pick[0] ? " on" : ""), "aria-pressed": String(key === pick[0]), onclick: () => { pick = STATS.find((z) => z[0] === key); setPref("anaStat", key); draw(); } },
+        h("span", { class: "sb-split-h" }, h("b", { class: "num sb-us" }, x.toLocaleString()), h("span", {}, name), h("b", { class: "num sb-them" }, y.toLocaleString())),
+        h("span", { class: "sb-split-bar" }, h("i", { class: "us", style: `width:${share}%` }), h("i", { class: "them", style: `width:${100 - share}%` })));
+    });
+    const f = pick[2];
+    const peak = Math.max(1, ...players.map(f));
+    const list = sides.flatMap((t) => players.filter((p) => p.team === t)).map((p) => h("div", { class: "sb-pb" + (p.is_me ? " me" : "") },
+      champ(p.champion, "xs"),
+      h("span", { class: "sb-pb-n" }, (p.riot_id || p.name || p.champion || "").split("#")[0]),
+      h("span", { class: "sb-pb-bar " + (me && p.team === me.team ? "us" : "them") }, h("i", { style: `width:${Math.round(100 * f(p) / peak)}%` })),
+      h("b", { class: "num" }, f(p).toLocaleString())));
+    put(box,
+      h("div", { class: "card" }, h("h3", {}, "Team comparison", h("span", { class: "r dim sb-legend" }, h("i", { class: "us" }), label(sides[0]), h("i", { class: "them" }), label(sides[1]))), ...rows,
+        hasBuild ? null : h("p", { class: "dim note" }, "Gold, damage and wards appear once Riftclip has read this game from the League client's match history.")),
+      h("div", { class: "card" }, h("h3", {}, pick[1], h("span", { class: "r dim" }, "per player")), h("div", { class: "sb-pbs" }, ...list)));
+  };
+  draw();
+  return box;
+}
+
+/** Build: my rune page, summoner spells and final items, with names. */
+function sbBuild(me) {
+  const b = me?.build;
+  if (!b) return h("div", { class: "card dim" }, "Items and runes appear once Riftclip has read this game from the League client's match history (it does so by itself when the client is open).");
+  const perks = b.perks || [];
+  const rune = (id, cls) => h("div", { class: "sb-rune " + (cls || "") }, gi("rune", id), giText("rune", id));
+  const it = b.items || [];
+  return h("div", { class: "sb-buildv" },
+    h("div", { class: "card" }, h("h3", {}, "Runes"),
+      h("div", { class: "sb-runes" },
+        h("div", {}, h("div", { class: "sb-tree" }, gi("rune", b.primary), giText("rune", b.primary)), rune(perks[0], "key"), rune(perks[1]), rune(perks[2]), rune(perks[3])),
+        h("div", {}, h("div", { class: "sb-tree" }, gi("rune", b.secondary), giText("rune", b.secondary)), rune(perks[4]), rune(perks[5])))),
+    h("div", { class: "card" }, h("h3", {}, "Summoner spells"),
+      h("div", { class: "sb-named" }, ...(b.spells || []).map((id) => h("div", {}, gi("spell", id), giText("spell", id))))),
+    h("div", { class: "card" }, h("h3", {}, "Items", h("span", { class: "r dim num" }, `${(b.gold || 0).toLocaleString()} gold earned`)),
+      h("div", { class: "sb-named" }, ...it.map((id, i) => id ? h("div", {}, gi("item", id, i === 6 ? "trinket" : ""), giText("item", id)) : null))));
 }
 
 function teamsCard(players, links) {
@@ -1379,9 +1571,14 @@ function multikillGroups(events) {
 }
 
 /**
- * The match as a bar: my kills, deaths and assists above, objectives below,
- * the clips that are online as bands. Tap or drag along it to pick a moment;
- * a moment inside an online clip plays right here.
+ * The match as in the desktop app: a player on top, the timeline under it
+ * (the moments as badges above a thin track, online clips as bands, a star
+ * under favorites, moments outside the online clips faded), and the list of
+ * moments beside it on wide screens or folded under it on phones.
+ *
+ * Tapping a moment loads the clip it is in into the player, showing its
+ * thumbnail and a play button: the video is fetched only once play is
+ * pressed. After that, other moments play straight away.
  */
 function timelineCard(events, clips, m) {
   const kind = (e) => {
@@ -1402,141 +1599,174 @@ function timelineCard(events, clips, m) {
     return clock(best ? Math.max(0, t - best.rec_time + best.game_time) : t);
   };
 
-  const card = h("div", { class: "card tlc" });
-  const stage = h("div", { class: "tl-stage", hidden: true });
-  const readout = h("div", { class: "tl-read" });
-  let video = null, picked = null, listOpen = false;
-
-  async function play(c, at) {
-    stage.hidden = false;
-    const urls = await fileUrls([c.video, c.thumb]).catch(() => new Map());
-    const src = urls.get(c.video);
-    if (!src) { stage.replaceChildren(h("div", { class: "dim tl-miss" }, "Couldn't load this clip.")); return; }
-    if (!video || video.dataset.clip !== String(c.id)) {
-      video = h("video", { class: "cl-video", controls: true, playsInline: true, preload: "auto", src, poster: urls.get(c.thumb) || "" });
-      video.setAttribute("playsinline", "");
-      video.dataset.clip = String(c.id);
-      stage.replaceChildren(video,
-        h("div", { class: "tl-now" }, h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, clipLength(c)),
-          h("button", { type: "button", class: "ghost sm", onclick: () => go(`#/clip/${c.id}`) }, "Open")));
-    }
+  // ---- the player
+  const stage = h("div", { class: "pl-stage" });
+  const cap = h("div", { class: "pl-cap" });
+  const player = clips.length ? h("div", { class: "pl" }, stage, cap) : null;
+  let cur = null, video = null, started = false, bandEls = new Map(), playhead = null;
+  const markBands = () => { for (const [id, el] of bandEls) el.classList.toggle("active", !!cur && cur.c.id === id); };
+  const movePlayhead = () => {
+    if (!playhead) return;
+    if (!video || !cur) { playhead.hidden = true; return; }
+    playhead.hidden = false;
+    playhead.style.left = pct(cur.c.start + (video.currentTime || 0));
+  };
+  const stop = () => { if (video) { video.pause(); video.removeAttribute("src"); video.load(); video = null; } movePlayhead(); };
+  async function start() {
+    if (!cur) return;
+    started = true;
+    const { c, at } = cur;
+    const btn = stage.querySelector(".pl-play");
+    if (btn) { btn.disabled = true; btn.classList.add("busy"); }
+    const url = (await fileUrls([c.video]).catch(() => new Map())).get(c.video);
+    if (!cur || cur.c !== c) return;
+    if (!url) { put(stage, h("div", { class: "pl-miss" }, "Couldn't load this clip.")); return; }
+    stop();
+    video = h("video", { class: "pl-video", controls: true, playsInline: true, preload: "auto", src: url });
+    video.setAttribute("playsinline", "");
     const off = clamp((at ?? c.start) - c.start - 3, 0, Math.max(0, c.end - c.start - 0.5));
-    const seek = () => { video.currentTime = off; video.play().catch(() => {}); };
-    if (video.readyState >= 1) seek(); else video.addEventListener("loadedmetadata", seek, { once: true });
+    video.addEventListener("loadedmetadata", () => { video.currentTime = off; }, { once: true });
+    video.addEventListener("timeupdate", movePlayhead);
+    put(stage, video);
+    video.play().catch(() => {});
   }
-
-  function show(item) {
-    picked = item;
-    for (const el of card.querySelectorAll(".tl-mk.on")) el.classList.remove("on");
-    if (item?.el) item.el.classList.add("on");
-    if (!item) {
-      readout.replaceChildren(h("span", { class: "dim" }, clips.length ? "Tap a moment or a clip band to play it." : "Tap a moment. No clips of this match are online."));
-      return;
+  function load(c, at, label, when, play) {
+    if (!player) return;
+    const same = cur && cur.c.id === c.id;
+    cur = { c, at };
+    markBands();
+    if (same && video) {
+      // Same clip: just jump to the moment.
+      video.currentTime = clamp((at ?? c.start) - c.start - 3, 0, Math.max(0, c.end - c.start - 0.5));
+      video.play().catch(() => {});
+    } else {
+      stop();
+      stage.style.backgroundImage = "";
+      fileUrls([c.thumb]).then((u) => { const url = u.get(c.thumb); if (url && cur?.c === c) stage.style.backgroundImage = `url("${url}")`; }).catch(() => {});
+      put(stage, h("button", { type: "button", class: "pl-play", "aria-label": `Play: ${c.title || "clip"}`, onclick: start }, icon("playBig")));
+      if (play) start();
     }
-    const c = clipAt(item.t);
-    readout.replaceChildren(
-      h("span", { class: "num tl-t" }, gameClock(item.t)),
-      h("span", { class: "tl-what" }, item.label),
-      c ? h("button", { type: "button", class: "primary sm", onclick: () => play(c, item.t) }, icon("play"), "Play")
-        : h("span", { class: "dim tl-noclip" }, clips.length ? "not in a clip" : ""));
+    put(cap,
+      h("span", { class: "pl-what" }, h("b", {}, label || c.title || "Clip"),
+        h("span", { class: "dim num" }, [when, c.title && c.title !== label ? c.title : "", clipLength(c)].filter(Boolean).join(" · "))),
+      h("a", { class: "pl-open", href: `#/clip/${c.id}`, onclick: (e) => { e.preventDefault(); go(`#/clip/${c.id}`); } }, "Clip page", icon("chev")));
+    const r = player.getBoundingClientRect();
+    if (r.top < 60 || r.bottom > window.innerHeight) player.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
+  const pick = (c, t, label, when) => load(c, t, label, when, started);
+
+  // ---- the timeline and the moments
+  const tlBox = h("div", { class: "tl-wrap" });
+  const side = h("div", { class: "card mw-side" });
+  let listOpen = false;
 
   const draw = () => {
     const shown = events.map((e) => [e, kind(e)]).filter(([, k]) => k && (timelineAll || k !== "other"));
-    const shownEvents = shown.map(([e]) => e);
-    const { groups, merged } = multikillGroups(shownEvents);
+    const { groups, merged } = multikillGroups(shown.map(([e]) => e));
 
-    // The bar: badges above a thin track; badges that would overlap go up a row.
-    const width = Math.max(200, (card.clientWidth || Math.min(window.innerWidth, 900) - 64) - 32);
-    const marks = [];
-    for (const [e, k] of shown) {
-      if (merged.has(e)) continue;
-      // First blood and aces land on a kill already shown; the list keeps them.
-      if ((e.type === "first_blood" || e.type === "ace") && shown.some(([o]) => o.type === "champion_kill" && Math.abs(o.rec_time - e.rec_time) < 1.5)) continue;
-      marks.push({ t: e.rec_time, e, big: e.type === "baron" || e.type === "atakhan", label: e.detail || e.type });
-    }
-    for (const g of groups) marks.push({ t: g.kills[0].rec_time, e: g.multi, big: true, n: g.kills.length,
-      label: `${g.multi.detail.split(" by ")[0]}: ${g.kills.map((k) => k.detail.split(" killed ")[1]).join(", ")}` });
-    marks.sort((a, b) => a.t - b.t || (a.n ? 1 : 0) - (b.n ? 1 : 0));
-    const ROW = 26, GAP = 24, MAXROWS = 4, ends = [];
-    for (const mk of marks) {
-      const x = (mk.t / len) * width;
-      let row = ends.findIndex((end) => x - end >= GAP);
-      if (row < 0) row = ends.length < MAXROWS ? ends.length : ends.indexOf(Math.min(...ends));
-      ends[row] = x;
-      mk.row = row;
-    }
-    const rows = Math.max(1, ends.length);
     const bar = h("div", { class: "tl-bar", role: "group", "aria-label": "Timeline of the match" });
-    bar.style.height = rows * ROW + 16 + "px";
-    const track = h("div", { class: "tl-track" });
-    track.style.top = rows * ROW + 2 + "px";
+    const track = h("div", { class: "tl-track" + (clips.length ? " gaps" : "") });
+    bar.append(track);
+    bandEls = new Map();
     for (const c of clips) {
-      const band = h("div", { class: "tl-band" + (c.favorite ? " fav" : "") });
+      const band = h("div", { class: "tl-clip" });
       band.style.left = pct(c.start);
       band.style.width = clamp((c.end - c.start) / len, 0, 1) * 100 + "%";
       track.append(band);
+      bandEls.set(c.id, band);
+      if (c.favorite) {
+        const star = h("span", { class: "tl-star", "aria-hidden": "true" }, icon("star"));
+        star.style.left = pct((c.start + c.end) / 2);
+        bar.append(star);
+      }
     }
-    bar.append(track);
+    markBands();
     const items = [];
-    for (const mk of marks) {
-      const el = evBadge(mk.e, mk.big);
-      el.classList.add("tl-mk");
-      if (!clipAt(mk.t) && clips.length) el.classList.add("off");
-      if (mk.n) { el.classList.add("multi"); el.append(h("b", { class: "mk-n" }, String(mk.n))); }
-      el.style.left = pct(mk.t);
-      el.style.top = (rows - 1 - mk.row) * ROW + (mk.big ? 0 : 1) + "px";
+    const add = (t, e, label, n) => {
+      const el = evBadge(e, n || e.type === "baron" || e.type === "atakhan");
+      el.classList.add("tl-marker");
+      if (clips.length && !clipAt(t)) el.classList.add("off");
+      if (n) { el.classList.add("multi"); el.append(h("b", { class: "mk-n" }, String(n))); }
+      el.style.left = pct(t);
       bar.append(el);
-      items.push({ t: mk.t, label: mk.label, el });
+      items.push({ t, label, el });
+    };
+    for (const [e] of shown) {
+      if (merged.has(e)) continue;
+      // First blood and aces land on a kill already shown; the list keeps them.
+      if ((e.type === "first_blood" || e.type === "ace") && shown.some(([o]) => o.type === "champion_kill" && Math.abs(o.rec_time - e.rec_time) < 1.5)) continue;
+      add(e.rec_time, e, e.detail || e.type);
     }
+    for (const g of groups) add(g.kills[0].rec_time, g.multi, `${g.multi.detail}\n${g.kills.map((k) => k.detail).join("\n")}`, g.kills.length);
     items.sort((a, b) => a.t - b.t);
-    const cursor = h("div", { class: "tl-cursor", hidden: true });
-    bar.append(cursor);
+    playhead = h("div", { class: "tl-playhead", hidden: true });
+    bar.append(playhead);
+    movePlayhead();
 
-    // Tap or drag: the nearest moment within a finger's width, else the clip there.
-    const pick = (ev) => {
+    // The tooltip: what a moment was, and whether it can be watched.
+    const tip = h("div", { class: "tl-tip", hidden: true, role: "status" });
+    bar.append(tip);
+    const showTip = (it) => {
+      for (const el of bar.querySelectorAll(".tl-marker.on")) el.classList.remove("on");
+      if (!it) { tip.hidden = true; return; }
+      it.el?.classList.add("on");
+      const c = clipAt(it.t);
+      put(tip, h("b", { class: "num" }, gameClock(it.t)), " ", it.label,
+        h("span", { class: "tl-tip-note" }, c ? "Tap to watch" : clips.length ? "Not in a clip that's online" : "No clips of this match are online"));
+      tip.hidden = false;
+      const w = bar.clientWidth, x = (it.t / len) * w, half = Math.min(140, w / 2);
+      tip.style.left = clamp(x, half, w - half) + "px";
+    };
+    const nearest = (clientX, reach) => {
       const r = bar.getBoundingClientRect();
-      const x = clamp(ev.clientX - r.left, 0, r.width);
-      const t = (x / r.width) * len;
-      cursor.hidden = false; cursor.style.left = pct(t);
+      const t = (clamp(clientX - r.left, 0, r.width) / r.width) * len;
       let best = null;
       for (const it of items) if (!best || Math.abs(it.t - t) < Math.abs(best.t - t)) best = it;
-      if (best && Math.abs(best.t - t) / len * r.width <= 22) return show(best);
+      if (best && Math.abs(best.t - t) / len * r.width <= reach) return best;
       const c = clipAt(t);
-      show(c ? { t: Math.max(c.start, t - 0), label: c.title || "Clip" } : { t, label: "" });
+      return c ? { t: Math.max(c.start, t), label: c.title || "Clip", clip: c } : null;
     };
-    bar.addEventListener("pointerdown", (e) => { bar.setPointerCapture(e.pointerId); pick(e); });
-    bar.addEventListener("pointermove", (e) => { if (bar.hasPointerCapture(e.pointerId)) pick(e); });
-    const release = () => { cursor.hidden = true; };
-    bar.addEventListener("pointerup", release);
-    bar.addEventListener("pointercancel", release);
-
+    let down = null, moved = false;
+    bar.addEventListener("pointerdown", (e) => { down = { x: e.clientX, moved: false }; showTip(nearest(e.clientX, 22)); });
+    bar.addEventListener("pointermove", (e) => {
+      if (down) { if (Math.abs(e.clientX - down.x) > 8) down.moved = true; showTip(nearest(e.clientX, 22)); }
+      else if (e.pointerType === "mouse") showTip(nearest(e.clientX, 12));
+    });
+    bar.addEventListener("pointerup", () => { moved = !!down?.moved; down = null; if (moved) showTip(null); });
+    bar.addEventListener("pointercancel", () => { down = null; showTip(null); });
+    bar.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse" && !down) showTip(null); });
+    // A tap (not a drag): load the clip the moment is in; else keep its tooltip up.
+    bar.addEventListener("click", (e) => {
+      if (moved) { moved = false; return; }
+      const it = nearest(e.clientX, 22);
+      const c = it && (it.clip || clipAt(it.t));
+      if (c) { showTip(null); pick(c, it.t, it.label.split("\n")[0], gameClock(it.t)); }
+      else showTip(it);
+    });
     const q = (f) => gameClock(len * f);
-    const axis = h("div", { class: "axis num" }, h("span", {}, q(0)), h("span", {}, q(1 / 3)), h("span", {}, q(2 / 3)), h("span", {}, q(1)));
+    put(tlBox, bar, h("div", { class: "axis num" }, h("span", {}, q(0)), h("span", {}, q(1 / 3)), h("span", {}, q(2 / 3)), h("span", {}, q(1))));
 
     const chips = h("div", { class: "chips sm", role: "tablist", "aria-label": "Which moments" }, ...[[false, "Mine"], [true, "All"]].map(([all, label]) =>
       h("button", { class: all === timelineAll ? "on" : "", role: "tab", "aria-selected": String(all === timelineAll), type: "button", onclick: () => { timelineAll = all; setPref("timelineAll", all ? "1" : "0"); draw(); } }, label)));
-    const list = shown.length ? h("ul", { class: "tl" }, ...shown.map(([e, k]) => {
+    const list = shown.length ? h("ul", { class: "tl" + (listOpen ? "" : " folded") }, ...shown.map(([e, k]) => {
       const c = clipAt(e.rec_time);
-      return h("li", { class: k + (c ? " has-clip" : ""), onclick: c ? () => { show({ t: e.rec_time, label: e.detail || e.type }); play(c, e.rec_time); } : null },
+      const playing = c && cur && cur.c.id === c.id;
+      return h("li", { class: k + (c ? " has-clip" : "") + (playing ? " playing" : ""), onclick: c ? () => { pick(c, e.rec_time, e.detail || e.type, clock(e.game_time)); draw(); } : null },
         h("span", { class: "t num" }, clock(e.game_time)), evBadge(e), h("span", {}, e.detail || e.type),
-        c ? h("span", { class: "tl-play", "aria-label": "Play the clip" }, icon("play")) : null);
+        c ? h("span", { class: "tl-play", "aria-label": "Watch" }, icon("play")) : null);
     })) : h("div", { class: "dim" }, events.length ? "Nothing of yours on the timeline. Choose All to see every kill." : "No timeline for this match.");
-
     const toggle = shown.length ? h("button", { type: "button", class: "tl-toggle", "aria-expanded": String(listOpen),
       onclick: () => { listOpen = !listOpen; draw(); } }, listOpen ? "Hide the list" : `Show all moments (${shown.length})`, h("span", { class: "chev" + (listOpen ? " open" : "") }, icon("chev"))) : null;
-    put(card,
-      h("h3", { class: "tl-head" }, "Timeline", clips.length ? h("span", { class: "tl-count dim" }, plural(clips.length, "clip")) : null, chips),
-      stage,
-      events.length || clips.length ? h("div", { class: "tl-wrap" }, bar, axis, readout) : null,
-      shown.length ? toggle : list,
-      shown.length && listOpen ? list : null);
-    show(picked && items.find((i) => i.t === picked.t) || null);
+    put(side, h("h3", { class: "tl-head" }, "Moments", h("span", { class: "tl-count dim num" }, String(shown.length)), chips), toggle, list);
   };
   draw();
-  // Lay the badges out again once the card's real width is known.
-  requestAnimationFrame(() => { if (card.clientWidth) draw(); });
-  return card;
+  if (clips.length) {
+    const first = clips.slice().sort((a, b) => (b.favorite - a.favorite) || (a.start - b.start))[0];
+    load(first, first.start, first.title || "Clip", gameClock(first.start), false);
+  }
+  return h("div", { class: "mw" + (player ? " has-player" : "") },
+    h("div", { class: "card mw-main tlc" }, h("h3", { class: "tl-head" }, "Timeline", clips.length ? h("span", { class: "tl-count dim" }, plural(clips.length, "clip") + " online") : null), player, tlBox),
+    side);
 }
 
 // ================================================================ start

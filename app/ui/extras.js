@@ -683,6 +683,8 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.46", items: ["From the original Riftclip: every player's items, summoner spells, runes, damage, gold and wards are read from the League client's match history (games up to 60 days old). In the Home look: levels, spells, runes, items and damage bars in the Players table, match header and match rows, and Review mode gets Team comparison and Build.",
+    "From the original Riftclip, website: a fuller scoreboard with builds, Team analysis and Build pages, the desktop-style timeline, and the clip player above it with the moments beside it."] },
   { v: "0.2.45", items: ["New look: Home. Settings › Appearance › Look › Home (Linen & Ink) opens the original Riftclip's rebuilt library window: a Home page with your last game against your usual numbers, this session and your form, Matches with day headers, and Watch and Review modes on a match. Its own themes: Linen & Ink, Frost Glass and Original. The New and Classic looks stay as they are, and you can switch back from its Settings.",
     "The Home look has this fork's extras too: right-click a match (Matches or Home) for Audio sync, Fix drift, the video kind, mode, result, champion and K/D/A and Delete; Look up / Fill from Riot / Set mode above Matches for games without a mode; Settings for Audio, League recording, recordings folder, Trash, Discord, Insights Capture, Other games, Riot API, Re-cut clips and Fix drift; and the champions card, session recap and LP on Insights. Its own themes stay in place of the color settings.",
     "Fixed right-clicking a match in the New look's list (the menu could fail to open).",
