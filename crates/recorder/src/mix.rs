@@ -1,157 +1,191 @@
-//! Mixing several audio sources (the game or the whole desktop, a
-//! microphone) into the recording's one stereo track.
+//! Mixing several audio sources (the game, Discord, the microphone) for the
+//! recording: the default mix for its first audio track, and each source on
+//! its own for the tracks after it, so a clip can later be cut with a
+//! different choice of sources.
 //!
-//! Each source is a [`Lane`]: its packets are placed on the recording clock
-//! by their capture time (see `sync.rs`), gaps become silence, and the
-//! samples wait in the lane. The [`Mixer`] hands out as much as every lane
-//! has, summed and turned into 16-bit samples.
+//! Each source is kept in step with the video on its own (see `sync.rs`):
+//! every source's run of samples starts at the same recording time, so the
+//! n-th sample of every source belongs at the same moment. The mixer holds
+//! what each source has delivered and hands out the part that every source
+//! still running has reached, summed at each source's volume. A source that
+//! stops (its device went away) is no longer waited for.
 
-use crate::sync::AudioAligner;
 use std::collections::VecDeque;
 
-/// One source: stereo float samples placed on the recording clock.
-#[derive(Debug)]
-pub struct Lane {
-    pub name: &'static str,
-    pub align: AudioAligner,
-    /// Interleaved left/right samples not mixed yet.
+struct Lane {
+    /// Interleaved stereo samples not handed out yet, as captured.
     buf: VecDeque<f32>,
-    gain: f32,
-}
-
-impl Lane {
-    /// `base`: recording time (100 ns) of the first sample.
-    pub fn new(name: &'static str, rate: u32, base: i64, gain: f32) -> Self {
-        Lane { name, align: AudioAligner::new(rate, base), buf: VecDeque::new(), gain }
-    }
-
-    fn silence(&mut self, frames: i64) {
-        if frames > 0 {
-            self.buf.extend(std::iter::repeat_n(0.0, frames as usize * 2));
-            self.align.advance(frames);
-        }
-    }
-
-    /// A packet of interleaved stereo samples captured at recording time
-    /// `captured` (100 ns; `None` when it has no usable time) that arrived at
-    /// recording time `arrived` (it cannot start later than that, see sync.rs).
-    pub fn push(&mut self, captured: Option<i64>, samples: &[f32], arrived: i64) {
-        let frames = (samples.len() / 2) as i64;
-        if frames == 0 {
-            return;
-        }
-        let place = self.align.place(captured, frames, arrived);
-        self.silence(place.silence);
-        let keep = frames - place.skip;
-        if keep > 0 {
-            self.buf.extend(samples[place.skip as usize * 2..frames as usize * 2].iter().map(|s| s * self.gain));
-            self.align.advance(keep);
-        }
-    }
-
-    /// Nothing arrived lately (a silent source sends nothing): pad with
-    /// silence up to shortly before `now` (recording time, 100 ns).
-    pub fn idle(&mut self, now: i64) {
-        let fill = self.align.idle_fill(now);
-        self.silence(fill);
-    }
-
-    fn ready(&self) -> usize {
-        self.buf.len() / 2
-    }
-}
-
-/// Mixes lanes into 16-bit stereo, as far as all of them have arrived.
-#[derive(Debug)]
-pub struct Mixer {
-    pub lanes: Vec<Lane>,
-    rate: i64,
-    base: i64,
+    /// Stereo frames delivered so far.
     written: i64,
+    volume: f32,
+    /// Part of the default mix.
+    in_mix: bool,
+    alive: bool,
+}
+
+/// What [`Mixer::take`] hands out: from frame `at`, the default mix and each
+/// source on its own (16-bit stereo PCM, all the same length).
+pub struct Take {
+    pub at: i64,
+    pub mix: Vec<u8>,
+    pub lanes: Vec<Vec<u8>>,
+}
+
+fn to_pcm(samples: impl Iterator<Item = f32>, n: usize) -> Vec<u8> {
+    let mut pcm = Vec::with_capacity(n * 2);
+    for s in samples {
+        pcm.extend_from_slice(&((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
+    }
+    pcm
+}
+
+pub struct Mixer {
+    lanes: Vec<Lane>,
+    /// Frames mixed and handed out so far.
+    out: i64,
 }
 
 impl Mixer {
-    pub fn new(rate: u32, base: i64, lanes: Vec<Lane>) -> Self {
-        Mixer { lanes, rate: rate as i64, base, written: 0 }
+    /// One lane per source: its volume in the default mix (1.0 = as it was
+    /// played) and whether it is in that mix at all.
+    pub fn new(lanes: &[(f32, bool)]) -> Self {
+        let lanes = lanes.iter().map(|&(volume, in_mix)| Lane { buf: VecDeque::new(), written: 0, volume: volume.max(0.0), in_mix, alive: true }).collect();
+        Mixer { lanes, out: 0 }
     }
 
-    /// Recording time (100 ns) of the next sample handed out.
-    pub fn next_time(&self) -> i64 {
-        self.base + self.written * 10_000_000 / self.rate
-    }
-
-    /// Mixed samples every lane has reached (16-bit little-endian stereo),
-    /// with their recording time; empty when one lane is still behind.
-    pub fn take(&mut self) -> (i64, Vec<u8>) {
-        let at = self.next_time();
-        let frames = self.lanes.iter().map(Lane::ready).min().unwrap_or(0);
-        let mut pcm = Vec::with_capacity(frames * 4);
-        for _ in 0..frames * 2 {
-            let mut v = 0.0f32;
-            for lane in &mut self.lanes {
-                v += lane.buf.pop_front().unwrap_or(0.0);
-            }
-            let s = (v.clamp(-1.0, 1.0) * 32767.0) as i16;
-            pcm.extend_from_slice(&s.to_le_bytes());
+    /// `frames` frames of silence from `lane`.
+    pub fn silence(&mut self, lane: usize, frames: i64) {
+        let l = &mut self.lanes[lane];
+        if frames <= 0 || !l.alive {
+            return;
         }
-        self.written += frames as i64;
-        (at, pcm)
+        l.buf.extend(std::iter::repeat_n(0.0, frames as usize * 2));
+        l.written += frames;
+    }
+
+    /// Interleaved stereo samples from `lane`.
+    pub fn samples(&mut self, lane: usize, stereo: &[f32]) {
+        let l = &mut self.lanes[lane];
+        if !l.alive {
+            return;
+        }
+        l.buf.extend(stereo.iter().copied());
+        l.written += (stereo.len() / 2) as i64;
+    }
+
+    /// `lane` will deliver nothing more; what it already gave is still mixed.
+    pub fn end(&mut self, lane: usize) {
+        self.lanes[lane].alive = false;
+    }
+
+    /// Whether any source is still delivering.
+    pub fn any_alive(&self) -> bool {
+        self.lanes.iter().any(|l| l.alive)
+    }
+
+    /// Frames delivered by `lane` so far.
+    pub fn written(&self, lane: usize) -> i64 {
+        self.lanes[lane].written
+    }
+
+    /// Everything that every running source has reached. `None` when
+    /// nothing is ready yet.
+    pub fn take(&mut self) -> Option<Take> {
+        let ready = self.lanes.iter().filter(|l| l.alive).map(|l| l.written).min()
+            // Nothing running any more: flush what is left.
+            .or_else(|| self.lanes.iter().map(|l| l.written).max())?;
+        let frames = ready - self.out;
+        if frames <= 0 {
+            return None;
+        }
+        let n = frames as usize * 2;
+        let mut sum = vec![0f32; n];
+        let mut lanes = Vec::with_capacity(self.lanes.len());
+        for l in &mut self.lanes {
+            let have = l.buf.len().min(n);
+            let mut own: Vec<f32> = l.buf.drain(..have).collect();
+            own.resize(n, 0.0);
+            if l.in_mix {
+                for (s, v) in sum.iter_mut().zip(&own) {
+                    *s += v * l.volume;
+                }
+            }
+            lanes.push(to_pcm(own.into_iter(), n));
+        }
+        let at = self.out;
+        self.out = ready;
+        Some(Take { at, mix: to_pcm(sum.into_iter(), n), lanes })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    /// Packets in these tests arrive in good time (nothing is pulled back).
-    const LATER: i64 = 100 * 10_000_000;
     use super::*;
 
-    const MS: i64 = 10_000;
-
-    fn samples(pcm: &[u8]) -> Vec<i16> {
+    fn pcm_to_i16(pcm: &[u8]) -> Vec<i16> {
         pcm.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect()
     }
 
     #[test]
-    fn one_lane_passes_through() {
-        let mut m = Mixer::new(48_000, 0, vec![Lane::new("game", 48_000, 0, 1.0)]);
-        m.lanes[0].push(Some(0), &[0.5, -0.5, 0.25, -0.25], LATER);
-        let (at, pcm) = m.take();
-        assert_eq!(at, 0);
-        assert_eq!(samples(&pcm), vec![16383, -16383, 8191, -8191]);
-        assert_eq!(m.take().1.len(), 0);
+    fn one_source_passes_through_unchanged() {
+        let mut m = Mixer::new(&[(1.0, true)]);
+        m.samples(0, &[0.5, -0.5, 1.5, -1.5]);
+        let t = m.take().unwrap();
+        assert_eq!(t.at, 0);
+        assert_eq!(pcm_to_i16(&t.mix), vec![16383, -16383, 32767, -32767], "clamped like before");
+        assert_eq!(t.lanes[0], t.mix);
+        assert!(m.take().is_none(), "nothing new");
     }
 
     #[test]
-    fn two_lanes_are_summed_once_both_arrived() {
-        let mut m = Mixer::new(48_000, 0, vec![Lane::new("game", 48_000, 0, 1.0), Lane::new("mic", 48_000, 0, 0.5)]);
-        m.lanes[0].push(Some(0), &[0.25; 960], LATER); // 10 ms
-        assert!(m.take().1.is_empty(), "the mic has not arrived yet");
-        m.lanes[1].push(Some(0), &[0.5; 480], LATER); // 5 ms
-        let (_, pcm) = m.take();
-        let s = samples(&pcm);
-        assert_eq!(s.len(), 480);
-        assert_eq!(s[0], ((0.25 + 0.25) * 32767.0) as i16);
-        // The rest of the game's 10 ms waits for the mic.
-        m.lanes[1].push(Some(5 * MS), &[0.0; 480], LATER);
-        assert_eq!(samples(&m.take().1).len(), 480);
+    fn waits_for_the_slowest_source_then_sums_at_volume() {
+        let mut m = Mixer::new(&[(1.0, true), (0.5, true)]);
+        m.samples(0, &[0.2, 0.2, 0.2, 0.2, 0.2, 0.2]); // 3 frames
+        assert!(m.take().is_none(), "the second source has given nothing yet");
+        m.samples(1, &[0.4, 0.4]); // 1 frame, at half volume in the mix
+        let t = m.take().unwrap();
+        assert_eq!(t.at, 0);
+        assert_eq!(pcm_to_i16(&t.mix), vec![13106, 13106], "0.2 + 0.4 x 0.5");
+        assert_eq!(pcm_to_i16(&t.lanes[1]), vec![13106, 13106], "its own track keeps it as captured");
+        m.silence(1, 2);
+        let t = m.take().unwrap();
+        assert_eq!(t.at, 1);
+        assert_eq!(pcm_to_i16(&t.mix), vec![6553; 4]);
     }
 
     #[test]
-    fn a_silent_lane_does_not_hold_the_mix_back() {
-        let mut m = Mixer::new(48_000, 0, vec![Lane::new("game", 48_000, 0, 1.0), Lane::new("mic", 48_000, 0, 1.0)]);
-        // A second of game sound; the mic sends nothing (muted).
-        m.lanes[0].push(Some(0), &vec![0.1; 96_000], LATER);
-        m.lanes[1].idle(1000 * MS);
-        let (_, pcm) = m.take();
-        // The mic is padded to 100 ms before now: 900 ms are mixed.
-        assert_eq!(samples(&pcm).len(), 900 * 96);
+    fn sources_left_out_of_the_mix_still_get_their_own_track() {
+        let mut m = Mixer::new(&[(1.0, true), (1.0, false)]);
+        m.samples(0, &[0.1, 0.1]);
+        m.samples(1, &[0.5, 0.5]);
+        let t = m.take().unwrap();
+        assert_eq!(pcm_to_i16(&t.mix), vec![3276, 3276]);
+        assert_eq!(pcm_to_i16(&t.lanes[1]), vec![16383, 16383]);
     }
 
     #[test]
-    fn loud_sums_are_clipped() {
-        let mut m = Mixer::new(48_000, 0, vec![Lane::new("a", 48_000, 0, 1.0), Lane::new("b", 48_000, 0, 1.0)]);
-        m.lanes[0].push(Some(0), &[0.9, -0.9], LATER);
-        m.lanes[1].push(Some(0), &[0.9, -0.9], LATER);
-        assert_eq!(samples(&m.take().1), vec![32767, -32767]);
+    fn a_stopped_source_is_no_longer_waited_for() {
+        let mut m = Mixer::new(&[(1.0, true), (1.0, true)]);
+        m.samples(0, &[0.1; 8]); // 4 frames
+        m.samples(1, &[0.1; 2]); // 1 frame
+        m.end(1);
+        let t = m.take().unwrap();
+        let s = pcm_to_i16(&t.mix);
+        assert_eq!(s.len(), 8);
+        assert_eq!(&s[..2], &[6553, 6553], "both while both had sound");
+        assert_eq!(&s[2..], &[3276; 6], "then the game alone");
+        assert_eq!(pcm_to_i16(&t.lanes[1]).len(), 8, "padded with silence to the same length");
+        assert!(m.any_alive());
+        m.end(0);
+        assert!(!m.any_alive());
+    }
+
+    #[test]
+    fn loud_sources_are_clamped_not_wrapped() {
+        let mut m = Mixer::new(&[(1.0, true), (2.0, true)]);
+        m.samples(0, &[0.9, -0.9]);
+        m.samples(1, &[0.9, -0.9]);
+        let t = m.take().unwrap();
+        assert_eq!(pcm_to_i16(&t.mix), vec![32767, -32767]);
     }
 }

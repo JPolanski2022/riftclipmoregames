@@ -56,14 +56,31 @@ pub fn list_clips(state: State<AppState>) -> Result<Vec<ClipRow>, String> {
 /// Cut a clip out of a match's recording. Runs ffmpeg, so it is async to keep
 /// the window responsive.
 #[tauri::command(async)]
-pub fn create_clip(state: State<AppState>, match_id: i64, start: f64, end: f64, title: String) -> Result<ClipRow, String> {
+pub fn create_clip(state: State<AppState>, match_id: i64, start: f64, end: f64, title: String, audio: Option<String>) -> Result<ClipRow, String> {
     let lib = lib(&state)?;
-    let ffmpeg = Ffmpeg::locate(lib.settings().map_err(|e| e.to_string())?.ffmpeg_path.as_deref());
+    let settings = lib.settings().map_err(|e| e.to_string())?;
+    let ffmpeg = Ffmpeg::locate(settings.ffmpeg_path.as_deref());
     if !ffmpeg.is_available() {
         return Err("ffmpeg was not found. Install it (winget install Gyan.FFmpeg) or set its path in Settings.".into());
     }
     let videos = lib.settings().map(|s| s.video_dir(&state.base_dir)).unwrap_or_else(|_| state.base_dir.clone());
-    let clip = manage::create_clip(&lib, &ffmpeg, &videos, match_id, start, end, &title, now_unix())?;
+    let audio = audio.unwrap_or_default();
+    let clip = manage::create_clip(&lib, &ffmpeg, &videos, match_id, start, end, &title, &audio, &settings.audio, now_unix())?;
+    state.cloud.kick();
+    Ok(clip)
+}
+
+/// Cut a clip again with another sound (Game, Game + Discord, ...), from its
+/// match's full recording.
+#[tauri::command(async)]
+pub fn set_clip_audio(state: State<AppState>, clip_id: i64, audio: String) -> Result<ClipRow, String> {
+    let lib = lib(&state)?;
+    let settings = lib.settings().map_err(|e| e.to_string())?;
+    let ffmpeg = Ffmpeg::locate(settings.ffmpeg_path.as_deref());
+    if !ffmpeg.is_available() {
+        return Err("ffmpeg was not found (see Settings › Hotkey and tools).".into());
+    }
+    let clip = manage::set_clip_audio(&lib, &ffmpeg, clip_id, &audio, &settings.audio)?;
     state.cloud.kick();
     Ok(clip)
 }
@@ -404,7 +421,7 @@ pub fn repair_wrong_drift_fixes(base_dir: &Path) {
                     let _ = lib.set_clip_range(c.id, c.start / f, c.end / f);
                 }
             }
-            let report = engine::manage::recut_some(&lib, &ffmpeg, None, &|c: &library::ClipRow| c.match_id == Some(id), &mut |_, _| {})?;
+            let report = engine::manage::recut_some(&lib, &ffmpeg, None, &lib.settings().unwrap_or_default().audio, &|c: &library::ClipRow| c.match_id == Some(id), &mut |_, _| {})?;
             fixed += 1;
             crate::log(base_dir, &format!("drift repair: match {id}: wrong stretch of {f:.5} undone; {} clips cut again ({} failed)", report.recut, report.failed.len()));
         }
@@ -681,8 +698,9 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, mut settings: AppSe
     if !(1..=500).contains(&settings.discord_limit_mb) {
         return Err("The Discord upload limit must be between 1 and 500 MB.".into());
     }
-    if settings.audio.mic_volume > 400 {
-        return Err("Microphone volume can be at most 400%.".into());
+    let a = &settings.audio;
+    if [a.game_volume, a.discord_volume, a.mic_volume, a.system_volume].iter().any(|v| *v > 200) {
+        return Err("Volumes can be at most 200%.".into());
     }
     if !settings.theme.is_valid() {
         return Err("Colors must be hex codes like #1a2b3c.".into());
@@ -2255,7 +2273,8 @@ pub fn insight_matches(state: State<AppState>) -> Result<Vec<library::analytics:
 /// with `clip_ids` only those clips.
 pub fn recut_clips(app: AppHandle, state: State<AppState>, match_id: Option<i64>, clip_id: Option<i64>, clip_ids: Option<Vec<i64>>) -> Result<manage::RecutReport, String> {
     let lib = lib(&state)?;
-    let ffmpeg = Ffmpeg::locate(lib.settings().map_err(|e| e.to_string())?.ffmpeg_path.as_deref());
+    let settings = lib.settings().map_err(|e| e.to_string())?;
+    let ffmpeg = Ffmpeg::locate(settings.ffmpeg_path.as_deref());
     if !ffmpeg.is_available() {
         return Err("ffmpeg was not found (see Settings › Hotkey and tools).".into());
     }
@@ -2295,7 +2314,7 @@ pub fn recut_clips(app: AppHandle, state: State<AppState>, match_id: Option<i64>
             }
         }
     }
-    let report = manage::recut_some(&lib, &ffmpeg, recording, &pick, &mut |done, total| {
+    let report = manage::recut_some(&lib, &ffmpeg, recording, &settings.audio, &pick, &mut |done, total| {
         let _ = app.emit("recut-progress", (done, total));
     })?;
     state.cloud.kick();

@@ -40,7 +40,7 @@ impl ActiveRecording for Rec {
         true
     }
     fn stop(self: Box<Self>) -> Result<Stopped, String> {
-        Ok(Stopped { duration: self.0.clock.get(), note: None })
+        Ok(Stopped { duration: self.0.clock.get(), note: None, audio_tracks: Vec::new() })
     }
 }
 

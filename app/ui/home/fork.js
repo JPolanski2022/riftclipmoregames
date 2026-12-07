@@ -7,7 +7,7 @@
 // Look menu and the updater.
 /* global h, $, invoke, toast, fail, confirmBox, closeModal, openModal, state, tauri, RiftInsights, RC_LINKS,
    renderSettings, renderHistory, loadMatches, loadDetails, deleteMatch, selectMatch, queueKey, actionMenu,
-   matchActions, modeFixRow, riotCard, audioCard, insightsCard, otherGamesCard, renderCustomGames, loadWindows,
+   matchActions, modeFixRow, riotCard, insightsCard, otherGamesCard, renderCustomGames, loadWindows,
    loadAudioDevices, recutDialog, driftCard, insightsOptions, showWhatsNew */
 "use strict";
 
@@ -120,7 +120,7 @@ renderSettings = function (info) {
       h("button", { type: "button", onclick: () => recutDialog().catch(fail) }, "Re-cut clips …")),
     driftCard());
   const rec = after("Recording");
-  if (rec) rec.after(recording, audioCard(card, field, check)); else grid.prepend(recording, audioCard(card, field, check));
+  if (rec) rec.after(recording); else grid.prepend(recording);
   grid.append(insightsCard(card, field, check), otherGamesCard(card, field, check), riotCard(card, field, s), fix);
   renderCustomGames();
   loadWindows().catch(() => {});
@@ -139,10 +139,8 @@ document.addEventListener("submit", (e) => {
   s.riot_api_key = $("s-riot-key").value.trim();
   s.insights = { ...(s.insights || {}), enabled: $("s-ins-on").checked, valorant_names: $("s-ins-val").value.split(/[\n,]/).map((x) => x.trim()).filter(Boolean),
     db_path: $("s-ins-db").value.trim().replace(/^"|"$/g, "") || null };
-  if ($("s-au-sound")) {
-    s.audio = { desktop: $("s-au-sound").value === "desktop", output_device: $("s-au-out").value, mic: $("s-au-mic").checked,
-      mic_device: $("s-au-mic-dev").value, mic_volume: Math.max(0, Math.min(400, Math.round(n("s-au-vol")))) };
-  }
+  // His Audio card (from ../extras.js, with the device choices) is read by his Save.
+  if ($("s-au-out")) s.audio = { ...s.audio, output_device: $("s-au-out").value, mic_device: $("s-au-mic-dev").value };
   s.custom_games = state.customGames.map((g, i) => ({ ...g, name: ($(`s-cg-name-${i}`)?.value ?? g.name).trim(), enabled: $(`s-cg-on-${i}`)?.checked ?? g.enabled }));
 }, true);
 

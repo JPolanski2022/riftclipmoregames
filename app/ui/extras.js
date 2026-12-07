@@ -3,7 +3,7 @@
 // update. They use the helpers each look's app.js defines (h, $, invoke,
 // toast, fail, openModal, closeModal, confirmBox, showTab, trashDays).
 /* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state, tauri, champIcon, wantIcons, openMatch, openClipPlayer, playerMenu, queueKey, renderHistory, RiftInsights, closeSiteMenu, closeSiteMenuOutside, selectMatch, audioSyncDialog, editVideoKind, deleteDialog, matchName, renderMatchList, refreshDetails */
-/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, clipSyncDialog, matchActions, audioCard, loadAudioDevices, insightsCard, otherGamesCard, renderCustomGames, loadWindows, recutOne, recutDialog, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
+/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, clipSyncDialog, matchActions, audioCard, readAudioCard, clipAudioDialog, clipWebDialog, audioPresets, clipAudioLabel, defaultPreset, loadAudioDevices, insightsCard, otherGamesCard, renderCustomGames, loadWindows, recutOne, recutDialog, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
 "use strict";
 
 // ================================================================ accounts
@@ -456,7 +456,17 @@ async function copyForDiscord(clip) {
 
 // ================================================================ storage
 
-const bytesText = (b) => (b >= 1e12 ? (b / 1e12).toFixed(2) + " TB" : b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? Math.round(b / 1e6) + " MB" : Math.round(b / 1e3) + " KB");
+/** Sizes as Windows shows them (1 GB = 1024 MB). */
+const bytesText = (n) => {
+  n = Number(n) || 0;
+  const K = 1024, M = K * K, G = M * K, T = G * K;
+  const trim = (x) => (x >= 100 || Number.isInteger(x) ? Math.round(x) : x.toFixed(1));
+  if (n >= T) return (n / T).toFixed(2) + " TB";
+  if (n >= G) return trim(n / G) + " GB";
+  if (n >= M) return Math.round(n / M) + " MB";
+  if (n >= K) return Math.round(n / K) + " KB";
+  return n + " B";
+};
 
 async function renderStorage() {
   const box = $("storage");
@@ -521,8 +531,95 @@ async function renderStorage() {
       result,
       r.trash.files ? h("p", { class: "dim" }, "Deleted files wait in the Trash before they are gone. ",
         h("a", { href: "#", onclick: (e) => { e.preventDefault(); showTab("trash"); } }, "Open the Trash"), " to empty it now.") : null),
-    driftCard());
+    driftCard(),
+    h("div", { class: "home-look", id: "st-more" }, h("div", { class: "dim" }, "Looking at recordings and what is online …")));
   check().catch(fail);
+  invoke("storage_overview").then((st) => {
+    const more = $("st-more");
+    if (more) more.replaceChildren(h("div", { class: "st-grid" }, largestRecordingsCard(st, renderStorage), onlineStorageCard(st.online, renderStorage)));
+  }).catch((e) => { const more = $("st-more"); if (more) more.replaceChildren(h("div", { class: "dim" }, String(e))); });
+}
+
+// ---- Storage: largest full recordings and what is online (as in the Home
+// look's Storage page; its styles are under .home-look).
+
+const fxStorageSel = new Set();
+let fxStorageAll = false;
+
+/** The full recordings, largest first, deletable one by one or several. */
+function largestRecordingsCard(st, rerender) {
+  const recs = st.recordings;
+  for (const id of [...fxStorageSel]) if (!recs.some((r) => r.match_id === id)) fxStorageSel.delete(id);
+  const biggest = Math.max(1, ...recs.map((r) => r.bytes));
+  const shown = fxStorageAll ? recs : recs.slice(0, 25);
+  const selBytes = recs.filter((r) => fxStorageSel.has(r.match_id)).reduce((n, r) => n + r.bytes, 0);
+  const delSelected = h("button", { class: "danger", disabled: !fxStorageSel.size, onclick: async () => {
+    const ids = [...fxStorageSel];
+    if (!(await confirmBox(`Delete ${ids.length} full recording${ids.length === 1 ? "" : "s"}?`, `Frees ${bytesText(selBytes)}. The matches, their timelines and their clips stay; you can no longer cut new clips from them or watch them in full. This skips the Trash.`, "Delete recordings"))) return;
+    try { const n = await invoke("delete_recordings", { ids }); fxStorageSel.clear(); toast(`Deleted ${n} recording${n === 1 ? "" : "s"}`); await loadMatches(); rerender(); } catch (e) { fail(e); }
+  } }, fxStorageSel.size ? `Delete ${fxStorageSel.size} (${bytesText(selBytes)})` : "Delete selected");
+  const allBox = h("input", { type: "checkbox", title: "Select all shown", checked: shown.length > 0 && shown.every((r) => r.live || fxStorageSel.has(r.match_id)),
+    onchange: (e) => { for (const r of shown) if (!r.live) (e.target.checked ? fxStorageSel.add(r.match_id) : fxStorageSel.delete(r.match_id)); rerender(); } });
+  const rows = shown.map((r) => {
+    const box = h("input", { type: "checkbox", checked: fxStorageSel.has(r.match_id), disabled: r.live, "aria-label": `Select ${r.champion || "match"}`,
+      onchange: (e) => { e.target.checked ? fxStorageSel.add(r.match_id) : fxStorageSel.delete(r.match_id); rerender(); } });
+    const bar = h("i"); bar.style.width = `${Math.round((100 * r.bytes) / biggest)}%`;
+    return h("div", { class: "st-row" + (fxStorageSel.has(r.match_id) ? " on" : "") },
+      box,
+      h("span", { class: "st-what", onclick: () => openMatch(r.match_id) }, champIcon(r.champion), h("span", {}, h("b", {}, r.champion || "Unknown champion"),
+        h("span", { class: "dim num" }, [r.result === "win" ? "Victory" : r.result === "loss" ? "Defeat" : "", r.queue, shortDate(r.started_at)].filter(Boolean).join(" · ")))),
+      h("span", { class: "dim num" }, r.live ? "Recording now" : `${r.clips} clip${r.clips === 1 ? "" : "s"}`),
+      h("span", { class: "st-size" }, h("span", { class: "st-mini" }, bar), h("b", { class: "num" }, bytesText(r.bytes))),
+      h("button", { class: "ghost", disabled: r.live, onclick: async () => {
+        if (!(await confirmBox("Delete this full recording?", `Frees ${bytesText(r.bytes)}. The match, its timeline and its clips stay. This skips the Trash.`, "Delete recording"))) return;
+        try { await invoke("delete_recordings", { ids: [r.match_id] }); toast("Recording deleted"); await loadMatches(); rerender(); } catch (e) { fail(e); }
+      } }, "Delete"));
+  });
+  wantIcons(shown.map((r) => r.champion));
+  return h("div", { class: "card st-card" },
+    h("h3", {}, "Full recordings", h("span", { class: "r dim" }, "Largest first")),
+    recs.length ? h("div", { class: "st-tools" }, h("label", { class: "st-all" }, allBox, "Select all"), delSelected) : null,
+    recs.length ? h("div", { class: "st-list" }, ...rows) : h("div", { class: "empty" }, "No full recordings on this PC."),
+    recs.length > 25 ? h("button", { class: "ghost st-more", onclick: () => { fxStorageAll = !fxStorageAll; rerender(); } }, fxStorageAll ? "Show the 25 largest" : `Show all ${recs.length}`) : null,
+    st.cache_bytes > 0 ? h("p", { class: "dim st-rule" }, `Web copies left over from uploads: ${bytesText(st.cache_bytes)}. `,
+      h("button", { class: "ghost", onclick: async () => { const n = await invoke("clear_web_cache").catch(fail); if (n !== undefined) { toast(`Freed ${bytesText(n)}`); rerender(); } } }, "Clear")) : null);
+}
+
+/** What is online: the clips' share of the free 1 GB, why each clip is
+ *  there, keeping clips on or off the web, and removing everything. */
+function onlineStorageCard(o, rerender) {
+  const toSettings = (e) => { e.preventDefault(); showTab("settings"); };
+  if (!o.signed_in) {
+    return h("div", { class: "card st-card" }, h("h3", {}, "Online"),
+      h("p", { class: "dim st-rule" }, "Nothing is online: Riftclip isn't signed in to an online history. ", h("a", { href: "#", onclick: toSettings }, "Set it up in Settings › Online history")));
+  }
+  const pct = Math.min(100, (100 * o.clips_bytes) / o.quota_bytes);
+  const reason = (c) => (c.web === 1 ? "Kept online by you" : c.favorite && o.favorites ? "Favorite" : "Recent");
+  const setWeb = async (c, web, msg) => { try { await invoke("set_clip_web", { id: c.clip_id, web }); toast(msg); setTimeout(() => { if (state.tab === "storage") rerender(); }, 9000); rerender(); } catch (e) { fail(e); } };
+  const what = (c) => h("span", { class: "st-what" }, champIcon(c.champion), h("span", {}, h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, [c.champion, shortDate(c.created_at)].filter(Boolean).join(" · "))));
+  const clipRow = (c) => h("div", { class: "st-row" }, what(c),
+    h("span", { class: "st-chip" + (c.web === 1 ? " pin" : "") }, reason(c)),
+    h("b", { class: "num st-size" }, bytesText(c.bytes)),
+    h("button", { class: "ghost", onclick: () => setWeb(c, -1, "Removed from the web with the next upload (in a few seconds)") }, "Remove from web"));
+  wantIcons([...o.clips, ...o.kept_off].map((c) => c.champion));
+  const used = h("i", { class: "clips" }); used.style.width = `${pct}%`;
+  return h("div", { class: "card st-card" },
+    h("h3", {}, "Online", h("span", { class: "r dim num" }, `${o.matches.toLocaleString()} matches · ${o.clips.length} clips`)),
+    h("div", { class: "st-bar online", role: "img", "aria-label": `${bytesText(o.clips_bytes)} of ${bytesText(o.quota_bytes)} used` }, used),
+    h("div", { class: "st-legend" }, h("span", {}, h("i", { class: "clips" }), `Clips' web copies ${bytesText(o.clips_bytes)}`), h("span", {}, h("i", { class: "free" }), `${bytesText(Math.max(0, o.quota_bytes - o.clips_bytes))} left of the free ${bytesText(o.quota_bytes)}`)),
+    h("p", { class: "dim st-rule" },
+      o.auto_upload ? `Matches upload after each game. Clips go online when they are ${[o.favorites ? "favorites" : "", o.recent_days ? `made in the last ${o.recent_days} days` : ""].filter(Boolean).join(" or ") || "kept online by you"}, and leave when they no longer are.` : "Automatic uploads are off: nothing new goes online.",
+      " ", h("a", { href: "#", onclick: toSettings }, "Change")),
+    o.clips.length ? h("div", { class: "st-list" }, ...o.clips.map(clipRow)) : h("div", { class: "empty" }, "No clips online."),
+    o.kept_off.length ? h("div", { class: "st-sub" }, h("h4", {}, "Kept off the web by you"),
+      h("div", { class: "st-list" }, ...o.kept_off.map((c) => h("div", { class: "st-row" }, what(c), h("span", {}), h("span", {}),
+        h("button", { class: "ghost", onclick: () => setWeb(c, 0, "Back to the rules") }, "Allow again"))))) : null,
+    h("div", { class: "st-danger" },
+      h("div", {}, h("b", {}, "Remove everything online"), h("span", { class: "dim" }, "Deletes every match and clip this PC uploaded, and turns automatic uploads off. Nothing on this PC changes; Upload everything in Settings puts it back.")),
+      h("button", { class: "danger", onclick: async () => {
+        if (!(await confirmBox("Remove everything online?", `${o.matches.toLocaleString()} matches and ${o.clips.length} clips will be deleted from your online history. Automatic uploads are turned off. Nothing on this PC is deleted.`, "Remove everything"))) return;
+        try { const r = await invoke("cloud_wipe"); toast(`Removed ${r.matches} matches and ${r.clips} clips online`); rerender(); } catch (e) { fail(e); }
+      } }, "Remove everything")));
 }
 
 /** Storage > Fix drift: check every full recording, and stretch the picture
@@ -557,29 +654,152 @@ function driftCard() {
     status);
 }
 
+// ---------------------------------------------------------------- clip sound
+// A match recorded with Discord or the microphone has the default mix on its
+// first audio track, then each source on its own ("mix:game,discord", "game",
+// "discord", "mic", "system"). Clips can be cut with any of these presets.
+// Mirrors library::audiomix.
+
+const AUDIO_PRESETS = [["game", "Game"], ["game_discord", "Game + Discord"], ["game_discord_mic", "Game + Discord + my voice"], ["everything", "Everything"]];
+const audioLabel = (k) => (AUDIO_PRESETS.find(([key]) => key === k) || [, ""])[1];
+function presetSources(key, sources) {
+  const has = (s) => sources.includes(s);
+  const want = key === "game_discord" ? ["game", "discord"] : key === "game_discord_mic" ? ["game", "discord", "mic"]
+    : key === "everything" ? (has("system") ? ["system", "mic"] : ["game", "discord", "mic"]) : ["game"];
+  return want.filter(has);
+}
+const trackSources = (tracks) => (tracks || []).filter((t) => !t.startsWith("mix:"));
+/** The sound choices a match offers (none when it has one sound). */
+function audioPresets(tracks) {
+  const src = trackSources(tracks);
+  if (src.length < 2) return [];
+  const seen = [];
+  return AUDIO_PRESETS.map(([k]) => k).filter((k) => {
+    const set = presetSources(k, src).join(",");
+    if (!set || seen.includes(set)) return false;
+    seen.push(set);
+    return true;
+  });
+}
+/** The preset the recording's own first track is. */
+function defaultPreset(tracks) {
+  const first = (tracks || [])[0] || "";
+  if (!first.startsWith("mix:")) return "";
+  const mix = first.slice(4).split(",").sort().join(",");
+  const src = trackSources(tracks);
+  return (AUDIO_PRESETS.find(([k]) => presetSources(k, src).slice().sort().join(",") === mix) || [""])[0];
+}
+/** A clip's sound, by name: its own choice, or the recording's default. */
+const clipAudioLabel = (c, tracks) => audioLabel(c.audio || defaultPreset(tracks));
+
+/** Pick another sound for a clip; it is cut again from the full recording. */
+async function clipAudioDialog(c, tracks, after) {
+  const presets = audioPresets(tracks);
+  const current = c.audio || defaultPreset(tracks);
+  const pick = await new Promise((resolve) => {
+    const done = (v) => { closeModal(); resolve(v); };
+    let chosen = current;
+    const opts = presets.map((k) => h("label", { class: "radio-row" },
+      h("input", { type: "radio", name: "clip-audio", value: k, checked: k === current, onchange: () => { chosen = k; } }),
+      h("span", {}, audioLabel(k))));
+    openModal(false, h("h3", {}, "Clip sound"),
+      h("div", { class: "sub" }, "The clip is cut again from the match's full recording with the sound you pick. Volumes come from Settings › Audio."),
+      h("div", { class: "radio-list" }, ...opts),
+      h("div", { class: "btns" },
+        h("button", { onclick: () => done(null) }, "Cancel"),
+        h("button", { class: "primary", onclick: () => done(chosen) }, "Use this sound")));
+  });
+  if (!pick || pick === current) return;
+  try {
+    toast("Cutting the clip again …");
+    await invoke("set_clip_audio", { clipId: c.id, audio: pick });
+    toast(`Clip sound: ${audioLabel(pick)}`);
+    await after();
+  } catch (e) { fail(e); }
+}
+
+/** Whether a clip goes on the website: by the rules, always, or never. */
+async function clipWebDialog(c, after) {
+  const cloud = (state.settings && state.settings.cloud) || {};
+  const rules = [cloud.clips_favorites ? "favorites" : "", cloud.clips_recent_days ? `clips from the last ${cloud.clips_recent_days} days` : ""].filter(Boolean).join(" and ") || "none";
+  const choices = [[0, `By the rules (${rules})`], [1, "Always online"], [-1, "Never online"]];
+  const pick = await new Promise((resolve) => {
+    const done = (v) => { closeModal(); resolve(v); };
+    let chosen = c.web || 0;
+    openModal(false, h("h3", {}, "On the website"),
+      h("div", { class: "sub" }, "Where this clip's web copy goes. Takes effect with the next upload, a few seconds after saving."),
+      h("div", { class: "radio-list" }, ...choices.map(([v, label]) => h("label", { class: "radio-row" },
+        h("input", { type: "radio", name: "clip-web", checked: v === chosen, onchange: () => { chosen = v; } }), h("span", {}, label)))),
+      h("div", { class: "btns" }, h("button", { onclick: () => done(null) }, "Cancel"), h("button", { class: "primary", onclick: () => done(chosen) }, "Save")));
+  });
+  if (pick === null || pick === (c.web || 0)) return;
+  try { await invoke("set_clip_web", { id: c.id, web: pick }); toast(pick === 1 ? "Goes online with the next upload" : pick === -1 ? "Kept off the website" : "Back to the rules"); await after(); } catch (e) { fail(e); }
+}
+
 // ================================================================ settings shared by the looks
 
 // Settings › Audio, Insights Capture and Other games (each look's Save
 // settings reads their fields).
-function audioCard(card, field, check) {
-  const a = audioSettings();
-  const toggle = () => {
-    $("s-au-out").disabled = $("s-au-sound").value !== "desktop";
-    $("s-au-mic-dev").disabled = $("s-au-vol").disabled = !$("s-au-mic").checked;
+/** Settings › Audio: which sounds are recorded (each on its own track, so
+ *  every clip can pick its sound), their volumes, and the default sound. */
+function audioCard(s, field, check, card) {
+  const a = { whole_computer: false, discord: false, mic: false, game_volume: 100, discord_volume: 100, mic_volume: 100, system_volume: 100, clip_default: "game_discord", ...(s.audio || {}) };
+  const vol = (id, value) => {
+    const out = h("output", { class: "num vol-out", htmlFor: id }, `${value}%`);
+    const input = h("input", { type: "range", id, min: 0, max: 200, step: 5, value, oninput: (e) => { out.textContent = `${e.target.value}%`; } });
+    return h("span", { class: "vol" }, input, out);
   };
-  const el = card("Audio",
-    field("Sound to record", "Game only: just the game's own sound. Whole desktop: everything you hear (game, Discord, music, notifications).",
-      h("select", { id: "s-au-sound", onchange: toggle },
-        h("option", { value: "game", selected: !a.desktop }, "Game only"),
-        h("option", { value: "desktop", selected: a.desktop }, "Whole desktop"))),
-    field("Output device", "The speakers or headset whose sound is recorded for Whole desktop.", h("select", { id: "s-au-out" }, h("option", { value: a.output_device }, "Loading …")), true),
-    field("Record my microphone", "Mixed into the same audio track.", check("s-au-mic", a.mic)),
-    field("Microphone", null, h("select", { id: "s-au-mic-dev" }, h("option", { value: a.mic_device }, "Loading …")), true),
-    field("Microphone volume (%)", "100 is as it comes. Up to 400.", h("input", { type: "number", id: "s-au-vol", value: a.mic_volume, min: 0, max: 400, step: 5 }), true));
-  el.addEventListener("change", (e) => { if (e.target.id === "s-au-mic") toggle(); });
-  queueMicrotask(toggle);
-  return el;
+  const discord = check("s-audio-discord", !!a.discord);
+  const mic = check("s-audio-mic", !!a.mic);
+  const whole = check("s-audio-whole", !!a.whole_computer);
+  const discordVol = field("Discord volume", null, vol("s-audio-discord-vol", a.discord_volume ?? 100), true);
+  const micVol = field("Microphone volume", null, vol("s-audio-mic-vol", a.mic_volume ?? 100), true);
+  const wholeVol = field("Whole computer volume", null, vol("s-audio-whole-vol", a.system_volume ?? 100), true);
+  const micDev = field("Microphone", null, h("select", { id: "s-au-mic-dev" }, h("option", { value: a.mic_device || "" }, "Loading …")), true);
+  const outDev = field("Output device", "The speakers or headset whose sound is recorded.", h("select", { id: "s-au-out" }, h("option", { value: a.output_device || "" }, "Loading …")), true);
+  let wantedDefault = a.clip_default;
+  const def = h("select", { id: "s-audio-default", onchange: (e) => { wantedDefault = e.target.value; } });
+  const defField = field("Default sound for clips", "What new clips and automatic clips get, and what the full recording plays. Each clip can be changed later (Sound, on the clip).", def);
+  const sync = () => {
+    discordVol.hidden = !discord.checked;
+    micVol.hidden = micDev.hidden = !mic.checked;
+    wholeVol.hidden = outDev.hidden = !whole.checked;
+    const sources = ["game", discord.checked && "discord", mic.checked && "mic", whole.checked && "system"].filter(Boolean);
+    const tracks = sources.length > 1 ? ["mix:game", ...sources] : sources;
+    const presets = audioPresets(tracks);
+    const list = presets.length ? presets : ["game"];
+    const pick = list.includes(wantedDefault) ? wantedDefault : list.includes("game_discord") ? "game_discord" : "game";
+    def.replaceChildren(...list.map((k) => h("option", { value: k, selected: k === pick }, audioLabel(k))));
+    defField.hidden = presets.length < 2;
+  };
+  for (const c of [discord, mic, whole]) c.addEventListener("change", sync);
+  const c = card("Audio",
+    h("p", { class: "dim" }, "The game is always recorded. Each sound switched on here is kept on its own track too, so each clip can use the game only, add Discord, add your voice, or everything."),
+    field("Game volume", null, vol("s-audio-game-vol", a.game_volume ?? 100)),
+    field("Discord voice chat", "What Discord plays: your friends' voices, not yours. Discord must be open when the match starts.", discord),
+    discordVol,
+    field("My microphone", "Your own voice, straight from your default microphone: it records whenever the mic hears you, even with push-to-talk or Discord mute, and without Discord's noise suppression. It is kept in the full recording even when a clip leaves it out.", mic),
+    micVol,
+    micDev,
+    field("Everything the computer plays", "Includes Discord, music and notifications too.", whole),
+    wholeVol,
+    outDev,
+    defField);
+  sync();
+  return c;
 }
+
+/** The Audio card's fields, as settings (keeps anything else in `old`). */
+function readAudioCard(old) {
+  const n = (id) => Number($(id).value);
+  // "desktop" is the older name of whole_computer: never send both.
+  const { desktop: _old, ...kept } = old || {};
+  return { ...kept, whole_computer: $("s-audio-whole").checked, discord: $("s-audio-discord").checked, mic: $("s-audio-mic").checked,
+    game_volume: Math.round(n("s-audio-game-vol")), discord_volume: Math.round(n("s-audio-discord-vol")), mic_volume: Math.round(n("s-audio-mic-vol")),
+    system_volume: Math.round(n("s-audio-whole-vol")), clip_default: $("s-audio-default").value || "game_discord",
+    output_device: $("s-au-out") ? $("s-au-out").value : (old || {}).output_device || "", mic_device: $("s-au-mic-dev") ? $("s-au-mic-dev").value : (old || {}).mic_device || "" };
+}
+
 
 async function loadAudioDevices() {
   const list = await invoke("audio_devices");
@@ -598,7 +818,7 @@ async function loadAudioDevices() {
   fill("s-au-mic-dev", list.inputs, a.mic_device);
 }
 
-const audioSettings = () => ({ desktop: false, output_device: "", mic: false, mic_device: "", mic_volume: 100, ...(state.settings.audio || {}) });
+const audioSettings = () => ({ output_device: "", mic_device: "", ...(state.settings.audio || {}) });
 
 function insightsCard(card, field, check) {
   const i = state.settings.insights || {};
@@ -683,6 +903,8 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.47", items: ["Recording sound, from the original Riftclip: besides the game, Discord voice chat, your microphone and everything the computer plays can each be recorded, each with its own volume (Settings › Audio). Each is kept on its own track, so every clip can have its own sound: Game, Game + Discord, Game + Discord + my voice, or Everything. Pick it when you make a clip, or later with Sound on the clip. Your output device and microphone choices stay, and the picture and sound timing fixes stay in.",
+    "Storage: the full recordings largest first, to delete one by one or several at once, and what is online: the clips' share of the free 1 GB, why each clip is there, Remove from web / Allow again, and Remove everything online. Each clip's Web button keeps it online or off it whatever the rules. Insights Capture's videos are not listed and never deleted."] },
   { v: "0.2.46", items: ["From the original Riftclip: every player's items, summoner spells, runes, damage, gold and wards are read from the League client's match history (games up to 60 days old). In the Home look: levels, spells, runes, items and damage bars in the Players table, match header and match rows, and Review mode gets Team comparison and Build.",
     "From the original Riftclip, website: a fuller scoreboard with builds, Team analysis and Build pages, the desktop-style timeline, and the clip player above it with the moments beside it."] },
   { v: "0.2.45", items: ["New look: Home. Settings › Appearance › Look › Home (Linen & Ink) opens the original Riftclip's rebuilt library window: a Home page with your last game against your usual numbers, this session and your form, Matches with day headers, and Watch and Review modes on a match. Its own themes: Linen & Ink, Frost Glass and Original. The New and Classic looks stay as they are, and you can switch back from its Settings.",

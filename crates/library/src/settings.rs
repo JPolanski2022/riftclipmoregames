@@ -146,29 +146,6 @@ pub struct InsightsSettings {
     pub valorant_names: Vec<String>,
 }
 
-/// What sound goes into recordings.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct AudioSettings {
-    /// Record everything an output device plays (the whole desktop: game,
-    /// Discord, music) instead of only the game's sound.
-    pub desktop: bool,
-    /// The output device for desktop sound; empty is Windows' default.
-    pub output_device: String,
-    /// Also record a microphone.
-    pub mic: bool,
-    /// The microphone; empty is Windows' default.
-    pub mic_device: String,
-    /// Microphone volume in percent (100 = as it comes).
-    pub mic_volume: u32,
-}
-
-impl Default for AudioSettings {
-    fn default() -> Self {
-        AudioSettings { desktop: false, output_device: String::new(), mic: false, mic_device: String::new(), mic_volume: 100 }
-    }
-}
-
 /// The library window's colors, as `#rrggbb`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -238,6 +215,50 @@ pub struct CloudSettings {
 impl Default for CloudSettings {
     fn default() -> Self {
         CloudSettings { url: String::new(), anon_key: String::new(), auto_upload: true, clips_favorites: true, clips_recent_days: 7 }
+    }
+}
+
+/// The sounds recorded with a match. The game is always recorded; each
+/// source switched on here gets its own audio track too, so clips can be cut
+/// with any of them (see `audiomix`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AudioSettings {
+    /// Also record everything the computer plays ("desktop" in older settings).
+    #[serde(alias = "desktop")]
+    pub whole_computer: bool,
+    /// The output device for the whole computer's sound; empty is Windows' default.
+    pub output_device: String,
+    /// Also record Discord voice chat (what Discord plays: the others' voices).
+    pub discord: bool,
+    /// Also record a microphone (your own voice).
+    pub mic: bool,
+    /// The microphone; empty is Windows' default.
+    pub mic_device: String,
+    /// Volumes in percent (100 = as played), 0 to 200, used when mixing.
+    pub game_volume: u32,
+    pub discord_volume: u32,
+    pub mic_volume: u32,
+    pub system_volume: u32,
+    /// The sound clips get unless chosen otherwise (an `audiomix` preset);
+    /// also what the full recording plays.
+    pub clip_default: String,
+}
+
+impl Default for AudioSettings {
+    fn default() -> Self {
+        AudioSettings {
+            whole_computer: false,
+            output_device: String::new(),
+            discord: false,
+            mic: false,
+            mic_device: String::new(),
+            game_volume: 100,
+            discord_volume: 100,
+            mic_volume: 100,
+            system_volume: 100,
+            clip_default: "game_discord".into(),
+        }
     }
 }
 

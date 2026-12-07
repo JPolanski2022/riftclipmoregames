@@ -734,3 +734,8 @@ html[data-look=scoreboard] .day { font-size: 12px; text-transform: uppercase; le
 .sb-named { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px 14px; }
 .sb-named > div { display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
 .sb-named .gi { width: 32px; height: 32px; }
+
+/* Me › Storage */
+.st-bar { height: 10px; border-radius: 5px; overflow: hidden; background: var(--s3); margin: 6px 0 10px; }
+.st-bar i { display: block; height: 100%; background: var(--assist); border-radius: 5px; }
+.st-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

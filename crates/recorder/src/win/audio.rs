@@ -1,22 +1,24 @@
-//! Sound for the recording, from WASAPI: the game's own sound (process
-//! loopback) or everything an output device plays (device loopback, "the
-//! whole desktop"), plus a microphone if chosen. The sources are mixed into
-//! one stereo track (see mix.rs).
+//! The recording's sound, from WASAPI: the game alone (process loopback, the
+//! default), or the whole computer (loopback of the default output device),
+//! plus optionally Discord (process loopback of Discord: the others' voices)
+//! and the default microphone. Each source is kept in step with the video on
+//! its own (see `sync.rs`), then they are mixed into the one track (`mix.rs`).
 
-use super::encoder::AUDIO_RATE;
+use super::encoder::{AUDIO_BLOCK, AUDIO_RATE};
 use super::{qpc_100ns, Shared};
-use crate::mix::{Lane, Mixer};
-use crate::{AudioDevice, Mic, Sound};
+use crate::mix::Mixer;
+use crate::sync::AudioAligner;
+use crate::{AudioDevice, AudioSources};
 use std::collections::VecDeque;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::Duration;
-use wasapi::{AudioCaptureClient, AudioClient, DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat};
+use wasapi::{AudioCaptureClient, AudioClient, DeviceEnumerator, Direction, Handle, SampleType, StreamMode, WaveFormat};
 
-/// How often sources are read; WASAPI holds 200 ms per source meanwhile.
-const POLL: Duration = Duration::from_millis(10);
+const TICKS: i64 = 10_000_000;
+/// Buffer asked for on the extra sources: room for the 10 ms polling below.
+const EXTRA_BUFFER_HNS: i64 = 2_000_000;
 
 /// Output and input devices, by name, with Windows' default marked.
 pub(crate) fn devices() -> (Vec<AudioDevice>, Vec<AudioDevice>) {
@@ -42,65 +44,131 @@ pub(crate) fn devices() -> (Vec<AudioDevice>, Vec<AudioDevice>) {
     .unwrap_or_default()
 }
 
-/// One opened source.
+#[derive(Clone)]
+enum Kind {
+    Game(u32),
+    /// The output device chosen, or Windows' default.
+    WholeComputer(Option<String>),
+    Discord,
+    /// The microphone chosen, or Windows' default.
+    Mic(Option<String>),
+}
+
+impl Kind {
+    /// The name the track gets (see `Stats::audio_tracks`).
+    fn key(&self) -> &'static str {
+        match self {
+            Kind::Game(_) => "game",
+            Kind::WholeComputer(_) => "system",
+            Kind::Discord => "discord",
+            Kind::Mic(_) => "mic",
+        }
+    }
+
+    fn name(&self) -> &'static str {
+        match self {
+            Kind::Game(_) => "game",
+            Kind::WholeComputer(_) => "whole computer",
+            Kind::Discord => "Discord",
+            Kind::Mic(_) => "microphone",
+        }
+    }
+}
+
 struct Source {
-    name: &'static str,
+    kind: Kind,
     client: AudioClient,
+    event: Handle,
     capture: AudioCaptureClient,
-    gain: f32,
+    volume: f32,
 }
 
-fn format() -> WaveFormat {
-    // Every source is converted by Windows to 48 kHz stereo float.
-    WaveFormat::new(32, 32, SampleType::Float, AUDIO_RATE as usize, 2, None)
-}
-
-fn start_client(mut client: AudioClient, what: &str) -> Result<(AudioClient, AudioCaptureClient), String> {
-    let mode = StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: 2_000_000 };
-    client.initialize_client(&format(), Direction::Capture, mode, None).map_err(|e| format!("initialize {what}: {e}"))?;
-    // Event mode needs an event; packets are read on a timer anyway.
-    let _event = client.set_get_eventhandle().map_err(|e| format!("{what} event: {e}"))?;
-    let capture = client.get_audiocaptureclient().map_err(|e| format!("{what} capture: {e}"))?;
-    Ok((client, capture))
-}
-
-/// Find a device by id, or the default of its kind.
-fn device(direction: Direction, id: Option<&str>) -> Result<wasapi::Device, String> {
-    let e = DeviceEnumerator::new().map_err(|e| format!("audio devices: {e}"))?;
-    match id {
-        Some(id) => e.get_device(id).map_err(|_| "the chosen audio device is not connected".to_string()),
-        None => e.get_default_device(direction).map_err(|e| format!("default audio device: {e}")),
-    }
-}
-
-fn open_sources(pid: u32, sound: &Sound, mic: Option<&Mic>) -> Result<(Vec<Source>, Option<String>), String> {
-    let mut sources = Vec::new();
-    match sound {
-        Sound::Game => {
-            let client = AudioClient::new_application_loopback_client(pid, true).map_err(|e| format!("open game audio: {e}"))?;
-            let (client, capture) = start_client(client, "game audio")?;
-            sources.push(Source { name: "game", client, capture, gain: 1.0 });
+/// Open one source in the shared float format the mixer works in.
+fn open_source(kind: Kind, volume: f32) -> Result<Source, String> {
+    let format = WaveFormat::new(32, 32, SampleType::Float, AUDIO_RATE as usize, 2, None);
+    let what = kind.name();
+    let (mut client, buffer) = match &kind {
+        // Unchanged from game-only recording.
+        Kind::Game(pid) => (AudioClient::new_application_loopback_client(*pid, true).map_err(|e| format!("open {what} audio: {e}"))?, 0),
+        Kind::Discord => {
+            let pid = discord_pid().ok_or_else(|| "Discord is not running".to_string())?;
+            (AudioClient::new_application_loopback_client(pid, true).map_err(|e| format!("open {what} audio: {e}"))?, EXTRA_BUFFER_HNS)
         }
-        Sound::Desktop(id) => {
-            // Capturing from an output device is its loopback: all it plays.
-            let dev = device(Direction::Render, id.as_deref())?;
-            let client = dev.get_iaudioclient().map_err(|e| format!("open desktop audio: {e}"))?;
-            let (client, capture) = start_client(client, "desktop audio")?;
-            sources.push(Source { name: "desktop", client, capture, gain: 1.0 });
+        Kind::WholeComputer(id) | Kind::Mic(id) => {
+            let direction = if matches!(kind, Kind::Mic(_)) { Direction::Capture } else { Direction::Render };
+            let e = DeviceEnumerator::new().map_err(|e| format!("find the {what} device: {e}"))?;
+            let device = match id {
+                Some(id) => e.get_device(id).map_err(|_| format!("the chosen {what} device is not connected"))?,
+                None => e.get_default_device(direction).map_err(|e| format!("find the {what} device: {e}"))?,
+            };
+            (device.get_iaudioclient().map_err(|e| format!("open {what} audio: {e}"))?, EXTRA_BUFFER_HNS)
+        }
+    };
+    // A render device opened for capture records what it plays (loopback).
+    let mode = StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: buffer };
+    client.initialize_client(&format, Direction::Capture, mode, None).map_err(|e| format!("initialize {what} audio: {e}"))?;
+    let event = client.set_get_eventhandle().map_err(|e| format!("{what} audio event: {e}"))?;
+    let capture = client.get_audiocaptureclient().map_err(|e| format!("{what} audio capture: {e}"))?;
+    Ok(Source { kind, client, event, capture, volume })
+}
+
+/// The Discord process whose parent is not Discord (the app's root, whose
+/// process tree includes the voice engine). Stable, PTB and Canary.
+fn discord_pid() -> Option<u32> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+    const NAMES: [&str; 3] = ["discord.exe", "discordptb.exe", "discordcanary.exe"];
+    let mut found: Vec<(u32, u32)> = Vec::new(); // (pid, parent)
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let mut entry = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut ok = Process32FirstW(snap, &mut entry).is_ok();
+        while ok {
+            let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+            let name = String::from_utf16_lossy(&entry.szExeFile[..len]).to_lowercase();
+            if NAMES.contains(&name.as_str()) {
+                found.push((entry.th32ProcessID, entry.th32ParentProcessID));
+            }
+            ok = Process32NextW(snap, &mut entry).is_ok();
+        }
+        let _ = CloseHandle(snap);
+    }
+    found.iter().find(|(_, parent)| !found.iter().any(|(p, _)| p == parent)).map(|(pid, _)| *pid)
+}
+
+/// What to open, in order. The first source that opens is the one waited on.
+fn wanted(game_pid: u32, s: &AudioSources) -> Vec<(Kind, f32)> {
+    let mut list = vec![(Kind::Game(game_pid), s.game_volume)];
+    if s.discord {
+        list.push((Kind::Discord, s.discord_volume));
+    }
+    if s.mic {
+        list.push((Kind::Mic(s.mic_device.clone()), s.mic_volume));
+    }
+    if s.whole_computer {
+        list.push((Kind::WholeComputer(s.output_device.clone()), s.system_volume));
+    }
+    list
+}
+
+/// Write one stretch of sound: the mix on the first track, then (with
+/// several sources) each source on its own.
+fn write(shared: &Shared, t: &crate::mix::Take, base: i64, separate: bool) -> Result<(), crate::Error> {
+    let pts = base + t.at * TICKS / AUDIO_RATE as i64;
+    shared.encoder.write_audio(0, &t.mix, pts)?;
+    if separate {
+        for (i, pcm) in t.lanes.iter().enumerate() {
+            shared.encoder.write_audio(i + 1, pcm, pts)?;
         }
     }
-    // A missing microphone does not stop the recording: it goes on without.
-    let mut note = None;
-    if let Some(m) = mic {
-        let opened = device(Direction::Capture, m.device.as_deref())
-            .and_then(|d| d.get_iaudioclient().map_err(|e| format!("open microphone: {e}")))
-            .and_then(|c| start_client(c, "microphone"));
-        match opened {
-            Ok((client, capture)) => sources.push(Source { name: "mic", client, capture, gain: m.gain.clamp(0.0, 4.0) }),
-            Err(e) => note = Some(format!("microphone not recorded: {e}")),
-        }
-    }
-    Ok((sources, note))
+    Ok(())
+}
+
+/// Per source: alignment, and capture latency for the report.
+struct Lane {
+    align: AudioAligner,
+    latency_sum: i64,
+    alive: bool,
 }
 
 /// The audio devices live on their own thread (COM objects stay where they
@@ -108,55 +176,101 @@ fn open_sources(pid: u32, sound: &Sound, mic: Option<&Mic>) -> Result<(Vec<Sourc
 pub(crate) struct AudioThread {
     go: Sender<Arc<Shared>>,
     thread: JoinHandle<()>,
+    /// What each audio track of the file holds (see `Stats::audio_tracks`).
+    pub tracks: Vec<String>,
 }
 
 impl AudioThread {
-    pub fn open(pid: u32, sound: &Sound, mic: Option<&Mic>) -> Result<Self, String> {
-        let (ready_tx, ready_rx) = channel::<Result<(), String>>();
+    /// Opens the sources asked for. Fails only if none opens; a source that
+    /// cannot open (Discord not running, no microphone) is left out and named
+    /// in the report written when the recording stops.
+    pub fn open(game_pid: u32, sources: &AudioSources) -> Result<Self, String> {
+        let wanted = wanted(game_pid, sources);
+        let mix_names = sources.mix.clone();
+        let (ready_tx, ready_rx) = channel::<Result<Vec<String>, String>>();
         let (go_tx, go_rx) = channel::<Arc<Shared>>();
-        let (sound, mic) = (sound.clone(), mic.cloned());
         let thread = std::thread::Builder::new()
             .name("riftclip-audio".into())
             .spawn(move || {
                 let _ = wasapi::initialize_mta();
-                let (sources, mic_note) = match open_sources(pid, &sound, mic.as_ref()) {
-                    Ok(v) => {
-                        let _ = ready_tx.send(Ok(()));
-                        v
+                let mut srcs: Vec<Source> = Vec::new();
+                let mut missing: Vec<String> = Vec::new();
+                for (kind, volume) in wanted {
+                    match open_source(kind, volume) {
+                        Ok(s) => srcs.push(s),
+                        Err(e) => missing.push(e),
                     }
-                    Err(e) => {
-                        let _ = ready_tx.send(Err(e));
-                        return;
-                    }
+                }
+                if srcs.is_empty() {
+                    let _ = ready_tx.send(Err(missing.join("; ")));
+                    return;
+                }
+                // One source: one track. Several: the default mix first, then
+                // each on its own. A mix naming none of those that opened is
+                // the game alone (or whatever opened first).
+                let mut in_mix: Vec<bool> = srcs.iter().map(|s| mix_names.iter().any(|n| n == s.kind.key())).collect();
+                if !in_mix.contains(&true) {
+                    in_mix[0] = true;
+                }
+                let tracks: Vec<String> = if srcs.len() == 1 {
+                    vec![srcs[0].kind.key().to_string()]
+                } else {
+                    let mixed: Vec<&str> = srcs.iter().zip(&in_mix).filter(|(_, m)| **m).map(|(s, _)| s.kind.key()).collect();
+                    std::iter::once(format!("mix:{}", mixed.join(","))).chain(srcs.iter().map(|s| s.kind.key().to_string())).collect()
                 };
+                let separate = tracks.len() > 1;
+                let _ = ready_tx.send(Ok(tracks));
                 // Dropped sender means the recording never started.
                 let Ok(shared) = go_rx.recv() else { return };
-                for s in &sources {
-                    let _ = s.client.start_stream();
-                }
 
-                // Each source is placed by the capture time WASAPI gives its
-                // packets, on the same clock as the video (see sync.rs). The
-                // sound starts at 0 like the picture (silence until the first
-                // packet), so both tracks share one starting point in the file.
+                // Audio is placed by the capture time WASAPI gives each
+                // packet, on the same clock as the video frames (see sync.rs).
+                // Every source starts its run at the same time, so the mixer
+                // can line them up sample by sample. The sound starts at 0
+                // like the picture (silence until the first packet), so both
+                // tracks share one starting point in the file even if its
+                // writer lines up each track's first sample.
                 let started_after = (qpc_100ns() - shared.start).max(0);
                 let base = 0;
-                let lanes = sources.iter().map(|s| Lane::new(s.name, AUDIO_RATE, base, s.gain)).collect();
-                let mut mixer = Mixer::new(AUDIO_RATE, base, lanes);
-                let mut latency_sum: i64 = 0;
-                let mut packet: VecDeque<u8> = VecDeque::new();
-                let mut floats: Vec<f32> = Vec::new();
+                let mut mixer = Mixer::new(&srcs.iter().zip(&in_mix).map(|(s, m)| (s.volume, *m)).collect::<Vec<_>>());
+                let mut lanes: Vec<Lane> = srcs.iter().map(|_| Lane { align: AudioAligner::new(AUDIO_RATE, base), latency_sum: 0, alive: true }).collect();
+                for (i, s) in srcs.iter().enumerate() {
+                    if let Err(e) = s.client.start_stream() {
+                        missing.push(format!("start {} audio: {e}", s.kind.name()));
+                        lanes[i].alive = false;
+                        mixer.end(i);
+                    }
+                }
+                let single = srcs.len() == 1;
 
-                'capture: while !shared.stop.load(Ordering::Relaxed) {
-                    std::thread::sleep(POLL);
-                    for (i, s) in sources.iter().enumerate() {
-                        while let Ok(Some(n)) = s.capture.get_next_packet_size() {
+                'capture: while !shared.stop.load(Ordering::Relaxed) && mixer.any_alive() {
+                    // One source: wake on its packets (at least every 100 ms
+                    // while it is silent). Several: look at them all every 10 ms.
+                    let _ = srcs[0].event.wait_for_event(if single { 100 } else { 10 });
+
+                    for (i, s) in srcs.iter().enumerate() {
+                        let lane = &mut lanes[i];
+                        if !lane.alive {
+                            continue;
+                        }
+                        loop {
+                            let n = match s.capture.get_next_packet_size() {
+                                Ok(Some(n)) => n,
+                                Ok(None) => break,
+                                Err(_) => {
+                                    // The device went away (unplugged, Discord closed).
+                                    lane.alive = false;
+                                    mixer.end(i);
+                                    break;
+                                }
+                            };
                             if n == 0 {
                                 break;
                             }
-                            packet.clear();
+                            let mut packet: VecDeque<u8> = VecDeque::new();
                             let Ok(info) = s.capture.read_from_device_to_deque(&mut packet) else { break };
-                            if packet.is_empty() {
+                            let frames = (packet.len() / 8) as i64; // 2 channels x 4 bytes
+                            if frames == 0 {
                                 continue;
                             }
                             let now = qpc_100ns();
@@ -164,64 +278,89 @@ impl AudioThread {
                             let ts = info.timestamp as i64;
                             let captured = (ts > 0 && !info.flags.timestamp_error && (now - ts).abs() < 50_000_000).then_some(ts);
                             if let Some(t) = captured {
-                                latency_sum += now - t;
+                                lane.latency_sum += now - t;
                             }
-                            floats.clear();
-                            if info.flags.silent {
-                                floats.resize(packet.len() / 4, 0.0);
+                            let place = lane.align.place(captured.map(|t| t - shared.start), frames, now - shared.start);
+                            mixer.silence(i, place.silence);
+                            lane.align.advance(place.silence.max(0));
+                            let keep = frames - place.skip;
+                            if keep <= 0 {
+                                continue;
+                            }
+                            let samples: Vec<f32> = if info.flags.silent {
+                                vec![0.0; keep as usize * 2]
                             } else {
-                                let bytes = packet.make_contiguous();
-                                floats.extend(bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])));
-                            }
-                            mixer.lanes[i].push(captured.map(|t| t - shared.start), &floats, now - shared.start);
+                                packet
+                                    .make_contiguous()
+                                    .chunks_exact(4)
+                                    .skip(place.skip as usize * 2)
+                                    .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                                    .collect()
+                            };
+                            mixer.samples(i, &samples);
+                            lane.align.advance(keep);
                         }
-                        // A silent source delivers nothing: pad it so the mix goes on.
-                        mixer.lanes[i].idle(qpc_100ns() - shared.start);
+                        // Loopback delivers nothing while the sound is silent:
+                        // pad so the mixer and the muxer are never left waiting.
+                        if lane.alive {
+                            let fill = lane.align.idle_fill(qpc_100ns() - shared.start);
+                            mixer.silence(i, fill);
+                            lane.align.advance(fill.max(0));
+                        }
                     }
-                    let (at, pcm) = mixer.take();
-                    if !pcm.is_empty() && shared.encoder.write_audio(&pcm, at).is_err() {
-                        break 'capture;
+
+                    while let Some(t) = mixer.take() {
+                        debug_assert_eq!(t.mix.len() % AUDIO_BLOCK as usize, 0);
+                        if write(&shared, &t, base, separate).is_err() {
+                            break 'capture;
+                        }
                     }
                 }
-                for s in &sources {
+                // What the sources still hold.
+                for i in 0..srcs.len() {
+                    mixer.end(i);
+                }
+                if let Some(t) = mixer.take() {
+                    let _ = write(&shared, &t, base, separate);
+                }
+                for s in &srcs {
                     let _ = s.client.stop_stream();
                 }
+
                 let ms = |samples: i64| samples * 1000 / AUDIO_RATE as i64;
-                let stamped: u64 = mixer.lanes.iter().map(|l| l.align.stamped).sum();
-                let latency = if stamped > 0 { latency_sum / stamped as i64 / 10_000 } else { 0 };
-                let lanes: Vec<String> = mixer
-                    .lanes
+                let mut report: Vec<String> = srcs
                     .iter()
-                    .map(|l| {
+                    .zip(&lanes)
+                    .map(|(s, l)| {
+                        let a = &l.align;
+                        let latency = if a.stamped > 0 { l.latency_sum / a.stamped as i64 / 10_000 } else { 0 };
                         format!(
-                            "{}: {} packets by capture time, {} without, {} corrections ({} ms filled, {} ms dropped, {} ms pulled back to arrival time)",
-                            l.name,
-                            l.align.stamped,
-                            l.align.unstamped,
-                            l.align.corrections,
-                            ms(l.align.filled),
-                            ms(l.align.trimmed),
-                            ms(l.align.pulled_back)
+                            "{} audio: {} packets placed by capture time, {} without one; capture latency about {latency} ms; {} corrections ({} ms of gaps filled, {} ms dropped, {} ms pulled back to arrival time)",
+                            s.kind.name(),
+                            a.stamped,
+                            a.unstamped,
+                            a.corrections,
+                            ms(a.filled),
+                            ms(a.trimmed),
+                            ms(a.pulled_back)
                         )
                     })
                     .collect();
-                let mut note = format!("audio: {}; capture latency about {latency} ms", lanes.join("; "));
+                if !missing.is_empty() {
+                    report.push(format!("not recorded: {}", missing.join("; ")));
+                }
                 let first = shared.first_frame_at.load(Ordering::SeqCst);
-                note.push_str(&format!(
-                    "; sound started {} ms and the picture {} after the recording (both written from 0)",
+                report.push(format!(
+                    "sound started {} ms and the picture {} after the recording (both written from 0)",
                     started_after / 10_000,
                     if first < 0 { "never".to_string() } else { format!("{} ms", first / 10_000) }
                 ));
-                if let Some(m) = mic_note {
-                    note.push_str("; ");
-                    note.push_str(&m);
-                }
-                *shared.audio_sync.lock().unwrap() = Some(note);
+                *shared.audio_sync.lock().unwrap() = Some(report.join(" | "));
             })
             .map_err(|e| format!("start audio thread: {e}"))?;
 
         match ready_rx.recv() {
-            Ok(Ok(())) => Ok(AudioThread { go: go_tx, thread }),
+            Ok(Ok(tracks)) => Ok(AudioThread { go: go_tx, thread, tracks }),
             Ok(Err(e)) => Err(e),
             Err(_) => Err("audio thread exited before it was ready".into()),
         }

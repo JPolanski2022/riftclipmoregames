@@ -1625,12 +1625,20 @@ function renderClipBar() {
   const previous = bar.querySelector("#clip-title");
   const titleInput = h("input", { type: "text", id: "clip-title", placeholder: "Clip name", maxLength: 80, value: previous ? previous.value : "" });
   titleInput.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") saveClip(); if (e.key === "Escape") stopEditing(); });
+  // Recorded with Discord, a microphone or the whole computer: pick the clip's sound.
+  const tracks = state.details && state.details.match.audio_tracks;
+  const presets = audioPresets(tracks);
+  const prevAudio = bar.querySelector("#clip-audio");
+  const wanted = prevAudio ? prevAudio.value : (state.settings && state.settings.audio && state.settings.audio.clip_default) || defaultPreset(tracks);
+  const audioSel = presets.length ? h("select", { id: "clip-audio", title: "The clip's sound" },
+    ...presets.map((k) => h("option", { value: k, selected: k === (presets.includes(wanted) ? wanted : defaultPreset(tracks)) }, audioLabel(k)))) : null;
   bar.replaceChildren(
     h("span", { class: "lbl" }, "New clip"),
     h("button", { onclick: () => setSel("start"), title: "Start the clip at the current time (I)" }, "Set start"),
     h("button", { onclick: () => setSel("end"), title: "End the clip at the current time (O)" }, "Set end"),
     h("span", { class: "sel num", id: "sel-label" }),
     titleInput,
+    audioSel,
     h("button", { class: "primary", id: "save-clip", onclick: saveClip, disabled: true }, icon("scissors"), "Save clip"),
     h("button", { class: "ghost", id: "clear-sel", onclick: stopEditing }, "Cancel"),
     h("span", { class: "hint" }, "Drag the green handles on the timeline to adjust."));
@@ -1697,7 +1705,8 @@ async function saveClip() {
   save.disabled = true;
   save.lastChild.textContent = "Saving …";
   try {
-    await invoke("create_clip", { matchId: state.details.match.id, start: s.start, end: s.end, title });
+    const audio = $("clip-audio") ? $("clip-audio").value : null;
+    await invoke("create_clip", { matchId: state.details.match.id, start: s.start, end: s.end, title, audio });
     toast(`Saved clip "${title}"`);
     state.sel = null;
     state.editing = false;
@@ -1770,6 +1779,9 @@ function renderClipBanner() {
     h("span", {}, "Clip: ", h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, `  ${clock(c.start)} – ${clock(c.end)}`)),
     h("button", { onclick: () => playClip(c) }, "Replay clip"),
     state.clipFile && !c.source && !c.file_offset && h("button", { class: "ghost", title: "Move this clip's sound earlier or later (this clip only)", onclick: () => clipSyncDialog(c, async () => { await selectMatch(state.details.match.id); playClip(c); }).catch(fail) }, "Audio sync"),
+    !c.source && !c.file_offset && state.details.match.recording_path && audioPresets(state.details.match.audio_tracks).length
+      ? h("button", { class: "ghost", title: "Cut it again with another sound: game only, with Discord, with your voice", onclick: () => clipAudioDialog(c, state.details.match.audio_tracks, async () => { await selectMatch(state.details.match.id); }) }, "Sound: " + clipAudioLabel(c, state.details.match.audio_tracks)) : null,
+    h("button", { class: "ghost", title: "On the website: by the rules, always or never", onclick: () => clipWebDialog(c, async () => { await selectMatch(state.details.match.id); }) }, c.web === 1 ? "Web ✓" : c.web === -1 ? "Web ✕" : "Web"),
     !state.clipFile && h("button", { class: "ghost", onclick: clearClip }, "Back to full match")));
 }
 
@@ -2579,6 +2591,13 @@ function openClipPlayer(c) {
       h("button", { title: "Copy the clip to paste into Discord", onclick: () => copyForDiscord(c) }, "Copy for Discord"),
       !c.source && !c.file_offset && c.match_id !== null && h("button", { title: "Cut this clip again from its match's full recording, so its sound is in step with the picture", onclick: () => { closeModal(); recutOne({ clipId: c.id }, async () => { state.allClips = await invoke("list_clips"); openClipPlayer(state.allClips.find((x) => x.id === c.id) || c); }).catch(fail); } }, "Re-cut"),
       !c.source && !c.file_offset && h("button", { title: "Move this clip's sound earlier or later", onclick: () => { closeModal(); clipSyncDialog(c, async () => openClipPlayer(c)).catch(fail); } }, "Audio sync"),
+      (() => {
+        const m = state.matches.find((x) => x.id === c.match_id);
+        const tracks = m && m.audio_tracks;
+        return !c.source && !c.file_offset && m && m.recording_path && audioPresets(tracks).length
+          ? h("button", { title: "Cut it again with another sound: game only, with Discord, with your voice", onclick: () => { closeModal(); clipAudioDialog(c, tracks, async () => { state.allClips = await invoke("list_clips"); }); } }, "Sound") : null;
+      })(),
+      h("button", { title: "On the website: by the rules, always or never", onclick: () => { closeModal(); clipWebDialog(c, async () => { state.allClips = await invoke("list_clips"); }); } }, c.web === 1 ? "Web ✓" : c.web === -1 ? "Web ✕" : "Web"),
       h("button", { onclick: () => invoke("show_in_folder", { path: c.path }).catch(fail) }, "File"),
       h("button", { onclick: closeModal }, "Close")));
 }
@@ -2889,7 +2908,7 @@ function renderSettings(info) {
       field("League of Legends", "Off: League matches are still added with their moments and the overlay works, but without video.", check("s-rec-league", s.record_games.league), true),
       field("Frame rate", null, fps),
       field("Video quality (Mbps)", "Higher looks better and uses more disk. 20 Mbps is about 9 GB per hour.", num("s-bitrate", s.bitrate_kbps / 1000, 1, 100, 1))),
-    audioCard(card, field, check),
+    audioCard(s, field, check, card),
     card("Appearance",
       field("Look", "New: the Frost Glass design. Home: the rebuilt library window (Home page, Linen & Ink and other themes). Classic: Riftclip as it looked before. Switches right away (unsaved changes on this page are lost); your library, settings and clips stay the same.",
         h("select", { id: "s-look", onchange: (e) => invoke("set_look", { look: e.target.value }).catch(fail) },
@@ -3025,10 +3044,7 @@ $("settings-form").addEventListener("submit", async (e) => {
     clips_favorites: $("s-cloud-favs").checked, clips_recent_days: Math.max(0, Math.round(n("s-cloud-days"))) };
   s.insights = { ...(s.insights || {}), enabled: $("s-ins-on").checked, valorant_names: $("s-ins-val").value.split(/[\n,]/).map((x) => x.trim()).filter(Boolean),
     db_path: $("s-ins-db").value.trim().replace(/^"|"$/g, "") || null };
-  if ($("s-au-sound")) {
-    s.audio = { desktop: $("s-au-sound").value === "desktop", output_device: $("s-au-out").value, mic: $("s-au-mic").checked,
-      mic_device: $("s-au-mic-dev").value, mic_volume: Math.max(0, Math.min(400, Math.round(n("s-au-vol")))) };
-  }
+  if ($("s-audio-game-vol")) s.audio = readAudioCard(s.audio);
   s.custom_games = state.customGames.map((g, i) => ({ ...g, name: ($(`s-cg-name-${i}`)?.value ?? g.name).trim(), enabled: $(`s-cg-on-${i}`)?.checked ?? g.enabled }));
   try {
     const warning = await invoke("save_settings", { settings: s });

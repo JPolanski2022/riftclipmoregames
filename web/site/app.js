@@ -958,12 +958,35 @@ async function buildMe(scr) {
       h("div", { class: "chips", role: "tablist", "aria-label": "Look" }, ...[["classic", "Classic"], ["scoreboard", "Scoreboard"]].map(([k, label]) =>
         h("button", { class: k === look ? "on" : "", role: "tab", "aria-selected": String(k === look), type: "button", onclick: () => { if (k !== look) { setPref("look", k); location.reload(); } } }, label))),
       h("p", { class: "dim note" }, "Scoreboard: dense match rows tinted by result, your rank on top, and full scoreboards on each match.")),
+    storageCard(index),
     passwordCard(),
     h("div", { class: "card" }, h("h3", {}, "Online history"),
       h("p", { class: "dim note" }, `${plural(index.length, "match", "matches")} online. Newest: ${newest ? `${newest.c || "a match"}, ${/^(today|yesterday)$/i.test(dayLabel(newest.started_at)) ? dayLabel(newest.started_at).toLowerCase() : dayLabel(newest.started_at)} at ${timeOfDay(newest.started_at)}` : "none"}. Riftclip on your PC uploads after each game; pull down on any page to refresh.`),
       h("div", { class: "actions" },
         h("button", { type: "button", onclick: () => refreshAll() }, icon("refresh"), "Refresh now"),
         h("button", { type: "button", class: "danger", onclick: signOut }, "Sign out"))));
+}
+
+/** What is stored online: matches, and the clips' web copies against the free 1 GB. */
+function storageCard(index) {
+  const card = h("div", { class: "card" }, h("h3", {}, "Storage"), h("div", { class: "dim" }, "Adding up …"));
+  loadClips().then((clips) => {
+    const QUOTA = 1024 ** 3;
+    const used = clips.reduce((n, c) => n + (c.bytes || 0), 0);
+    const size = (n) => (n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(1) + " GB" : Math.round(n / 1024 ** 2) + " MB");
+    const fill = h("i", {});
+    fill.style.width = Math.min(100, (100 * used) / QUOTA) + "%";
+    const big = clips.slice().sort((a, b) => (b.bytes || 0) - (a.bytes || 0)).slice(0, 3);
+    put(card,
+      h("h3", {}, "Storage", h("span", { class: "r dim num" }, `${size(used)} of 1 GB`)),
+      h("div", { class: "st-bar", role: "img", "aria-label": `${size(used)} of 1 GB used` }, fill),
+      h("div", { class: "qlist" },
+        h("div", {}, h("span", {}, "Matches"), h("span", { class: "num dim" }, index.length.toLocaleString())),
+        h("div", {}, h("span", {}, "Clips"), h("span", { class: "num dim" }, `${clips.length} · ${size(used)}`)),
+        ...big.map((c) => h("div", {}, h("span", { class: "st-name" }, c.title || "Clip"), h("span", { class: "num dim" }, size(c.bytes || 0))))),
+      h("p", { class: "dim note" }, "Matches take almost no space; the clips' 720p copies use the free 1 GB. To remove clips or everything online, use Storage in Riftclip on your PC."));
+  }).catch(() => put(card, h("h3", {}, "Storage"), h("div", { class: "dim" }, "Couldn't load your clips.")));
+  return card;
 }
 
 /** Riftclip on the PC signs in with email and password; this is where the password is set. */

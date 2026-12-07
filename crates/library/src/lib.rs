@@ -3,6 +3,7 @@
 
 pub mod autoclip;
 pub mod db;
+pub mod audiomix;
 pub mod ffmpeg;
 pub mod analytics;
 pub mod insights;
@@ -13,7 +14,7 @@ pub mod stats;
 pub use autoclip::{plan_clips, ClipPlan};
 pub use db::{ClipRow, EventRow, Library, MatchRow, MatchSummary, NewClip, NewEvent, NewMatch, PlayerRow, RankSnapshot, Teammate, TrashEntry, PART_ID_STEP};
 pub use ffmpeg::Ffmpeg;
-pub use settings::{AppSettings, AutoClipRules, CustomGame, InsightsSettings, RecordGames, ReplaySettings};
+pub use settings::{AppSettings, AudioSettings, AutoClipRules, CustomGame, InsightsSettings, RecordGames, ReplaySettings};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

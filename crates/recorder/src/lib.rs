@@ -1,4 +1,5 @@
-//! Records one window plus that process's audio to a fragmented MP4 using
+//! Records one window plus that process's audio (and optionally Discord, the
+//! microphone or the whole computer's sound) to a fragmented MP4 using
 //! Windows Graphics Capture, a hardware H.264 encoder and WASAPI process
 //! loopback. Nothing is injected into the captured process.
 //!
@@ -49,34 +50,61 @@ pub struct Settings {
     pub bitrate_kbps: u32,
     /// Seconds between keyframes. Clips are cut on keyframes, so keep this small.
     pub keyframe_interval_secs: u32,
-    /// Record sound. If audio capture cannot start the recording continues
-    /// without it (see `Stats::audio`).
+    /// Capture the target process's audio. If audio capture cannot start the
+    /// recording continues without it (see `Stats::audio`).
     pub audio: bool,
-    /// What sound: the game's only, or everything a speaker device plays.
-    pub sound: Sound,
-    /// Also record a microphone, mixed in.
-    pub mic: Option<Mic>,
+    /// Which sounds go into the audio track, and how loud.
+    pub audio_sources: AudioSources,
     pub capture_cursor: bool,
 }
 
-/// The sound recorded besides a microphone.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub enum Sound {
-    /// Only what the recorded game plays.
-    #[default]
-    Game,
-    /// Everything an output device plays (the whole desktop): `None` is the
-    /// default device, else a device id from [`audio_devices`].
-    Desktop(Option<String>),
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { fps: 60, bitrate_kbps: 20_000, keyframe_interval_secs: 1, audio: true, audio_sources: AudioSources::default(), capture_cursor: true }
+    }
 }
 
-/// A microphone to mix in.
+/// The sounds recorded besides the game's. With more than one source, the
+/// file gets the default mix as its first audio track and then each source on
+/// its own track ("game", "discord", "mic", "system"), so clips can be cut
+/// with another choice later; see `Stats::audio_tracks`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Mic {
-    /// A device id from [`audio_devices`]; `None` is the default microphone.
-    pub device: Option<String>,
-    /// Volume: 1.0 as it comes.
-    pub gain: f32,
+pub struct AudioSources {
+    /// Everything the computer plays (the default output device).
+    pub whole_computer: bool,
+    /// Discord's voice chat: what Discord plays, i.e. the others' voices.
+    pub discord: bool,
+    /// The default microphone (your own voice), as the microphone hears it.
+    pub mic: bool,
+    /// Volumes in the default mix, 1.0 = as played.
+    pub game_volume: f32,
+    pub discord_volume: f32,
+    pub mic_volume: f32,
+    pub system_volume: f32,
+    /// The sources in the default mix (names as above).
+    pub mix: Vec<String>,
+    /// The output device for the whole computer's sound, a device id from
+    /// [`audio_devices`]; `None` is Windows' default.
+    pub output_device: Option<String>,
+    /// The microphone, a device id from [`audio_devices`]; `None` is the default.
+    pub mic_device: Option<String>,
+}
+
+impl Default for AudioSources {
+    fn default() -> Self {
+        AudioSources {
+            whole_computer: false,
+            discord: false,
+            mic: false,
+            game_volume: 1.0,
+            discord_volume: 1.0,
+            mic_volume: 1.0,
+            system_volume: 1.0,
+            mix: vec!["game".into()],
+            output_device: None,
+            mic_device: None,
+        }
+    }
 }
 
 /// An audio device Windows has (a speaker/headset output or a microphone).
@@ -101,31 +129,6 @@ pub fn audio_devices() -> (Vec<AudioDevice>, Vec<AudioDevice>) {
     }
 }
 
-impl Default for Settings {
-    fn default() -> Self {
-        Settings { fps: 60, bitrate_kbps: 20_000, keyframe_interval_secs: 1, audio: true, sound: Sound::Game, mic: None, capture_cursor: true }
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Stats {
-    pub width: u32,
-    pub height: u32,
-    /// Frames handed to the encoder.
-    pub frames_written: u64,
-    /// Frames skipped because they arrived faster than the output frame rate.
-    pub frames_paced_out: u64,
-    /// Frames lost because the encoder could not keep up.
-    pub frames_dropped: u64,
-    /// Whether an audio track is being recorded.
-    pub audio: bool,
-    /// Why audio is off, when it was requested but could not start.
-    pub audio_error: Option<String>,
-    /// After stopping: how much the audio had to be realigned with the video.
-    pub audio_sync: Option<String>,
-    pub duration: Duration,
-}
-
 /// An open window that could be recorded.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct WindowInfo {
@@ -148,6 +151,28 @@ pub fn list_windows() -> Vec<WindowInfo> {
     {
         Vec::new()
     }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Stats {
+    pub width: u32,
+    pub height: u32,
+    /// Frames handed to the encoder.
+    pub frames_written: u64,
+    /// Frames skipped because they arrived faster than the output frame rate.
+    pub frames_paced_out: u64,
+    /// Frames lost because the encoder could not keep up.
+    pub frames_dropped: u64,
+    /// Whether an audio track is being recorded.
+    pub audio: bool,
+    /// Why audio is off, when it was requested but could not start.
+    pub audio_error: Option<String>,
+    /// After stopping: how much the audio had to be realigned with the video.
+    pub audio_sync: Option<String>,
+    /// What each audio track holds, in order: one source's name, or
+    /// "mix:game,discord" for the default mix of those sources.
+    pub audio_tracks: Vec<String>,
+    pub duration: Duration,
 }
 
 pub struct Recorder;
