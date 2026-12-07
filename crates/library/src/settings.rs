@@ -154,6 +154,28 @@ impl Default for CloudSettings {
     }
 }
 
+/// The sounds recorded with a match.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AudioSettings {
+    /// Record everything the computer plays instead of the game alone.
+    pub whole_computer: bool,
+    /// Add Discord voice chat (what Discord plays: the others' voices).
+    pub discord: bool,
+    /// Add the default microphone (your own voice).
+    pub mic: bool,
+    /// Volumes in percent (100 = as played), 0 to 200.
+    pub game_volume: u32,
+    pub discord_volume: u32,
+    pub mic_volume: u32,
+}
+
+impl Default for AudioSettings {
+    fn default() -> Self {
+        AudioSettings { whole_computer: false, discord: false, mic: false, game_volume: 100, discord_volume: 100, mic_volume: 100 }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -181,6 +203,7 @@ pub struct AppSettings {
     /// Move the sound of new recordings this many ms earlier, to make up for
     /// the audio encoder's start-up delay (set from the library's audio sync).
     pub audio_shift_ms: f64,
+    pub audio: AudioSettings,
     pub auto_clips: AutoClipRules,
     /// Delete full recordings older than this many days (0 = never).
     pub retention_days: u32,
@@ -209,6 +232,7 @@ impl Default for AppSettings {
             bitrate_kbps: 20_000,
             fps: 60,
             audio_shift_ms: 0.0,
+            audio: AudioSettings::default(),
             auto_clips: AutoClipRules::default(),
             retention_days: 14,
             keep_recent_recordings: 3,

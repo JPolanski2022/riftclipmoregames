@@ -80,7 +80,7 @@ pub(crate) fn start(target: &Target, output: &Path, settings: &Settings) -> Resu
     // Open the audio device before the encoder so we know whether the file
     // gets an audio track.
     let (pending_audio, audio_error) = if settings.audio {
-        match audio::AudioThread::open(found.pid) {
+        match audio::AudioThread::open(found.pid, &settings.audio_sources) {
             Ok(a) => (Some(a), None),
             Err(e) => (None, Some(e)),
         }

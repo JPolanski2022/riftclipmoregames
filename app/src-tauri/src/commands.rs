@@ -209,6 +209,10 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, settings: AppSettin
     if ![30, 60].contains(&settings.fps) {
         return Err("Frame rate must be 30 or 60.".into());
     }
+    let a = &settings.audio;
+    if [a.game_volume, a.discord_volume, a.mic_volume].iter().any(|v| *v > 200) {
+        return Err("Volumes must be between 0% and 200%.".into());
+    }
     let pads = [settings.auto_clips.pad_before, settings.auto_clips.pad_after];
     if pads.iter().any(|p| !p.is_finite() || !(0.0..=120.0).contains(p)) {
         return Err("Clip padding must be between 0 and 120 seconds.".into());

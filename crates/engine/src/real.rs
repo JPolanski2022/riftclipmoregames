@@ -2,7 +2,7 @@
 
 use crate::session::{ActiveRecording, RecorderBackend, Stopped};
 use library::AppSettings;
-use recorder::{Recorder, RecordingHandle, Settings, Target};
+use recorder::{AudioSources, Recorder, RecordingHandle, Settings, Target};
 use std::path::Path;
 
 /// Records the League game window.
@@ -11,7 +11,16 @@ pub struct GameRecorder;
 
 impl RecorderBackend for GameRecorder {
     fn start(&mut self, output: &Path, settings: &AppSettings) -> Result<Box<dyn ActiveRecording>, String> {
-        let rec = Settings { fps: settings.fps, bitrate_kbps: settings.bitrate_kbps, ..Settings::default() };
+        let a = &settings.audio;
+        let audio_sources = AudioSources {
+            whole_computer: a.whole_computer,
+            discord: a.discord,
+            mic: a.mic,
+            game_volume: a.game_volume.min(200) as f32 / 100.0,
+            discord_volume: a.discord_volume.min(200) as f32 / 100.0,
+            mic_volume: a.mic_volume.min(200) as f32 / 100.0,
+        };
+        let rec = Settings { fps: settings.fps, bitrate_kbps: settings.bitrate_kbps, audio_sources, ..Settings::default() };
         Recorder::start(&Target::ProcessName(league::GAME_PROCESS.to_string()), output, &rec)
             .map(|h| Box::new(Active(h)) as Box<dyn ActiveRecording>)
             .map_err(|e| e.to_string())

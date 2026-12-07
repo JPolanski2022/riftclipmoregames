@@ -2367,6 +2367,44 @@ async function loadSettings() {
   showUpdate(lastUpdate);
 }
 
+/** Settings › Audio: which sounds go into recordings, and how loud. */
+function audioCard(s, field, check, card) {
+  const a = s.audio || { whole_computer: false, discord: false, mic: false, game_volume: 100, discord_volume: 100, mic_volume: 100 };
+  const vol = (id, value) => {
+    const out = h("output", { class: "num vol-out", htmlFor: id }, `${value}%`);
+    const input = h("input", { type: "range", id, min: 0, max: 200, step: 5, value, oninput: (e) => { out.textContent = `${e.target.value}%`; } });
+    input.out = out;
+    return h("span", { class: "vol" }, input, out);
+  };
+  const source = h("select", { id: "s-audio-source" },
+    h("option", { value: "game", selected: !a.whole_computer }, "The game only"),
+    h("option", { value: "all", selected: !!a.whole_computer }, "Everything the computer plays"));
+  const discord = check("s-audio-discord", !!a.discord);
+  const discordField = field("Discord voice chat", "What Discord plays: your friends' voices, not yours. Discord must be open when the match starts.", discord, true);
+  const discordVol = field("Discord volume", null, vol("s-audio-discord-vol", a.discord_volume ?? 100), true);
+  const mic = check("s-audio-mic", !!a.mic);
+  const micVol = field("Microphone volume", null, vol("s-audio-mic-vol", a.mic_volume ?? 100), true);
+  const gameVol = field("Game volume", null, vol("s-audio-game-vol", a.game_volume ?? 100));
+  const sync = () => {
+    const all = source.value === "all";
+    discordField.hidden = all;
+    gameVol.querySelector("label.name").firstChild.textContent = all ? "Volume" : "Game volume";
+    discordVol.hidden = all || !discord.checked;
+    micVol.hidden = !mic.checked;
+  };
+  source.addEventListener("change", sync);
+  discord.addEventListener("change", sync);
+  mic.addEventListener("change", sync);
+  const c = card("Audio",
+    field("Record the sound of", "Everything includes Discord, music and notifications too.", source),
+    gameVol,
+    discordField, discordVol,
+    field("My microphone", "Your own voice, straight from your default microphone: it records whenever the mic hears you, even with push-to-talk or Discord mute, and without Discord's noise suppression.", mic),
+    micVol);
+  sync();
+  return c;
+}
+
 function renderSettings(info) {
   const s = state.settings;
   const a = s.auto_clips;
@@ -2383,6 +2421,7 @@ function renderSettings(info) {
       field("Record matches automatically", "Starts when the game has loaded and stops when it ends.", check("s-record", s.record_enabled)),
       field("Frame rate", null, fps),
       field("Video quality (Mbps)", "Higher looks better and uses more disk. 20 Mbps is about 9 GB per hour.", num("s-bitrate", s.bitrate_kbps / 1000, 1, 100, 1))),
+    audioCard(s, field, check, card),
     card("Appearance",
       field("Theme", "How the window looks. Shown right away; Save keeps it.",
         h("select", { id: "s-theme", onchange: (e) => applyTheme(e.target.value) },
@@ -2479,6 +2518,8 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.theme = $("s-theme").value;
   s.archive_dir = $("s-archive").value.trim().replace(/^"|"$/g, "") || null;
   s.fps = n("s-fps");
+  s.audio = { ...(s.audio || {}), whole_computer: $("s-audio-source").value === "all", discord: $("s-audio-discord").checked, mic: $("s-audio-mic").checked,
+    game_volume: Math.round(n("s-audio-game-vol")), discord_volume: Math.round(n("s-audio-discord-vol")), mic_volume: Math.round(n("s-audio-mic-vol")) };
   s.bitrate_kbps = Math.round(n("s-bitrate") * 1000);
   s.auto_clips = { ...s.auto_clips, enabled: $("s-auto").checked, kills: $("s-kills").checked, deaths: $("s-deaths").checked, assists: $("s-assists").checked, objectives: $("s-objectives").checked, pad_before: n("s-before"), pad_after: n("s-after") };
   s.keep_recent_recordings = Math.round(n("s-keep"));

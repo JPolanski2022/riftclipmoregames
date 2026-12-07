@@ -671,3 +671,8 @@ table.players .dmgc { min-width: 86px; }
 .named-items > div { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .named-items .gi { width: 28px; height: 28px; }
 @media (max-width: 1000px) { .build-grid { grid-template-columns: 1fr 1fr; } .named-items { grid-column: 1 / -1; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); } }
+
+/* settings: volume sliders */
+.vol { display: inline-flex; align-items: center; gap: 10px; }
+.vol input[type=range] { width: 160px; accent-color: var(--text); }
+.vol-out { min-width: 3.2em; text-align: right; color: var(--dim); font-size: 13px; }
