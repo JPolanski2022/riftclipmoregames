@@ -29,6 +29,16 @@ enum Kind {
 }
 
 impl Kind {
+    /// The name the track gets (see `Stats::audio_tracks`).
+    fn key(self) -> &'static str {
+        match self {
+            Kind::Game(_) => "game",
+            Kind::WholeComputer => "system",
+            Kind::Discord => "discord",
+            Kind::Mic => "mic",
+        }
+    }
+
     fn name(self) -> &'static str {
         match self {
             Kind::Game(_) => "game",
@@ -100,19 +110,30 @@ fn discord_pid() -> Option<u32> {
 
 /// What to open, in order. The first source that opens is the one waited on.
 fn wanted(game_pid: u32, s: &AudioSources) -> Vec<(Kind, f32)> {
-    let mut list = Vec::new();
-    if s.whole_computer {
-        list.push((Kind::WholeComputer, s.game_volume));
-    } else {
-        list.push((Kind::Game(game_pid), s.game_volume));
-        if s.discord {
-            list.push((Kind::Discord, s.discord_volume));
-        }
+    let mut list = vec![(Kind::Game(game_pid), s.game_volume)];
+    if s.discord {
+        list.push((Kind::Discord, s.discord_volume));
     }
     if s.mic {
         list.push((Kind::Mic, s.mic_volume));
     }
+    if s.whole_computer {
+        list.push((Kind::WholeComputer, s.system_volume));
+    }
     list
+}
+
+/// Write one stretch of sound: the mix on the first track, then (with
+/// several sources) each source on its own.
+fn write(shared: &Shared, t: &crate::mix::Take, base: i64, separate: bool) -> Result<(), crate::Error> {
+    let pts = base + t.at * TICKS / AUDIO_RATE as i64;
+    shared.encoder.write_audio(0, &t.mix, pts)?;
+    if separate {
+        for (i, pcm) in t.lanes.iter().enumerate() {
+            shared.encoder.write_audio(i + 1, pcm, pts)?;
+        }
+    }
+    Ok(())
 }
 
 /// Per source: alignment, and capture latency for the report.
@@ -127,6 +148,8 @@ struct Lane {
 pub(crate) struct AudioThread {
     go: Sender<Arc<Shared>>,
     thread: JoinHandle<()>,
+    /// What each audio track of the file holds (see `Stats::audio_tracks`).
+    pub tracks: Vec<String>,
 }
 
 impl AudioThread {
@@ -135,7 +158,8 @@ impl AudioThread {
     /// in the report written when the recording stops.
     pub fn open(game_pid: u32, sources: &AudioSources) -> Result<Self, String> {
         let wanted = wanted(game_pid, sources);
-        let (ready_tx, ready_rx) = channel::<Result<(), String>>();
+        let mix_names = sources.mix.clone();
+        let (ready_tx, ready_rx) = channel::<Result<Vec<String>, String>>();
         let (go_tx, go_rx) = channel::<Arc<Shared>>();
         let thread = std::thread::Builder::new()
             .name("riftclip-audio".into())
@@ -153,7 +177,21 @@ impl AudioThread {
                     let _ = ready_tx.send(Err(missing.join("; ")));
                     return;
                 }
-                let _ = ready_tx.send(Ok(()));
+                // One source: one track. Several: the default mix first, then
+                // each on its own. A mix naming none of those that opened is
+                // the game alone (or whatever opened first).
+                let mut in_mix: Vec<bool> = srcs.iter().map(|s| mix_names.iter().any(|n| n == s.kind.key())).collect();
+                if !in_mix.contains(&true) {
+                    in_mix[0] = true;
+                }
+                let tracks: Vec<String> = if srcs.len() == 1 {
+                    vec![srcs[0].kind.key().to_string()]
+                } else {
+                    let mixed: Vec<&str> = srcs.iter().zip(&in_mix).filter(|(_, m)| **m).map(|(s, _)| s.kind.key()).collect();
+                    std::iter::once(format!("mix:{}", mixed.join(","))).chain(srcs.iter().map(|s| s.kind.key().to_string())).collect()
+                };
+                let separate = tracks.len() > 1;
+                let _ = ready_tx.send(Ok(tracks));
                 // Dropped sender means the recording never started.
                 let Ok(shared) = go_rx.recv() else { return };
 
@@ -162,7 +200,7 @@ impl AudioThread {
                 // Every source starts its run at the same time, so the mixer
                 // can line them up sample by sample.
                 let base = (qpc_100ns() - shared.start).max(0);
-                let mut mixer = Mixer::new(&srcs.iter().map(|s| s.volume).collect::<Vec<_>>());
+                let mut mixer = Mixer::new(&srcs.iter().zip(&in_mix).map(|(s, m)| (s.volume, *m)).collect::<Vec<_>>());
                 let mut lanes: Vec<Lane> = srcs.iter().map(|_| Lane { align: AudioAligner::new(AUDIO_RATE, base), latency_sum: 0, alive: true }).collect();
                 for (i, s) in srcs.iter().enumerate() {
                     if let Err(e) = s.client.start_stream() {
@@ -239,9 +277,9 @@ impl AudioThread {
                         }
                     }
 
-                    while let Some((at, pcm)) = mixer.take() {
-                        debug_assert_eq!(pcm.len() % AUDIO_BLOCK as usize, 0);
-                        if shared.encoder.write_audio(&pcm, base + at * TICKS / AUDIO_RATE as i64).is_err() {
+                    while let Some(t) = mixer.take() {
+                        debug_assert_eq!(t.mix.len() % AUDIO_BLOCK as usize, 0);
+                        if write(&shared, &t, base, separate).is_err() {
                             break 'capture;
                         }
                     }
@@ -250,8 +288,8 @@ impl AudioThread {
                 for i in 0..srcs.len() {
                     mixer.end(i);
                 }
-                if let Some((at, pcm)) = mixer.take() {
-                    let _ = shared.encoder.write_audio(&pcm, base + at * TICKS / AUDIO_RATE as i64);
+                if let Some(t) = mixer.take() {
+                    let _ = write(&shared, &t, base, separate);
                 }
                 for s in &srcs {
                     let _ = s.client.stop_stream();
@@ -284,7 +322,7 @@ impl AudioThread {
             .map_err(|e| format!("start audio thread: {e}"))?;
 
         match ready_rx.recv() {
-            Ok(Ok(())) => Ok(AudioThread { go: go_tx, thread }),
+            Ok(Ok(tracks)) => Ok(AudioThread { go: go_tx, thread, tracks }),
             Ok(Err(e)) => Err(e),
             Err(_) => Err("audio thread exited before it was ready".into()),
         }

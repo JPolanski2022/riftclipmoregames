@@ -511,6 +511,7 @@ fn main() {
             commands::match_details,
             commands::list_clips,
             commands::create_clip,
+            commands::set_clip_audio,
             commands::rename_clip,
             commands::delete_clip,
             commands::set_favorite,

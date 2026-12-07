@@ -64,25 +64,39 @@ impl Default for Settings {
     }
 }
 
-/// The sounds mixed into the recording's audio track.
+/// The sounds recorded besides the game's. With more than one source, the
+/// file gets the default mix as its first audio track and then each source on
+/// its own track ("game", "discord", "mic", "system"), so clips can be cut
+/// with another choice later; see `Stats::audio_tracks`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AudioSources {
-    /// Everything the computer plays (the default output device) instead of
-    /// the game alone. Discord is then already in it.
+    /// Everything the computer plays (the default output device).
     pub whole_computer: bool,
     /// Discord's voice chat: what Discord plays, i.e. the others' voices.
     pub discord: bool,
     /// The default microphone (your own voice), as the microphone hears it.
     pub mic: bool,
-    /// Volumes, 1.0 = as played.
+    /// Volumes in the default mix, 1.0 = as played.
     pub game_volume: f32,
     pub discord_volume: f32,
     pub mic_volume: f32,
+    pub system_volume: f32,
+    /// The sources in the default mix (names as above).
+    pub mix: Vec<String>,
 }
 
 impl Default for AudioSources {
     fn default() -> Self {
-        AudioSources { whole_computer: false, discord: false, mic: false, game_volume: 1.0, discord_volume: 1.0, mic_volume: 1.0 }
+        AudioSources {
+            whole_computer: false,
+            discord: false,
+            mic: false,
+            game_volume: 1.0,
+            discord_volume: 1.0,
+            mic_volume: 1.0,
+            system_volume: 1.0,
+            mix: vec!["game".into()],
+        }
     }
 }
 
@@ -102,6 +116,9 @@ pub struct Stats {
     pub audio_error: Option<String>,
     /// After stopping: how much the audio had to be realigned with the video.
     pub audio_sync: Option<String>,
+    /// What each audio track holds, in order: one source's name, or
+    /// "mix:game,discord" for the default mix of those sources.
+    pub audio_tracks: Vec<String>,
     pub duration: Duration,
 }
 

@@ -154,25 +154,40 @@ impl Default for CloudSettings {
     }
 }
 
-/// The sounds recorded with a match.
+/// The sounds recorded with a match. The game is always recorded; each
+/// source switched on here gets its own audio track too, so clips can be cut
+/// with any of them (see `audiomix`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AudioSettings {
-    /// Record everything the computer plays instead of the game alone.
+    /// Also record everything the computer plays.
     pub whole_computer: bool,
-    /// Add Discord voice chat (what Discord plays: the others' voices).
+    /// Also record Discord voice chat (what Discord plays: the others' voices).
     pub discord: bool,
-    /// Add the default microphone (your own voice).
+    /// Also record the default microphone (your own voice).
     pub mic: bool,
-    /// Volumes in percent (100 = as played), 0 to 200.
+    /// Volumes in percent (100 = as played), 0 to 200, used when mixing.
     pub game_volume: u32,
     pub discord_volume: u32,
     pub mic_volume: u32,
+    pub system_volume: u32,
+    /// The sound clips get unless chosen otherwise (an `audiomix` preset);
+    /// also what the full recording plays.
+    pub clip_default: String,
 }
 
 impl Default for AudioSettings {
     fn default() -> Self {
-        AudioSettings { whole_computer: false, discord: false, mic: false, game_volume: 100, discord_volume: 100, mic_volume: 100 }
+        AudioSettings {
+            whole_computer: false,
+            discord: false,
+            mic: false,
+            game_volume: 100,
+            discord_volume: 100,
+            mic_volume: 100,
+            system_volume: 100,
+            clip_default: "game_discord".into(),
+        }
     }
 }
 

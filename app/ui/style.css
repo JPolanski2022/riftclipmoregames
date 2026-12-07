@@ -676,3 +676,9 @@ table.players .dmgc { min-width: 86px; }
 .vol { display: inline-flex; align-items: center; gap: 10px; }
 .vol input[type=range] { width: 160px; accent-color: var(--text); }
 .vol-out { min-width: 3.2em; text-align: right; color: var(--dim); font-size: 13px; }
+
+/* a list of choices in a dialog */
+.radio-list { display: grid; gap: 4px; margin: 12px 0 4px; }
+.radio-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--r-sm); cursor: pointer; }
+.radio-row:hover { background: var(--s2); }
+.radio-row input { accent-color: var(--text); }

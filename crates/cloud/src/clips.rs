@@ -175,7 +175,7 @@ mod tests {
     use super::*;
 
     fn clip(id: i64, favorite: bool, created_at: i64) -> ClipRow {
-        ClipRow { id, favorite, match_id: Some(1), start: 0.0, end: 10.0, path: String::new(), thumbnail_path: None, title: "x".into(), auto: true, created_at }
+        ClipRow { id, favorite, match_id: Some(1), start: 0.0, end: 10.0, path: String::new(), thumbnail_path: None, title: "x".into(), auto: true, created_at, audio: String::new() }
     }
 
     #[test]

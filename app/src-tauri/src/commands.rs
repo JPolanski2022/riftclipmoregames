@@ -56,13 +56,30 @@ pub fn list_clips(state: State<AppState>) -> Result<Vec<ClipRow>, String> {
 /// Cut a clip out of a match's recording. Runs ffmpeg, so it is async to keep
 /// the window responsive.
 #[tauri::command(async)]
-pub fn create_clip(state: State<AppState>, match_id: i64, start: f64, end: f64, title: String) -> Result<ClipRow, String> {
+pub fn create_clip(state: State<AppState>, match_id: i64, start: f64, end: f64, title: String, audio: Option<String>) -> Result<ClipRow, String> {
     let lib = lib(&state)?;
-    let ffmpeg = Ffmpeg::locate(lib.settings().map_err(|e| e.to_string())?.ffmpeg_path.as_deref());
+    let settings = lib.settings().map_err(|e| e.to_string())?;
+    let ffmpeg = Ffmpeg::locate(settings.ffmpeg_path.as_deref());
     if !ffmpeg.is_available() {
         return Err("ffmpeg was not found. Install it (winget install Gyan.FFmpeg) or set its path in Settings.".into());
     }
-    let clip = manage::create_clip(&lib, &ffmpeg, &state.base_dir, match_id, start, end, &title, now_unix())?;
+    let audio = audio.unwrap_or_default();
+    let clip = manage::create_clip(&lib, &ffmpeg, &state.base_dir, match_id, start, end, &title, &audio, &settings.audio, now_unix())?;
+    state.cloud.kick();
+    Ok(clip)
+}
+
+/// Cut a clip again with another sound (Game, Game + Discord, ...), from its
+/// match's full recording.
+#[tauri::command(async)]
+pub fn set_clip_audio(state: State<AppState>, clip_id: i64, audio: String) -> Result<ClipRow, String> {
+    let lib = lib(&state)?;
+    let settings = lib.settings().map_err(|e| e.to_string())?;
+    let ffmpeg = Ffmpeg::locate(settings.ffmpeg_path.as_deref());
+    if !ffmpeg.is_available() {
+        return Err("ffmpeg was not found (see Settings › Hotkey and tools).".into());
+    }
+    let clip = manage::set_clip_audio(&lib, &ffmpeg, clip_id, &audio, &settings.audio)?;
     state.cloud.kick();
     Ok(clip)
 }
@@ -210,7 +227,7 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, settings: AppSettin
         return Err("Frame rate must be 30 or 60.".into());
     }
     let a = &settings.audio;
-    if [a.game_volume, a.discord_volume, a.mic_volume].iter().any(|v| *v > 200) {
+    if [a.game_volume, a.discord_volume, a.mic_volume, a.system_volume].iter().any(|v| *v > 200) {
         return Err("Volumes must be between 0% and 200%.".into());
     }
     let pads = [settings.auto_clips.pad_before, settings.auto_clips.pad_after];
@@ -938,12 +955,13 @@ pub fn insight_matches(state: State<AppState>) -> Result<Vec<library::insights::
 #[tauri::command(async)]
 pub fn recut_clips(app: AppHandle, state: State<AppState>) -> Result<manage::RecutReport, String> {
     let lib = lib(&state)?;
-    let ffmpeg = Ffmpeg::locate(lib.settings().map_err(|e| e.to_string())?.ffmpeg_path.as_deref());
+    let settings = lib.settings().map_err(|e| e.to_string())?;
+    let ffmpeg = Ffmpeg::locate(settings.ffmpeg_path.as_deref());
     if !ffmpeg.is_available() {
         return Err("ffmpeg was not found (see Settings › Hotkey and tools).".into());
     }
     let recording = state.status.lock().unwrap().match_id;
-    let report = manage::recut_clips(&lib, &ffmpeg, recording, &mut |done, total| {
+    let report = manage::recut_clips(&lib, &ffmpeg, recording, &settings.audio, &mut |done, total| {
         let _ = app.emit("recut-progress", (done, total));
     })?;
     state.cloud.kick();

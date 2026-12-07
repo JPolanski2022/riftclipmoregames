@@ -103,6 +103,70 @@ function promptBox(title, initial, actionLabel) {
   });
 }
 
+// ---------------------------------------------------------------- clip sound
+// A match recorded with Discord or the microphone has the default mix on its
+// first audio track, then each source on its own ("mix:game,discord", "game",
+// "discord", "mic", "system"). Clips can be cut with any of these presets.
+// Mirrors library::audiomix.
+
+const AUDIO_PRESETS = [["game", "Game"], ["game_discord", "Game + Discord"], ["game_discord_mic", "Game + Discord + my voice"], ["everything", "Everything"]];
+const audioLabel = (k) => (AUDIO_PRESETS.find(([key]) => key === k) || [, ""])[1];
+function presetSources(key, sources) {
+  const has = (s) => sources.includes(s);
+  const want = key === "game_discord" ? ["game", "discord"] : key === "game_discord_mic" ? ["game", "discord", "mic"]
+    : key === "everything" ? (has("system") ? ["system", "mic"] : ["game", "discord", "mic"]) : ["game"];
+  return want.filter(has);
+}
+const trackSources = (tracks) => (tracks || []).filter((t) => !t.startsWith("mix:"));
+/** The sound choices a match offers (none when it has one sound). */
+function audioPresets(tracks) {
+  const src = trackSources(tracks);
+  if (src.length < 2) return [];
+  const seen = [];
+  return AUDIO_PRESETS.map(([k]) => k).filter((k) => {
+    const set = presetSources(k, src).join(",");
+    if (!set || seen.includes(set)) return false;
+    seen.push(set);
+    return true;
+  });
+}
+/** The preset the recording's own first track is. */
+function defaultPreset(tracks) {
+  const first = (tracks || [])[0] || "";
+  if (!first.startsWith("mix:")) return "";
+  const mix = first.slice(4).split(",").sort().join(",");
+  const src = trackSources(tracks);
+  return (AUDIO_PRESETS.find(([k]) => presetSources(k, src).slice().sort().join(",") === mix) || [""])[0];
+}
+/** A clip's sound, by name: its own choice, or the recording's default. */
+const clipAudioLabel = (c, tracks) => audioLabel(c.audio || defaultPreset(tracks));
+
+/** Pick another sound for a clip; it is cut again from the full recording. */
+async function clipAudioDialog(c, tracks, after) {
+  const presets = audioPresets(tracks);
+  const current = c.audio || defaultPreset(tracks);
+  const pick = await new Promise((resolve) => {
+    const done = (v) => { closeModal(); resolve(v); };
+    let chosen = current;
+    const opts = presets.map((k) => h("label", { class: "radio-row" },
+      h("input", { type: "radio", name: "clip-audio", value: k, checked: k === current, onchange: () => { chosen = k; } }),
+      h("span", {}, audioLabel(k))));
+    openModal(false, h("h3", {}, "Clip sound"),
+      h("div", { class: "sub" }, "The clip is cut again from the match's full recording with the sound you pick. Volumes come from Settings › Audio."),
+      h("div", { class: "radio-list" }, ...opts),
+      h("div", { class: "btns" },
+        h("button", { onclick: () => done(null) }, "Cancel"),
+        h("button", { class: "primary", onclick: () => done(chosen) }, "Use this sound")));
+  });
+  if (!pick || pick === current) return;
+  try {
+    toast("Cutting the clip again …");
+    await invoke("set_clip_audio", { clipId: c.id, audio: pick });
+    toast(`Clip sound: ${audioLabel(pick)}`);
+    await after();
+  } catch (e) { fail(e); }
+}
+
 /** Move a match's sound earlier or later (recording and clips), and use the
  * same amount for new recordings. */
 async function audioSyncDialog(matchId) {
@@ -1381,12 +1445,19 @@ function renderClipBar() {
   const previous = bar.querySelector("#clip-title");
   const titleInput = h("input", { type: "text", id: "clip-title", placeholder: "Clip name", maxLength: 80, value: previous ? previous.value : "" });
   titleInput.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") saveClip(); if (e.key === "Escape") stopEditing(); });
+  const tracks = state.details && state.details.match.audio_tracks;
+  const presets = audioPresets(tracks);
+  const prevAudio = bar.querySelector("#clip-audio");
+  const wanted = prevAudio ? prevAudio.value : (state.settings && state.settings.audio && state.settings.audio.clip_default) || defaultPreset(tracks);
+  const audioSel = presets.length ? h("select", { id: "clip-audio", title: "The clip's sound" },
+    ...presets.map((k) => h("option", { value: k, selected: k === (presets.includes(wanted) ? wanted : defaultPreset(tracks)) }, audioLabel(k)))) : null;
   bar.replaceChildren(
     h("span", { class: "lbl" }, "New clip"),
     h("button", { onclick: () => setSel("start"), title: "Start the clip at the current time (I)" }, "Set start"),
     h("button", { onclick: () => setSel("end"), title: "End the clip at the current time (O)" }, "Set end"),
     h("span", { class: "sel num", id: "sel-label" }),
     titleInput,
+    audioSel,
     h("button", { class: "primary", id: "save-clip", onclick: saveClip, disabled: true }, icon("scissors"), "Save clip"),
     h("button", { class: "ghost", id: "clear-sel", onclick: stopEditing }, "Cancel"),
     h("span", { class: "hint" }, "Drag the green handles on the timeline to adjust."));
@@ -1453,7 +1524,8 @@ async function saveClip() {
   save.disabled = true;
   save.lastChild.textContent = "Saving …";
   try {
-    await invoke("create_clip", { matchId: state.details.match.id, start: s.start, end: s.end, title });
+    const audio = $("clip-audio") ? $("clip-audio").value : null;
+    await invoke("create_clip", { matchId: state.details.match.id, start: s.start, end: s.end, title, audio });
     toast(`Saved clip "${title}"`);
     state.sel = null;
     state.editing = false;
@@ -1691,8 +1763,10 @@ function highlights() {
         active: state.activeClip && state.activeClip.id === c.id,
         open: () => playClip(c),
         after: refreshAfterClipChange,
-        sub: [clock(c.start), state.details.match.champion].filter(Boolean).join(" · "),
+        sub: [clock(c.start), state.details.match.champion, audioPresets(state.details.match.audio_tracks).length ? clipAudioLabel(c, state.details.match.audio_tracks) : ""].filter(Boolean).join(" · "),
         champion: state.details.match.champion,
+        tracks: state.details.match.audio_tracks,
+        recording: !!state.details.match.recording_path,
       })))
     : h("div", { class: "empty", style: "padding:20px" }, video && !state.clipFile ? "No clips yet. Press Make a clip, or Clip on a row in Moments." : "No clips for this match.");
   return h("div", { class: "highlights" }, cards);
@@ -1717,6 +1791,7 @@ function clipCard(c, o) {
         const name = await promptBox("Rename clip", c.title, "Rename");
         if (name) { try { await invoke("rename_clip", { id: c.id, title: name }); await o.after(); } catch (e) { fail(e); } }
       }) }, "Rename"),
+      o.tracks && o.recording && audioPresets(o.tracks).length ? h("button", { title: "Cut it again with another sound: game only, with Discord, with your voice", onclick: stop(() => clipAudioDialog(c, o.tracks, o.after)) }, "Sound") : null,
       h("button", { title: "Show the file in File Explorer", onclick: stop(() => invoke("show_in_folder", { path: c.path }).catch(fail)) }, "File"),
       h("button", { class: "danger", title: "Delete this clip", onclick: stop(async () => {
         if (await confirmBox("Delete this clip?", `"${c.title || "Clip"}" and its file will be deleted. This cannot be undone.`, "Delete clip")) {
@@ -2367,40 +2442,47 @@ async function loadSettings() {
   showUpdate(lastUpdate);
 }
 
-/** Settings › Audio: which sounds go into recordings, and how loud. */
+/** Settings › Audio: which sounds are recorded (each on its own track, so
+ *  every clip can pick its sound), their volumes, and the default sound. */
 function audioCard(s, field, check, card) {
-  const a = s.audio || { whole_computer: false, discord: false, mic: false, game_volume: 100, discord_volume: 100, mic_volume: 100 };
+  const a = { whole_computer: false, discord: false, mic: false, game_volume: 100, discord_volume: 100, mic_volume: 100, system_volume: 100, clip_default: "game_discord", ...(s.audio || {}) };
   const vol = (id, value) => {
     const out = h("output", { class: "num vol-out", htmlFor: id }, `${value}%`);
     const input = h("input", { type: "range", id, min: 0, max: 200, step: 5, value, oninput: (e) => { out.textContent = `${e.target.value}%`; } });
-    input.out = out;
     return h("span", { class: "vol" }, input, out);
   };
-  const source = h("select", { id: "s-audio-source" },
-    h("option", { value: "game", selected: !a.whole_computer }, "The game only"),
-    h("option", { value: "all", selected: !!a.whole_computer }, "Everything the computer plays"));
   const discord = check("s-audio-discord", !!a.discord);
-  const discordField = field("Discord voice chat", "What Discord plays: your friends' voices, not yours. Discord must be open when the match starts.", discord, true);
-  const discordVol = field("Discord volume", null, vol("s-audio-discord-vol", a.discord_volume ?? 100), true);
   const mic = check("s-audio-mic", !!a.mic);
+  const whole = check("s-audio-whole", !!a.whole_computer);
+  const discordVol = field("Discord volume", null, vol("s-audio-discord-vol", a.discord_volume ?? 100), true);
   const micVol = field("Microphone volume", null, vol("s-audio-mic-vol", a.mic_volume ?? 100), true);
-  const gameVol = field("Game volume", null, vol("s-audio-game-vol", a.game_volume ?? 100));
+  const wholeVol = field("Whole computer volume", null, vol("s-audio-whole-vol", a.system_volume ?? 100), true);
+  let wantedDefault = a.clip_default;
+  const def = h("select", { id: "s-audio-default", onchange: (e) => { wantedDefault = e.target.value; } });
+  const defField = field("Default sound for clips", "What new clips and automatic clips get, and what the full recording plays. Each clip can be changed later (Sound, on the clip).", def);
   const sync = () => {
-    const all = source.value === "all";
-    discordField.hidden = all;
-    gameVol.querySelector("label.name").firstChild.textContent = all ? "Volume" : "Game volume";
-    discordVol.hidden = all || !discord.checked;
+    discordVol.hidden = !discord.checked;
     micVol.hidden = !mic.checked;
+    wholeVol.hidden = !whole.checked;
+    const sources = ["game", discord.checked && "discord", mic.checked && "mic", whole.checked && "system"].filter(Boolean);
+    const tracks = sources.length > 1 ? ["mix:game", ...sources] : sources;
+    const presets = audioPresets(tracks);
+    const list = presets.length ? presets : ["game"];
+    const pick = list.includes(wantedDefault) ? wantedDefault : list.includes("game_discord") ? "game_discord" : "game";
+    def.replaceChildren(...list.map((k) => h("option", { value: k, selected: k === pick }, audioLabel(k))));
+    defField.hidden = presets.length < 2;
   };
-  source.addEventListener("change", sync);
-  discord.addEventListener("change", sync);
-  mic.addEventListener("change", sync);
+  for (const c of [discord, mic, whole]) c.addEventListener("change", sync);
   const c = card("Audio",
-    field("Record the sound of", "Everything includes Discord, music and notifications too.", source),
-    gameVol,
-    discordField, discordVol,
-    field("My microphone", "Your own voice, straight from your default microphone: it records whenever the mic hears you, even with push-to-talk or Discord mute, and without Discord's noise suppression.", mic),
-    micVol);
+    h("p", { class: "dim" }, "The game is always recorded. Each sound switched on here is kept on its own track too, so each clip can use the game only, add Discord, add your voice, or everything."),
+    field("Game volume", null, vol("s-audio-game-vol", a.game_volume ?? 100)),
+    field("Discord voice chat", "What Discord plays: your friends' voices, not yours. Discord must be open when the match starts.", discord),
+    discordVol,
+    field("My microphone", "Your own voice, straight from your default microphone: it records whenever the mic hears you, even with push-to-talk or Discord mute, and without Discord's noise suppression. It is kept in the full recording even when a clip leaves it out.", mic),
+    micVol,
+    field("Everything the computer plays", "Includes Discord, music and notifications too.", whole),
+    wholeVol,
+    defField);
   sync();
   return c;
 }
@@ -2518,8 +2600,9 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.theme = $("s-theme").value;
   s.archive_dir = $("s-archive").value.trim().replace(/^"|"$/g, "") || null;
   s.fps = n("s-fps");
-  s.audio = { ...(s.audio || {}), whole_computer: $("s-audio-source").value === "all", discord: $("s-audio-discord").checked, mic: $("s-audio-mic").checked,
-    game_volume: Math.round(n("s-audio-game-vol")), discord_volume: Math.round(n("s-audio-discord-vol")), mic_volume: Math.round(n("s-audio-mic-vol")) };
+  s.audio = { ...(s.audio || {}), whole_computer: $("s-audio-whole").checked, discord: $("s-audio-discord").checked, mic: $("s-audio-mic").checked,
+    game_volume: Math.round(n("s-audio-game-vol")), discord_volume: Math.round(n("s-audio-discord-vol")), mic_volume: Math.round(n("s-audio-mic-vol")),
+    system_volume: Math.round(n("s-audio-whole-vol")), clip_default: $("s-audio-default").value || "game_discord" };
   s.bitrate_kbps = Math.round(n("s-bitrate") * 1000);
   s.auto_clips = { ...s.auto_clips, enabled: $("s-auto").checked, kills: $("s-kills").checked, deaths: $("s-deaths").checked, assists: $("s-assists").checked, objectives: $("s-objectives").checked, pad_before: n("s-before"), pad_after: n("s-after") };
   s.keep_recent_recordings = Math.round(n("s-keep"));
