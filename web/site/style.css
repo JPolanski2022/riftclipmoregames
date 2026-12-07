@@ -743,7 +743,7 @@ html[data-look=scoreboard] .day { font-size: 12px; text-transform: uppercase; le
 /* ---- stealth mode: no pictures, grey icons */
 html[data-stealth="1"] .champ, html[data-stealth="1"] .picon, html[data-stealth="1"] .gi,
 html[data-stealth="1"] .cl-th, html[data-stealth="1"] .pl-stage, html[data-stealth="1"] .sb-emblem { background-image: none !important; }
-html[data-stealth="1"] .champ { color: transparent; background-color: var(--s3); }
+html[data-stealth="1"] .champ { color: var(--dim); background-color: var(--s3); font-weight: 600; text-transform: uppercase; }
 html[data-stealth="1"] .picon, html[data-stealth="1"] .sb-face, html[data-stealth="1"] .sb-emblem { display: none; }
 html[data-stealth="1"] .gi:not(.empty) { background-color: var(--s3); }
 html[data-stealth="1"] .cl-th { background-color: var(--s2); }
