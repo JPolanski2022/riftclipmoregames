@@ -93,6 +93,18 @@ const setPref = (k, v) => { try { localStorage.setItem("rc." + k, v); } catch { 
 let look = pref("look", "classic") === "scoreboard" ? "scoreboard" : "classic";
 document.documentElement.dataset.look = look;
 const scoreboard = () => look === "scoreboard";
+
+// Stealth mode: no pictures at all (none are even downloaded), grey icons,
+// clips that show nothing until played, and a plain tab title. For looking
+// at your games somewhere you'd rather they didn't stand out.
+let stealth = pref("stealth", "0") === "1";
+document.documentElement.dataset.stealth = stealth ? "1" : "";
+const plainTitle = "Stats";
+if (stealth) document.title = plainTitle;
+/** Show a picture on an element, unless in stealth mode. */
+function setPicture(el, url) {
+  if (!stealth && url) el.style.backgroundImage = `url("${url}")`;
+}
 /** "2 hours ago", "3 days ago". */
 function ago(unix) {
   const s = Date.now() / 1000 - unix;
@@ -170,7 +182,7 @@ function paintGI(el) {
   if (kind === "item") url = `https://ddragon.leagueoflegends.com/cdn/${v}/img/item/${id}.png`;
   else if (kind === "spell") { const sp = gameData.spells.get(id); if (sp) url = `https://ddragon.leagueoflegends.com/cdn/${v}/img/spell/${sp.key}.png`; }
   else { const r = gameData.runes.get(id); if (r) url = `https://ddragon.leagueoflegends.com/cdn/img/${r.icon}`; }
-  if (url) el.style.backgroundImage = `url("${url}")`;
+  setPicture(el, url);
   const name = giName(kind, id);
   if (name) { el.title = name; el.setAttribute("aria-label", name); el.setAttribute("role", "img"); }
 }
@@ -189,7 +201,7 @@ function champUrl(name) {
 }
 function paintChamp(el) {
   const url = champUrl(el.dataset.name);
-  if (url) { el.style.backgroundImage = `url("${url}")`; el.textContent = ""; }
+  if (url && !stealth) { setPicture(el, url); el.textContent = ""; }
 }
 function champ(name, cls) {
   const el = h("span", { class: "champ " + (cls || ""), title: name || "", "data-name": name || "" }, (name || "?").slice(0, 1));
@@ -197,7 +209,7 @@ function champ(name, cls) {
   return el;
 }
 function paintProfile(el) {
-  if (icons.version && el.dataset.icon > 0) el.style.backgroundImage = `url("https://ddragon.leagueoflegends.com/cdn/${icons.version}/img/profileicon/${el.dataset.icon}.png")`;
+  if (icons.version && el.dataset.icon > 0) setPicture(el, `https://ddragon.leagueoflegends.com/cdn/${icons.version}/img/profileicon/${el.dataset.icon}.png`);
 }
 function profileIcon(id) {
   const el = h("span", { class: "picon", "aria-hidden": "true", "data-icon": String(id || 0) });
@@ -207,8 +219,9 @@ function profileIcon(id) {
 function emblem(tier) {
   const t = (tier || "").toUpperCase();
   if (!TIERS.includes(t)) return null;
+  if (stealth) return null;
   const el = h("span", { class: "emblem", title: t[0] + t.slice(1).toLowerCase() });
-  el.style.backgroundImage = `url("https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-${t.toLowerCase()}.png")`;
+  setPicture(el, `https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-${t.toLowerCase()}.png`);
   return el;
 }
 function rankText(p) {
@@ -309,7 +322,7 @@ function drawTop() {
       : null),
     h("div", { class: "tb-title" }, scr.title),
     h("div", { class: "tb-r" }));
-  document.title = stack.length > 1 ? `${scr.title} · Riftclip` : "Riftclip";
+  document.title = stealth ? plainTitle : stack.length > 1 ? `${scr.title} · Riftclip` : "Riftclip";
   for (const b of shell.tabbar.querySelectorAll("button")) {
     const on = b.dataset.tab === curTab;
     b.classList.toggle("on", on);
@@ -823,7 +836,7 @@ function clipChampion(c) {
 function clipCard(c, thumbs) {
   const th = h("span", { class: "cl-th" }, h("span", { class: "cl-len num" }, clipLength(c)), c.favorite ? h("span", { class: "cl-star", "aria-label": "Favorite" }, icon("star")) : null);
   const url = thumbs.get(c.thumb);
-  if (url) th.style.backgroundImage = `url("${url}")`;
+  setPicture(th, url);
   const champ = clipChampion(c);
   return h("a", { class: "cl-card", href: `#/clip/${c.id}`, onclick: (e) => { e.preventDefault(); go(`#/clip/${c.id}`); } },
     th, h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, [champ, dayLabel(c.created_at)].filter(Boolean).join(" · ")));
@@ -874,7 +887,7 @@ async function buildClip(scr, id) {
   }
   scr.title = c.title || "Clip";
   const urls = await fileUrls([c.video, c.thumb]);
-  const video = h("video", { class: "cl-video", controls: true, playsInline: true, preload: "auto", src: urls.get(c.video) || "", poster: urls.get(c.thumb) || "" });
+  const video = h("video", { class: "cl-video", controls: true, playsInline: true, preload: stealth ? "none" : "auto", src: urls.get(c.video) || "", poster: stealth ? "" : urls.get(c.thumb) || "" });
   video.setAttribute("playsinline", "");
   const m = data.index && data.index.find((x) => x.id === c.match_id);
   put(scr.body,
@@ -954,6 +967,10 @@ async function buildMe(scr) {
       h("div", { class: "qlist" }, ...queues.map(([q, e]) => h("div", {}, h("span", {}, q), h("span", { class: "num dim" }, `${plural(e.n, "game")} · `, h("span", { class: (e.pct = winPct(e.w, e.l)) === null ? "dim" : e.pct >= 50 ? "up" : "down" }, e.pct === null ? "—" : `${e.pct}%`)))))),
     accounts.length > 1 ? h("div", { class: "card" }, h("h3", {}, "Accounts"),
       h("div", { class: "qlist" }, ...accounts.map(([a, n]) => h("div", {}, h("span", {}, a), h("span", { class: "num dim" }, plural(n, "game")))))) : null,
+    h("div", { class: "card" }, h("h3", {}, "Stealth mode"),
+      h("div", { class: "chips", role: "tablist", "aria-label": "Stealth mode" }, ...[[false, "Off"], [true, "On"]].map(([on, label]) =>
+        h("button", { class: on === stealth ? "on" : "", role: "tab", "aria-selected": String(on === stealth), type: "button", onclick: () => { if (on !== stealth) { setPref("stealth", on ? "1" : "0"); location.reload(); } } }, label))),
+      h("p", { class: "dim note" }, "No pictures: champions, icons, ranks, items and clip thumbnails are left out (and not even downloaded), clips stay blank until you press play, icons turn grey and the tab is titled \"Stats\". Just on this device.")),
     h("div", { class: "card" }, h("h3", {}, "Look"),
       h("div", { class: "chips", role: "tablist", "aria-label": "Look" }, ...[["classic", "Classic"], ["scoreboard", "Scoreboard"]].map(([k, label]) =>
         h("button", { class: k === look ? "on" : "", role: "tab", "aria-selected": String(k === look), type: "button", onclick: () => { if (k !== look) { setPref("look", k); location.reload(); } } }, label))),
@@ -1231,7 +1248,7 @@ function sbProfile(index) {
     const games = ranked ? ranked.wins + ranked.losses : 0;
     const pct = ranked && ranked.losses > 0 ? winPct(ranked.wins, ranked.losses) : null;
     const big = h("span", { class: "sb-emblem" });
-    if (ranked) big.style.backgroundImage = `url("https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-${ranked.rank_tier.toLowerCase()}.png")`;
+    if (ranked) setPicture(big, `https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-${ranked.rank_tier.toLowerCase()}.png`);
     put(card,
       h("div", { class: "sb-id" },
         h("div", { class: "sb-face" }, profileIcon(iconP?.profile_icon || 0)),
@@ -1665,7 +1682,7 @@ function timelineCard(events, clips, m) {
     } else {
       stop();
       stage.style.backgroundImage = "";
-      fileUrls([c.thumb]).then((u) => { const url = u.get(c.thumb); if (url && cur?.c === c) stage.style.backgroundImage = `url("${url}")`; }).catch(() => {});
+      if (!stealth) fileUrls([c.thumb]).then((u) => { const url = u.get(c.thumb); if (url && cur?.c === c) setPicture(stage, url); }).catch(() => {});
       put(stage, h("button", { type: "button", class: "pl-play", "aria-label": `Play: ${c.title || "clip"}`, onclick: start }, icon("playBig")));
       if (play) start();
     }
