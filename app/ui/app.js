@@ -349,8 +349,9 @@ function wantIcons(names) {
 }
 
 /** A round champion portrait, falling back to the first letter. */
-function champIcon(name, cls) {
-  const url = champIcons.get(name);
+function champIcon(name, cls, game) {
+  // Valorant agents and Siege operators have portraits of their own.
+  const url = game && game !== "league" ? pickIconUrl(game, name) : champIcons.get(name);
   const el = h("span", { class: "champ " + (cls || ""), title: name || "" });
   if (url) el.style.backgroundImage = `url("${url}")`;
   else el.textContent = (name || "?").slice(0, 1);
@@ -739,7 +740,7 @@ function dayLabel(unix) {
 
 function matchRow(m, withDate) {
   const live = state.status.match_id === m.id;
-  const av = h("span", { class: "av" }, isLeague(m) ? champIcon(m.champion, "big") : h("span", { class: "game-av" }, gameTag(m)), live && h("span", { class: "live" }));
+  const av = h("span", { class: "av" }, isLeague(m) ? champIcon(m.champion, "big") : pickIconUrl(m.game, m.champion) ? champIcon(m.champion, "big pick", m.game) : h("span", { class: "game-av" }, gameTag(m)), live && h("span", { class: "live" }));
   const win = m.result === "win", loss = m.result === "loss";
   // Under day headers the time is enough; grouped otherwise, say the day too.
   const time = withDate
@@ -967,7 +968,7 @@ function grouped(matches, listId = "days") {
     const group = (k) => k.slice(0, k.indexOf("|"));
     const label = (k) => k.slice(k.indexOf("|") + 1);
     const known = (k) => !/ not known$/.test(label(k));
-    return bySection(matches, key, (k) => champIcon(group(k) === "league" && known(k) ? label(k) : known(k) ? label(k) : "?"), "champ:",
+    return bySection(matches, key, (k) => champIcon(known(k) ? label(k) : "?", group(k) === "league" ? "" : "pick", known(k) ? group(k) : null), "champ:",
       (a, b) => (PICK_GROUPS.indexOf(group(a[0])) - PICK_GROUPS.indexOf(group(b[0]))) || (known(b[0]) - known(a[0])) || b[1].length - a[1].length || label(a[0]).localeCompare(label(b[0])),
       { labelOf: label, dividerOf: (k) => PICK_HEADINGS[group(k)] });
   }
@@ -1500,7 +1501,7 @@ function renderHeroInfo() {
   const stat = (value, label, cls) => h("div", {}, h("span", { class: "v num " + (cls || "") }, value), h("small", {}, label));
   const clipCount = d.clips.length;
   wantIcons([m.champion]);
-  const portrait = champIcon(m.champion, "portrait");
+  const portrait = champIcon(m.champion, "portrait", isLeague(m) ? null : m.game);
   const meta = [m.queue || m.game_mode, shortDate(m.started_at), clock(m.duration), `${clipCount} clip${clipCount === 1 ? "" : "s"}`].filter(Boolean);
   box.replaceChildren(
     portrait,
@@ -2606,7 +2607,7 @@ function historyRow(m) {
       h("span", {}, queueKey(m), " ", lpChip(m)),
       h("span", { class: "num" }, ago),
       h("span", { class: "num" }, clock(m.duration))),
-    h("div", { class: "hr-champ" }, champIcon(m.champion, "hr"), h("b", {}, matchName(m))),
+    h("div", { class: "hr-champ" }, champIcon(m.champion, "hr", isLeague(m) ? null : m.game), h("b", {}, matchName(m))),
     h("div", { class: "hr-kda" },
       h("div", { class: "num hr-k" }, `${m.kills} / `, h("span", { class: "down" }, String(m.deaths)), ` / ${m.assists}`),
       h("span", { class: "num" }, kda + " KDA")),

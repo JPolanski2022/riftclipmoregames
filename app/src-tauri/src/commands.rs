@@ -1799,6 +1799,50 @@ pub fn champion_icons(state: State<AppState>, names: Vec<String>) -> std::collec
     out
 }
 
+/// Valorant agents' portraits: display name -> cached image file. The list
+/// and images come from valorant-api.com (a public asset site; nothing on
+/// the game or its client is touched), kept under `valorant/` and the list
+/// refreshed every few days for new agents.
+#[tauri::command(async)]
+pub fn valorant_agent_icons(state: State<AppState>) -> std::collections::HashMap<String, String> {
+    use std::time::{Duration, SystemTime};
+    let dir = state.base_dir.join("valorant");
+    let list = dir.join("agents.json");
+    let fresh = std::fs::metadata(&list).and_then(|m| m.modified()).ok().and_then(|t| SystemTime::now().duration_since(t).ok()).is_some_and(|age| age < Duration::from_secs(3 * 86_400));
+    let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(15)).build().ok();
+    if !fresh {
+        if let Some(text) = client
+            .as_ref()
+            .and_then(|c| c.get("https://valorant-api.com/v1/agents?isPlayableCharacter=true").send().ok())
+            .filter(|r| r.status().is_success())
+            .and_then(|r| r.text().ok())
+            .filter(|t| serde_json::from_str::<serde_json::Value>(t).is_ok())
+        {
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = std::fs::write(&list, text);
+        }
+    }
+    let mut out = std::collections::HashMap::new();
+    let Ok(text) = std::fs::read_to_string(&list) else { return out };
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) else { return out };
+    for agent in json["data"].as_array().into_iter().flatten() {
+        let (Some(name), Some(uuid), Some(url)) = (agent["displayName"].as_str(), agent["uuid"].as_str(), agent["displayIcon"].as_str()) else { continue };
+        if !url.starts_with("https://media.valorant-api.com/") || !uuid.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+            continue;
+        }
+        let path = dir.join(format!("{uuid}.png"));
+        if !path.is_file() {
+            let Some(bytes) = client.as_ref().and_then(|c| c.get(url).send().ok()).filter(|r| r.status().is_success()).and_then(|r| r.bytes().ok()) else { continue };
+            let tmp = path.with_extension("part");
+            if std::fs::write(&tmp, &bytes).is_err() || std::fs::rename(&tmp, &path).is_err() {
+                continue;
+            }
+        }
+        out.insert(name.to_string(), path.to_string_lossy().into_owned());
+    }
+    out
+}
+
 /// Every League champion's name (for picking a match's champion by hand).
 #[tauri::command(async)]
 pub fn champion_names(state: State<AppState>) -> Vec<String> {

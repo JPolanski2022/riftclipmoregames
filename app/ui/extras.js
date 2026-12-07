@@ -3,7 +3,7 @@
 // update. They use the helpers each look's app.js defines (h, $, invoke,
 // toast, fail, openModal, closeModal, confirmBox, showTab, trashDays).
 /* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state, tauri, champIcon, wantIcons, openMatch, openClipPlayer, playerMenu, queueKey, renderHistory, RiftInsights, closeSiteMenu, closeSiteMenuOutside, selectMatch, audioSyncDialog, editVideoKind, deleteDialog, matchName, renderMatchList, refreshDetails */
-/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, clipSyncDialog, matchActions, playerGrip, audioCard, readAudioCard, clipAudioDialog, clipWebDialog, audioPresets, clipAudioLabel, defaultPreset, loadAudioDevices, insightsCard, otherGamesCard, renderCustomGames, loadWindows, recutOne, recutDialog, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
+/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, clipSyncDialog, matchActions, playerGrip, pickIconUrl, audioCard, readAudioCard, clipAudioDialog, clipWebDialog, audioPresets, clipAudioLabel, defaultPreset, loadAudioDevices, insightsCard, otherGamesCard, renderCustomGames, loadWindows, recutOne, recutDialog, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
 "use strict";
 
 // ================================================================ accounts
@@ -736,6 +736,34 @@ async function clipWebDialog(c, after) {
   try { await invoke("set_clip_web", { id: c.id, web: pick }); toast(pick === 1 ? "Goes online with the next upload" : pick === -1 ? "Kept off the website" : "Back to the rules"); await after(); } catch (e) { fail(e); }
 }
 
+// ================================================================ agent and operator portraits
+
+/** Siege operators with an icon in img/r6 (r6operators, MIT). */
+const R6_ICONS = new Set("ace alibi amaru aruni ash azami bandit blackbeard blitz brava buck capitao castle caveira clash deimos denari doc dokkaebi echo ela fenrir finka flores frost fuze glaz goyo gridlock grim hibana iana iq jackal jager kaid kali kapkan lesion lion maestro maverick melusi mira montagne mozzie mute nokk nomad oryx osa pulse ram rauora rook sens sentry skopos sledge smoke solis striker tachanka thatcher thermite thorn thunderbird tubarao twitch valkyrie vigil wamai warden ying zero zofia".split(" "));
+/** "Jäger" -> "jager", "KAY/O" -> "kayo". */
+const pickKey = (name) => (name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const agentIcons = new Map(); // key -> image URL
+let agentIconsAsked = 0;
+
+/** The portrait of a Valorant agent or Siege operator, or null. */
+function pickIconUrl(game, name) {
+  const k = pickKey(name);
+  if (!k) return null;
+  if (game === "r6") return R6_ICONS.has(k) ? `/img/r6/${k}.svg` : null;
+  if (game !== "valorant") return null;
+  if (!agentIcons.has(k) && Date.now() - agentIconsAsked > 10 * 60 * 1000) {
+    agentIconsAsked = Date.now();
+    invoke("valorant_agent_icons").then((found) => {
+      let any = false;
+      for (const [n, path] of Object.entries(found || {})) { agentIcons.set(pickKey(n), fileUrl(path)); any = true; }
+      if (!any) return;
+      if (typeof renderMatchList === "function") renderMatchList();
+      if (typeof renderHeroInfo === "function" && $("hero-info")) renderHeroInfo();
+    }).catch(() => {});
+  }
+  return agentIcons.get(k) || null;
+}
+
 // ================================================================ player size
 
 /** Use the player width the user dragged to (0: the look's own size). */
@@ -947,6 +975,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.51", items: ["Valorant agents and Rainbow Six Siege operators get their portraits: in the match list, the Champion tab and the match header (New and Classic looks). Agent portraits are downloaded once from valorant-api.com (new agents are picked up within a few days); operator icons come with the app (r6operators, MIT License)."] },
   { v: "0.2.50", items: ["The video player can be resized: hover over the video and drag the bar along its bottom edge down to make it bigger, up to make it smaller. Double-click the bar for the usual size. It's remembered for every match. Larger and Full screen work as before."] },
   { v: "0.2.49", items: ["Recent matches: the Game and Date tabs are now one tab, All: every match from every account in one list, newest at the top. Mode and Champion stay as they were. The calendar button now shows on All."] },
   { v: "0.2.48", items: ["Settings › In-game overlay › Show in screen shares: lets Discord, OBS and other screen sharing show the overlay when you share your whole screen. Off by default (only you see it). Sharing just the League window never includes it, since the overlay is a window of its own."] },

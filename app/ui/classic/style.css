@@ -695,3 +695,5 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 .recut-row { display: flex; gap: 8px; align-items: center; padding: 4px 6px; border-radius: 6px; cursor: pointer; font-size: 13px; }
 .recut-row:hover { background: rgba(255,255,255,.04); }
 .recut-tools { display: flex; gap: 6px; }
+/* Agent and operator portraits: the whole image, not a zoomed crop. */
+.champ.pick { background-size: contain; }
