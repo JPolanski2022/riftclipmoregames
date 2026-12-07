@@ -747,10 +747,11 @@ async function renderStorage() {
     wantIcons([...o.clips, ...o.kept_off].map((c) => c.champion));
     online = h("div", { class: "card st-card" },
       h("h3", {}, "Online", h("span", { class: "r dim num" }, `${o.matches.toLocaleString()} matches · ${o.clips.length} clips`)),
-      h("div", { class: "st-bar online", role: "img", "aria-label": `${bytesText(o.clips_bytes)} of ${bytesText(o.quota_bytes)} used` }, (() => { const i = h("i", { class: "clips" }); i.style.width = `${pct}%`; return i; })()),
+      h("div", { class: "st-bar online" + (o.clips_bytes > o.quota_bytes ? " over" : ""), role: "img", "aria-label": `${bytesText(o.clips_bytes)} of ${bytesText(o.quota_bytes)} used` }, (() => { const i = h("i", { class: "clips" }); i.style.width = `${pct}%`; return i; })()),
+      o.clips_bytes > o.quota_bytes ? h("p", { class: "st-warn" }, `Over the free ${bytesText(o.quota_bytes)} by ${bytesText(o.clips_bytes - o.quota_bytes)}. ${o.budget_bytes ? `The next upload brings it down to ${bytesText(o.budget_bytes)}: clips you keep online first, then favorites, then the newest.` : "Set a space limit in Settings › Online history, or remove clips below."}`) : null,
       h("div", { class: "st-legend" }, h("span", {}, h("i", { class: "clips" }), `Clips' web copies ${bytesText(o.clips_bytes)}`), h("span", {}, h("i", { class: "free" }), `${bytesText(Math.max(0, o.quota_bytes - o.clips_bytes))} left of the free ${bytesText(o.quota_bytes)}`)),
       h("p", { class: "dim st-rule" },
-        o.auto_upload ? `Matches upload after each game. Clips go online when they are ${[o.favorites ? "favorites" : "", o.recent_days ? `made in the last ${o.recent_days} days` : ""].filter(Boolean).join(" or ") || "kept online by you"}, and leave when they no longer are.` : "Automatic uploads are off: nothing new goes online.",
+        o.auto_upload ? `Matches upload after each game. Clips go online when they are ${[o.favorites ? "favorites" : "", o.recent_days ? `made in the last ${o.recent_days} days` : ""].filter(Boolean).join(" or ") || "kept online by you"}${o.budget_bytes ? `, up to ${bytesText(o.budget_bytes)} in all` : ""}, and leave when they no longer are.` : "Automatic uploads are off: nothing new goes online.",
         " ", h("a", { href: "#", onclick: (e) => { e.preventDefault(); openSettingsSection("Online history"); } }, "Change")),
       o.clips.length ? h("div", { class: "st-list" }, ...o.clips.map(clipRow)) : h("div", { class: "empty" }, "No clips online."),
       o.kept_off.length ? h("div", { class: "st-sub" }, h("h4", {}, "Kept off the web by you"),
@@ -2715,7 +2716,8 @@ function renderSettings(info) {
       field("Public key", "The anon or publishable key from Project Settings > API Keys (never the service role or secret key).", h("input", { type: "text", id: "s-cloud-key", value: s.cloud?.anon_key || "", style: "width:260px" })),
       field("Upload new matches automatically", "After each match, and every 15 minutes if anything changed. Never during a game.", check("s-cloud-auto", s.cloud?.auto_upload !== false)),
       field("Put favorite clips online", "As 720p60 copies (about 7 MB for 15 seconds) that play on your phone. Un-starring a clip takes it down again.", check("s-cloud-favs", s.cloud?.clips_favorites !== false)),
-      field("Also clips from the last … days", "Every clip made in these days, whether starred or not; older ones come down by themselves. 0 turns this off. Supabase's free plan holds about 1 GB.", num("s-cloud-days", s.cloud?.clips_recent_days ?? 7, 0, 365)),
+      field("Also clips from the last … days", "Every clip made in these days, whether starred or not; older ones come down by themselves. 0 turns this off.", num("s-cloud-days", s.cloud?.clips_recent_days ?? 7, 0, 365)),
+      field("Space for clips online (MB)", "Supabase's free plan holds 1 GB; going over is billed or blocked. Clips you keep online come first, then favorites, then the newest, until this is full; the rest stay off. 0 means no limit.", num("s-cloud-budget", s.cloud?.clips_budget_mb ?? 900, 0, 100000, 50)),
       h("div", { id: "cloud-box", class: "cloud-box" })),
     card("Updates",
       field("Version", info.version ? `${info.version}${info.version_date ? " · " + new Date(info.version_date).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" }) : ""}` : "Unknown (built without git)",
@@ -2766,7 +2768,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.replay = { ...s.replay, enabled: $("s-replay").checked, length_secs: n("s-replay-len"), corner: $("s-replay-corner").value, size_pct: n("s-replay-size") };
   s.ffmpeg_path = $("s-ffmpeg").value.trim() || null;
   s.cloud = { ...s.cloud, url: $("s-cloud-url").value.trim(), anon_key: $("s-cloud-key").value.trim(), auto_upload: $("s-cloud-auto").checked,
-    clips_favorites: $("s-cloud-favs").checked, clips_recent_days: Math.max(0, Math.round(n("s-cloud-days"))) };
+    clips_favorites: $("s-cloud-favs").checked, clips_recent_days: Math.max(0, Math.round(n("s-cloud-days"))), clips_budget_mb: Math.max(0, Math.round(n("s-cloud-budget"))) };
   try {
     const warning = await invoke("save_settings", { settings: s });
     if (warning) toast(warning, true); else toast("Settings saved");

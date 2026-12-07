@@ -49,6 +49,8 @@ pub struct Online {
     clips: Vec<OnlineClip>,
     clips_bytes: i64,
     quota_bytes: i64,
+    /// The space limit for clips set in Settings (0: none).
+    budget_bytes: i64,
     /// Clips kept off the website by hand.
     kept_off: Vec<OnlineClip>,
 }
@@ -184,6 +186,7 @@ pub fn storage_overview(state: State<AppState>) -> Result<Storage, String> {
             clips_bytes: online_clips.iter().map(|c| c.bytes).sum(),
             clips: online_clips,
             quota_bytes: ONLINE_QUOTA,
+            budget_bytes: settings.cloud.clips_budget_mb as i64 * 1024 * 1024,
             kept_off,
         },
     })

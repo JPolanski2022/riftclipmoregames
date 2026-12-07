@@ -146,11 +146,14 @@ pub struct CloudSettings {
     pub clips_favorites: bool,
     /// Also put online every clip from this many recent days (0: none).
     pub clips_recent_days: u32,
+    /// Space the clips' web copies may take online, in MB (0: no limit).
+    /// The free plan has 1 GB of storage.
+    pub clips_budget_mb: u32,
 }
 
 impl Default for CloudSettings {
     fn default() -> Self {
-        CloudSettings { url: String::new(), anon_key: String::new(), auto_upload: true, clips_favorites: true, clips_recent_days: 7 }
+        CloudSettings { url: String::new(), anon_key: String::new(), auto_upload: true, clips_favorites: true, clips_recent_days: 7, clips_budget_mb: 900 }
     }
 }
 

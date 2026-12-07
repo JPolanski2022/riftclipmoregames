@@ -750,3 +750,5 @@ html[data-stealth="1"] .cl-th { background-color: var(--s2); }
 html[data-stealth="1"] .pl-stage { background-color: #111; }
 html[data-stealth="1"] .ev-badge, html[data-stealth="1"] .tl-marker { filter: grayscale(1); }
 html[data-stealth="1"] .sb-rank-b { grid-template-columns: 1fr auto; }
+.st-bar.over i { background: var(--down); }
+.st-warn { margin: 0 0 10px; font-size: 13px; color: var(--down); }

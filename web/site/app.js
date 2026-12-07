@@ -996,7 +996,8 @@ function storageCard(index) {
     const big = clips.slice().sort((a, b) => (b.bytes || 0) - (a.bytes || 0)).slice(0, 3);
     put(card,
       h("h3", {}, "Storage", h("span", { class: "r dim num" }, `${size(used)} of 1 GB`)),
-      h("div", { class: "st-bar", role: "img", "aria-label": `${size(used)} of 1 GB used` }, fill),
+      h("div", { class: "st-bar" + (used > QUOTA ? " over" : ""), role: "img", "aria-label": `${size(used)} of 1 GB used` }, fill),
+      used > QUOTA ? h("p", { class: "st-warn" }, `Over the free 1 GB by ${size(used - QUOTA)}. Riftclip on your PC brings it back within its space limit (Settings › Online history) at the next upload.`) : null,
       h("div", { class: "qlist" },
         h("div", {}, h("span", {}, "Matches"), h("span", { class: "num dim" }, index.length.toLocaleString())),
         h("div", {}, h("span", {}, "Clips"), h("span", { class: "num dim" }, `${clips.length} · ${size(used)}`)),
