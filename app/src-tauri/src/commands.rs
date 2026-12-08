@@ -69,6 +69,12 @@ pub fn create_clip(state: State<AppState>, match_id: i64, start: f64, end: f64, 
     Ok(clip)
 }
 
+/// The microphones that can be recorded, as (device id, name).
+#[tauri::command(async)]
+pub fn list_microphones() -> Vec<(String, String)> {
+    engine::real::microphones()
+}
+
 /// Cut a clip again with another sound (Game, Game + Discord, ...), from its
 /// match's full recording.
 #[tauri::command(async)]

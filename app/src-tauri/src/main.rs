@@ -513,6 +513,7 @@ fn main() {
             commands::list_clips,
             commands::create_clip,
             commands::set_clip_audio,
+            commands::list_microphones,
             storage::storage_overview,
             storage::delete_recordings,
             storage::clear_web_cache,

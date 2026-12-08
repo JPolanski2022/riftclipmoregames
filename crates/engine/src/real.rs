@@ -5,6 +5,11 @@ use library::AppSettings;
 use recorder::{AudioSources, Recorder, RecordingHandle, Settings, Target};
 use std::path::Path;
 
+/// The microphones that can be recorded: (device id, name).
+pub fn microphones() -> Vec<(String, String)> {
+    recorder::microphones()
+}
+
 /// Records the League game window.
 #[derive(Default)]
 pub struct GameRecorder;
@@ -24,6 +29,7 @@ impl RecorderBackend for GameRecorder {
             whole_computer: a.whole_computer,
             discord: a.discord,
             mic: a.mic,
+            mic_device: a.mic_device.clone(),
             game_volume: vol(a.game_volume),
             discord_volume: vol(a.discord_volume),
             mic_volume: vol(a.mic_volume),

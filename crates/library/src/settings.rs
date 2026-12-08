@@ -167,8 +167,10 @@ pub struct AudioSettings {
     pub whole_computer: bool,
     /// Also record Discord voice chat (what Discord plays: the others' voices).
     pub discord: bool,
-    /// Also record the default microphone (your own voice).
+    /// Also record a microphone (your own voice).
     pub mic: bool,
+    /// Which microphone: a Windows device id; empty for the default.
+    pub mic_device: String,
     /// Volumes in percent (100 = as played), 0 to 200, used when mixing.
     pub game_volume: u32,
     pub discord_volume: u32,
@@ -185,6 +187,7 @@ impl Default for AudioSettings {
             whole_computer: false,
             discord: false,
             mic: false,
+            mic_device: String::new(),
             game_volume: 100,
             discord_volume: 100,
             mic_volume: 100,

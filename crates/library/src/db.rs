@@ -881,11 +881,13 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Ids of the matches played before `match_id`, newest first.
+    /// Ids of the matches played before `match_id`, newest first. Practice
+    /// Tool games only count when `match_id` is one too.
     pub fn earlier_match_ids(&self, match_id: i64, limit: u32) -> Result<Vec<i64>> {
         let mut stmt = self.conn.prepare(
             "SELECT m.id FROM matches m, matches cur WHERE cur.id = ?1
                AND (m.started_at < cur.started_at OR (m.started_at = cur.started_at AND m.id < cur.id))
+               AND (m.game_mode <> 'PRACTICETOOL' OR cur.game_mode = 'PRACTICETOOL')
              ORDER BY m.started_at DESC, m.id DESC LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![match_id, limit], |r| r.get(0))?;

@@ -64,6 +64,8 @@ function dayLabel(unix) {
 const timeOfDay = (unix) => new Date(unix * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const minutes = (secs) => `${Math.max(1, Math.round(secs / 60))} min`;
 const dateText = (unix) => new Date(unix * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+/** A Practice Tool game: in the lists, but left out of summaries and stats. */
+const isPractice = (m) => m.gm === "PRACTICETOOL" || /practice/i.test(m.q || "");
 const queueKey = (m) => m.q || (m.gm === "ARAM" ? "ARAM" : m.gm === "OUTPLAYED" ? "Imported" : "Other");
 /** Queue names short enough for a phone row or chip. */
 const SHORT_QUEUES = { "Ranked Solo/Duo": "Solo/Duo", "Ranked Flex": "Flex", "Normal Draft": "Draft", "Normal Blind": "Blind" };
@@ -710,7 +712,7 @@ async function buildMatches(scr) {
     h("button", { class: q === queueFilter ? "on" : "", role: "tab", "aria-selected": String(q === queueFilter), type: "button", onclick: () => {
       queueFilter = q; setPref("queue", q); scr.el.scrollTop = 0; buildMatches(scr);
     } }, q === "all" ? "All" : shortQueue(q))));
-  put(scr.body, title, scoreboard() ? sbProfile(index) : null, h("div", { class: "sticky-chips" }, chips), scoreboard() ? sbSummary(list) : summary(list),
+  put(scr.body, title, scoreboard() ? sbProfile(index) : null, h("div", { class: "sticky-chips" }, chips), scoreboard() ? sbSummary(list.filter((m) => !isPractice(m))) : summary(list.filter((m) => !isPractice(m))),
     list.length ? matchList(scr, list) : h("div", { class: "empty" }, "No matches in this queue."));
 }
 
@@ -735,7 +737,7 @@ async function buildChampions(scr) {
   const title = largeTitle(scr, "Champions");
   if (!data.index) put(scr.body, title, skeletonRows(8));
   const index = await loadIndex();
-  const all = champStats(index);
+  const all = champStats(index.filter((m) => !isPractice(m)));
   const sorts = { games: ["Games", (a, b) => b.n - a.n], winrate: ["Win rate", (a, b) => ((winPct(b.w, b.l) ?? -1) - (winPct(a.w, a.l) ?? -1)) || b.n - a.n], kda: ["KDA", (a, b) => (b.k + b.a) / Math.max(1, b.d) - (a.k + a.a) / Math.max(1, a.d)], recent: ["Recent", (a, b) => b.last - a.last] };
   const list = h("div", { class: "clist" });
   const draw = () => {
@@ -769,7 +771,7 @@ async function buildChampion(scr, name) {
   if (!data.index) put(scr.body, h("div", { class: "card sk-card" }), skeletonRows(4));
   const index = await loadIndex();
   const games = index.filter((m) => m.c === name);
-  const [c] = champStats(games);
+  const [c] = champStats(games.filter((m) => !isPractice(m)).length ? games.filter((m) => !isPractice(m)) : games);
   if (!c) { put(scr.body, h("div", { class: "card empty" }, h("h2", {}, "No games"), h("p", {}, `No matches on ${name} online.`))); return; }
   const pct = winPct(c.w, c.l);
   const queues = [...games.reduce((n, m) => n.set(queueKey(m), (n.get(queueKey(m)) || { w: 0, l: 0, n: 0 })), new Map())];

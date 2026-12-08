@@ -1,4 +1,5 @@
 mod audio;
+pub(crate) use audio::microphones;
 mod capture;
 mod encoder;
 mod window;

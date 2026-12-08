@@ -64,6 +64,19 @@ impl Default for Settings {
     }
 }
 
+/// The microphones that can be recorded: (device id, name). Empty when
+/// there are none or off Windows.
+pub fn microphones() -> Vec<(String, String)> {
+    #[cfg(windows)]
+    {
+        win::microphones()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
 /// The sounds recorded besides the game's. With more than one source, the
 /// file gets the default mix as its first audio track and then each source on
 /// its own track ("game", "discord", "mic", "system"), so clips can be cut
@@ -74,8 +87,11 @@ pub struct AudioSources {
     pub whole_computer: bool,
     /// Discord's voice chat: what Discord plays, i.e. the others' voices.
     pub discord: bool,
-    /// The default microphone (your own voice), as the microphone hears it.
+    /// A microphone (your own voice), as the microphone hears it.
     pub mic: bool,
+    /// Which microphone: a device id from [`microphones`]; empty for the
+    /// Windows default.
+    pub mic_device: String,
     /// Volumes in the default mix, 1.0 = as played.
     pub game_volume: f32,
     pub discord_volume: f32,
@@ -91,6 +107,7 @@ impl Default for AudioSources {
             whole_computer: false,
             discord: false,
             mic: false,
+            mic_device: String::new(),
             game_volume: 1.0,
             discord_volume: 1.0,
             mic_volume: 1.0,

@@ -20,6 +20,22 @@ const TICKS: i64 = 10_000_000;
 /// Buffer asked for on the extra sources: room for the 10 ms polling below.
 const EXTRA_BUFFER_HNS: i64 = 2_000_000;
 
+/// Active capture devices: (id, name). On a thread of its own, so COM is
+/// set up the way the audio code needs whatever thread calls this.
+pub(crate) fn microphones() -> Vec<(String, String)> {
+    std::thread::spawn(|| {
+        let _ = wasapi::initialize_mta();
+        let Ok(list) = DeviceEnumerator::new().and_then(|e| e.get_device_collection(Direction::Capture)) else { return Vec::new() };
+        let n = list.get_nbr_devices().unwrap_or(0);
+        (0..n)
+            .filter_map(|i| list.get_device_at_index(i).ok())
+            .filter_map(|d| Some((d.get_id().ok()?, d.get_friendlyname().unwrap_or_else(|_| "Microphone".into()))))
+            .collect()
+    })
+    .join()
+    .unwrap_or_default()
+}
+
 #[derive(Clone, Copy)]
 enum Kind {
     Game(u32),
@@ -57,8 +73,10 @@ struct Source {
     volume: f32,
 }
 
-/// Open one source in the shared float format the mixer works in.
-fn open_source(kind: Kind, volume: f32) -> Result<Source, String> {
+/// Open one source in the shared float format the mixer works in. `mic`:
+/// the microphone's device id (empty: the Windows default); `notes` gets
+/// anything worth reporting (a chosen microphone that is gone).
+fn open_source(kind: Kind, volume: f32, mic: &str, notes: &mut Vec<String>) -> Result<Source, String> {
     let format = WaveFormat::new(32, 32, SampleType::Float, AUDIO_RATE as usize, 2, None);
     let what = kind.name();
     let (mut client, buffer) = match kind {
@@ -70,9 +88,20 @@ fn open_source(kind: Kind, volume: f32) -> Result<Source, String> {
         }
         Kind::WholeComputer | Kind::Mic => {
             let direction = if matches!(kind, Kind::Mic) { Direction::Capture } else { Direction::Render };
-            let device = DeviceEnumerator::new()
-                .and_then(|e| e.get_default_device(direction))
-                .map_err(|e| format!("find the {what} device: {e}"))?;
+            let enumerator = DeviceEnumerator::new().map_err(|e| format!("find the {what} device: {e}"))?;
+            let chosen = if matches!(kind, Kind::Mic) && !mic.is_empty() {
+                let found = enumerator.get_device(mic).ok();
+                if found.is_none() {
+                    notes.push("the chosen microphone was not found; the Windows default was used".into());
+                }
+                found
+            } else {
+                None
+            };
+            let device = match chosen {
+                Some(d) => d,
+                None => enumerator.get_default_device(direction).map_err(|e| format!("find the {what} device: {e}"))?,
+            };
             (device.get_iaudioclient().map_err(|e| format!("open {what} audio: {e}"))?, EXTRA_BUFFER_HNS)
         }
     };
@@ -159,6 +188,7 @@ impl AudioThread {
     pub fn open(game_pid: u32, sources: &AudioSources) -> Result<Self, String> {
         let wanted = wanted(game_pid, sources);
         let mix_names = sources.mix.clone();
+        let mic_device = sources.mic_device.clone();
         let (ready_tx, ready_rx) = channel::<Result<Vec<String>, String>>();
         let (go_tx, go_rx) = channel::<Arc<Shared>>();
         let thread = std::thread::Builder::new()
@@ -167,8 +197,9 @@ impl AudioThread {
                 let _ = wasapi::initialize_mta();
                 let mut srcs: Vec<Source> = Vec::new();
                 let mut missing: Vec<String> = Vec::new();
+                let mut notes: Vec<String> = Vec::new();
                 for (kind, volume) in wanted {
-                    match open_source(kind, volume) {
+                    match open_source(kind, volume, &mic_device, &mut notes) {
                         Ok(s) => srcs.push(s),
                         Err(e) => missing.push(e),
                     }
@@ -317,6 +348,7 @@ impl AudioThread {
                 if !missing.is_empty() {
                     report.push(format!("not recorded: {}", missing.join("; ")));
                 }
+                report.extend(notes);
                 *shared.audio_sync.lock().unwrap() = Some(report.join(" | "));
             })
             .map_err(|e| format!("start audio thread: {e}"))?;
