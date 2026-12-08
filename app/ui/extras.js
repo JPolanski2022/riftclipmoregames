@@ -861,7 +861,7 @@ function trackPicker(path, tracks, getVideo) {
   const options = tracks.map((t, i) => [String(i), trackName(t)]);
   const di = tracks.indexOf("discord"), mi = tracks.indexOf("mic");
   // The whole conversation: your friends (Discord) and you (the microphone).
-  if (di > 0 && mi > 0) options.splice(di + 1, 0, [`${di},${mi}`, "Discord + my voice"]);
+  if (di > 0 && mi > 0) options.splice(mi + 1, 0, [`${di},${mi}`, "Discord + my voice"]);
   const sel = h("select", { class: "track-pick", title: "Listen to one sound track on its own (just while watching; Sound on a clip changes the clip)" },
     ...options.map(([v, label]) => h("option", { value: v }, label)));
   sel.addEventListener("change", async () => {
