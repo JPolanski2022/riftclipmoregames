@@ -850,42 +850,46 @@ function stopTrack() {
   trackPlay = null;
 }
 
-/** A menu to listen to one of the playing file's sound tracks on its own.
- *  The track is copied out of the file (a few seconds the first time) and
- *  played in step with the video, whose own sound is muted meanwhile. Any
+/** A menu to listen to one of the playing file's sound tracks on its own,
+ *  or to Discord and your voice together. The tracks are copied out of the
+ *  file (a few seconds the first time) and played in step with the video,
+ *  whose own sound is muted meanwhile. Nothing is recorded or changed. Any
  *  new video (another clip, another match) goes back to its own sound. */
 function trackPicker(path, tracks, getVideo) {
   stopTrack();
   if (!path || !tracks || tracks.length < 2) return null;
+  const options = tracks.map((t, i) => [String(i), trackName(t)]);
+  const di = tracks.indexOf("discord"), mi = tracks.indexOf("mic");
+  // The whole conversation: your friends (Discord) and you (the microphone).
+  if (di > 0 && mi > 0) options.splice(di + 1, 0, [`${di},${mi}`, "Discord + my voice"]);
   const sel = h("select", { class: "track-pick", title: "Listen to one sound track on its own (just while watching; Sound on a clip changes the clip)" },
-    ...tracks.map((t, i) => h("option", { value: String(i) }, trackName(t))));
+    ...options.map(([v, label]) => h("option", { value: v }, label)));
   sel.addEventListener("change", async () => {
-    const i = Number(sel.value);
+    const picks = sel.value.split(",").map(Number);
     stopTrack();
     const v = getVideo();
     if (!v) return;
-    if (i === 0) { v.muted = false; return; }
+    if (picks.length === 1 && picks[0] === 0) { v.muted = false; return; }
     sel.disabled = true;
     try {
-      const file = await invoke("audio_track_file", { path, index: i });
-      const a = new Audio(fileUrl(file));
+      const files = await Promise.all(picks.map((index) => invoke("audio_track_file", { path, index })));
+      const players = files.map((f) => new Audio(fileUrl(f)));
       const ctl = new AbortController();
       const on = (ev, f) => v.addEventListener(ev, f, { signal: ctl.signal });
-      const sync = () => { if (Math.abs(a.currentTime - v.currentTime) > 0.12) a.currentTime = v.currentTime; };
-      a.volume = v.volume;
-      a.playbackRate = v.playbackRate;
-      a.currentTime = v.currentTime;
+      const each = (f) => players.forEach(f);
+      const sync = () => each((a) => { if (Math.abs(a.currentTime - v.currentTime) > 0.12) a.currentTime = v.currentTime; });
+      each((a) => { a.volume = v.volume; a.playbackRate = v.playbackRate; a.currentTime = v.currentTime; });
       v.muted = true;
-      on("play", () => { sync(); a.play().catch(() => {}); });
-      on("pause", () => a.pause());
+      on("play", () => { sync(); each((a) => a.play().catch(() => {})); });
+      on("pause", () => each((a) => a.pause()));
       on("seeked", sync);
       on("timeupdate", sync);
-      on("ratechange", () => { a.playbackRate = v.playbackRate; });
-      on("volumechange", () => { a.volume = v.volume; });
+      on("ratechange", () => each((a) => { a.playbackRate = v.playbackRate; }));
+      on("volumechange", () => each((a) => { a.volume = v.volume; }));
       // Another video loaded: back to its own sound.
       on("emptied", () => { stopTrack(); sel.value = "0"; });
-      if (!v.paused) a.play().catch(() => {});
-      trackPlay = { audio: a, stop: () => { ctl.abort(); a.pause(); a.removeAttribute("src"); a.load(); v.muted = false; } };
+      if (!v.paused) each((a) => a.play().catch(() => {}));
+      trackPlay = { stop: () => { ctl.abort(); each((a) => { a.pause(); a.removeAttribute("src"); a.load(); }); v.muted = false; } };
     } catch (e) {
       sel.value = "0";
       v.muted = false;
@@ -1108,6 +1112,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.56", items: ["The track menu has \"Discord + my voice\": the whole conversation, your friends and you, played together while you watch (nothing is recorded differently)."] },
   { v: "0.2.55", items: ["Listen to one sound track: when a recording or clip has several (game, Discord, your voice, the whole computer), a menu beside Audio sync plays just that sound while you watch. The first time, a track takes a few seconds to get ready."] },
   { v: "0.2.54", items: ["Classic is now the only look: Riftclip opens in it, and Settings › Appearance › Look lists just Classic."] },
   { v: "0.2.53", items: ["From the original Riftclip: clips keep every sound track, so a clip's Sound can be changed even after the full recording is deleted. Storage › Sound tracks in clips shows what each source's tracks take and can remove a source from every clip, or drop the separate tracks.",
