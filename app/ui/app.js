@@ -138,8 +138,20 @@ function defaultPreset(tracks) {
   const src = trackSources(tracks);
   return (AUDIO_PRESETS.find(([k]) => presetSources(k, src).slice().sort().join(",") === mix) || [""])[0];
 }
-/** A clip's sound, by name: its own choice, or the recording's default. */
-const clipAudioLabel = (c, tracks) => audioLabel(c.audio || defaultPreset(tracks));
+/** The tracks a clip's sound can be chosen from: its own, else (while the
+ *  full recording is kept) the recording's. */
+const clipTracks = (c, matchTracks, recording) => (audioPresets(c.audio_tracks).length ? c.audio_tracks : recording && audioPresets(matchTracks).length ? matchTracks : null);
+const SOURCE_NAMES = { game: "Game", discord: "Discord", mic: "my voice", system: "everything" };
+/** A clip's sound, by name. */
+function clipAudioLabel(c, tracks) {
+  if (c.audio_tracks && c.audio_tracks.length) {
+    const p = defaultPreset(c.audio_tracks);
+    if (p) return audioLabel(p);
+    const first = c.audio_tracks[0];
+    return first.startsWith("mix:") ? first.slice(4).split(",").map((s) => SOURCE_NAMES[s] || s).join(" + ") : "";
+  }
+  return audioLabel(c.audio || defaultPreset(tracks));
+}
 
 /** The sound new clips get, on the player of a match recorded with more
  *  than one sound. It is the default for automatic clips too, so changing
@@ -172,7 +184,8 @@ function clipSoundSelect() {
 /** Pick another sound for a clip; it is cut again from the full recording. */
 async function clipAudioDialog(c, tracks, after) {
   const presets = audioPresets(tracks);
-  const current = c.audio || defaultPreset(tracks);
+  const current = (c.audio_tracks && c.audio_tracks.length ? defaultPreset(c.audio_tracks) : "") || c.audio || defaultPreset(tracks);
+  const fromClip = tracks === c.audio_tracks;
   const pick = await new Promise((resolve) => {
     const done = (v) => { closeModal(); resolve(v); };
     let chosen = current;
@@ -180,7 +193,7 @@ async function clipAudioDialog(c, tracks, after) {
       h("input", { type: "radio", name: "clip-audio", value: k, checked: k === current, onchange: () => { chosen = k; } }),
       h("span", {}, audioLabel(k))));
     openModal(false, h("h3", {}, "Clip sound"),
-      h("div", { class: "sub" }, "The clip is cut again from the match's full recording with the sound you pick. Volumes come from Settings › Audio."),
+      h("div", { class: "sub" }, fromClip ? "The clip carries each sound on its own track, so its sound is made again from those, with or without the full recording. Volumes come from Settings › Audio." : "The clip is cut again from the match's full recording with the sound you pick. Volumes come from Settings › Audio."),
       h("div", { class: "radio-list" }, ...opts),
       h("div", { class: "btns" },
         h("button", { onclick: () => done(null) }, "Cancel"),
@@ -794,7 +807,30 @@ async function renderStorage() {
           try { const r = await invoke("cloud_wipe"); toast(`Removed ${r.matches} matches and ${r.clips} clips online`); renderStorage(); } catch (e) { fail(e); }
         } }, "Remove everything")));
   }
-  root.replaceChildren(h("div", { class: "st-grid" }, device, recCard, online));
+  // ---- the sources' own tracks in clips
+  const srcName = { game: "Game", discord: "Discord", mic: "Your microphone", system: "Everything the computer played" };
+  const runTracks = async (source, title, text) => {
+    if (!(await confirmBox(title, text, "Remove"))) return;
+    try {
+      toast("Working through the clips …");
+      const r = await invoke("remove_clip_tracks", { source });
+      toast(`${r.changed} clip${r.changed === 1 ? "" : "s"} changed${r.failed.length ? `, ${r.failed.length} could not be (see riftclip.log)` : ""}`);
+      renderStorage();
+    } catch (e) { fail(e); }
+  };
+  const tracksCard = st.clips_with_tracks ? h("div", { class: "card st-card" },
+    h("h3", {}, "Sound tracks in clips", h("span", { class: "r dim num" }, `${st.clips_with_tracks} clip${st.clips_with_tracks === 1 ? "" : "s"} · ${bytesText(st.clip_tracks.reduce((n, t) => n + t.bytes, 0))}`)),
+    h("p", { class: "dim st-rule" }, "Clips keep each sound on its own track, so their sound can be changed any time (Sound, on a clip). Take a sound out of every clip, or drop the separate tracks once you're happy with how the clips sound."),
+    h("div", { class: "st-list" }, ...st.clip_tracks.map((t) => h("div", { class: "st-row" },
+      h("span", { class: "st-what" }, h("span", {}, h("b", {}, srcName[t.source] || t.source), h("span", { class: "dim num" }, `In ${t.clips} clip${t.clips === 1 ? "" : "s"}`))),
+      h("span", {}),
+      h("b", { class: "num st-size" }, bytesText(t.bytes)),
+      t.source === "game" ? h("span", { class: "dim st-keep" }, "Kept") : h("button", { class: "ghost", onclick: () => runTracks(t.source, `Take ${(srcName[t.source] || t.source).toLowerCase()} out of every clip?`,
+        `Its track is removed from ${t.clips} clip${t.clips === 1 ? "" : "s"}, and clips whose sound included it get their sound made again without it. This can't be undone.`) }, "Remove from all clips")))),
+    h("div", { class: "st-danger" },
+      h("div", {}, h("b", {}, "Keep each clip's sound only"), h("span", { class: "dim" }, "Removes every separate track and frees their space. Each clip keeps the sound it has now, but its sound can no longer be changed.")),
+      h("button", { class: "danger", onclick: () => runTracks("", "Drop every clip's separate tracks?", `${st.clips_with_tracks} clip${st.clips_with_tracks === 1 ? "" : "s"} keep their sound as it is now; it can no longer be changed. This can't be undone.`) }, "Drop separate tracks"))) : null;
+  root.replaceChildren(h("div", { class: "st-grid" }, device, recCard, tracksCard, online));
 }
 
 // ================================================================ home
@@ -1966,7 +2002,7 @@ function clipCard(c, o) {
         const name = await promptBox("Rename clip", c.title, "Rename");
         if (name) { try { await invoke("rename_clip", { id: c.id, title: name }); await o.after(); } catch (e) { fail(e); } }
       }) }, "Rename"),
-      o.tracks && o.recording && audioPresets(o.tracks).length ? h("button", { title: "Cut it again with another sound: game only, with Discord, with your voice", onclick: stop(() => clipAudioDialog(c, o.tracks, o.after)) }, "Sound") : null,
+      clipTracks(c, o.tracks, o.recording) ? h("button", { title: `Sound: ${clipAudioLabel(c, o.tracks) || "as recorded"}. Pick game only, with Discord, with your voice…`, onclick: stop(() => clipAudioDialog(c, clipTracks(c, o.tracks, o.recording), o.after)) }, "Sound") : null,
       h("button", { title: "On the website: by the rules, always or never", class: c.web ? "web-set" : "", onclick: stop(() => clipWebDialog(c, o.after)) }, c.web === 1 ? "Web ✓" : c.web === -1 ? "Web ✕" : "Web"),
       h("button", { title: "Show the file in File Explorer", onclick: stop(() => invoke("show_in_folder", { path: c.path }).catch(fail)) }, "File"),
       h("button", { class: "danger", title: "Delete this clip", onclick: stop(async () => {

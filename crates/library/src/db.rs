@@ -224,6 +224,9 @@ pub struct ClipRow {
     pub audio: String,
     /// On the website: 0 by the rules (favorites, recent days), 1 always, -1 never.
     pub web: i64,
+    /// What each audio track of the clip file holds (see `audiomix`): the
+    /// clip's sound first, then each source; empty for one-track clips.
+    pub audio_tracks: Vec<String>,
 }
 
 /// Add a column to an existing table if it is not there yet.
@@ -282,10 +285,11 @@ fn clip_row(r: &Row) -> rusqlite::Result<ClipRow> {
         favorite: r.get(9)?,
         audio: r.get(10)?,
         web: r.get(11)?,
+        audio_tracks: serde_json::from_str(&r.get::<_, String>(12)?).unwrap_or_default(),
     })
 }
 
-const CLIP_COLS: &str = "id, match_id, start_time, end_time, path, thumbnail_path, title, auto, created_at, favorite, audio, web";
+const CLIP_COLS: &str = "id, match_id, start_time, end_time, path, thumbnail_path, title, auto, created_at, favorite, audio, web, audio_tracks";
 
 impl Library {
     pub fn open(path: &Path) -> Result<Self> {
@@ -304,6 +308,7 @@ impl Library {
         add_column(&conn, "matches", "audio_tracks", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "audio", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "web", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column(&conn, "clips", "audio_tracks", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "players", "riot_id", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "favorite", "INTEGER NOT NULL DEFAULT 0")?;
         // Whether the after-match work (finalize, picture, automatic clips)
@@ -392,6 +397,12 @@ impl Library {
     pub fn set_match_audio_tracks(&self, id: i64, tracks: &[String]) -> Result<()> {
         let text = if tracks.is_empty() { String::new() } else { serde_json::to_string(tracks).unwrap_or_default() };
         self.changed(self.conn.execute("UPDATE matches SET audio_tracks = ?2 WHERE id = ?1", params![id, text])?)
+    }
+
+    /// Record what each audio track of a clip's file holds.
+    pub fn set_clip_audio_tracks(&self, id: i64, tracks: &[String]) -> Result<()> {
+        let text = if tracks.len() < 2 { String::new() } else { serde_json::to_string(tracks).unwrap_or_default() };
+        self.changed(self.conn.execute("UPDATE clips SET audio_tracks = ?2 WHERE id = ?1", params![id, text])?)
     }
 
     /// Whether a clip goes on the website: 0 by the rules, 1 always, -1 never.

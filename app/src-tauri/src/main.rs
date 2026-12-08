@@ -519,6 +519,7 @@ fn main() {
             storage::clear_web_cache,
             storage::set_clip_web,
             storage::cloud_wipe,
+            storage::remove_clip_tracks,
             commands::rename_clip,
             commands::delete_clip,
             commands::set_favorite,

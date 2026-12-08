@@ -710,7 +710,8 @@ table.players .dmgc { min-width: 86px; }
 .st-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 190px auto; gap: 14px; align-items: center; padding: 8px 6px; border-top: 1px solid var(--line); }
 .st-row:first-child { border-top: 0; }
 .st-row.on { background: var(--s2); border-radius: var(--r-sm); }
-.st-list .st-row:not(:has(input)) { grid-template-columns: minmax(0, 1fr) auto 90px auto; }
+.st-list .st-row:not(:has(input)) { grid-template-columns: minmax(0, 1fr) auto 90px 170px; }
+.st-list .st-row:not(:has(input)) > :last-child { justify-self: end; }
 .st-what { display: flex; align-items: center; gap: 10px; min-width: 0; cursor: pointer; }
 .st-what .champ { width: 30px; height: 30px; border-radius: 50%; background-size: 112%; flex: none; }
 .st-what > span { display: grid; min-width: 0; }
@@ -731,3 +732,4 @@ button.web-set { color: var(--text); font-weight: 650; }
 .st-warn { margin: 4px 0 0; font-size: 13px; color: var(--down); }
 
 #clip-sound { width: auto; flex: none; max-width: 230px; }
+.st-keep { font-size: 12.5px; padding: 0 12px; }

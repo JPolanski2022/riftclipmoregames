@@ -36,6 +36,8 @@ pub fn web_copy_args(src: &Path, dst: &Path, encoder: &str) -> Vec<OsString> {
     let mut a: Vec<OsString> = vec![
         "-y".into(), "-v".into(), "error".into(),
         "-i".into(), src.into(),
+        // The clip's sound is its first audio track; the sources' tracks stay home.
+        "-map".into(), "0:v:0".into(), "-map".into(), "0:a:0?".into(),
         "-vf".into(), "scale=-2:720:flags=lanczos,fps=60".into(),
         "-c:v".into(), encoder.into(),
     ];
@@ -87,6 +89,10 @@ pub fn cut_args(src: &Path, start: f64, end: f64, dst: &Path) -> Vec<OsString> {
         "-ss".into(), secs(start),
         "-i".into(), src.into(),
         "-t".into(), secs(end - start),
+        // The picture and every sound: with Discord or the microphone
+        // recorded, the sources' own tracks come along so the clip's sound
+        // can be changed later without the full recording.
+        "-map".into(), "0:v:0".into(), "-map".into(), "0:a?".into(),
         "-c".into(), "copy".into(),
         "-avoid_negative_ts".into(), "make_zero".into(),
         "-movflags".into(), "+faststart".into(),
@@ -98,7 +104,7 @@ pub fn cut_args(src: &Path, start: f64, end: f64, dst: &Path) -> Vec<OsString> {
 /// sound made from other audio tracks than the first: `mix` lists (audio
 /// track index, volume). The picture is copied; only the sound is encoded.
 /// The tracks are added with `amerge` and `pan` (exact sums, on any ffmpeg).
-pub fn cut_mix_args(src: &Path, start: f64, end: f64, dst: &Path, mix: &[(usize, f32)]) -> Vec<OsString> {
+pub fn cut_mix_args(src: &Path, start: f64, end: f64, dst: &Path, mix: &[(usize, f32)], keep: &[usize]) -> Vec<OsString> {
     let inputs: String = mix.iter().map(|(t, _)| format!("[0:a:{t}]")).collect();
     let (left, right): (Vec<String>, Vec<String>) = mix
         .iter()
@@ -107,19 +113,35 @@ pub fn cut_mix_args(src: &Path, start: f64, end: f64, dst: &Path, mix: &[(usize,
         .unzip();
     let merge = if mix.len() > 1 { format!("amerge=inputs={},", mix.len()) } else { String::new() };
     let graph = format!("{inputs}{merge}pan=stereo|c0={}|c1={}[aout]", left.join("+"), right.join("+"));
-    vec![
-        "-y".into(), "-v".into(), "error".into(),
-        "-ss".into(), secs(start),
-        "-i".into(), src.into(),
-        "-t".into(), secs(end - start),
-        "-filter_complex".into(), graph.into(),
-        "-map".into(), "0:v:0".into(), "-map".into(), "[aout]".into(),
-        "-c:v".into(), "copy".into(),
-        "-c:a".into(), "aac".into(), "-b:a".into(), "192k".into(),
-        "-avoid_negative_ts".into(), "make_zero".into(),
-        "-movflags".into(), "+faststart".into(),
-        dst.into(),
-    ]
+    let mut a: Vec<OsString> = vec!["-y".into(), "-v".into(), "error".into()];
+    if start > 0.0 {
+        a.extend(["-ss".into(), secs(start)]);
+    }
+    a.extend(["-i".into(), src.into()]);
+    if end > start {
+        a.extend(["-t".into(), secs(end - start)]);
+    }
+    a.extend(["-filter_complex".into(), graph.into(), "-map".into(), "0:v:0".into(), "-map".into(), "[aout]".into()]);
+    for t in keep {
+        a.extend(["-map".into(), format!("0:a:{t}").into()]);
+    }
+    a.extend(
+        ["-c:v", "copy", "-c:a", "copy", "-c:a:0", "aac", "-b:a:0", "192k", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart"].map(OsString::from),
+    );
+    a.push(dst.into());
+    a
+}
+
+/// Arguments to copy `src` with only these audio tracks (by index), in this
+/// order; nothing is encoded.
+pub fn keep_tracks_args(src: &Path, dst: &Path, keep: &[usize]) -> Vec<OsString> {
+    let mut a: Vec<OsString> = vec!["-y".into(), "-v".into(), "error".into(), "-i".into(), src.into(), "-map".into(), "0:v:0".into()];
+    for t in keep {
+        a.extend(["-map".into(), format!("0:a:{t}").into()]);
+    }
+    a.extend(["-c", "copy", "-movflags", "+faststart"].map(OsString::from));
+    a.push(dst.into());
+    a
 }
 
 /// Arguments to copy `src` to `dst` (made seekable) with the sound moved
@@ -441,15 +463,27 @@ impl Ffmpeg {
     }
 
     /// [`Ffmpeg::cut`] with the sound mixed from other audio tracks (see
-    /// [`cut_mix_args`]); `None` keeps the first track as it is.
-    pub fn cut_with_audio(&self, src: &Path, start: f64, end: f64, dst: &Path, mix: Option<&[(usize, f32)]>) -> Result<f64> {
+    /// [`cut_mix_args`]); `None` keeps the tracks as they are. `keep`: the
+    /// source tracks to carry along after the mixed one.
+    pub fn cut_with_audio(&self, src: &Path, start: f64, end: f64, dst: &Path, mix: Option<&[(usize, f32)]>, keep: &[usize]) -> Result<f64> {
         let Some(mix) = mix.filter(|m| !m.is_empty()) else { return self.cut(src, start, end, dst) };
         if end <= start {
             return Err(Error::Ffmpeg("clip end must be after its start".into()));
         }
         let from = self.keyframe_at_or_before(src, start).unwrap_or(start);
-        self.run(cut_mix_args(src, from + 0.002, end, dst, mix))?;
+        self.run(cut_mix_args(src, from + 0.002, end, dst, mix, keep))?;
         Ok(from)
+    }
+
+    /// Make a whole file's sound again from its own tracks: the mixed track
+    /// first, then the `keep` tracks copied (see [`cut_mix_args`]).
+    pub fn remix(&self, src: &Path, dst: &Path, mix: &[(usize, f32)], keep: &[usize]) -> Result<()> {
+        self.run(cut_mix_args(src, 0.0, 0.0, dst, mix, keep))
+    }
+
+    /// Copy a file with only some of its audio tracks (see [`keep_tracks_args`]).
+    pub fn keep_tracks(&self, src: &Path, dst: &Path, keep: &[usize]) -> Result<()> {
+        self.run(keep_tracks_args(src, dst, keep))
     }
 
     /// Make the web copy of a clip (see [`web_copy_args`]): on the graphics

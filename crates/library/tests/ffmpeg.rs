@@ -108,7 +108,7 @@ fn several_audio_tracks_survive_and_mix() {
     assert_eq!(stream_kinds(&full), "h264,aac,aac,aac", "every audio track kept");
 
     let clip = dir.path().join("clip.mp4");
-    let from = ff.cut_with_audio(&full, 4.4, 8.4, &clip, Some(&[(1, 1.0), (2, 0.5)])).unwrap();
+    let from = ff.cut_with_audio(&full, 4.4, 8.4, &clip, Some(&[(1, 1.0), (2, 0.5)]), &[]).unwrap();
     assert!((3.3..=4.4).contains(&from), "starts on a keyframe: {from}");
     assert_eq!(stream_kinds(&clip), "h264,aac", "one mixed sound");
     let d = duration(&clip);
@@ -116,6 +116,23 @@ fn several_audio_tracks_survive_and_mix() {
 
     // No mix asked for: the first track, copied.
     let plain = dir.path().join("plain.mp4");
-    ff.cut_with_audio(&full, 4.4, 8.4, &plain, None).unwrap();
-    assert_eq!(stream_kinds(&plain), "h264,aac");
+    ff.cut_with_audio(&full, 4.4, 8.4, &plain, None, &[]).unwrap();
+    assert_eq!(stream_kinds(&plain), "h264,aac,aac,aac", "a copied cut keeps every track");
+
+    // Mixed, keeping the sources: the clip's own sound, then each source.
+    let kept = dir.path().join("kept.mp4");
+    ff.cut_with_audio(&full, 4.4, 8.4, &kept, Some(&[(1, 1.0)]), &[1, 2]).unwrap();
+    assert_eq!(stream_kinds(&kept), "h264,aac,aac,aac");
+    // Made again from the clip alone, then cut down to its sound.
+    let remixed = dir.path().join("remixed.mp4");
+    ff.remix(&kept, &remixed, &[(1, 1.0), (2, 1.0)], &[1, 2]).unwrap();
+    assert_eq!(stream_kinds(&remixed), "h264,aac,aac,aac");
+    assert!((duration(&remixed) - duration(&kept)).abs() < 0.1, "same length");
+    let slim = dir.path().join("slim.mp4");
+    ff.keep_tracks(&remixed, &slim, &[0]).unwrap();
+    assert_eq!(stream_kinds(&slim), "h264,aac");
+    // The web copy carries the clip's sound only.
+    let web = dir.path().join("web.mp4");
+    ff.web_copy(&kept, &web).unwrap();
+    assert_eq!(stream_kinds(&web), "h264,aac");
 }
