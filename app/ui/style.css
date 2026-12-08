@@ -731,7 +731,6 @@ button.web-set { color: var(--text); font-weight: 650; }
 .st-bar.over .clips { background: var(--down); }
 .st-warn { margin: 4px 0 0; font-size: 13px; color: var(--down); }
 
-#clip-sound { width: auto; flex: none; max-width: 230px; }
 .st-keep { font-size: 12.5px; padding: 0 12px; }
 
 /* busy dialog */
@@ -743,8 +742,9 @@ button.web-set { color: var(--text); font-weight: 650; }
 .busy-secs { font-size: 12px; }
 
 /* clip sound: switch on the playing clip, badge on cards */
-.sound-switch { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; width: fit-content; }
-.sound-switch > .dim { display: inline-flex; align-items: center; gap: 5px; margin-right: 6px; font-size: 12.5px; }
+.sound-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex-basis: 100%; padding-top: 6px; border-top: 1px solid var(--line); margin-top: 2px; }
+.sound-switch[hidden] { display: none; }
+.sound-switch > .sound-lbl { display: inline-flex; align-items: center; gap: 5px; margin-right: 6px; font-size: 12.5px; }
 .sound-switch .ico { width: 14px; height: 14px; fill: currentColor; }
 .sound-switch button { padding: 3px 12px; font-size: 12.5px; border-radius: 999px; }
 .sound-switch button.on { background: var(--text); color: var(--bg); border-color: transparent; }
@@ -760,3 +760,4 @@ button.web-set { color: var(--text); font-weight: 650; }
 .cc .acts .menu.clip-menu { right: -34px; min-width: 210px; }
 .cc .acts .menu.clip-menu button { background: transparent; color: var(--text); text-align: left; padding: 7px 10px; font-size: 13px; border: 0; }
 .cc .acts .menu.clip-menu button.danger { color: var(--down); }
+.transport .sound-switch button.on, .sound-switch button.on { background: var(--text); color: var(--bg); border-color: transparent; opacity: 1; }

@@ -162,23 +162,36 @@ function currentClipSound(tracks) {
   const want = state.settings && state.settings.audio && state.settings.audio.clip_default;
   return presets.includes(want) ? want : presets.includes("game_discord") ? "game_discord" : presets[0];
 }
-function clipSoundSelect() {
-  const tracks = state.details && state.details.match.audio_tracks;
-  const presets = audioPresets(tracks);
-  if (!presets.length || state.clipFile) return null;
-  const current = currentClipSound(tracks);
-  const sel = h("select", { id: "clip-sound", title: "The sound new clips get (and automatic clips after future games). Each clip's own sound can be changed with Sound on the clip." },
-    ...presets.map((k) => h("option", { value: k, selected: k === current }, `Clips: ${audioLabel(k)}`)));
-  sel.addEventListener("change", async () => {
+/** The one sound control, on the player's control bar: with a clip
+ *  playing, that clip's sound; otherwise the sound new clips get. Hidden
+ *  only for matches recorded with one sound. */
+function renderSoundControl() {
+  const box = $("sound-ctl");
+  if (!box) return;
+  const m = state.details && state.details.match;
+  const c = state.activeClip;
+  const tracks = !m ? null : c ? clipTracks(c, m.audio_tracks, !!m.recording_path) : audioPresets(m.audio_tracks).length ? m.audio_tracks : null;
+  const presets = tracks ? audioPresets(tracks) : [];
+  if (!presets.length) { box.replaceChildren(); box.hidden = true; return; }
+  box.hidden = false;
+  const current = c
+    ? (c.audio_tracks && c.audio_tracks.length ? defaultPreset(c.audio_tracks) : "") || c.audio || defaultPreset(m.audio_tracks)
+    : currentClipSound(m.audio_tracks);
+  const choose = async (k) => {
+    if (k === current) return;
+    if (c) { await changeClipSound(c, k, refreshAfterClipChange); return; }
     try {
       const settings = state.settings || await invoke("get_settings");
-      const next = { ...settings, audio: { ...(settings.audio || {}), clip_default: sel.value } };
+      const next = { ...settings, audio: { ...(settings.audio || {}), clip_default: k } };
       await invoke("save_settings", { settings: next });
       state.settings = next;
-      toast(`New clips: ${audioLabel(sel.value)}`);
+      toast(`New clips: ${audioLabel(k)}`);
+      renderSoundControl();
     } catch (e) { fail(e); }
-  });
-  return sel;
+  };
+  box.replaceChildren(
+    h("span", { class: "dim sound-lbl", title: c ? "This clip's sound. Changing it makes the clip's sound again from its tracks." : "The sound new clips get, and automatic clips after future games." }, icon("sound"), c ? "Clip sound" : "New clips"),
+    ...presets.map((k) => h("button", { class: k === current ? "on" : "", "aria-pressed": String(k === current), onclick: () => choose(k) }, audioLabel(k))));
 }
 
 /** Pick another sound for a clip; it is cut again from the full recording. */
@@ -1528,7 +1541,6 @@ function renderTransport() {
   volume.addEventListener("input", () => { video.volume = Number(volume.value); video.muted = false; });
   const speed = h("select", { title: "Playback speed" }, ...[0.25, 0.5, 1, 1.5, 2].map((s) => h("option", { value: s, selected: s === 1 }, s + "x")));
   speed.addEventListener("change", () => { video.playbackRate = Number(speed.value); });
-  const sound = clipSoundSelect();
 
   const counts = {};
   for (const e of state.details.events) if (!hiddenTypes.includes(e.type)) counts[category(e)] = (counts[category(e)] || 0) + 1;
@@ -1541,11 +1553,13 @@ function renderTransport() {
   box.replaceChildren(
     h("button", { id: "play-btn", onclick: togglePlay }, icon("play"), "Play"),
     h("span", { class: "time num", id: "time-label" }, "00:00 / 00:00"),
-    volume, speed, sound,
+    volume, speed,
     h("button", { id: "large-btn", class: "ghost", onclick: () => setView(view === "large" ? "normal" : "large"), title: "Larger player (L)" }, icon("larger"), view === "large" ? "Smaller" : "Larger"),
     h("button", { id: "full-btn", class: "ghost", onclick: () => setView(view === "full" ? "normal" : "full"), title: "Full screen (F, Esc to leave)" }, icon("full"), view === "full" ? "Exit full screen" : "Full screen"),
     h("span", { class: "gap" }),
-    chips);
+    chips,
+    h("div", { class: "sound-switch", id: "sound-ctl", role: "group", "aria-label": "Sound" }));
+  renderSoundControl();
   updatePlaying();
   updatePlayhead();
 }
@@ -1797,7 +1811,7 @@ async function saveClip() {
   save.disabled = true;
   save.lastChild.textContent = "Saving …";
   try {
-    const audio = $("clip-sound") ? $("clip-sound").value : currentClipSound(state.details.match.audio_tracks);
+    const audio = currentClipSound(state.details.match.audio_tracks);
     await invoke("create_clip", { matchId: state.details.match.id, start: s.start, end: s.end, title, audio });
     toast(`Saved clip "${title}"`);
     state.sel = null;
@@ -1881,24 +1895,16 @@ function stopAtClipEnd() {
 }
 
 function renderClipBanner() {
+  renderSoundControl();
   const box = $("clip-banner");
   if (!box) return;
   const c = state.activeClip;
   if (!c) { box.replaceChildren(); return; }
-  const m = state.details && state.details.match;
-  const tracks = m && clipTracks(c, m.audio_tracks, !!m.recording_path);
-  const presets = tracks ? audioPresets(tracks) : [];
-  const current = presets.length ? (c.audio_tracks && c.audio_tracks.length ? defaultPreset(c.audio_tracks) : "") || c.audio || defaultPreset(m.audio_tracks) : "";
-  const sound = presets.length ? h("span", { class: "sound-switch clip-pill", role: "group", "aria-label": "Clip sound" },
-    h("span", { class: "dim" }, icon("sound"), "Sound"),
-    ...presets.map((k) => h("button", { class: k === current ? "on" : "", "aria-pressed": String(k === current), title: k === current ? "The clip's sound now" : `Make the clip's sound ${audioLabel(k)}`,
-      onclick: () => { if (k !== current) changeClipSound(c, k, refreshAfterClipChange); } }, audioLabel(k)))) : null;
   box.replaceChildren(h("div", { class: "clip-banner clip-pill" },
     starButton(c, refreshAfterClipChange, true),
     h("span", {}, "Clip: ", h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, `  ${clock(c.start)} – ${clock(c.end)}`)),
     h("button", { onclick: () => playClip(c) }, "Replay clip"),
-    (!state.clipFile || state.ownFile) && h("button", { class: "ghost", onclick: clearClip }, "Back to full match")),
-    sound);
+    (!state.clipFile || state.ownFile) && h("button", { class: "ghost", onclick: clearClip }, "Back to full match")));
 }
 
 function starButton(c, after, inline) {
