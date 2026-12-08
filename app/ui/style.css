@@ -733,3 +733,21 @@ button.web-set { color: var(--text); font-weight: 650; }
 
 #clip-sound { width: auto; flex: none; max-width: 230px; }
 .st-keep { font-size: 12.5px; padding: 0 12px; }
+
+/* busy dialog */
+.busy-bar { position: relative; height: 6px; border-radius: 3px; background: var(--s3); overflow: hidden; margin: 14px 0 8px; }
+.busy-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--text); border-radius: 3px; transition: width .3s; }
+.busy-bar.indeterminate i { width: 35%; animation: busy-slide 1.2s ease-in-out infinite; }
+@keyframes busy-slide { from { left: -35%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .busy-bar.indeterminate i { animation-duration: 3s; } }
+.busy-secs { font-size: 12px; }
+
+/* clip sound: switch on the playing clip, badge on cards */
+.sound-switch { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; width: fit-content; }
+.sound-switch > .dim { display: inline-flex; align-items: center; gap: 5px; margin-right: 6px; font-size: 12.5px; }
+.sound-switch .ico { width: 14px; height: 14px; fill: currentColor; }
+.sound-switch button { padding: 3px 12px; font-size: 12.5px; border-radius: 999px; }
+.sound-switch button.on { background: var(--text); color: var(--bg); border-color: transparent; }
+.th .sounds { position: absolute; left: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px 1px 5px; border-radius: 999px; background: rgba(0, 0, 0, .6); color: #fff; font-size: 11px; font-weight: 600; }
+.th .sounds .ico { width: 12px; height: 12px; fill: #fff; }
+.cc .th .auto + .sounds { left: 50px; }

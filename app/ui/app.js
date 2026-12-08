@@ -200,12 +200,7 @@ async function clipAudioDialog(c, tracks, after) {
         h("button", { class: "primary", onclick: () => done(chosen) }, "Use this sound")));
   });
   if (!pick || pick === current) return;
-  try {
-    toast("Cutting the clip again …");
-    await invoke("set_clip_audio", { clipId: c.id, audio: pick });
-    toast(`Clip sound: ${audioLabel(pick)}`);
-    await after();
-  } catch (e) { fail(e); }
+  await changeClipSound(c, pick, after);
 }
 
 /** Whether a clip goes on the website: by the rules, always, or never. */
@@ -224,6 +219,45 @@ async function clipWebDialog(c, after) {
   });
   if (pick === null || pick === (c.web || 0)) return;
   try { await invoke("set_clip_web", { id: c.id, web: pick }); toast(pick === 1 ? "Goes online with the next upload" : pick === -1 ? "Kept off the website" : "Back to the rules"); await after(); } catch (e) { fail(e); }
+}
+
+/** A dialog that stays up while slow work runs (it can't be clicked away).
+ *  `update(text, done, total)` shows progress; `close()` ends it. */
+function busyBox(title, text) {
+  const line = h("div", { class: "sub num" }, text);
+  const bar = h("div", { class: "busy-bar indeterminate" }, h("i"));
+  const secs = h("div", { class: "dim num busy-secs" }, "This can take a little while; it keeps going until it's done.");
+  const started = Date.now();
+  const tick = setInterval(() => { secs.textContent = `${Math.round((Date.now() - started) / 1000)} s so far · keeps going until it's done`; }, 1000);
+  modalLocked = true;
+  openModal(false, h("h3", {}, title), line, bar, secs);
+  return {
+    update(t, done, total) {
+      if (t) line.textContent = t;
+      if (total) {
+        bar.dataset.total = total;
+        bar.classList.remove("indeterminate");
+        bar.firstChild.style.width = `${Math.round((100 * done) / total)}%`;
+      }
+    },
+    close() { clearInterval(tick); modalLocked = false; closeModal(); },
+  };
+}
+
+/** Give a clip another sound, with the work shown until it is done; then
+ *  play it again if it is the one playing. */
+async function changeClipSound(c, pick, after) {
+  const busy = busyBox("Changing the clip's sound", `${c.title || "Clip"}: making it "${audioLabel(pick)}" …`);
+  try {
+    const updated = await invoke("set_clip_audio", { clipId: c.id, audio: pick });
+    busy.close();
+    toast(`Clip sound: ${audioLabel(pick)}`);
+    await after();
+    if (state.activeClip && state.activeClip.id === c.id && state.details) {
+      const fresh = state.details.clips.find((x) => x.id === c.id) || updated;
+      if (fresh && video) playClip(fresh);
+    }
+  } catch (e) { busy.close(); fail(e); }
 }
 
 /** Move a match's sound earlier or later (recording and clips), and use the
@@ -323,6 +357,7 @@ const ICONS = {
   film: "M4 4h16v16H4zm2 2v2h2V6zm10 0v2h2V6zM6 10v4h12v-4zm0 6v2h2v-2zm10 0v2h2v-2z",
   grid: "M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z",
   chart: "M3 20h18v2H3zM5 11h3v8H5zm5.5-6h3v14h-3zM16 13h3v6h-3z",
+  sound: "M4 9h4l5-4v14l-5-4H4zm12.5-1.8a6 6 0 0 1 0 9.6l-1.2-1.6a4 4 0 0 0 0-6.4zM15 10.2a2.2 2.2 0 0 1 0 3.6z",
   drive: "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 2v6h14V7zm0 8v2h14v-2zm10 .3h2v1.4h-2z",
   home: "M12 3l9 7.5V21h-6.5v-6h-5v6H3V10.5zm0 2.6l-7 5.8V19h3.5v-6h7v6H19v-7.6z",
   chevr: "M8.6 17.3L13.9 12 8.6 6.7 10 5.3l6.7 6.7-6.7 6.7z",
@@ -811,12 +846,18 @@ async function renderStorage() {
   const srcName = { game: "Game", discord: "Discord", mic: "Your microphone", system: "Everything the computer played" };
   const runTracks = async (source, title, text) => {
     if (!(await confirmBox(title, text, "Remove"))) return;
+    const busy = busyBox("Changing the clips' sound tracks", "Looking for clips …");
+    let unlisten = null;
+    if (tauri.event) unlisten = await tauri.event.listen("tracks-progress", (e) => {
+      const [done, total] = e.payload;
+      busy.update(total ? `${done.toLocaleString()} of ${total.toLocaleString()} clips` : "", done, total);
+    }).catch(() => null);
     try {
-      toast("Working through the clips …");
       const r = await invoke("remove_clip_tracks", { source });
+      busy.close();
       toast(`${r.changed} clip${r.changed === 1 ? "" : "s"} changed${r.failed.length ? `, ${r.failed.length} could not be (see riftclip.log)` : ""}`);
       renderStorage();
-    } catch (e) { fail(e); }
+    } catch (e) { busy.close(); fail(e); } finally { if (unlisten) unlisten(); }
   };
   const tracksCard = st.clips_with_tracks ? h("div", { class: "card st-card" },
     h("h3", {}, "Sound tracks in clips", h("span", { class: "r dim num" }, `${st.clips_with_tracks} clip${st.clips_with_tracks === 1 ? "" : "s"} · ${bytesText(st.clip_tracks.reduce((n, t) => n + t.bytes, 0))}`)),
@@ -1148,6 +1189,7 @@ async function selectMatch(id) {
   state.closedSelected = null;
   state.activeClip = null;
   state.clipFile = false;
+  state.ownFile = false;
   state.sel = null;
   state.editing = false;
   await loadDetails(id);
@@ -1262,7 +1304,7 @@ function loadClipFile(c, at, play) {
 
 /** Without the full recording: when a clip ends, the next one starts. */
 function playNextClip() {
-  if (!state.clipFile || !state.activeClip) return;
+  if (!state.clipFile || !state.activeClip || state.ownFile) return;
   const cur = state.activeClip;
   const next = clipsInOrder().find((c) => c.id !== cur.id && (c.start > cur.start || (c.start === cur.start && c.end > cur.end)));
   if (next) loadClipFile(next, next.start, true);
@@ -1753,10 +1795,26 @@ async function saveClip() {
 
 // ================================================================ watching a clip
 
+/** Whether a clip sounds different from the full recording (so playing the
+ *  recording's stretch would not be what the clip sounds like). */
+function clipSoundDiffers(c) {
+  const mt = state.details && state.details.match.audio_tracks;
+  if (!mt || mt.length < 2) return false;
+  const norm = (t) => (t || "").replace(/^mix:/, "").split(",").sort().join(",");
+  if (c.audio_tracks && c.audio_tracks.length) return norm(c.audio_tracks[0]) !== norm(mt[0]);
+  return !!c.audio && c.audio !== defaultPreset(mt);
+}
+
 function playClip(clip) {
   if (!video) return;
-  const fromFile = !state.details.match.recording_path;
+  const hasRecording = !!state.details.match.recording_path;
+  // A clip with its own sound plays from its file, even with the recording here.
+  const own = hasRecording && clipSoundDiffers(clip);
+  const fromFile = !hasRecording || own;
+  const wasOwn = state.ownFile;
+  state.ownFile = own;
   state.clipFile = fromFile;
+  if (!fromFile && wasOwn) { video.src = fileUrl(state.details.match.recording_path); }
   if (fromFile) {
     loadClipFile(clip, clip.start, true);
   } else {
@@ -1770,7 +1828,15 @@ function playClip(clip) {
 }
 
 function clearClip() {
-  if (state.clipFile) return;
+  if (state.clipFile && !state.ownFile) return;
+  if (state.ownFile) {
+    // Back from the clip's own file to the full recording, at the same moment.
+    const at = now();
+    state.ownFile = false;
+    state.clipFile = false;
+    video.src = fileUrl(state.details.match.recording_path);
+    video.addEventListener("loadedmetadata", function go() { video.removeEventListener("loadedmetadata", go); video.currentTime = at; updatePlayhead(); });
+  }
   state.activeClip = null;
   renderClipBanner();
   renderTimeline();
@@ -1790,11 +1856,20 @@ function renderClipBanner() {
   if (!box) return;
   const c = state.activeClip;
   if (!c) { box.replaceChildren(); return; }
+  const m = state.details && state.details.match;
+  const tracks = m && clipTracks(c, m.audio_tracks, !!m.recording_path);
+  const presets = tracks ? audioPresets(tracks) : [];
+  const current = presets.length ? (c.audio_tracks && c.audio_tracks.length ? defaultPreset(c.audio_tracks) : "") || c.audio || defaultPreset(m.audio_tracks) : "";
+  const sound = presets.length ? h("span", { class: "sound-switch clip-pill", role: "group", "aria-label": "Clip sound" },
+    h("span", { class: "dim" }, icon("sound"), "Sound"),
+    ...presets.map((k) => h("button", { class: k === current ? "on" : "", "aria-pressed": String(k === current), title: k === current ? "The clip's sound now" : `Make the clip's sound ${audioLabel(k)}`,
+      onclick: () => { if (k !== current) changeClipSound(c, k, refreshAfterClipChange); } }, audioLabel(k)))) : null;
   box.replaceChildren(h("div", { class: "clip-banner clip-pill" },
     starButton(c, refreshAfterClipChange, true),
     h("span", {}, "Clip: ", h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, `  ${clock(c.start)} – ${clock(c.end)}`)),
     h("button", { onclick: () => playClip(c) }, "Replay clip"),
-    !state.clipFile && h("button", { class: "ghost", onclick: clearClip }, "Back to full match")));
+    (!state.clipFile || state.ownFile) && h("button", { class: "ghost", onclick: clearClip }, "Back to full match")),
+    sound);
 }
 
 function starButton(c, after, inline) {
@@ -1990,6 +2065,7 @@ function clipCard(c, o) {
     ev ? h("span", { class: "ty" }, eventBadge(ev)) : null,
     starButton(c, o.after),
     c.auto && h("span", { class: "auto" }, "auto"),
+    audioPresets(c.audio_tracks).length ? h("span", { class: "sounds", title: `Carries ${trackSources(c.audio_tracks).length} sounds: change them with Sound` }, icon("sound"), String(trackSources(c.audio_tracks).length)) : null,
     h("span", { class: "len num" }, Math.round(c.end - c.start) + " s"));
   if (c.thumbnail_path) th.style.backgroundImage = `url("${fileUrl(c.thumbnail_path)}")`;
   else { th.classList.add("empty"); const ch = o.champion; if (ch) th.prepend(champIcon(ch, "ph")); }
@@ -2232,7 +2308,7 @@ async function deleteMatch() {
 // ================================================================ keyboard
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !$("modal").hidden) { closeModal(); return; }
+  if (e.key === "Escape" && !$("modal").hidden) { if (!modalLocked) closeModal(); return; }
   if (e.key === "Escape" && state.tab === "settings") { closeSettings(); return; }
   if (e.key === "Escape" && view !== "normal") { setView("normal"); return; }
   if (state.tab !== "matches" || !video || !$("modal").hidden) return;
