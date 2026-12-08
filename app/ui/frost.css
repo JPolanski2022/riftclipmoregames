@@ -125,7 +125,7 @@ details.more { border-top-color: var(--line); }
 .cc.on .th { box-shadow: 0 0 0 2px var(--accent); }
 .cc .th .len, .cc .th .auto { border-radius: 999px; background: rgba(11, 18, 24, .72); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 .star { background: rgba(11, 18, 24, .6); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
-.cc .acts button { background: rgba(11, 18, 24, .8); }
+.cc .acts > button { background: rgba(11, 18, 24, .8); }
 .cc .th.empty { background: var(--track); }
 
 /* champ select */

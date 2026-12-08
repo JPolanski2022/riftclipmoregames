@@ -247,17 +247,30 @@ function busyBox(title, text) {
 /** Give a clip another sound, with the work shown until it is done; then
  *  play it again if it is the one playing. */
 async function changeClipSound(c, pick, after) {
+  // Where the clip is at, to carry on from there; and if it plays from its
+  // own file, let go of it first (Windows can't replace a file in use).
+  const active = video && state.activeClip && state.activeClip.id === c.id;
+  const resume = active ? { at: now(), playing: !video.paused } : null;
+  const holding = active && state.clipFile;
+  if (active) video.pause();
+  if (holding) { video.removeAttribute("src"); video.load(); }
   const busy = busyBox("Changing the clip's sound", `${c.title || "Clip"}: making it "${audioLabel(pick)}" …`);
   try {
     const updated = await invoke("set_clip_audio", { clipId: c.id, audio: pick });
+    // The file is new: make the player fetch it afresh.
+    fileVersions.set(c.path, Date.now());
     busy.close();
     toast(`Clip sound: ${audioLabel(pick)}`);
     await after();
-    if (state.activeClip && state.activeClip.id === c.id && state.details) {
+    if (active && state.details && video) {
       const fresh = state.details.clips.find((x) => x.id === c.id) || updated;
-      if (fresh && video) playClip(fresh);
+      if (fresh) playClip(fresh, resume);
     }
-  } catch (e) { busy.close(); fail(e); }
+  } catch (e) {
+    busy.close();
+    fail(e);
+    if (holding && video && state.activeClip) loadClipFile(state.activeClip, resume.at, resume.playing);
+  }
 }
 
 /** Move a match's sound earlier or later (recording and clips), and use the
@@ -1451,8 +1464,13 @@ function matchMenu(m, d, live) {
     !live && h("button", { class: "danger", onclick: deleteMatch }, "Delete match …"),
   ].filter(Boolean);
   if (!items.some((x) => x.tagName === "BUTTON")) return null;
-  const menu = h("div", { class: "menu hero-acts", role: "menu", hidden: true }, ...items);
-  const btn = h("button", { class: "icon-only", id: "match-more", title: "More", "aria-label": "More actions", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("more"));
+  return popMenu(items, { id: "match-more", menuClass: "hero-acts" });
+}
+
+/** A "more" button with a menu of `items` (buttons; <hr> between groups). */
+function popMenu(items, o = {}) {
+  const menu = h("div", { class: "menu " + (o.menuClass || ""), role: "menu", hidden: true }, ...items);
+  const btn = h("button", { class: "icon-only " + (o.btnClass || ""), id: o.id || null, title: o.title || "More", "aria-label": o.title || "More actions", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("more"));
   const close = (e) => {
     // Presses inside the menu or on its button are handled by their clicks.
     if (e && e.target && (menu.contains(e.target) || btn.contains(e.target))) return;
@@ -1461,7 +1479,8 @@ function matchMenu(m, d, live) {
     document.removeEventListener("keydown", onKey, true);
   };
   const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); btn.focus(); } };
-  btn.addEventListener("click", () => {
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
     if (!menu.hidden) { close(); return; }
     menu.hidden = false; btn.setAttribute("aria-expanded", "true");
     document.addEventListener("pointerdown", close, true);
@@ -1469,7 +1488,8 @@ function matchMenu(m, d, live) {
   });
   // Choosing an item closes the menu.
   menu.addEventListener("click", (e) => { if (e.target.closest("button")) close(null); });
-  return h("div", { class: "menu-wrap" }, btn, menu);
+  menu.addEventListener("click", (e) => e.stopPropagation());
+  return h("div", { class: "menu-wrap" + (o.wrapClass ? " " + o.wrapClass : "") }, btn, menu);
 }
 
 function clearClipIfFull() {
@@ -1805,8 +1825,12 @@ function clipSoundDiffers(c) {
   return !!c.audio && c.audio !== defaultPreset(mt);
 }
 
-function playClip(clip) {
+/** Play a clip: from its start, or (`resume`) from a moment inside it,
+ *  playing or paused as it was. */
+function playClip(clip, resume) {
   if (!video) return;
+  const at = resume ? clamp(resume.at, clip.start, clip.end) : clip.start;
+  const play = resume ? resume.playing : true;
   const hasRecording = !!state.details.match.recording_path;
   // A clip with its own sound plays from its file, even with the recording here.
   const own = hasRecording && clipSoundDiffers(clip);
@@ -1814,17 +1838,22 @@ function playClip(clip) {
   const wasOwn = state.ownFile;
   state.ownFile = own;
   state.clipFile = fromFile;
-  if (!fromFile && wasOwn) { video.src = fileUrl(state.details.match.recording_path); }
   if (fromFile) {
-    loadClipFile(clip, clip.start, true);
+    loadClipFile(clip, at, play);
   } else {
     state.activeClip = clip;
-    seek(clip.start, true);
+    if (wasOwn || !video.getAttribute("src")) {
+      // Back to the full recording: seek once it has loaded.
+      video.src = fileUrl(state.details.match.recording_path);
+      video.addEventListener("loadedmetadata", function go() { video.removeEventListener("loadedmetadata", go); seek(at, play); });
+    } else {
+      seek(at, play);
+    }
   }
   renderClipBanner();
   renderTimeline();
   renderBelow();
-  $("match-view").parentElement.scrollTo({ top: 0, behavior: "smooth" });
+  if (!resume) $("match-view").parentElement.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 function clearClip() {
@@ -2069,19 +2098,19 @@ function clipCard(c, o) {
     h("span", { class: "len num" }, Math.round(c.end - c.start) + " s"));
   if (c.thumbnail_path) th.style.backgroundImage = `url("${fileUrl(c.thumbnail_path)}")`;
   else { th.classList.add("empty"); const ch = o.champion; if (ch) th.prepend(champIcon(ch, "ph")); }
-  const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
   return h("div", { class: "cc" + (o.active ? " on" : ""), "data-clip": c.id, onclick: o.open },
     th,
     h("div", { class: "m" }, h("div", { class: "nm" }, c.title || "Clip"), h("div", { class: "d num" }, o.sub)),
-    h("div", { class: "acts" },
-      h("button", { title: "Rename", onclick: stop(async () => {
+    popMenu([
+      h("button", { onclick: async () => {
         const name = await promptBox("Rename clip", c.title, "Rename");
         if (name) { try { await invoke("rename_clip", { id: c.id, title: name }); await o.after(); } catch (e) { fail(e); } }
-      }) }, "Rename"),
-      clipTracks(c, o.tracks, o.recording) ? h("button", { title: `Sound: ${clipAudioLabel(c, o.tracks) || "as recorded"}. Pick game only, with Discord, with your voice…`, onclick: stop(() => clipAudioDialog(c, clipTracks(c, o.tracks, o.recording), o.after)) }, "Sound") : null,
-      h("button", { title: "On the website: by the rules, always or never", class: c.web ? "web-set" : "", onclick: stop(() => clipWebDialog(c, o.after)) }, c.web === 1 ? "Web ✓" : c.web === -1 ? "Web ✕" : "Web"),
-      h("button", { title: "Show the file in File Explorer", onclick: stop(() => invoke("show_in_folder", { path: c.path }).catch(fail)) }, "File"),
-      h("button", { class: "danger", title: "Delete this clip", onclick: stop(async () => {
+      } }, "Rename …"),
+      clipTracks(c, o.tracks, o.recording) ? h("button", { onclick: () => clipAudioDialog(c, clipTracks(c, o.tracks, o.recording), o.after) }, `Sound: ${clipAudioLabel(c, o.tracks) || "as recorded"} …`) : null,
+      h("button", { onclick: () => clipWebDialog(c, o.after) }, c.web === 1 ? "On the website: always …" : c.web === -1 ? "On the website: never …" : "On the website …"),
+      h("button", { onclick: () => invoke("show_in_folder", { path: c.path }).catch(fail) }, "Show file in Explorer"),
+      h("hr"),
+      h("button", { class: "danger", onclick: async () => {
         if (await confirmBox("Delete this clip?", `"${c.title || "Clip"}" and its file will be deleted. This cannot be undone.`, "Delete clip")) {
           try {
             if (state.activeClip && state.activeClip.id === c.id) { state.clipFile = false; state.activeClip = null; }
@@ -2089,7 +2118,8 @@ function clipCard(c, o) {
             await o.after();
           } catch (e) { fail(e); }
         }
-      }) }, "Delete")));
+      } }, "Delete …"),
+    ].filter(Boolean), { title: "Clip actions", wrapClass: "acts", menuClass: "clip-menu" }));
 }
 
 function moments(side) {
