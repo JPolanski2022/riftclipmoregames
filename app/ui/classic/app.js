@@ -1274,6 +1274,8 @@ function renderMatchView() {
     h("div", { class: "shade" }),
     h("div", { class: "hero-info", id: "hero-info" }),
     h("div", { class: "hero-acts" },
+      // Listen to one sound track (the full recording's, or the clip file's).
+      !live && h("span", { id: "track-slot" }, m.recording_path ? trackPicker(m.recording_path, m.audio_tracks, () => video) : null),
       !live && (m.recording_path || d.clips.length) && h("button", { onclick: () => audioSyncDialog(m.id).catch(fail) }, "Audio sync"),
       !live && m.recording_path && !m.source && h("button", { title: "For older recordings where the sound gets further behind as the game goes on", onclick: () => driftDialog(m.id).catch(fail) }, "Fix drift"),
       m.recording_path && h("button", { onclick: () => invoke("show_in_folder", { path: m.recording_path }).catch(fail) }, "Show file"),
@@ -1780,6 +1782,9 @@ function renderClipBanner() {
   const box = $("clip-banner");
   if (!box) return;
   const c = state.activeClip;
+  // A clip played from its own file: its own sound tracks.
+  const slot = $("track-slot");
+  if (slot && state.clipFile) slot.replaceChildren(c ? trackPicker(c.path, c.audio_tracks, () => video) || "" : "");
   if (!c) { box.replaceChildren(); return; }
   box.replaceChildren(h("div", { class: "clip-banner clip-pill" },
     starButton(c, refreshAfterClipChange, true),

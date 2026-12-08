@@ -70,6 +70,43 @@ pub fn create_clip(state: State<AppState>, match_id: i64, start: f64, end: f64, 
     Ok(clip)
 }
 
+/// One audio track of a recording or clip in the library, copied out to an
+/// audio-only file (cached under `track-cache/`, cleared after a day) so the
+/// player can play that sound alone. `index` 0 is the first track.
+#[tauri::command(async)]
+pub fn audio_track_file(state: State<AppState>, path: String, index: usize) -> Result<String, String> {
+    let lib = lib(&state)?;
+    // Only a video the library knows about.
+    let known = lib.list_matches().map_err(|e| e.to_string())?.iter().any(|m| m.row.recording_path.as_deref() == Some(path.as_str()))
+        || lib.clips(None).map_err(|e| e.to_string())?.iter().any(|c| c.path == path);
+    if !known {
+        return Err("That video isn't in the library.".into());
+    }
+    let src = std::path::Path::new(&path);
+    let stamp = std::fs::metadata(src).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+    let cache = state.base_dir.join("track-cache");
+    std::fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
+    // Clear out tracks listened to more than a day ago.
+    if let Ok(entries) = std::fs::read_dir(&cache) {
+        for e in entries.flatten() {
+            let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age.as_secs() > 86_400);
+            if old {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    std::hash::Hash::hash(&path, &mut h);
+    let name = format!("{:016x}-{stamp}-{index}.m4a", std::hash::Hasher::finish(&h));
+    let out = cache.join(name);
+    if !out.is_file() {
+        let settings = lib.settings().map_err(|e| e.to_string())?;
+        let ffmpeg = Ffmpeg::locate(settings.ffmpeg_path.as_deref());
+        ffmpeg.extract_audio_track(src, index, &out).map_err(|e| e.to_string())?;
+    }
+    Ok(out.to_string_lossy().into_owned())
+}
+
 /// The microphones that can be recorded, as (device id, name).
 #[tauri::command(async)]
 pub fn list_microphones() -> Vec<(String, String)> {

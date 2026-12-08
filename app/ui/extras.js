@@ -3,7 +3,7 @@
 // update. They use the helpers each look's app.js defines (h, $, invoke,
 // toast, fail, openModal, closeModal, confirmBox, showTab, trashDays).
 /* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state, tauri, champIcon, wantIcons, openMatch, openClipPlayer, playerMenu, queueKey, renderHistory, RiftInsights, closeSiteMenu, closeSiteMenuOutside, selectMatch, audioSyncDialog, editVideoKind, deleteDialog, matchName, renderMatchList, refreshDetails */
-/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, clipSyncDialog, matchActions, playerGrip, pickIconUrl, audioCard, readAudioCard, clipAudioDialog, clipWebDialog, audioPresets, clipAudioLabel, defaultPreset, clipTracks, clipSoundSelect, loadAudioDevices, insightsCard, otherGamesCard, renderCustomGames, loadWindows, recutOne, recutDialog, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
+/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, clipSyncDialog, matchActions, playerGrip, trackPicker, stopTrack, pickIconUrl, audioCard, readAudioCard, clipAudioDialog, clipWebDialog, audioPresets, clipAudioLabel, defaultPreset, clipTracks, clipSoundSelect, loadAudioDevices, insightsCard, otherGamesCard, renderCustomGames, loadWindows, recutOne, recutDialog, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
 "use strict";
 
 // ================================================================ accounts
@@ -834,6 +834,69 @@ function pickIconUrl(game, name) {
   return agentIcons.get(k) || null;
 }
 
+// ================================================================ listen to one sound track
+
+const TRACK_NAMES = { game: "Game only", discord: "Discord only", mic: "My voice only", system: "Whole computer only" };
+/** What a file's audio track plays, from its track list ("mix:game,mic", "game", …). */
+function trackName(t) {
+  if (t.startsWith("mix:")) return "Sound: " + t.slice(4).split(",").map((s) => ({ game: "Game", discord: "Discord", mic: "my voice", system: "everything" }[s] || s)).join(" + ");
+  return TRACK_NAMES[t] || t;
+}
+let trackPlay = null; // { audio, stop } while one track plays instead of the video's sound
+
+function stopTrack() {
+  if (!trackPlay) return;
+  trackPlay.stop();
+  trackPlay = null;
+}
+
+/** A menu to listen to one of the playing file's sound tracks on its own.
+ *  The track is copied out of the file (a few seconds the first time) and
+ *  played in step with the video, whose own sound is muted meanwhile. Any
+ *  new video (another clip, another match) goes back to its own sound. */
+function trackPicker(path, tracks, getVideo) {
+  stopTrack();
+  if (!path || !tracks || tracks.length < 2) return null;
+  const sel = h("select", { class: "track-pick", title: "Listen to one sound track on its own (just while watching; Sound on a clip changes the clip)" },
+    ...tracks.map((t, i) => h("option", { value: String(i) }, trackName(t))));
+  sel.addEventListener("change", async () => {
+    const i = Number(sel.value);
+    stopTrack();
+    const v = getVideo();
+    if (!v) return;
+    if (i === 0) { v.muted = false; return; }
+    sel.disabled = true;
+    try {
+      const file = await invoke("audio_track_file", { path, index: i });
+      const a = new Audio(fileUrl(file));
+      const ctl = new AbortController();
+      const on = (ev, f) => v.addEventListener(ev, f, { signal: ctl.signal });
+      const sync = () => { if (Math.abs(a.currentTime - v.currentTime) > 0.12) a.currentTime = v.currentTime; };
+      a.volume = v.volume;
+      a.playbackRate = v.playbackRate;
+      a.currentTime = v.currentTime;
+      v.muted = true;
+      on("play", () => { sync(); a.play().catch(() => {}); });
+      on("pause", () => a.pause());
+      on("seeked", sync);
+      on("timeupdate", sync);
+      on("ratechange", () => { a.playbackRate = v.playbackRate; });
+      on("volumechange", () => { a.volume = v.volume; });
+      // Another video loaded: back to its own sound.
+      on("emptied", () => { stopTrack(); sel.value = "0"; });
+      if (!v.paused) a.play().catch(() => {});
+      trackPlay = { audio: a, stop: () => { ctl.abort(); a.pause(); a.removeAttribute("src"); a.load(); v.muted = false; } };
+    } catch (e) {
+      sel.value = "0";
+      v.muted = false;
+      fail(e);
+    } finally {
+      sel.disabled = false;
+    }
+  });
+  return sel;
+}
+
 // ================================================================ player size
 
 /** Use the player width the user dragged to (0: the look's own size). */
@@ -1045,6 +1108,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.55", items: ["Listen to one sound track: when a recording or clip has several (game, Discord, your voice, the whole computer), a menu beside Audio sync plays just that sound while you watch. The first time, a track takes a few seconds to get ready."] },
   { v: "0.2.54", items: ["Classic is now the only look: Riftclip opens in it, and Settings › Appearance › Look lists just Classic."] },
   { v: "0.2.53", items: ["From the original Riftclip: clips keep every sound track, so a clip's Sound can be changed even after the full recording is deleted. Storage › Sound tracks in clips shows what each source's tracks take and can remove a source from every clip, or drop the separate tracks.",
     "From the original Riftclip: Practice Tool games are left out of Insights and summaries (they stay in your lists); Insights has a Practice Tool filter to include them.",

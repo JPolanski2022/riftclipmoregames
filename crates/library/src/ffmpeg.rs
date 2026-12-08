@@ -542,6 +542,20 @@ impl Ffmpeg {
 
     /// Use `configured` if given, else an `ffmpeg` next to the running
     /// program, else whatever `ffmpeg` is on PATH.
+    /// Copy one audio track (0 = the first) of a video into an audio-only
+    /// file, without re-encoding, for listening to a single sound.
+    pub fn extract_audio_track(&self, src: &Path, index: usize, dst: &Path) -> Result<()> {
+        let tmp = dst.with_extension("part.m4a");
+        let args: Vec<OsString> = vec![
+            "-y".into(), "-v".into(), "error".into(), "-i".into(), src.into(),
+            "-map".into(), format!("0:a:{index}").into(), "-vn".into(), "-c".into(), "copy".into(),
+            "-movflags".into(), "+faststart".into(), tmp.clone().into(),
+        ];
+        self.run(args)?;
+        std::fs::rename(&tmp, dst)?;
+        Ok(())
+    }
+
     pub fn locate(configured: Option<&Path>) -> Self {
         if let Some(p) = configured {
             return Ffmpeg::new(p);
