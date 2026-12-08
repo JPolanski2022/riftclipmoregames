@@ -179,7 +179,8 @@ function renderSoundControl() {
     : currentClipSound(m.audio_tracks);
   const choose = async (k) => {
     if (k === current) return;
-    if (c) { await changeClipSound(c, k, refreshAfterClipChange); return; }
+    if (soundBusy) return;
+    if (c) { await changeClipSound(c, k, refreshAfterClipChange, true); return; }
     try {
       const settings = state.settings || await invoke("get_settings");
       const next = { ...settings, audio: { ...(settings.audio || {}), clip_default: k } };
@@ -191,7 +192,11 @@ function renderSoundControl() {
   };
   box.replaceChildren(
     h("span", { class: "dim sound-lbl", title: c ? "This clip's sound. Changing it makes the clip's sound again from its tracks." : "The sound new clips get, and automatic clips after future games." }, icon("sound"), c ? "Clip sound" : "New clips"),
-    ...presets.map((k) => h("button", { class: k === current ? "on" : "", "aria-pressed": String(k === current), onclick: () => choose(k) }, audioLabel(k))));
+    ...presets.map((k) => {
+      const working = soundBusy && c && soundBusy.clipId === c.id && soundBusy.preset === k;
+      return h("button", { class: (k === current && !soundBusy ? "on" : "") + (working ? " working" : ""), disabled: !!soundBusy, "aria-pressed": String(k === current), "aria-busy": working ? "true" : null, onclick: () => choose(k) },
+        working ? [h("span", { class: "spinner", "aria-hidden": "true" }), `Making ${audioLabel(k)} …`] : audioLabel(k));
+    }));
 }
 
 /** Pick another sound for a clip; it is cut again from the full recording. */
@@ -259,7 +264,24 @@ function busyBox(title, text) {
 
 /** Give a clip another sound, with the work shown until it is done; then
  *  play it again if it is the one playing. */
-async function changeClipSound(c, pick, after) {
+/** The clip sound change under way ({ clipId, preset }), if any. Only one
+ *  at a time: the others wait (their buttons are off) until it's done. */
+let soundBusy = null;
+
+/** Dim the player with a "working" note while a clip's sound is made. */
+function setPlayerBusy(text) {
+  const hero = $("hero");
+  if (!hero) return;
+  let veil = hero.querySelector(".sound-veil");
+  if (!text) { if (veil) veil.remove(); hero.classList.remove("sound-busy"); return; }
+  if (!veil) { veil = h("div", { class: "sound-veil", role: "status", "aria-live": "polite" }); hero.append(veil); }
+  veil.replaceChildren(h("span", { class: "spinner", "aria-hidden": "true" }), h("b", {}, text), h("span", { class: "dim" }, "The clip plays again when it's ready."));
+  hero.classList.add("sound-busy");
+}
+
+async function changeClipSound(c, pick, after, fromPlayer) {
+  if (soundBusy) { toast("Still changing a clip's sound: one moment"); return; }
+  soundBusy = { clipId: c.id, preset: pick };
   // Where the clip is at, to carry on from there; and if it plays from its
   // own file, let go of it first (Windows can't replace a file in use).
   const active = video && state.activeClip && state.activeClip.id === c.id;
@@ -267,12 +289,18 @@ async function changeClipSound(c, pick, after) {
   const holding = active && state.clipFile;
   if (active) video.pause();
   if (holding) { video.removeAttribute("src"); video.load(); }
-  const busy = busyBox("Changing the clip's sound", `${c.title || "Clip"}: making it "${audioLabel(pick)}" …`);
+  renderSoundControl();
+  if (active) setPlayerBusy(`Changing the clip's sound to ${audioLabel(pick)} …`);
+  const busy = fromPlayer && active ? null : busyBox("Changing the clip's sound", `${c.title || "Clip"}: making it "${audioLabel(pick)}" …`);
+  // Give the player a moment to let go of the file.
+  if (holding) await new Promise((r) => setTimeout(r, 300));
   try {
     const updated = await invoke("set_clip_audio", { clipId: c.id, audio: pick });
     // The file is new: make the player fetch it afresh.
     fileVersions.set(c.path, Date.now());
-    busy.close();
+    if (busy) busy.close();
+    soundBusy = null;
+    setPlayerBusy(null);
     toast(`Clip sound: ${audioLabel(pick)}`);
     await after();
     if (active && state.details && video) {
@@ -280,9 +308,13 @@ async function changeClipSound(c, pick, after) {
       if (fresh) playClip(fresh, resume);
     }
   } catch (e) {
-    busy.close();
+    if (busy) busy.close();
     fail(e);
     if (holding && video && state.activeClip) loadClipFile(state.activeClip, resume.at, resume.playing);
+  } finally {
+    soundBusy = null;
+    setPlayerBusy(null);
+    renderSoundControl();
   }
 }
 

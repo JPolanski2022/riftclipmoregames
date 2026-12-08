@@ -761,3 +761,15 @@ button.web-set { color: var(--text); font-weight: 650; }
 .cc .acts .menu.clip-menu button { background: transparent; color: var(--text); text-align: left; padding: 7px 10px; font-size: 13px; border: 0; }
 .cc .acts .menu.clip-menu button.danger { color: var(--down); }
 .transport .sound-switch button.on, .sound-switch button.on { background: var(--text); color: var(--bg); border-color: transparent; opacity: 1; }
+
+/* a clip's sound being made: spinner, locked buttons, dimmed player */
+.spinner { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; vertical-align: -2px; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+.sound-switch button:disabled { opacity: .45; cursor: progress; }
+.sound-switch button.working { opacity: 1; display: inline-flex; align-items: center; gap: 6px; background: var(--gold); color: #1a1408; border-color: transparent; }
+#hero { position: relative; }
+.sound-veil { position: absolute; inset: 0; z-index: 5; display: grid; place-content: center; justify-items: center; gap: 6px; background: rgba(0, 0, 0, .62); color: #fff; text-align: center; border-radius: inherit; pointer-events: all; cursor: progress; }
+.sound-veil .spinner { width: 34px; height: 34px; border-width: 3px; margin-bottom: 6px; }
+.sound-veil b { font-size: 15px; font-weight: 600; }
+.sound-veil .dim { color: rgba(255, 255, 255, .7); font-size: 12.5px; }

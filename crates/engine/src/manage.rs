@@ -8,6 +8,27 @@ use std::path::Path;
 /// Shortest clip that can be saved, in seconds.
 pub const MIN_CLIP_SECS: f64 = 1.0;
 
+/// Put `tmp` in place of `path`. Windows refuses while the file is open,
+/// and a player that has just let go of it can hold it a moment longer, so
+/// this tries for up to about three seconds.
+fn replace_file(tmp: &Path, path: &Path) -> Result<(), String> {
+    let mut last = None;
+    for attempt in 0..15 {
+        match std::fs::rename(tmp, path) {
+            Ok(()) => return Ok(()),
+            Err(e) => last = Some(e),
+        }
+        if attempt < 14 {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+    }
+    Err(format!("could not replace the file (is it playing?): {}", last.map(|e| e.to_string()).unwrap_or_default()))
+}
+
+/// One change to clip files at a time: two at once on the same clip would
+/// race for its file.
+static CLIP_FILES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn remove(path: &str) {
     let _ = std::fs::remove_file(path);
 }
@@ -89,6 +110,7 @@ pub fn create_clip(
 /// source tracks the clip carries, or else cut again from its match's full
 /// recording. Replaces its file.
 pub fn set_clip_audio(lib: &Library, ffmpeg: &Ffmpeg, clip_id: i64, audio: &str, volumes: &AudioSettings) -> Result<ClipRow, String> {
+    let _one_at_a_time = CLIP_FILES.lock().unwrap_or_else(|e| e.into_inner());
     let c = lib.get_clip(clip_id).map_err(|_| "That clip no longer exists.".to_string())?;
     if library::audiomix::sources(&c.audio_tracks).len() > 1 {
         let path = Path::new(&c.path);
@@ -99,7 +121,7 @@ pub fn set_clip_audio(lib: &Library, ffmpeg: &Ffmpeg, clip_id: i64, audio: &str,
         let keep = library::audiomix::source_indexes(&c.audio_tracks);
         let tmp = path.with_extension("audio.mp4");
         let result = ffmpeg.remix(path, &tmp, &mix, &keep).map_err(|e| e.to_string()).and_then(|_| {
-            std::fs::rename(&tmp, path).map_err(|e| format!("could not replace the file (is it playing?): {e}"))
+            replace_file(&tmp, path)
         });
         if let Err(e) = result {
             let _ = std::fs::remove_file(&tmp);
@@ -124,7 +146,7 @@ pub fn set_clip_audio(lib: &Library, ffmpeg: &Ffmpeg, clip_id: i64, audio: &str,
     let mix = library::audiomix::plan(&m.audio_tracks, audio, volumes);
     let keep = library::audiomix::source_indexes(&m.audio_tracks);
     let result = ffmpeg.cut_with_audio(Path::new(&recording), c.start, c.end, &tmp, mix.as_deref(), &keep).map_err(|e| e.to_string()).and_then(|_| {
-        std::fs::rename(&tmp, path).map_err(|e| format!("could not replace the file (is it playing?): {e}"))
+        replace_file(&tmp, path)
     });
     if let Err(e) = result {
         let _ = std::fs::remove_file(&tmp);
@@ -226,7 +248,7 @@ pub fn recut_clips(lib: &Library, ffmpeg: &Ffmpeg, skip_match: Option<i64>, volu
         // Cut beside the clip, then replace it, so a failure leaves the old one.
         let tmp = path.with_extension("recut.mp4");
         let result = ffmpeg.cut_with_audio(Path::new(&recording), c.start, c.end, &tmp, mix.as_deref(), &keep).map_err(|e| e.to_string()).and_then(|start| {
-            std::fs::rename(&tmp, path).map_err(|e| format!("could not replace the file (is it playing?): {e}"))?;
+            replace_file(&tmp, path)?;
             if let Some(thumb) = &c.thumbnail_path {
                 let _ = ffmpeg.thumbnail(path, (c.end - start) * 0.5, Path::new(thumb));
             }
@@ -260,6 +282,7 @@ pub struct TrackReport {
 /// and can no longer change it). Files are replaced; nothing is re-encoded
 /// except a sound made again.
 pub fn remove_clip_tracks(lib: &Library, ffmpeg: &Ffmpeg, source: Option<&str>, volumes: &AudioSettings, progress: &mut dyn FnMut(usize, usize)) -> Result<TrackReport, String> {
+    let _one_at_a_time = CLIP_FILES.lock().unwrap_or_else(|e| e.into_inner());
     let clips: Vec<ClipRow> = lib
         .clips(None)
         .map_err(|e| e.to_string())?
@@ -289,7 +312,7 @@ pub fn remove_clip_tracks(lib: &Library, ffmpeg: &Ffmpeg, source: Option<&str>, 
             }
         })()
         .and_then(|tracks| {
-            std::fs::rename(&tmp, path).map_err(|e| format!("could not replace the file (is it playing?): {e}"))?;
+            replace_file(&tmp, path)?;
             lib.set_clip_audio_tracks(c.id, &tracks).map_err(|e| e.to_string())
         });
         match result {
