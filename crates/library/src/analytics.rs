@@ -28,6 +28,25 @@ pub struct Facts {
     pub g10: Option<i64>,
     pub g15: Option<i64>,
     pub ge: Option<i64>,
+    /// From the game's timeline, when read (see `deaths`): my deaths by
+    /// kind (gank, roam, lane, collapse, pick, executed).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dk: Option<[i32; 6]>,
+    /// Ganks and roams on me while laning: (minute, zone).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dg: Vec<(i32, String)>,
+    /// Deaths soon after a kill of my own, deaths on the enemy's half.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ov: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dp: Option<i32>,
+    /// Wards placed, CS lead at 10, minutes roaming while laning.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wp: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub c10: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rm: Option<i32>,
 }
 
 /// The value at `minute`: the last sample at or before it, if one is close
@@ -64,6 +83,23 @@ pub fn facts(lib: &Library, summary: &MatchSummary, players: &[PlayerRow]) -> Re
     f.g10 = at_minute(&team, 10.0);
     f.g15 = at_minute(&team, 15.0);
     f.ge = team.last().map(|(_, v)| *v);
+    if let Some(r) = lib.timeline(id)?.and_then(|t| crate::deaths::report(players, &t)) {
+        let mut dk = [0; 6];
+        for d in &r.deaths {
+            if let Some(i) = crate::deaths::KINDS.iter().position(|k| *k == d.kind) {
+                dk[i] += 1;
+            }
+            if d.kind == "gank" || d.kind == "roam" {
+                f.dg.push(((d.t / 60.0) as i32, d.zone.clone()));
+            }
+        }
+        f.dk = Some(dk);
+        f.ov = Some(r.deaths.iter().filter(|d| d.overstayed).count() as i32);
+        f.dp = Some(r.deaths.iter().filter(|d| d.deep).count() as i32);
+        f.wp = Some(r.habits.wards_placed);
+        f.c10 = r.habits.cs_diff10;
+        f.rm = Some(r.habits.roam_minutes);
+    }
     Ok(f)
 }
 

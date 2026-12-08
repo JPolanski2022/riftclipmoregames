@@ -413,6 +413,8 @@ pub struct PlayerBuild {
 /// One player of a game in the client's record.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GamePlayer {
+    /// Its id in the game (1-10), as the timeline names players.
+    pub participant_id: i64,
     /// "Name#TAG", or empty when the record has no Riot ID.
     pub riot_id: String,
     pub puuid: String,
@@ -438,6 +440,7 @@ pub fn parse_game(v: &Value) -> Vec<GamePlayer> {
             });
             let s = |k: &str| int(p, &format!("/stats/{k}"));
             GamePlayer {
+                participant_id: pid,
                 riot_id: if name.is_empty() || tag.is_empty() { String::new() } else { format!("{name}#{tag}") },
                 puuid,
                 champion_id: int(p, "/championId"),

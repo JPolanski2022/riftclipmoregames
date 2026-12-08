@@ -105,6 +105,122 @@ function promptBox(title, initial, actionLabel) {
 
 // Clip sound and web helpers: ../extras.js.
 
+/** The one sound control, on the player's control bar: with a clip
+ *  playing, that clip's sound; otherwise the sound new clips get. Hidden
+ *  only for matches recorded with one sound. */
+function renderSoundControl() {
+  const box = $("sound-ctl");
+  if (!box) return;
+  const m = state.details && state.details.match;
+  const c = state.activeClip;
+  const tracks = !m ? null : c ? clipTracks(c, m.audio_tracks, !!m.recording_path) : audioPresets(m.audio_tracks).length ? m.audio_tracks : null;
+  const presets = tracks ? audioPresets(tracks) : [];
+  if (!presets.length) { box.replaceChildren(); box.hidden = true; return; }
+  box.hidden = false;
+  const current = c
+    ? (c.audio_tracks && c.audio_tracks.length ? defaultPreset(c.audio_tracks) : "") || c.audio || defaultPreset(m.audio_tracks)
+    : currentClipSound(m.audio_tracks);
+  const choose = async (k) => {
+    if (k === current) return;
+    if (soundBusy) return;
+    if (c) { await changeClipSound(c, k, refreshAfterClipChange, true); return; }
+    try {
+      const settings = state.settings || await invoke("get_settings");
+      const next = { ...settings, audio: { ...(settings.audio || {}), clip_default: k } };
+      await invoke("save_settings", { settings: next });
+      state.settings = next;
+      toast(`New clips: ${audioLabel(k)}`);
+      renderSoundControl();
+    } catch (e) { fail(e); }
+  };
+  box.replaceChildren(
+    h("span", { class: "dim sound-lbl", title: c ? "This clip's sound. Changing it makes the clip's sound again from its tracks." : "The sound new clips get, and automatic clips after future games." }, icon("sound"), c ? "Clip sound" : "New clips"),
+    ...presets.map((k) => {
+      const working = soundBusy && c && soundBusy.clipId === c.id && soundBusy.preset === k;
+      return h("button", { class: (k === current && !soundBusy ? "on" : "") + (working ? " working" : ""), disabled: !!soundBusy, "aria-pressed": String(k === current), "aria-busy": working ? "true" : null, onclick: () => choose(k) },
+        working ? [h("span", { class: "spinner", "aria-hidden": "true" }), `Making ${audioLabel(k)} …`] : audioLabel(k));
+    }));
+}
+
+
+/** A dialog that stays up while slow work runs (it can't be clicked away).
+ *  `update(text, done, total)` shows progress; `close()` ends it. */
+function busyBox(title, text) {
+  const line = h("div", { class: "sub num" }, text);
+  const bar = h("div", { class: "busy-bar indeterminate" }, h("i"));
+  const secs = h("div", { class: "dim num busy-secs" }, "This can take a little while; it keeps going until it's done.");
+  const started = Date.now();
+  const tick = setInterval(() => { secs.textContent = `${Math.round((Date.now() - started) / 1000)} s so far · keeps going until it's done`; }, 1000);
+  modalLocked = true;
+  openModal(false, h("h3", {}, title), line, bar, secs);
+  return {
+    update(t, done, total) {
+      if (t) line.textContent = t;
+      if (total) {
+        bar.dataset.total = total;
+        bar.classList.remove("indeterminate");
+        bar.firstChild.style.width = `${Math.round((100 * done) / total)}%`;
+      }
+    },
+    close() { clearInterval(tick); modalLocked = false; closeModal(); },
+  };
+}
+
+/** Give a clip another sound, with the work shown until it is done; then
+ *  play it again if it is the one playing. */
+/** The clip sound change under way ({ clipId, preset }), if any. Only one
+ *  at a time: the others wait (their buttons are off) until it's done. */
+let soundBusy = null;
+
+/** Dim the player with a "working" note while a clip's sound is made. */
+function setPlayerBusy(text) {
+  const hero = $("hero");
+  if (!hero) return;
+  let veil = hero.querySelector(".sound-veil");
+  if (!text) { if (veil) veil.remove(); hero.classList.remove("sound-busy"); return; }
+  if (!veil) { veil = h("div", { class: "sound-veil", role: "status", "aria-live": "polite" }); hero.append(veil); }
+  veil.replaceChildren(h("span", { class: "spinner", "aria-hidden": "true" }), h("b", {}, text), h("span", { class: "dim" }, "The clip plays again when it's ready."));
+  hero.classList.add("sound-busy");
+}
+
+async function changeClipSound(c, pick, after, fromPlayer) {
+  if (soundBusy) { toast("Still changing a clip's sound: one moment"); return; }
+  soundBusy = { clipId: c.id, preset: pick };
+  // Where the clip is at, to carry on from there; and if it plays from its
+  // own file, let go of it first (Windows can't replace a file in use).
+  const active = video && state.activeClip && state.activeClip.id === c.id;
+  const resume = active ? { at: now(), playing: !video.paused } : null;
+  const holding = active && state.clipFile;
+  if (active) video.pause();
+  if (holding) { video.removeAttribute("src"); video.load(); }
+  renderSoundControl();
+  if (active) setPlayerBusy(`Changing the clip's sound to ${audioLabel(pick)} …`);
+  const busy = fromPlayer && active ? null : busyBox("Changing the clip's sound", `${c.title || "Clip"}: making it "${audioLabel(pick)}" …`);
+  // Give the player a moment to let go of the file.
+  if (holding) await new Promise((r) => setTimeout(r, 300));
+  try {
+    const updated = await invoke("set_clip_audio", { clipId: c.id, audio: pick });
+    // The file is new: make the player fetch it afresh.
+    fileVersions.set(c.path, Date.now());
+    if (busy) busy.close();
+    soundBusy = null;
+    setPlayerBusy(null);
+    toast(`Clip sound: ${audioLabel(pick)}`);
+    await after();
+    if (active && state.details && video) {
+      const fresh = state.details.clips.find((x) => x.id === c.id) || updated;
+      if (fresh) playClip(fresh, resume);
+    }
+  } catch (e) {
+    if (busy) busy.close();
+    fail(e);
+    if (holding && video && state.activeClip) loadClipFile(state.activeClip, resume.at, resume.playing);
+  } finally {
+    soundBusy = null;
+    setPlayerBusy(null);
+    renderSoundControl();
+  }
+}
 
 /** Move a match's sound earlier or later (recording and clips), and use the
  * same amount for new recordings. */
@@ -203,6 +319,7 @@ const ICONS = {
   film: "M4 4h16v16H4zm2 2v2h2V6zm10 0v2h2V6zM6 10v4h12v-4zm0 6v2h2v-2zm10 0v2h2v-2z",
   grid: "M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z",
   chart: "M3 20h18v2H3zM5 11h3v8H5zm5.5-6h3v14h-3zM16 13h3v6h-3z",
+  sound: "M4 9h4l5-4v14l-5-4H4zm12.5-1.8a6 6 0 0 1 0 9.6l-1.2-1.6a4 4 0 0 0 0-6.4zM15 10.2a2.2 2.2 0 0 1 0 3.6z",
   drive: "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 2v6h14V7zm0 8v2h14v-2zm10 .3h2v1.4h-2z",
   home: "M12 3l9 7.5V21h-6.5v-6h-5v6H3V10.5zm0 2.6l-7 5.8V19h3.5v-6h7v6H19v-7.6z",
   chevr: "M8.6 17.3L13.9 12 8.6 6.7 10 5.3l6.7 6.7-6.7 6.7z",
@@ -681,12 +798,18 @@ async function renderStorage() {
   const srcName = { game: "Game", discord: "Discord", mic: "Your microphone", system: "Everything the computer played" };
   const runTracks = async (source, title, text) => {
     if (!(await confirmBox(title, text, "Remove"))) return;
+    const busy = busyBox("Changing the clips' sound tracks", "Looking for clips …");
+    let unlisten = null;
+    if (tauri.event) unlisten = await tauri.event.listen("tracks-progress", (e) => {
+      const [done, total] = e.payload;
+      busy.update(total ? `${done.toLocaleString()} of ${total.toLocaleString()} clips` : "", done, total);
+    }).catch(() => null);
     try {
-      toast("Working through the clips …");
       const r = await invoke("remove_clip_tracks", { source });
+      busy.close();
       toast(`${r.changed} clip${r.changed === 1 ? "" : "s"} changed${r.failed.length ? `, ${r.failed.length} could not be (see riftclip.log)` : ""}`);
       renderStorage();
-    } catch (e) { fail(e); }
+    } catch (e) { busy.close(); fail(e); } finally { if (unlisten) unlisten(); }
   };
   const tracksCard = st.clips_with_tracks ? h("div", { class: "card st-card" },
     h("h3", {}, "Sound tracks in clips", h("span", { class: "r dim num" }, `${st.clips_with_tracks} clip${st.clips_with_tracks === 1 ? "" : "s"} · ${bytesText(st.clip_tracks.reduce((n, t) => n + t.bytes, 0))}`)),
@@ -1018,6 +1141,7 @@ async function selectMatch(id) {
   state.closedSelected = null;
   state.activeClip = null;
   state.clipFile = false;
+  state.ownFile = false;
   state.sel = null;
   state.editing = false;
   await loadDetails(id);
@@ -1110,8 +1234,43 @@ function seek(t, play, clip) {
 /** Jump to a few seconds before a moment (without the full recording, not before its clip starts). */
 function seekToEvent(e) {
   if (!playable(e.rec_time)) return;
-  clearClipIfFull();
-  seek(e.rec_time - 5, true, state.clipFile ? clipAt(e.rec_time) : null);
+  goTo(e.rec_time, 5);
+}
+
+/**
+ * The timeline is for watching clips first: a moment or a spot inside a
+ * clip opens that clip (with its sound choice), `lead` seconds before it;
+ * anywhere else plays the full recording there.
+ */
+function goTo(t, lead = 0) {
+  if (!video) return;
+  const c = clipAt(t);
+  const at = t - lead;
+  if (c) {
+    const same = state.activeClip && state.activeClip.id === c.id;
+    if (same) seek(Math.max(at, c.start), true, c);
+    else playClip(c, { at: Math.max(at, c.start), playing: true });
+    return;
+  }
+  if (!state.details.match.recording_path) { seek(at, true); return; }
+  leaveClipTo(at);
+}
+
+/** Back to the full recording (from a clip, or a clip's own file), at `t`. */
+function leaveClipTo(t) {
+  if (state.ownFile) {
+    state.ownFile = false;
+    state.clipFile = false;
+    state.activeClip = null;
+    video.src = fileUrl(state.details.match.recording_path);
+    video.addEventListener("loadedmetadata", function go() { video.removeEventListener("loadedmetadata", go); seek(t, true); updatePlayhead(); });
+  } else {
+    state.activeClip = null;
+    seek(t, true);
+  }
+  renderClipBanner();
+  renderTimeline();
+  renderBelow();
 }
 
 /** Without the full recording: switch the player to clip `c`, at match time `at`. */
@@ -1132,7 +1291,7 @@ function loadClipFile(c, at, play) {
 
 /** Without the full recording: when a clip ends, the next one starts. */
 function playNextClip() {
-  if (!state.clipFile || !state.activeClip) return;
+  if (!state.clipFile || !state.activeClip || state.ownFile) return;
   const cur = state.activeClip;
   const next = clipsInOrder().find((c) => c.id !== cur.id && (c.start > cur.start || (c.start === cur.start && c.end > cur.end)));
   if (next) loadClipFile(next, next.start, true);
@@ -1280,8 +1439,13 @@ function matchMenu(m, d, live) {
     !live && h("button", { class: "danger", onclick: deleteMatch }, "Delete match …"),
   ].filter(Boolean);
   if (!items.some((x) => x.tagName === "BUTTON")) return null;
-  const menu = h("div", { class: "menu hero-acts", role: "menu", hidden: true }, ...items);
-  const btn = h("button", { class: "icon-only", id: "match-more", title: "More", "aria-label": "More actions", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("more"));
+  return popMenu(items, { id: "match-more", menuClass: "hero-acts" });
+}
+
+/** A "more" button with a menu of `items` (buttons; <hr> between groups). */
+function popMenu(items, o = {}) {
+  const menu = h("div", { class: "menu " + (o.menuClass || ""), role: "menu", hidden: true }, ...items);
+  const btn = h("button", { class: "icon-only " + (o.btnClass || ""), id: o.id || null, title: o.title || "More", "aria-label": o.title || "More actions", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("more"));
   const close = (e) => {
     // Presses inside the menu or on its button are handled by their clicks.
     if (e && e.target && (menu.contains(e.target) || btn.contains(e.target))) return;
@@ -1290,7 +1454,8 @@ function matchMenu(m, d, live) {
     document.removeEventListener("keydown", onKey, true);
   };
   const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); btn.focus(); } };
-  btn.addEventListener("click", () => {
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
     if (!menu.hidden) { close(); return; }
     menu.hidden = false; btn.setAttribute("aria-expanded", "true");
     document.addEventListener("pointerdown", close, true);
@@ -1298,7 +1463,8 @@ function matchMenu(m, d, live) {
   });
   // Choosing an item closes the menu.
   menu.addEventListener("click", (e) => { if (e.target.closest("button")) close(null); });
-  return h("div", { class: "menu-wrap" }, btn, menu);
+  menu.addEventListener("click", (e) => e.stopPropagation());
+  return h("div", { class: "menu-wrap" + (o.wrapClass ? " " + o.wrapClass : "") }, btn, menu);
 }
 
 function clearClipIfFull() {
@@ -1337,7 +1503,6 @@ function renderTransport() {
   volume.addEventListener("input", () => { video.volume = Number(volume.value); video.muted = false; });
   const speed = h("select", { title: "Playback speed" }, ...[0.25, 0.5, 1, 1.5, 2].map((s) => h("option", { value: s, selected: s === 1 }, s + "x")));
   speed.addEventListener("change", () => { video.playbackRate = Number(speed.value); });
-  const sound = clipSoundSelect();
 
   const counts = {};
   for (const e of state.details.events) if (!hiddenTypes.includes(e.type)) counts[category(e)] = (counts[category(e)] || 0) + 1;
@@ -1350,11 +1515,13 @@ function renderTransport() {
   box.replaceChildren(
     h("button", { id: "play-btn", onclick: togglePlay }, icon("play"), "Play"),
     h("span", { class: "time num", id: "time-label" }, "00:00 / 00:00"),
-    volume, speed, sound,
+    volume, speed,
     h("button", { id: "large-btn", class: "ghost", onclick: () => setView(view === "large" ? "normal" : "large"), title: "Larger player (L)" }, icon("larger"), view === "large" ? "Smaller" : "Larger"),
     h("button", { id: "full-btn", class: "ghost", onclick: () => setView(view === "full" ? "normal" : "full"), title: "Full screen (F, Esc to leave)" }, icon("full"), view === "full" ? "Exit full screen" : "Full screen"),
     h("span", { class: "gap" }),
-    chips);
+    chips,
+    h("div", { class: "sound-switch", id: "sound-ctl", role: "group", "aria-label": "Sound" }));
+  renderSoundControl();
   updatePlaying();
   updatePlayhead();
 }
@@ -1454,7 +1621,11 @@ function renderTimeline() {
     return lo + clamp((clientX - r.left) / r.width, 0, 1) * duration();
   };
   track.addEventListener("pointerdown", (e) => {
-    if (state.clipFile) { seek(timeAt(e.clientX), false); return; } // jumps to the clip there, or the next one
+    const t0 = timeAt(e.clientX);
+    // A clip there: open it (its sound and all). Otherwise scrub the recording.
+    if (clipAt(t0) || !state.details.match.recording_path) { goTo(t0); return; }
+    // Leaving a clip redraws the timeline: just jump there.
+    if (state.activeClip) { leaveClipTo(t0); return; }
     track.setPointerCapture(e.pointerId);
     const move = (ev) => seek(timeAt(ev.clientX), false);
     move(e);
@@ -1606,7 +1777,7 @@ async function saveClip() {
   save.disabled = true;
   save.lastChild.textContent = "Saving …";
   try {
-    const audio = $("clip-sound") ? $("clip-sound").value : currentClipSound(state.details.match.audio_tracks);
+    const audio = currentClipSound(state.details.match.audio_tracks);
     await invoke("create_clip", { matchId: state.details.match.id, start: s.start, end: s.end, title, audio });
     toast(`Saved clip "${title}"`);
     state.sel = null;
@@ -1624,24 +1795,57 @@ async function saveClip() {
 
 // ================================================================ watching a clip
 
-function playClip(clip) {
+/** Whether a clip sounds different from the full recording (so playing the
+ *  recording's stretch would not be what the clip sounds like). */
+function clipSoundDiffers(c) {
+  const mt = state.details && state.details.match.audio_tracks;
+  if (!mt || mt.length < 2) return false;
+  const norm = (t) => (t || "").replace(/^mix:/, "").split(",").sort().join(",");
+  if (c.audio_tracks && c.audio_tracks.length) return norm(c.audio_tracks[0]) !== norm(mt[0]);
+  return !!c.audio && c.audio !== defaultPreset(mt);
+}
+
+/** Play a clip: from its start, or (`resume`) from a moment inside it,
+ *  playing or paused as it was. */
+function playClip(clip, resume) {
   if (!video) return;
-  const fromFile = !state.details.match.recording_path;
+  const at = resume ? clamp(resume.at, clip.start, clip.end) : clip.start;
+  const play = resume ? resume.playing : true;
+  const hasRecording = !!state.details.match.recording_path;
+  // A clip with its own sound plays from its file, even with the recording here.
+  const own = hasRecording && clipSoundDiffers(clip);
+  const fromFile = !hasRecording || own;
+  const wasOwn = state.ownFile;
+  state.ownFile = own;
   state.clipFile = fromFile;
   if (fromFile) {
-    loadClipFile(clip, clip.start, true);
+    loadClipFile(clip, at, play);
   } else {
     state.activeClip = clip;
-    seek(clip.start, true);
+    if (wasOwn || !video.getAttribute("src")) {
+      // Back to the full recording: seek once it has loaded.
+      video.src = fileUrl(state.details.match.recording_path);
+      video.addEventListener("loadedmetadata", function go() { video.removeEventListener("loadedmetadata", go); seek(at, play); });
+    } else {
+      seek(at, play);
+    }
   }
   renderClipBanner();
   renderTimeline();
   renderBelow();
-  $("match-view").parentElement.scrollTo({ top: 0, behavior: "smooth" });
+  if (!resume) $("match-view").parentElement.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 function clearClip() {
-  if (state.clipFile) return;
+  if (state.clipFile && !state.ownFile) return;
+  if (state.ownFile) {
+    // Back from the clip's own file to the full recording, at the same moment.
+    const at = now();
+    state.ownFile = false;
+    state.clipFile = false;
+    video.src = fileUrl(state.details.match.recording_path);
+    video.addEventListener("loadedmetadata", function go() { video.removeEventListener("loadedmetadata", go); video.currentTime = at; updatePlayhead(); });
+  }
   state.activeClip = null;
   renderClipBanner();
   renderTimeline();
@@ -1657,6 +1861,7 @@ function stopAtClipEnd() {
 }
 
 function renderClipBanner() {
+  renderSoundControl();
   const box = $("clip-banner");
   if (!box) return;
   const c = state.activeClip;
@@ -1665,7 +1870,7 @@ function renderClipBanner() {
     starButton(c, refreshAfterClipChange, true),
     h("span", {}, "Clip: ", h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, `  ${clock(c.start)} – ${clock(c.end)}`)),
     h("button", { onclick: () => playClip(c) }, "Replay clip"),
-    !state.clipFile && h("button", { class: "ghost", onclick: clearClip }, "Back to full match")));
+    (!state.clipFile || state.ownFile) && h("button", { class: "ghost", onclick: clearClip }, "Back to full match")));
 }
 
 function starButton(c, after, inline) {
@@ -1730,7 +1935,7 @@ function renderBelow() {
   const side = $("side");
   if (side) side.replaceChildren(moments(true));
   if (state.matchMode === "review") {
-    box.replaceChildren(...[performanceRow(), parCard(), playersCard(), teamCompareCard(), buildCard()].filter(Boolean));
+    box.replaceChildren(...[performanceRow(), parCard(), deathsReview(), playersCard(), teamCompareCard(), buildCard()].filter(Boolean));
   } else {
     box.replaceChildren(h("div", { class: "sec-title" }, h("h2", {}, "Clips"), h("span", { class: "dim" }, d.clips.length ? `${d.clips.length} from this game` : "")), highlights());
   }
@@ -1861,22 +2066,23 @@ function clipCard(c, o) {
     ev ? h("span", { class: "ty" }, eventBadge(ev)) : null,
     starButton(c, o.after),
     c.auto && h("span", { class: "auto" }, "auto"),
+    audioPresets(c.audio_tracks).length ? h("span", { class: "sounds", title: `Carries ${trackSources(c.audio_tracks).length} sounds: change them with Sound` }, icon("sound"), String(trackSources(c.audio_tracks).length)) : null,
     h("span", { class: "len num" }, Math.round(c.end - c.start) + " s"));
   if (c.thumbnail_path) th.style.backgroundImage = `url("${fileUrl(c.thumbnail_path)}")`;
   else { th.classList.add("empty"); const ch = o.champion; if (ch) th.prepend(champIcon(ch, "ph")); }
-  const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
   return h("div", { class: "cc" + (o.active ? " on" : ""), "data-clip": c.id, onclick: o.open },
     th,
     h("div", { class: "m" }, h("div", { class: "nm" }, c.title || "Clip"), h("div", { class: "d num" }, o.sub)),
-    h("div", { class: "acts" },
-      h("button", { title: "Rename", onclick: stop(async () => {
+    popMenu([
+      h("button", { onclick: async () => {
         const name = await promptBox("Rename clip", c.title, "Rename");
         if (name) { try { await invoke("rename_clip", { id: c.id, title: name }); await o.after(); } catch (e) { fail(e); } }
-      }) }, "Rename"),
-      clipTracks(c, o.tracks, o.recording) ? h("button", { title: `Sound: ${clipAudioLabel(c, o.tracks) || "as recorded"}. Pick game only, with Discord, with your voice…`, onclick: stop(() => clipAudioDialog(c, clipTracks(c, o.tracks, o.recording), o.after)) }, "Sound") : null,
-      h("button", { title: "On the website: by the rules, always or never", class: c.web ? "web-set" : "", onclick: stop(() => clipWebDialog(c, o.after)) }, c.web === 1 ? "Web ✓" : c.web === -1 ? "Web ✕" : "Web"),
-      h("button", { title: "Show the file in File Explorer", onclick: stop(() => invoke("show_in_folder", { path: c.path }).catch(fail)) }, "File"),
-      h("button", { class: "danger", title: "Delete this clip", onclick: stop(async () => {
+      } }, "Rename …"),
+      clipTracks(c, o.tracks, o.recording) ? h("button", { onclick: () => clipAudioDialog(c, clipTracks(c, o.tracks, o.recording), o.after) }, `Sound: ${clipAudioLabel(c, o.tracks) || "as recorded"} …`) : null,
+      h("button", { onclick: () => clipWebDialog(c, o.after) }, c.web === 1 ? "On the website: always …" : c.web === -1 ? "On the website: never …" : "On the website …"),
+      h("button", { onclick: () => invoke("show_in_folder", { path: c.path }).catch(fail) }, "Show file in Explorer"),
+      h("hr"),
+      h("button", { class: "danger", onclick: async () => {
         if (await confirmBox("Delete this clip?", `"${c.title || "Clip"}" and its file will be deleted. This cannot be undone.`, "Delete clip")) {
           try {
             if (state.activeClip && state.activeClip.id === c.id) { state.clipFile = false; state.activeClip = null; }
@@ -1884,7 +2090,8 @@ function clipCard(c, o) {
             await o.after();
           } catch (e) { fail(e); }
         }
-      }) }, "Delete")));
+      } }, "Delete …"),
+    ].filter(Boolean), { title: "Clip actions", wrapClass: "acts", menuClass: "clip-menu" }));
 }
 
 function moments(side) {
@@ -2005,6 +2212,34 @@ function playersCard() {
       ...rows));
 }
 
+/** How each death happened (from the game's timeline), loaded on demand. */
+const deathReports = new Map(); // match id -> report or null
+function deathsReview() {
+  const d = state.details;
+  if (!d || !window.RiftInsights) return null;
+  const id = d.match.id;
+  const holder = h("div", { id: "deaths-card" });
+  const draw = (report) => {
+    const myDeaths = d.events.filter((e) => e.type === "champion_kill" && e.involvement === "victim");
+    // The timeline counts game time; the player plays recording time.
+    const toRec = (t) => {
+      const near = [...myDeaths, ...d.events].filter((e) => e.game_time !== null && e.game_time !== undefined)
+        .sort((a, b) => Math.abs(a.game_time - t) - Math.abs(b.game_time - t))[0];
+      return near ? t + (near.rec_time - near.game_time) : t;
+    };
+    const canWatch = !!video;
+    holder.replaceChildren(RiftInsights.deathsCard(report, {
+      onWatch: canWatch ? (death) => { setMatchMode("watch"); goTo(toRec(death.t), 6); } : null,
+    }));
+  };
+  if (deathReports.has(id)) draw(deathReports.get(id));
+  else {
+    holder.append(h("div", { class: "card" }, h("h3", {}, "Deaths"), h("p", { class: "dim" }, "Looking at your deaths …")));
+    invoke("match_deaths", { matchId: id }).then((r) => { deathReports.set(id, r || null); if (holder.isConnected) draw(r || null); }).catch(() => draw(null));
+  }
+  return holder;
+}
+
 let compareStat = loadPref("compareStat", "damage");
 
 /** Your team against the enemy for kills, gold, damage, damage taken, wards
@@ -2103,7 +2338,7 @@ async function deleteMatch() {
 // ================================================================ keyboard
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !$("modal").hidden) { closeModal(); return; }
+  if (e.key === "Escape" && !$("modal").hidden) { if (!modalLocked) closeModal(); return; }
   if (e.key === "Escape" && state.tab === "settings") { closeSettings(); return; }
   if (e.key === "Escape" && view !== "normal") { setView("normal"); return; }
   if (state.tab !== "matches" || !video || !$("modal").hidden) return;

@@ -204,6 +204,15 @@ pub struct Teammate {
     pub last: i64,
 }
 
+/// A match's timeline from the League client, with which of the match's
+/// players (by their place in `players()`) each participant id (1-10) is.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct MatchTimeline {
+    pub timeline: league::timeline::Timeline,
+    /// `players[participant id - 1]`: index into the match's players, or -1.
+    pub players: Vec<i64>,
+}
+
 fn build_text(b: &Option<league::lcu::PlayerBuild>) -> String {
     b.as_ref().and_then(|b| serde_json::to_string(b).ok()).unwrap_or_default()
 }
@@ -435,6 +444,12 @@ impl Library {
         add_column(&conn, "clips", "audio", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "web", "INTEGER NOT NULL DEFAULT 0")?;
         add_column(&conn, "clips", "audio_tracks", "TEXT NOT NULL DEFAULT ''")?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS timelines (
+                match_id INTEGER PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
+                data TEXT NOT NULL
+             );",
+        )?;
         add_column(&conn, "players", "riot_id", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "favorite", "INTEGER NOT NULL DEFAULT 0")?;
         // How long the game itself lasted (from the match history), 0 when
@@ -590,6 +605,26 @@ impl Library {
     pub fn set_match_audio_tracks(&self, id: i64, tracks: &[String]) -> Result<()> {
         let text = if tracks.is_empty() { String::new() } else { serde_json::to_string(tracks).unwrap_or_default() };
         self.changed(self.conn.execute("UPDATE matches SET audio_tracks = ?2 WHERE id = ?1", params![id, text])?)
+    }
+
+    /// Store a match's timeline from the League client.
+    pub fn set_timeline(&self, match_id: i64, t: &MatchTimeline) -> Result<()> {
+        let text = serde_json::to_string(t)?;
+        self.conn.execute("INSERT OR REPLACE INTO timelines (match_id, data) VALUES (?1, ?2)", params![match_id, text])?;
+        Ok(())
+    }
+
+    /// A match's timeline, if it has been read.
+    pub fn timeline(&self, match_id: i64) -> Result<Option<MatchTimeline>> {
+        let text: Option<String> = self.conn.query_row("SELECT data FROM timelines WHERE match_id = ?1", [match_id], |r| r.get(0)).optional()?;
+        Ok(text.and_then(|t| serde_json::from_str(&t).ok()))
+    }
+
+    /// Ids of the matches that have a timeline.
+    pub fn timeline_ids(&self) -> Result<std::collections::HashSet<i64>> {
+        let mut stmt = self.conn.prepare("SELECT match_id FROM timelines")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Record what each audio track of a clip's file holds.
@@ -986,6 +1021,7 @@ impl Library {
 
     /// Delete a match with its players and events. Its clips are kept.
     pub fn delete_match(&self, id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM timelines WHERE match_id = ?1", [id])?;
         self.changed(self.conn.execute("DELETE FROM matches WHERE id = ?1", [id])?)
     }
 

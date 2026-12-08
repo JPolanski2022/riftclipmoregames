@@ -118,4 +118,39 @@ fn main() {
             Err(e) => println!("  games {beg}-{end}: FAILED {e}"),
         }
     }
+
+    println!("\n== Newest game's record and timeline (for items, runes, damage and the deaths review)");
+    match client.match_history(0, 1).map(|v| league::lcu::parse_match_history(&v, &my_puuid)) {
+        Ok(games) if !games.is_empty() => {
+            let id = games[0].game_id;
+            match client.game(id) {
+                Ok(v) => {
+                    let players = league::lcu::parse_game(&v);
+                    println!("  game {id}: {} players; participant ids {:?}", players.len(), players.iter().map(|p| p.participant_id).collect::<Vec<_>>());
+                }
+                Err(e) => println!("  game {id}: FAILED {e}"),
+            }
+            match client.game_timeline(id) {
+                Ok(v) => {
+                    let keys: Vec<&String> = v.as_object().map(|o| o.keys().collect()).unwrap_or_default();
+                    let t = league::timeline::parse_timeline(&v);
+                    println!("  timeline: top-level keys {keys:?}");
+                    println!("  {} frames every {} s, {} kills, wards placed {:?}", t.frames.len(), t.step, t.kills.len(), t.wards_placed);
+                    if let Some(k) = t.kills.first() {
+                        println!("  first kill: {k:?}");
+                    }
+                    if let Some(f) = t.frames.get(10) {
+                        println!("  minute 10, player 1: {:?}", f.first());
+                    }
+                    if t.frames.is_empty() {
+                        let raw = v.to_string();
+                        println!("  raw (start): {}", &raw[..raw.len().min(600)]);
+                    }
+                }
+                Err(e) => println!("  timeline {id}: FAILED {e}"),
+            }
+        }
+        Ok(_) => println!("  no games in the history"),
+        Err(e) => println!("  history: FAILED {e}"),
+    }
 }

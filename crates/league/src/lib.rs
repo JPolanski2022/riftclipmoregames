@@ -5,6 +5,7 @@
 pub mod ddragon;
 pub mod events;
 pub mod gold;
+pub mod timeline;
 pub mod lcu;
 pub mod live;
 pub mod livepoll;

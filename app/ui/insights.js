@@ -144,6 +144,23 @@ window.RiftInsights = (() => {
     const base = rec(games);
     if (base.n < 15) return out;
     const say = (text, tone) => out.push({ text, tone });
+    // Ganks while laning, from the games with a timeline.
+    const tlGames = games.filter((m) => m.f && m.f.dk);
+    if (tlGames.length >= 8) {
+      const t = [0, 0, 0, 0, 0, 0];
+      for (const m of tlGames) m.f.dk.forEach((n, i) => { t[i] += n; });
+      const laning = t[0] + t[1] + t[2];
+      const share = laning ? (t[0] + t[1]) / laning : 0;
+      if (laning >= 10 && share >= 0.4) {
+        const g = tlGames.flatMap((m) => m.f.dg || []);
+        const zone = ["top", "mid", "bot", "river", "jungle"].map((z) => [z, g.filter(([, zz]) => zz === z).length]).sort((a, b) => b[1] - a[1])[0];
+        const mins = g.map(([mn]) => mn).sort((a, b) => a - b);
+        const mid = mins.length ? mins[Math.floor(mins.length / 2)] : null;
+        say(`${Math.round(share * 100)}% of your deaths while laning are ganks or roams${zone && zone[1] ? `, most often ${zone[0]}` : ""}${mid !== null ? `, typically around minute ${mid}` : ""}.`, "down");
+      }
+      const ov = tlGames.reduce((n, m) => n + (m.f.ov || 0), 0) / tlGames.length;
+      if (ov >= 0.5) say(`You die within 20 seconds of your own kill ${ov.toFixed(1)} times a game: leave sooner after a kill.`, "down");
+    }
     // Tilt: after two losses in a row.
     const after = { loss2: [], other: [] };
     for (const s of sessions) for (let i = 2; i < s.length; i++) (s[i - 1].r === "loss" && s[i - 2].r === "loss" ? after.loss2 : after.other).push(s[i]);
@@ -480,10 +497,110 @@ window.RiftInsights = (() => {
           lanePhaseCard(games),
           matchupCard(games, o),
           teammatesCard(games, o),
-          habitsCard(habitGames)));
+          habitsCard(habitGames),
+          deathsInsight(games)));
     };
     draw();
     root.replaceChildren(filters, body);
+  }
+
+  // ------------------------------------------------------------ deaths
+  // From the game's timeline (read from the League client after the game).
+  const DEATH_KINDS = [
+    ["gank", "Ganked", "var(--down)", "The enemy jungler took part, while laning"],
+    ["roam", "Roamed on", "#c08532", "Another enemy laner came over, while laning"],
+    ["lane", "Lane fight", "var(--assist)", "Only your lane opponent(s)"],
+    ["collapse", "Collapsed on", "#8b6fd6", "Three or more enemies at once"],
+    ["pick", "Picked off", "var(--faint)", "One or two enemies, after laning"],
+    ["executed", "Executed", "var(--dim)", "A tower, minion or monster, no enemy champion"],
+  ];
+  const kindOf = (k) => DEATH_KINDS.find((d) => d[0] === k) || DEATH_KINDS[4];
+  const MAPSIZE = 14870;
+  const clockOf = (t) => `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+
+  /** Summoner's Rift, drawn simply (lanes, river, bases), with a dot per death. */
+  function minimap(deaths, onPick) {
+    const sx = (x) => (x / MAPSIZE) * 100, sy = (y) => 100 - (y / MAPSIZE) * 100;
+    const dots = deaths.map((d, i) => `<g class="dm-dot" data-i="${i}" tabindex="0" role="button" aria-label="${clockOf(d.t)} ${kindOf(d.kind)[1]}"><circle cx="${sx(d.x).toFixed(1)}" cy="${sy(d.y).toFixed(1)}" r="3.4" style="fill:${kindOf(d.kind)[2]}"/><text x="${sx(d.x).toFixed(1)}" y="${(sy(d.y) + 1.3).toFixed(1)}">${i + 1}</text><title>${clockOf(d.t)} · ${kindOf(d.kind)[1]}${d.by.length ? " by " + d.by.join(" + ") : ""}</title></g>`).join("");
+    const box = h("div", { class: "dm-map" });
+    box.innerHTML = `<svg viewBox="0 0 100 100" role="img" aria-label="Where you died">
+      <rect x="0" y="0" width="100" height="100" rx="4" class="dm-bg"/>
+      <path d="M0 0 L100 100" class="dm-river"/>
+      <path d="M8 92 L92 8" class="dm-lane"/>
+      <path d="M7 80 L7 7 L80 7" class="dm-lane"/>
+      <path d="M20 93 L93 93 L93 20" class="dm-lane"/>
+      <circle cx="8" cy="92" r="6" class="dm-base blue"/><circle cx="92" cy="8" r="6" class="dm-base red"/>
+      ${dots}</svg>`;
+    if (onPick) box.addEventListener("click", (e) => { const g = e.target.closest(".dm-dot"); if (g) onPick(Number(g.dataset.i)); });
+    return box;
+  }
+
+  /** A match's deaths: the map, each death with who and where, and habits.
+   *  `o.onWatch(death)` adds a Watch button; `o.myTeam` "ORDER" or "CHAOS". */
+  function deathsCard(report, o = {}) {
+    if (!report) return card("Deaths", null, h("p", { class: "dim note" }, o.pending || "Appears once Riftclip has read this game's timeline from the League client (it does so by itself after the game, while the client is open)."));
+    const deaths = report.deaths || [];
+    const hb = report.habits || {};
+    const counts = DEATH_KINDS.map(([k, label, color]) => [label, color, deaths.filter((d) => d.kind === k).length]).filter((x) => x[2] > 0);
+    const rows = h("ol", { class: "dm-list" });
+    const pick = (i) => {
+      for (const [j, li] of [...rows.children].entries()) li.classList.toggle("on", j === i);
+      rows.children[i]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    };
+    rows.append(...deaths.map((d, i) => {
+      const [, label, color, why] = kindOf(d.kind);
+      const notes = [d.zone, d.deep ? "on their side" : "", d.overstayed ? "right after your kill" : ""].filter(Boolean);
+      return h("li", {},
+        h("span", { class: "dm-n num", style: `background:${color}` }, String(i + 1)),
+        h("span", { class: "dm-t num" }, clockOf(d.t)),
+        h("span", { class: "dm-what" }, h("b", { title: why }, label), d.by.length ? ` by ${d.by.join(" + ")}` : "", h("span", { class: "dim" }, notes.length ? ` · ${notes.join(" · ")}` : "")),
+        o.onWatch ? h("button", { class: "ghost", type: "button", onclick: () => o.onWatch(d) }, "Watch") : null);
+    }));
+    const tile = (label, value, cls) => h("div", { class: "dm-hb" }, h("b", { class: "num " + (cls || "") }, value), h("span", {}, label));
+    const signedN = (n) => (n > 0 ? "+" : n < 0 ? "−" : "±") + Math.abs(n).toLocaleString("en-US");
+    const habits = h("div", { class: "dm-habits" },
+      hb.cs10 != null ? tile("CS at 10", String(hb.cs10)) : null,
+      hb.cs_diff10 != null ? tile("CS lead at 10", signedN(hb.cs_diff10), hb.cs_diff10 >= 0 ? "up" : "down") : null,
+      hb.gold_diff10 != null ? tile("Gold lead at 10", signedN(hb.gold_diff10), hb.gold_diff10 >= 0 ? "up" : "down") : null,
+      hb.gold_diff15 != null ? tile("Gold lead at 15", signedN(hb.gold_diff15), hb.gold_diff15 >= 0 ? "up" : "down") : null,
+      tile("Wards placed", String(hb.wards_placed || 0)),
+      hb.roam_minutes != null ? tile("Minutes roaming (3–14)", String(hb.roam_minutes)) : null);
+    return card("Deaths", deaths.length ? `${deaths.length} death${deaths.length === 1 ? "" : "s"}` : "No deaths",
+      counts.length ? h("div", { class: "dm-counts" }, ...counts.map(([label, color, n]) => h("span", {}, h("i", { style: `background:${color}` }), `${label} ${n}`))) : null,
+      deaths.length ? h("div", { class: "dm-body" }, minimap(deaths, pick), rows) : h("p", { class: "dim note" }, "You didn't die this game."),
+      habits);
+  }
+
+  /** Deaths and habits across the games that have a timeline. */
+  function deathsInsight(games) {
+    const withTl = games.filter((m) => m.f && m.f.dk);
+    if (withTl.length < 3) return null;
+    const totals = [0, 0, 0, 0, 0, 0];
+    for (const m of withTl) m.f.dk.forEach((n, i) => { totals[i] += n; });
+    const all = totals.reduce((a, b) => a + b, 0);
+    const laning = totals[0] + totals[1] + totals[2];
+    const ganks = withTl.flatMap((m) => m.f.dg || []);
+    const buckets = [[0, 4], [4, 6], [6, 8], [8, 10], [10, 14]].map(([a, b]) => ({ label: `${a}–${b}`, n: ganks.filter(([mn]) => mn >= a && mn < b).length }));
+    const zones = ["top", "mid", "bot", "river", "jungle"].map((z) => ({ z, n: ganks.filter(([, zz]) => zz === z).length }));
+    const peakB = Math.max(1, ...buckets.map((b) => b.n)), peakZ = Math.max(1, ...zones.map((z) => z.n));
+    const avg = (f) => { const xs = withTl.map(f).filter((v) => v !== null && v !== undefined); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null; };
+    const per = (n) => (n / withTl.length).toFixed(1);
+    const bar = (label, n, peak, color) => h("div", { class: "dm-bar" }, h("span", {}, label), h("span", { class: "dm-track" }, h("i", { style: `width:${Math.round((100 * n) / peak)}%;${color ? "background:" + color : ""}` })), h("b", { class: "num" }, String(n)));
+    const c10 = avg((m) => m.f.c10), wp = avg((m) => m.f.wp), rm = avg((m) => m.f.rm);
+    return card("Deaths & habits", `${withTl.length} games with a timeline`,
+      h("div", { class: "dm-cols" },
+        h("div", {}, h("h4", {}, "How you die"),
+          ...DEATH_KINDS.map(([, label, color], i) => bar(label, totals[i], Math.max(1, ...totals), color)),
+          h("p", { class: "dim note" }, laning ? `While laning, ${Math.round((100 * (totals[0] + totals[1])) / laning)}% of your deaths are ganks or roams.` : "")),
+        h("div", {}, h("h4", {}, "When ganks and roams catch you"), ...buckets.map((b) => bar(`${b.label} min`, b.n, peakB)),
+          h("h4", {}, "Where"), ...zones.map((z) => bar(z.z[0].toUpperCase() + z.z.slice(1), z.n, peakZ)))),
+      h("div", { class: "dm-habits" },
+        h("div", { class: "dm-hb" }, h("b", { class: "num" }, per(withTl.reduce((n, m) => n + (m.f.ov || 0), 0))), h("span", {}, "Deaths right after your own kill, per game")),
+        h("div", { class: "dm-hb" }, h("b", { class: "num" }, per(withTl.reduce((n, m) => n + (m.f.dp || 0), 0))), h("span", {}, "Deaths on their side, per game")),
+        wp !== null ? h("div", { class: "dm-hb" }, h("b", { class: "num" }, wp.toFixed(1)), h("span", {}, "Wards placed per game")) : null,
+        c10 !== null ? h("div", { class: "dm-hb" }, h("b", { class: "num " + (c10 >= 0 ? "up" : "down") }, (c10 >= 0 ? "+" : "−") + Math.abs(c10).toFixed(1)), h("span", {}, "CS lead at 10")) : null,
+        rm !== null ? h("div", { class: "dm-hb" }, h("b", { class: "num" }, rm.toFixed(1)), h("span", {}, "Minutes roaming while laning")) : null),
+      all ? null : h("p", { class: "dim note" }, "No deaths in these games."));
   }
 
   function select(label, options, value, onchange) {
@@ -493,6 +610,40 @@ window.RiftInsights = (() => {
 
   // Styles, built on the colour tokens both pages define.
   const css = `
+.dm-counts { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--dim); margin-bottom: 10px; }
+.dm-counts span { display: inline-flex; align-items: center; gap: 6px; }
+.dm-counts i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.dm-body { display: grid; grid-template-columns: minmax(180px, 280px) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 640px) { .dm-body { grid-template-columns: 1fr; } .dm-map { max-width: 320px; margin: 0 auto; } }
+.dm-map svg { width: 100%; height: auto; display: block; }
+.dm-bg { fill: var(--s2, rgba(127,127,127,.08)); }
+.dm-river { stroke: var(--assist); stroke-opacity: .35; stroke-width: 5; fill: none; }
+.dm-lane { stroke: var(--line2, rgba(127,127,127,.3)); stroke-width: 3; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.dm-base.blue { fill: var(--assist); fill-opacity: .35; } .dm-base.red { fill: var(--down); fill-opacity: .3; }
+.dm-dot { cursor: pointer; }
+.dm-dot circle { stroke: var(--glass, var(--s1, #fff)); stroke-width: .8; }
+.dm-dot text { font-size: 3.4px; font-weight: 700; text-anchor: middle; fill: #fff; pointer-events: none; }
+.dm-list { list-style: none; margin: 0; padding: 0; display: grid; max-height: 300px; overflow-y: auto; }
+.dm-list li { display: grid; grid-template-columns: 22px 44px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 6px 4px; border-top: 1px solid var(--line); font-size: 13px; }
+.dm-list li:first-child { border-top: 0; }
+.dm-list li.on { background: var(--s2, rgba(127,127,127,.1)); border-radius: 6px; }
+.dm-n { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 700; }
+.dm-t { color: var(--dim); font-size: 12px; }
+.dm-what b { font-weight: 650; }
+.dm-list button { padding: 2px 10px; min-height: 0; font-size: 12px; }
+.dm-habits { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin-top: 12px; }
+.dm-hb { display: grid; gap: 2px; padding: 10px 12px; border-radius: 8px; background: var(--s2, rgba(127,127,127,.08)); }
+.dm-hb b { font-size: 18px; font-weight: 600; }
+.dm-hb span { font-size: 12px; color: var(--dim); }
+.dm-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+@media (max-width: 640px) { .dm-cols { grid-template-columns: 1fr; } }
+.dm-cols h4 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--dim); }
+.dm-cols h4:not(:first-child) { margin-top: 14px; }
+.dm-bar { display: grid; grid-template-columns: 96px minmax(0, 1fr) 28px; gap: 8px; align-items: center; font-size: 12.5px; margin: 4px 0; }
+.dm-track { height: 8px; border-radius: 4px; background: var(--s3, rgba(127,127,127,.15)); overflow: hidden; }
+.dm-track i { display: block; height: 100%; background: var(--text); opacity: .7; border-radius: 4px; }
+.dm-bar b { text-align: right; font-weight: 600; }
+
 .ins-filters { display: flex; flex-direction: column; gap: 8px; margin-bottom: 4px; }
 .ins-seg { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; padding: 3px; background: var(--glass, var(--s1)); border: 1px solid var(--line); border-radius: 12px; max-width: 100%; }
 .ins-seg::-webkit-scrollbar { display: none; }
@@ -565,5 +716,5 @@ window.RiftInsights = (() => {
     return findings(games, matches, sessionsOf(games));
   }
 
-  return { render, ladder, rankName, rec, sessionsOf, card, h, highlights };
+  return { render, ladder, rankName, rec, sessionsOf, card, h, highlights, deathsCard, DEATH_KINDS };
 })();

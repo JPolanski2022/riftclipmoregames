@@ -177,7 +177,7 @@ a.opgg:hover { color: var(--ll-accent); border-bottom-color: var(--ll-accent); }
 .cc.on .th { box-shadow: 0 0 0 2px var(--ll-ink); }
 .cc .th .len, .cc .th .auto { border-radius: 999px; background: rgba(20, 18, 11, .72); color: #edecec; }
 .star { background: rgba(20, 18, 11, .6); }
-.cc .acts button { background: rgba(20, 18, 11, .82); color: #edecec; border-color: transparent; }
+.cc .acts > button { background: rgba(20, 18, 11, .82); color: #edecec; border-color: transparent; }
 .cc .th.empty { background: var(--ll-surface-3); }
 
 /* ---------- champ select */

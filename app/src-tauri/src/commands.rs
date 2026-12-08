@@ -105,6 +105,16 @@ pub fn audio_track_file(state: State<AppState>, path: String, index: usize) -> R
         ffmpeg.extract_audio_track(src, index, &out).map_err(|e| e.to_string())?;
     }
     Ok(out.to_string_lossy().into_owned())
+
+}
+
+/// How each of my deaths in a match happened, and a few habits, from the
+/// game's timeline (read from the League client after the game). `None`
+/// until the timeline has been read.
+#[tauri::command(async)]
+pub fn match_deaths(state: State<AppState>, match_id: i64) -> Result<Option<library::deaths::Report>, String> {
+    let lib = lib(&state)?;
+    library::deaths::for_match(&lib, match_id).map_err(|e| e.to_string())
 }
 
 /// The microphones that can be recorded, as (device id, name).

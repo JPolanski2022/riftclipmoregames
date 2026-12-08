@@ -701,3 +701,36 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 .champ.pick.r6 { border-radius: 4px; background-color: transparent; background-size: 134%; box-shadow: none; }
 #track-slot:empty { display: none; }
 .track-pick { width: auto; max-width: 260px; }
+
+/* menus (right-click a match, a clip's ⋯): same as the other looks */
+.site-menu { position: fixed; z-index: 1000; min-width: 220px; padding: 6px; border-radius: 10px; background: var(--s2); box-shadow: 0 12px 32px rgba(0,0,0,.5), inset 0 0 0 1px var(--line); display: flex; flex-direction: column; gap: 2px; }
+.site-menu .sm-title { font-size: 11.5px; color: var(--dim); padding: 4px 8px 6px; }
+.site-menu .sm-sep { height: 1px; margin: 4px 6px; background: var(--line); }
+.site-menu button { justify-content: flex-start; background: transparent; border: 0; padding: 7px 10px; text-align: left; width: 100%; }
+.site-menu button:hover:not(:disabled) { background: var(--s3); }
+.site-menu button:disabled { opacity: .45; }
+.site-menu button.danger { color: var(--down); }
+.cc .acts button.more { width: 30px; height: 26px; padding: 0; font-size: 16px; line-height: 1; background: rgba(0,0,0,.6); color: #fff; border-radius: 7px; }
+
+/* clip sound control beside Audio sync */
+.sound-switch { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.sound-switch[hidden] { display: none; }
+.sound-switch .sound-lbl { font-size: 12.5px; margin-right: 4px; }
+.sound-switch button { padding: 4px 11px; font-size: 12.5px; border-radius: 999px; }
+.sound-switch button.on { background: var(--text); color: var(--bg); border-color: transparent; }
+.sound-switch button:disabled { opacity: .45; cursor: progress; }
+.sound-switch button.working { opacity: 1; display: inline-flex; align-items: center; gap: 6px; background: var(--gold); color: #1a1408; border-color: transparent; }
+
+/* slow work: progress dialog, spinner, dimmed player */
+.busy-bar { position: relative; height: 6px; border-radius: 3px; background: var(--s3); overflow: hidden; margin: 14px 0 8px; }
+.busy-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--text); border-radius: 3px; transition: width .3s; }
+.busy-bar.indeterminate i { width: 35%; animation: busy-slide 1.2s ease-in-out infinite; }
+@keyframes busy-slide { from { left: -35%; } to { left: 100%; } }
+.busy-secs { font-size: 12px; }
+.spinner { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; vertical-align: -2px; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner, .busy-bar.indeterminate i { animation-duration: 2.4s; } }
+.sound-veil { position: absolute; inset: 0; z-index: 7; display: grid; place-content: center; justify-items: center; gap: 6px; background: rgba(0, 0, 0, .62); color: #fff; text-align: center; pointer-events: all; cursor: progress; }
+.sound-veil .spinner { width: 34px; height: 34px; border-width: 3px; margin-bottom: 6px; }
+.sound-veil b { font-size: 15px; font-weight: 600; }
+.sound-veil .dim { color: rgba(255, 255, 255, .7); font-size: 12.5px; }

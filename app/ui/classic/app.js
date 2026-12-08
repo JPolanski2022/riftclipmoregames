@@ -1204,8 +1204,27 @@ function seek(t, play, clip) {
 /** Jump to a few seconds before a moment (without the full recording, not before its clip starts). */
 function seekToEvent(e) {
   if (!playable(e.rec_time)) return;
-  clearClipIfFull();
-  seek(e.rec_time - 5, true, state.clipFile ? clipAt(e.rec_time) : null);
+  goTo(e.rec_time, 5);
+}
+
+/**
+ * The timeline is for watching clips first: a moment or a spot inside a
+ * clip opens that clip, `lead` seconds before it; anywhere else plays the
+ * full recording there (leaving the clip).
+ */
+function goTo(t, lead = 0) {
+  if (!video) return;
+  const c = clipAt(t);
+  const at = t - lead;
+  const show = () => { renderClipBanner(); renderTimeline(); renderBelow(); };
+  if (state.clipFile) { seek(c ? Math.max(at, c.start) : at, true, c); return; }
+  if (c) {
+    if (!state.activeClip || state.activeClip.id !== c.id) { state.activeClip = c; show(); }
+    seek(Math.max(at, c.start), true);
+    return;
+  }
+  if (state.activeClip) { state.activeClip = null; show(); }
+  seek(at, true);
 }
 
 /** Without the full recording: switch the player to clip `c`, at match time `at`. */
@@ -1275,6 +1294,7 @@ function renderMatchView() {
     h("div", { class: "hero-info", id: "hero-info" }),
     h("div", { class: "hero-acts" },
       // Listen to one sound track (the full recording's, or the clip file's).
+      !live && h("span", { id: "sound-ctl", class: "sound-switch", hidden: true }),
       !live && h("span", { id: "track-slot" }, m.recording_path ? trackPicker(m.recording_path, m.audio_tracks, () => video) : null),
       !live && (m.recording_path || d.clips.length) && h("button", { onclick: () => audioSyncDialog(m.id).catch(fail) }, "Audio sync"),
       !live && m.recording_path && !m.source && h("button", { title: "For older recordings where the sound gets further behind as the game goes on", onclick: () => driftDialog(m.id).catch(fail) }, "Fix drift"),
@@ -1554,7 +1574,9 @@ function renderTimeline() {
     return lo + clamp((clientX - r.left) / r.width, 0, 1) * duration();
   };
   track.addEventListener("pointerdown", (e) => {
-    if (state.clipFile) { seek(timeAt(e.clientX), false); return; } // jumps to the clip there, or the next one
+    const t0 = timeAt(e.clientX);
+    // A clip there: open it. Leaving a clip: play the recording there. Otherwise scrub.
+    if (state.clipFile || clipAt(t0) || state.activeClip) { goTo(t0); return; }
     track.setPointerCapture(e.pointerId);
     const move = (ev) => seek(timeAt(ev.clientX), false);
     move(e);
@@ -1778,7 +1800,109 @@ function stopAtClipEnd() {
   else if (t < c.start - 2) clearClip();
 }
 
+// ---------------------------------------------------------------- clip sound control
+
+/** A dialog that stays up while slow work runs (it can't be clicked away). */
+function busyBox(title, text) {
+  const line = h("div", { class: "sub num" }, text);
+  const bar = h("div", { class: "busy-bar indeterminate" }, h("i"));
+  const secs = h("div", { class: "dim num busy-secs" }, "This can take a little while; it keeps going until it's done.");
+  const started = Date.now();
+  const tick = setInterval(() => { secs.textContent = `${Math.round((Date.now() - started) / 1000)} s so far · keeps going until it's done`; }, 1000);
+  modalLocked = true;
+  openModal(false, h("h3", {}, title), line, bar, secs);
+  return { close() { clearInterval(tick); modalLocked = false; closeModal(); } };
+}
+
+/** The clip sound change under way ({ clipId, preset }); one at a time. */
+let soundBusy = null;
+
+/** Dim the player with a note while a clip's sound is made. */
+function setPlayerBusy(text) {
+  const hero = $("hero");
+  if (!hero) return;
+  let veil = hero.querySelector(".sound-veil");
+  if (!text) { if (veil) veil.remove(); hero.classList.remove("sound-busy"); return; }
+  if (!veil) { veil = h("div", { class: "sound-veil", role: "status", "aria-live": "polite" }); hero.append(veil); }
+  veil.replaceChildren(h("span", { class: "spinner", "aria-hidden": "true" }), h("b", {}, text), h("span", { class: "dim" }, "The clip plays again when it's ready."));
+  hero.classList.add("sound-busy");
+}
+
+/** Give a clip another sound, shown until it's done; a clip playing from
+ *  its own file lets go of it first (Windows can't replace a file in use)
+ *  and carries on from the same moment. */
+async function changeClipSound(c, pick, after, fromPlayer) {
+  if (soundBusy) { toast("Still changing a clip's sound: one moment"); return; }
+  soundBusy = { clipId: c.id, preset: pick };
+  const active = video && state.activeClip && state.activeClip.id === c.id;
+  const resume = active ? { at: now(), playing: !video.paused } : null;
+  const holding = active && state.clipFile;
+  if (holding) { video.pause(); video.removeAttribute("src"); video.load(); }
+  renderSoundControl();
+  if (holding) setPlayerBusy(`Changing the clip's sound to ${audioLabel(pick)} …`);
+  const busy = fromPlayer && holding ? null : busyBox("Changing the clip's sound", `${c.title || "Clip"}: making it "${audioLabel(pick)}" …`);
+  if (holding) await new Promise((r) => setTimeout(r, 300));
+  try {
+    await invoke("set_clip_audio", { clipId: c.id, audio: pick });
+    fileVersions.set(c.path, Date.now());
+    if (busy) busy.close();
+    soundBusy = null;
+    setPlayerBusy(null);
+    toast(`Clip sound: ${audioLabel(pick)}`);
+    await after();
+    if (holding && state.details && video) {
+      const fresh = state.details.clips.find((x) => x.id === c.id);
+      if (fresh) { state.activeClip = fresh; loadClipFile(fresh, resume.at, resume.playing); }
+    }
+  } catch (e) {
+    if (busy) busy.close();
+    fail(e);
+    if (holding && video && state.activeClip) loadClipFile(state.activeClip, resume.at, resume.playing);
+  } finally {
+    soundBusy = null;
+    setPlayerBusy(null);
+    renderSoundControl();
+  }
+}
+
+/** The clip sound buttons beside Audio sync: with a clip selected, that
+ *  clip's sound; otherwise the sound new clips get. Hidden for matches
+ *  recorded with one sound. */
+function renderSoundControl() {
+  const box = $("sound-ctl");
+  if (!box) return;
+  const m = state.details && state.details.match;
+  const c = state.activeClip;
+  const tracks = !m ? null : c ? (!c.source && !c.file_offset ? clipTracks(c, m.audio_tracks, !!m.recording_path) : null) : audioPresets(m.audio_tracks).length ? m.audio_tracks : null;
+  const presets = tracks ? audioPresets(tracks) : [];
+  if (!presets.length) { box.replaceChildren(); box.hidden = true; return; }
+  box.hidden = false;
+  const current = c
+    ? (c.audio_tracks && c.audio_tracks.length ? defaultPreset(c.audio_tracks) : "") || c.audio || defaultPreset(m.audio_tracks)
+    : currentClipSound(m.audio_tracks);
+  const choose = async (k) => {
+    if (k === current || soundBusy) return;
+    if (c) { await changeClipSound(c, k, refreshAfterClipChange, true); return; }
+    try {
+      const settings = state.settings || await invoke("get_settings");
+      const next = { ...settings, audio: { ...(settings.audio || {}), clip_default: k } };
+      await invoke("save_settings", { settings: next });
+      state.settings = next;
+      toast(`New clips: ${audioLabel(k)}`);
+      renderSoundControl();
+    } catch (e) { fail(e); }
+  };
+  box.replaceChildren(
+    h("span", { class: "dim sound-lbl", title: c ? "This clip's sound. Changing it makes the clip's sound again from its tracks." : "The sound new clips get, and automatic clips after future games." }, c ? "Clip sound" : "New clips"),
+    ...presets.map((k) => {
+      const working = soundBusy && c && soundBusy.clipId === c.id && soundBusy.preset === k;
+      return h("button", { class: (k === current && !soundBusy ? "on" : "") + (working ? " working" : ""), disabled: !!soundBusy, "aria-pressed": String(k === current), onclick: () => choose(k) },
+        working ? [h("span", { class: "spinner", "aria-hidden": "true" }), `Making ${audioLabel(k)} …`] : audioLabel(k));
+    }));
+}
+
 function renderClipBanner() {
+  renderSoundControl();
   const box = $("clip-banner");
   if (!box) return;
   const c = state.activeClip;
@@ -1834,7 +1958,32 @@ function leadAt(t) {
 function renderBelow() {
   const box = $("below");
   if (!box || !state.details) return;
-  box.replaceChildren(...[performanceRow(), parCard(), playersCard(), highlights(), moments()].filter(Boolean));
+  box.replaceChildren(...[performanceRow(), parCard(), playersCard(), deathsReview(), highlights(), moments()].filter(Boolean));
+}
+
+/** How each of my deaths happened (from the game's timeline, read from the
+ *  League client after the game), with a minimap and habits. */
+const deathReports = new Map(); // match id -> report or null
+function deathsReview() {
+  const d = state.details;
+  if (!d || !window.RiftInsights || !RiftInsights.deathsCard || !isLeague(d.match)) return null;
+  const id = d.match.id;
+  const holder = h("div", { id: "deaths-card" });
+  const draw = (report) => {
+    if (!report) { holder.replaceChildren(); return; }
+    // The timeline counts game time; the player plays recording time.
+    const toRec = (t) => {
+      const near = d.events.filter((e) => e.game_time !== null && e.game_time !== undefined)
+        .sort((a, b) => Math.abs(a.game_time - t) - Math.abs(b.game_time - t))[0];
+      return near ? t + (near.rec_time - near.game_time) : t;
+    };
+    holder.replaceChildren(RiftInsights.deathsCard(report, {
+      onWatch: video ? (death) => { goTo(toRec(death.t), 6); $("match-view").parentElement.scrollTo({ top: 0, behavior: "smooth" }); } : null,
+    }));
+  };
+  if (deathReports.has(id)) draw(deathReports.get(id));
+  else invoke("match_deaths", { matchId: id }).then((r) => { deathReports.set(id, r || null); if (holder.isConnected) draw(r || null); }).catch(() => draw(null));
+  return holder;
 }
 
 function sparkline(values, current, goodWhenHigher) {
@@ -1977,35 +2126,47 @@ function clipCard(c, o) {
     th,
     h("div", { class: "m" }, h("div", { class: "nm" }, c.title || "Clip"), h("div", { class: "d num" }, o.sub)),
     h("div", { class: "acts" },
-      h("button", { title: "Rename", onclick: stop(async () => {
-        const name = await promptBox("Rename clip", c.title, "Rename");
-        if (name) { try { await invoke("rename_clip", { id: c.id, title: name }); await o.after(); } catch (e) { fail(e); } }
-      }) }, "Rename"),
-      h("button", { title: "Copy the clip to paste into Discord (made smaller if it is over your upload limit)", onclick: stop(() => copyForDiscord(c)) }, "Discord"),
-      h("button", { title: "Show the file in File Explorer", onclick: stop(() => invoke("show_in_folder", { path: c.path }).catch(fail)) }, "File"),
-      c.source && h("button", { title: "Remove from Riftclip; Insights keeps the file", onclick: stop(async () => {
-        if (await confirmBox("Remove this clip from Riftclip?", "Insights Capture keeps its file; Riftclip will not show it again.", "Remove")) {
-          try {
-            if (state.activeClip && state.activeClip.id === c.id) { state.clipFile = false; state.activeClip = null; }
-            await invoke("delete_clip", { id: c.id, deleteFile: false });
-            await o.after();
-          } catch (e) { fail(e); }
-        }
-      }) }, "Remove"),
-      h("button", { class: "danger", title: "Delete this clip and its file", onclick: stop(async () => {
-        const pieces = c.source ? (state.allClips || []).filter((x) => x.source && x.path === c.path).length : 1;
-        const later = trashDays() > 0 ? ` It goes to the Trash; the file is deleted for good after ${trashDays()} days.` : " This cannot be undone.";
-        const ok = await confirmBox("Delete this clip?",
-          (pieces > 1 ? `This clip is one of ${pieces} pieces of an Insights highlight, which is one file: deleting it deletes the whole highlight and all ${pieces} pieces.`
-            : `"${c.title || "Clip"}" and its file will be deleted.`) + later, "Delete clip");
-        if (ok) {
-          try {
-            if (state.activeClip && (state.activeClip.id === c.id || (c.source && state.activeClip.path === c.path))) { state.clipFile = false; state.activeClip = null; }
-            await invoke("delete_clip", { id: c.id, deleteFile: true });
-            await o.after();
-          } catch (e) { fail(e); }
-        }
-      }) }, "Delete")));
+      h("button", { class: "more", title: "Rename, sound, website, Discord, file, delete", "aria-haspopup": "menu", onclick: (e) => { e.stopPropagation(); clipMenu(e, c, o); } }, "⋯")));
+}
+
+/** A clip card's actions, in one menu. */
+function clipMenu(e, c, o) {
+  const m = state.details && state.details.match;
+  const tracks = m && !c.source && !c.file_offset ? clipTracks(c, m.audio_tracks, !!m.recording_path) : null;
+  const del = async () => {
+    const pieces = c.source ? (state.allClips || []).filter((x) => x.source && x.path === c.path).length : 1;
+    const later = trashDays() > 0 ? ` It goes to the Trash; the file is deleted for good after ${trashDays()} days.` : " This cannot be undone.";
+    const ok = await confirmBox("Delete this clip?",
+      (pieces > 1 ? `This clip is one of ${pieces} pieces of an Insights highlight, which is one file: deleting it deletes the whole highlight and all ${pieces} pieces.`
+        : `"${c.title || "Clip"}" and its file will be deleted.`) + later, "Delete clip");
+    if (!ok) return;
+    try {
+      if (state.activeClip && (state.activeClip.id === c.id || (c.source && state.activeClip.path === c.path))) { state.clipFile = false; state.activeClip = null; }
+      await invoke("delete_clip", { id: c.id, deleteFile: true });
+      await o.after();
+    } catch (err) { fail(err); }
+  };
+  actionMenu(e, c.title || "Clip", [
+    { label: "Rename …", run: async () => {
+      const name = await promptBox("Rename clip", c.title, "Rename");
+      if (name) { try { await invoke("rename_clip", { id: c.id, title: name }); await o.after(); } catch (err) { fail(err); } }
+    } },
+    tracks ? { label: `Sound: ${clipAudioLabel(c, m.audio_tracks) || "as recorded"} …`, run: () => clipAudioDialog(c, tracks, o.after) } : null,
+    !c.source && !c.file_offset ? { label: "Audio sync …", run: () => clipSyncDialog(c, o.after) } : null,
+    { label: `On the website: ${c.web === 1 ? "always" : c.web === -1 ? "never" : "by the rules"} …`, run: () => clipWebDialog(c, o.after) },
+    { label: "Copy for Discord", run: () => copyForDiscord(c) },
+    { label: "Show file", run: () => invoke("show_in_folder", { path: c.path }).catch(fail) },
+    c.source ? { label: "Remove from Riftclip (Insights keeps the file)", run: async () => {
+      if (await confirmBox("Remove this clip from Riftclip?", "Insights Capture keeps its file; Riftclip will not show it again.", "Remove")) {
+        try {
+          if (state.activeClip && state.activeClip.id === c.id) { state.clipFile = false; state.activeClip = null; }
+          await invoke("delete_clip", { id: c.id, deleteFile: false });
+          await o.after();
+        } catch (err) { fail(err); }
+      }
+    } } : null,
+    { label: "Delete …", danger: true, run: del },
+  ].filter(Boolean));
 }
 
 function moments() {

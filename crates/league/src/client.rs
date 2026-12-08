@@ -215,6 +215,12 @@ impl LcuClient {
         self.get(&format!("/lol-match-history/v1/games/{game_id}"))
     }
 
+    /// One game's timeline: every kill with where it happened, and everyone's
+    /// position, gold and XP once a minute.
+    pub fn game_timeline(&self, game_id: i64) -> Result<Value> {
+        self.get(&format!("/lol-match-history/v1/game-timelines/{game_id}"))
+    }
+
     pub fn end_of_game_stats(&self) -> Result<Value> {
         self.get("/lol-end-of-game/v1/eog-stats-block")
     }

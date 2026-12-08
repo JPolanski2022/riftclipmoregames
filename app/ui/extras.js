@@ -74,7 +74,7 @@ function actionMenu(e, title, items) {
   const menu = h("div", { class: "site-menu", id: "site-menu", role: "menu" },
     title ? h("div", { class: "sm-title" }, title) : null,
     ...items.filter(Boolean).map((it) => it === "-" ? h("div", { class: "sm-sep" }) :
-      h("button", { type: "button", disabled: !!it.disabled, title: it.disabled ? it.why || "" : it.title || "",
+      h("button", { type: "button", class: it.danger ? "danger" : null, disabled: !!it.disabled, title: it.disabled ? it.why || "" : it.title || "",
         onclick: () => { closeSiteMenu(); Promise.resolve().then(it.run).catch(fail); } }, it.label)));
   document.body.append(menu);
   const r = menu.getBoundingClientRect();
@@ -780,6 +780,8 @@ async function clipAudioDialog(c, tracks, after) {
         h("button", { class: "primary", onclick: () => done(chosen) }, "Use this sound")));
   });
   if (!pick || pick === current) return;
+  // Looks with the sound control show the work until it's done.
+  if (typeof changeClipSound === "function") { await changeClipSound(c, pick, after); return; }
   try {
     toast("Cutting the clip again …");
     await invoke("set_clip_audio", { clipId: c.id, audio: pick });
@@ -1112,6 +1114,12 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.57", items: ["From the original Riftclip: after each game (and for games up to 60 days old) Riftclip reads the game's timeline from the League client. A match's page gets a Deaths card: a minimap of where you died, how each death happened (ganked, roamed on, lane fight, collapsed on, picked off, executed) with who took part and a Watch button, and habits (CS at 10, CS and gold lead over your lane opponent, wards, roaming). Insights gets Deaths & habits across games.",
+    "Clip sound buttons beside Audio sync: with a clip selected, its sound (changing it shows the work until it's done, and a clip playing from its own file carries on from the same moment); otherwise the sound new clips get.",
+    "Clip cards: their actions (Rename, Sound, Audio sync, On the website, Copy for Discord, Show file, Delete) are in one ⋯ menu.",
+    "The timeline plays clips first: clicking a moment or a spot inside a clip opens that clip; clicking anywhere else plays the full recording there.",
+    "Right-click and ⋯ menus are styled properly in Classic.",
+    "From the original Riftclip: changing a clip's sound retries when Windows still holds the file (no more \"access denied\")."] },
   { v: "0.2.56", items: ["The track menu has \"Discord + my voice\": the whole conversation, your friends and you, played together while you watch (nothing is recorded differently)."] },
   { v: "0.2.55", items: ["Listen to one sound track: when a recording or clip has several (game, Discord, your voice, the whole computer), a menu beside Audio sync plays just that sound while you watch. The first time, a track takes a few seconds to get ready."] },
   { v: "0.2.54", items: ["Classic is now the only look: Riftclip opens in it, and Settings › Appearance › Look lists just Classic."] },
