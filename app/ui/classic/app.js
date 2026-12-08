@@ -196,6 +196,7 @@ const ICONS = {
   tower: "M7 2h2v2h2V2h2v2h2V2h2v5l-2 2v9l2 2v2H5v-2l2-2V9L5 7V2h2zm3 9v4h4v-4z",
   crystal: "M12 2l6 7-6 13L6 9zm0 4.2L9.2 9 12 15.3 14.8 9z",
   flag: "M5 2h2v20H5zm3 1h10.5l-2.3 4 2.3 4H8z",
+  sound: "M3 9h4l5-4v14l-5-4H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z",
   dot: "M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10z",
   play: "M8 5v14l11-7z",
   pause: "M7 5h4v14H7zm6 0h4v14h-4z",
@@ -1293,13 +1294,15 @@ function renderMatchView() {
     h("div", { class: "shade" }),
     h("div", { class: "hero-info", id: "hero-info" }),
     h("div", { class: "hero-acts" },
-      // Listen to one sound track (the full recording's, or the clip file's).
-      !live && h("span", { id: "sound-ctl", class: "sound-switch", hidden: true }),
-      !live && h("span", { id: "track-slot" }, m.recording_path ? trackPicker(m.recording_path, m.audio_tracks, () => video) : null),
+      // Sound: what you're listening to, and the clip's (or new clips') sound.
+      !live && h("span", { id: "sound-ctl", hidden: true }),
       !live && (m.recording_path || d.clips.length) && h("button", { onclick: () => audioSyncDialog(m.id).catch(fail) }, "Audio sync"),
-      !live && m.recording_path && !m.source && h("button", { title: "For older recordings where the sound gets further behind as the game goes on", onclick: () => driftDialog(m.id).catch(fail) }, "Fix drift"),
-      m.recording_path && h("button", { onclick: () => invoke("show_in_folder", { path: m.recording_path }).catch(fail) }, "Show file"),
-      !live && h("button", { class: "danger", onclick: () => deleteDialog().catch(fail) }, "Delete …")),
+      h("button", { class: "more", title: "More: fix drift, show file, delete", "aria-haspopup": "menu", onclick: (e) => actionMenu(e, "Video", [
+        !live && m.recording_path && !m.source ? { label: "Fix drift …", title: "For older recordings where the sound gets further behind as the game goes on", run: () => driftDialog(m.id) } : null,
+        m.recording_path ? { label: "Show file", run: () => invoke("show_in_folder", { path: m.recording_path }) } : null,
+        !live ? "-" : null,
+        !live ? { label: "Delete …", danger: true, run: () => deleteDialog() } : null,
+      ]) }, "⋯")),
     h("div", { id: "clip-banner" }));
   const parts = [hero];
 
@@ -1865,19 +1868,24 @@ async function changeClipSound(c, pick, after, fromPlayer) {
   }
 }
 
-/** The clip sound buttons beside Audio sync: with a clip selected, that
- *  clip's sound; otherwise the sound new clips get. Hidden for matches
- *  recorded with one sound. */
+/** The Sound button beside Audio sync. Its menu has what you're listening
+ *  to (the playing file's tracks, just while watching) and the clip's sound
+ *  (with a clip selected) or the sound new clips get. Hidden when there is
+ *  nothing to choose. */
 function renderSoundControl() {
   const box = $("sound-ctl");
   if (!box) return;
   const m = state.details && state.details.match;
   const c = state.activeClip;
+  // What the player is playing: a clip's own file, or the full recording.
+  const file = !m ? null : state.clipFile ? (c ? { path: c.path, tracks: c.audio_tracks } : null) : m.recording_path ? { path: m.recording_path, tracks: m.audio_tracks } : null;
+  const listen = file ? listenOptions(file.tracks) : [];
+  if (file && listening.path !== file.path) { stopTrack(); listening.path = file.path; listening.value = "0"; }
   const tracks = !m ? null : c ? (!c.source && !c.file_offset ? clipTracks(c, m.audio_tracks, !!m.recording_path) : null) : audioPresets(m.audio_tracks).length ? m.audio_tracks : null;
   const presets = tracks ? audioPresets(tracks) : [];
-  if (!presets.length) { box.replaceChildren(); box.hidden = true; return; }
+  if (!presets.length && !listen.length) { box.replaceChildren(); box.hidden = true; return; }
   box.hidden = false;
-  const current = c
+  const current = !presets.length ? null : c
     ? (c.audio_tracks && c.audio_tracks.length ? defaultPreset(c.audio_tracks) : "") || c.audio || defaultPreset(m.audio_tracks)
     : currentClipSound(m.audio_tracks);
   const choose = async (k) => {
@@ -1892,13 +1900,21 @@ function renderSoundControl() {
       renderSoundControl();
     } catch (e) { fail(e); }
   };
-  box.replaceChildren(
-    h("span", { class: "dim sound-lbl", title: c ? "This clip's sound. Changing it makes the clip's sound again from its tracks." : "The sound new clips get, and automatic clips after future games." }, c ? "Clip sound" : "New clips"),
-    ...presets.map((k) => {
-      const working = soundBusy && c && soundBusy.clipId === c.id && soundBusy.preset === k;
-      return h("button", { class: (k === current && !soundBusy ? "on" : "") + (working ? " working" : ""), disabled: !!soundBusy, "aria-pressed": String(k === current), onclick: () => choose(k) },
-        working ? [h("span", { class: "spinner", "aria-hidden": "true" }), `Making ${audioLabel(k)} …`] : audioLabel(k));
-    }));
+  const heard = listen.find(([v]) => v === listening.value);
+  const solo = heard && listening.value !== "0";
+  const open = (e) => actionMenu(e, null, [
+    listen.length ? { header: "Listen to (just while watching)" } : null,
+    ...listen.map(([v, label]) => ({ label, checked: v === listening.value,
+      run: () => { const b = box.querySelector("button"); if (b) b.classList.add("loading"); return listenTo(file.path, v, () => video, renderSoundControl); } })),
+    listen.length && presets.length ? "-" : null,
+    presets.length ? { header: c ? "This clip's sound" : "Sound for new clips" } : null,
+    ...presets.map((k) => ({ label: audioLabel(k), checked: k === current, title: c ? "Makes the clip's sound again from its tracks" : "The sound new clips and automatic clips get", run: () => choose(k) })),
+  ]);
+  const working = soundBusy && c && soundBusy.clipId === c.id;
+  box.replaceChildren(h("button", { class: "sound-btn" + (solo ? " solo" : ""), disabled: !!soundBusy, "aria-haspopup": "menu",
+    title: "Listen to one sound, and choose the clip's sound", onclick: open },
+    ...(working ? [h("span", { class: "spinner", "aria-hidden": "true" }), `Making ${audioLabel(soundBusy.preset)} …`]
+      : [icon("sound"), solo ? heard[1] : "Sound", h("span", { class: "caret", "aria-hidden": "true" }, "▾")])));
 }
 
 function renderClipBanner() {
@@ -1906,18 +1922,18 @@ function renderClipBanner() {
   const box = $("clip-banner");
   if (!box) return;
   const c = state.activeClip;
-  // A clip played from its own file: its own sound tracks.
-  const slot = $("track-slot");
-  if (slot && state.clipFile) slot.replaceChildren(c ? trackPicker(c.path, c.audio_tracks, () => video) || "" : "");
   if (!c) { box.replaceChildren(); return; }
   box.replaceChildren(h("div", { class: "clip-banner clip-pill" },
     starButton(c, refreshAfterClipChange, true),
     h("span", {}, "Clip: ", h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, `  ${clock(c.start)} – ${clock(c.end)}`)),
     h("button", { onclick: () => playClip(c) }, "Replay clip"),
-    state.clipFile && !c.source && !c.file_offset && h("button", { class: "ghost", title: "Move this clip's sound earlier or later (this clip only)", onclick: () => clipSyncDialog(c, async () => { await selectMatch(state.details.match.id); playClip(c); }).catch(fail) }, "Audio sync"),
-    !c.source && !c.file_offset && clipTracks(c, state.details.match.audio_tracks, state.details.match.recording_path)
-      ? h("button", { class: "ghost", title: "Change its sound: game only, with Discord, with your voice", onclick: () => clipAudioDialog(c, clipTracks(c, state.details.match.audio_tracks, state.details.match.recording_path), async () => { await selectMatch(state.details.match.id); }) }, "Sound: " + (clipAudioLabel(c, state.details.match.audio_tracks) || "as recorded")) : null,
-    h("button", { class: "ghost", title: "On the website: by the rules, always or never", onclick: () => clipWebDialog(c, async () => { await selectMatch(state.details.match.id); }) }, c.web === 1 ? "Web ✓" : c.web === -1 ? "Web ✕" : "Web"),
+    // The rest of the clip's actions (its sound is in the player's Sound menu).
+    h("button", { class: "ghost more", title: "Audio sync, website, Discord, show file", "aria-haspopup": "menu", onclick: (e) => actionMenu(e, c.title || "Clip", [
+      state.clipFile && !c.source && !c.file_offset ? { label: "Audio sync …", title: "Move this clip's sound earlier or later (this clip only)", run: () => clipSyncDialog(c, async () => { await selectMatch(state.details.match.id); playClip(c); }) } : null,
+      { label: `On the website: ${c.web === 1 ? "always" : c.web === -1 ? "never" : "by the rules"} …`, run: () => clipWebDialog(c, async () => { await selectMatch(state.details.match.id); }) },
+      { label: "Copy for Discord", run: () => copyForDiscord(c) },
+      { label: "Show file", run: () => invoke("show_in_folder", { path: c.path }) },
+    ]) }, "⋯"),
     !state.clipFile && h("button", { class: "ghost", onclick: clearClip }, "Back to full match")));
 }
 

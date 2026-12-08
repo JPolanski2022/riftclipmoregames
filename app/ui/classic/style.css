@@ -699,8 +699,6 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 .champ.pick { background-size: contain; }
 /* Siege operator badges are square: fill a square frame instead of a circle. */
 .champ.pick.r6 { border-radius: 4px; background-color: transparent; background-size: 134%; box-shadow: none; }
-#track-slot:empty { display: none; }
-.track-pick { width: auto; max-width: 260px; }
 
 /* menus (right-click a match, a clip's ⋯): same as the other looks */
 .site-menu { position: fixed; z-index: 1000; min-width: 220px; padding: 6px; border-radius: 10px; background: var(--s2); box-shadow: 0 12px 32px rgba(0,0,0,.5), inset 0 0 0 1px var(--line); display: flex; flex-direction: column; gap: 2px; }
@@ -734,3 +732,17 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 .sound-veil .spinner { width: 34px; height: 34px; border-width: 3px; margin-bottom: 6px; }
 .sound-veil b { font-size: 15px; font-weight: 600; }
 .sound-veil .dim { color: rgba(255, 255, 255, .7); font-size: 12.5px; }
+/* player toolbar: Sound ▾, Audio sync, ⋯ */
+#sound-ctl[hidden] { display: none; }
+.hero-acts { align-items: center; }
+.hero-acts button { display: inline-flex; align-items: center; gap: 6px; border-radius: 8px; }
+.hero-acts button .ico { width: 14px; height: 14px; fill: currentColor; }
+.hero-acts .caret { font-size: 10px; opacity: .7; }
+.hero-acts .sound-btn.solo { box-shadow: inset 0 0 0 1px var(--gold); color: var(--gold); }
+.hero-acts .sound-btn.loading { opacity: .6; cursor: progress; }
+.hero-acts button.more { width: 32px; padding: 6px 0; justify-content: center; font-size: 15px; line-height: 1; }
+.site-menu .sm-head { padding-top: 6px; }
+.site-menu .sm-head:first-child { padding-top: 4px; }
+.site-menu button.check { padding-left: 28px; position: relative; }
+.site-menu button.check.checked::before { content: "✓"; position: absolute; left: 10px; color: var(--gold); font-weight: 700; }
+.clip-pill button.more { width: 30px; padding: 4px 0; justify-content: center; font-size: 15px; line-height: 1; }

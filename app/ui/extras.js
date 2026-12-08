@@ -3,7 +3,7 @@
 // update. They use the helpers each look's app.js defines (h, $, invoke,
 // toast, fail, openModal, closeModal, confirmBox, showTab, trashDays).
 /* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state, tauri, champIcon, wantIcons, openMatch, openClipPlayer, playerMenu, queueKey, renderHistory, RiftInsights, closeSiteMenu, closeSiteMenuOutside, selectMatch, audioSyncDialog, editVideoKind, deleteDialog, matchName, renderMatchList, refreshDetails */
-/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, clipSyncDialog, matchActions, playerGrip, trackPicker, stopTrack, pickIconUrl, audioCard, readAudioCard, clipAudioDialog, clipWebDialog, audioPresets, clipAudioLabel, defaultPreset, clipTracks, clipSoundSelect, loadAudioDevices, insightsCard, otherGamesCard, renderCustomGames, loadWindows, recutOne, recutDialog, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
+/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, clipSyncDialog, matchActions, playerGrip, listenOptions, listenTo, listening, stopTrack, pickIconUrl, audioCard, readAudioCard, clipAudioDialog, clipWebDialog, audioPresets, clipAudioLabel, defaultPreset, clipTracks, clipSoundSelect, loadAudioDevices, insightsCard, otherGamesCard, renderCustomGames, loadWindows, recutOne, recutDialog, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
 "use strict";
 
 // ================================================================ accounts
@@ -73,8 +73,8 @@ function actionMenu(e, title, items) {
   closeSiteMenu();
   const menu = h("div", { class: "site-menu", id: "site-menu", role: "menu" },
     title ? h("div", { class: "sm-title" }, title) : null,
-    ...items.filter(Boolean).map((it) => it === "-" ? h("div", { class: "sm-sep" }) :
-      h("button", { type: "button", class: it.danger ? "danger" : null, disabled: !!it.disabled, title: it.disabled ? it.why || "" : it.title || "",
+    ...items.filter(Boolean).map((it) => it === "-" ? h("div", { class: "sm-sep" }) : it.header ? h("div", { class: "sm-title sm-head" }, it.header) :
+      h("button", { type: "button", class: [it.danger ? "danger" : "", it.checked ? "checked" : "", it.checked !== undefined ? "check" : ""].join(" ").trim() || null, role: it.checked !== undefined ? "menuitemradio" : null, "aria-checked": it.checked !== undefined ? String(!!it.checked) : null, disabled: !!it.disabled, title: it.disabled ? it.why || "" : it.title || "",
         onclick: () => { closeSiteMenu(); Promise.resolve().then(it.run).catch(fail); } }, it.label)));
   document.body.append(menu);
   const r = menu.getBoundingClientRect();
@@ -841,7 +841,7 @@ function pickIconUrl(game, name) {
 const TRACK_NAMES = { game: "Game only", discord: "Discord only", mic: "My voice only", system: "Whole computer only" };
 /** What a file's audio track plays, from its track list ("mix:game,mic", "game", …). */
 function trackName(t) {
-  if (t.startsWith("mix:")) return "Sound: " + t.slice(4).split(",").map((s) => ({ game: "Game", discord: "Discord", mic: "my voice", system: "everything" }[s] || s)).join(" + ");
+  if (t.startsWith("mix:")) return "Mix: " + t.slice(4).split(",").map((s) => ({ game: "Game", discord: "Discord", mic: "my voice", system: "everything" }[s] || s)).join(" + ");
   return TRACK_NAMES[t] || t;
 }
 let trackPlay = null; // { audio, stop } while one track plays instead of the video's sound
@@ -852,55 +852,57 @@ function stopTrack() {
   trackPlay = null;
 }
 
-/** A menu to listen to one of the playing file's sound tracks on its own,
- *  or to Discord and your voice together. The tracks are copied out of the
- *  file (a few seconds the first time) and played in step with the video,
- *  whose own sound is muted meanwhile. Nothing is recorded or changed. Any
- *  new video (another clip, another match) goes back to its own sound. */
-function trackPicker(path, tracks, getVideo) {
-  stopTrack();
-  if (!path || !tracks || tracks.length < 2) return null;
+/** What can be listened to in a file: [value, label], value "0" the file's
+ *  own sound, "i" one track, "i,j" two played together. */
+function listenOptions(tracks) {
+  if (!tracks || tracks.length < 2) return [];
   const options = tracks.map((t, i) => [String(i), trackName(t)]);
   const di = tracks.indexOf("discord"), mi = tracks.indexOf("mic");
   // The whole conversation: your friends (Discord) and you (the microphone).
   if (di > 0 && mi > 0) options.splice(mi + 1, 0, [`${di},${mi}`, "Discord + my voice"]);
-  const sel = h("select", { class: "track-pick", title: "Listen to one sound track on its own (just while watching; Sound on a clip changes the clip)" },
-    ...options.map(([v, label]) => h("option", { value: v }, label)));
-  sel.addEventListener("change", async () => {
-    const picks = sel.value.split(",").map(Number);
-    stopTrack();
-    const v = getVideo();
-    if (!v) return;
-    if (picks.length === 1 && picks[0] === 0) { v.muted = false; return; }
-    sel.disabled = true;
-    try {
-      const files = await Promise.all(picks.map((index) => invoke("audio_track_file", { path, index })));
-      const players = files.map((f) => new Audio(fileUrl(f)));
-      const ctl = new AbortController();
-      const on = (ev, f) => v.addEventListener(ev, f, { signal: ctl.signal });
-      const each = (f) => players.forEach(f);
-      const sync = () => each((a) => { if (Math.abs(a.currentTime - v.currentTime) > 0.12) a.currentTime = v.currentTime; });
-      each((a) => { a.volume = v.volume; a.playbackRate = v.playbackRate; a.currentTime = v.currentTime; });
-      v.muted = true;
-      on("play", () => { sync(); each((a) => a.play().catch(() => {})); });
-      on("pause", () => each((a) => a.pause()));
-      on("seeked", sync);
-      on("timeupdate", sync);
-      on("ratechange", () => each((a) => { a.playbackRate = v.playbackRate; }));
-      on("volumechange", () => each((a) => { a.volume = v.volume; }));
-      // Another video loaded: back to its own sound.
-      on("emptied", () => { stopTrack(); sel.value = "0"; });
-      if (!v.paused) each((a) => a.play().catch(() => {}));
-      trackPlay = { stop: () => { ctl.abort(); each((a) => { a.pause(); a.removeAttribute("src"); a.load(); }); v.muted = false; } };
-    } catch (e) {
-      sel.value = "0";
-      v.muted = false;
-      fail(e);
-    } finally {
-      sel.disabled = false;
-    }
-  });
-  return sel;
+  return options;
+}
+
+/** What is being listened to: the file, and the option picked ("0": its own sound). */
+const listening = { path: null, value: "0" };
+
+/** Play one of a file's tracks (or two together) in step with the muted
+ *  video, or "0" for the video's own sound again. The tracks are copied out
+ *  of the file (a few seconds the first time). Nothing is recorded or
+ *  changed; a new video goes back to its own sound. */
+async function listenTo(path, value, getVideo, after) {
+  stopTrack();
+  listening.path = path;
+  listening.value = "0";
+  const v = getVideo();
+  if (!v) return;
+  if (value === "0") { v.muted = false; if (after) after(); return; }
+  const picks = value.split(",").map(Number);
+  try {
+    const files = await Promise.all(picks.map((index) => invoke("audio_track_file", { path, index })));
+    const players = files.map((f) => new Audio(fileUrl(f)));
+    const ctl = new AbortController();
+    const on = (ev, f) => v.addEventListener(ev, f, { signal: ctl.signal });
+    const each = (f) => players.forEach(f);
+    const sync = () => each((a) => { if (Math.abs(a.currentTime - v.currentTime) > 0.12) a.currentTime = v.currentTime; });
+    each((a) => { a.volume = v.volume; a.playbackRate = v.playbackRate; a.currentTime = v.currentTime; });
+    v.muted = true;
+    on("play", () => { sync(); each((a) => a.play().catch(() => {})); });
+    on("pause", () => each((a) => a.pause()));
+    on("seeked", sync);
+    on("timeupdate", sync);
+    on("ratechange", () => each((a) => { a.playbackRate = v.playbackRate; }));
+    on("volumechange", () => each((a) => { a.volume = v.volume; }));
+    // Another video loaded: back to its own sound.
+    on("emptied", () => { stopTrack(); listening.value = "0"; if (after) after(); });
+    if (!v.paused) each((a) => a.play().catch(() => {}));
+    trackPlay = { stop: () => { ctl.abort(); each((a) => { a.pause(); a.removeAttribute("src"); a.load(); }); v.muted = false; } };
+    listening.value = value;
+  } catch (e) {
+    v.muted = false;
+    fail(e);
+  }
+  if (after) after();
 }
 
 // ================================================================ player size
@@ -1114,6 +1116,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.58", items: ["A tidier player: the buttons along its bottom are now Sound ▾, Audio sync and ⋯. Sound has what you're listening to (one track, or Discord + my voice) and the clip's sound (or the sound new clips get), with the current ones ticked; it shows in gold while you listen to a single track. ⋯ has Fix drift, Show file and Delete. The clip banner keeps Replay and Back to full match, with its other actions in its own ⋯."] },
   { v: "0.2.57", items: ["From the original Riftclip: after each game (and for games up to 60 days old) Riftclip reads the game's timeline from the League client. A match's page gets a Deaths card: a minimap of where you died, how each death happened (ganked, roamed on, lane fight, collapsed on, picked off, executed) with who took part and a Watch button, and habits (CS at 10, CS and gold lead over your lane opponent, wards, roaming). Insights gets Deaths & habits across games.",
     "Clip sound buttons beside Audio sync: with a clip selected, its sound (changing it shows the work until it's done, and a clip playing from its own file carries on from the same moment); otherwise the sound new clips get.",
     "Clip cards: their actions (Rename, Sound, Audio sync, On the website, Copy for Discord, Show file, Delete) are in one ⋯ menu.",
