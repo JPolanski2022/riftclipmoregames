@@ -897,7 +897,8 @@ body.home-look .hrow { grid-template-columns: 112px 196px 120px 150px minmax(0, 
 .home-look .st-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 190px auto; gap: 14px; align-items: center; padding: 8px 6px; border-top: 1px solid var(--line); }
 .home-look .st-row:first-child { border-top: 0; }
 .home-look .st-row.on { background: var(--s2); border-radius: var(--r-sm); }
-.home-look .st-list .st-row:not(:has(input)) { grid-template-columns: minmax(0, 1fr) auto 90px auto; }
+.home-look .st-list .st-row:not(:has(input)) { grid-template-columns: minmax(0, 1fr) auto 90px 170px; }
+.home-look .st-list .st-row:not(:has(input)) > :last-child { justify-self: end; }
 .home-look .st-what { display: flex; align-items: center; gap: 10px; min-width: 0; cursor: pointer; }
 .home-look .st-what .champ { width: 30px; height: 30px; border-radius: 50%; background-size: 112%; flex: none; }
 .home-look .st-what > span { display: grid; min-width: 0; }
@@ -918,3 +919,7 @@ body.home-look .hrow { grid-template-columns: 112px 196px 120px 150px minmax(0, 
 .champ.pick { background-size: contain; }
 /* Siege operator badges are square: fill a square frame instead of a circle. */
 .champ.pick.r6 { border-radius: 4px; background-color: transparent; background-size: 134%; box-shadow: none; }
+.home-look .st-bar.over .clips { background: var(--down); }
+.home-look .st-warn { margin: 4px 0 0; font-size: 13px; color: var(--down); }
+#clip-sound { width: auto; flex: none; max-width: 230px; }
+.home-look .st-keep { font-size: 12.5px; padding: 0 12px; }

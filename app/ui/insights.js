@@ -34,7 +34,10 @@ window.RiftInsights = (() => {
   const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
   // The desktop passes its own queue names (one name per queue, see `opts.queueName`).
   let tidyQueue = (q) => q;
-  const queueOf = (m) => (m.q ? tidyQueue(m.q) : m.gm === "ARAM" ? "ARAM" : m.gm === "OUTPLAYED" ? "Imported" : "Other");
+  const QUEUE_SHORT = { "Ranked Solo/Duo": "Solo/Duo", "Ranked Flex": "Flex", "Normal Draft": "Draft", "Normal Blind": "Blind" };
+  /** A Practice Tool game: not a real match, left out of the numbers unless asked for. */
+  const isPractice = (m) => m.gm === "PRACTICETOOL" || /practice/i.test(m.q || "");
+  const queueOf = (m) => (m.q ? tidyQueue(m.q) : null) || (m.gm === "ARAM" ? "ARAM" : m.gm === "OUTPLAYED" ? "Imported" : "Other");
   const ROLES = { TOP: "Top", JUNGLE: "Jungle", MIDDLE: "Mid", BOTTOM: "Bot", UTILITY: "Support" };
   const name = (id) => (id || "").split("#")[0];
 
@@ -415,11 +418,14 @@ window.RiftInsights = (() => {
    * Draw the analytics into `root`. `opts`: { champIcon(name, cls), filtersClass }.
    * Returns nothing; filters redraw in place.
    */
-  function render(root, matches, opts = {}) {
+  function render(root, allMatches, opts = {}) {
     tidyQueue = opts.queueName || ((q) => q);
     const state = {
       queue: pref("queue", ""), period: pref("period", "all"), acct: pref("acct", ""), champ: "",
+      practice: pref("practice", "out"),
     };
+    const practiceCount = allMatches.filter(isPractice).length;
+    let matches = state.practice === "in" ? allMatches : allMatches.filter((m) => !isPractice(m));
     const queues = [...matches.reduce((n, m) => n.set(queueOf(m), (n.get(queueOf(m)) || 0) + 1), new Map())].sort((a, b) => b[1] - a[1]);
     if (!state.queue || (state.queue !== "all" && !queues.some(([q]) => q === state.queue))) {
       const solo = queues.find(([q]) => q === "Ranked Solo/Duo");
@@ -447,7 +453,12 @@ window.RiftInsights = (() => {
           select("Queue", [["all", "All queues"], ...queues.map(([q, n]) => [q, `${q} (${n})`])], state.queue, (v) => { state.queue = v; setPref("queue", v); draw(); }),
           select("Period", PERIODS, state.period, (v) => { state.period = v; setPref("period", v); draw(); }),
           select("Champion", [["", "All champions"], ...champs.map(([c, n]) => [c, `${c} (${n})`])], state.champ, (v) => { state.champ = v; draw(); }),
-          accts.length > 1 ? select("Account", [["", "All accounts"], ...accts.map(([a]) => [a, name(a)])], state.acct, (v) => { state.acct = v; setPref("acct", v); draw(); }) : null));
+          accts.length > 1 ? select("Account", [["", "All accounts"], ...accts.map(([a]) => [a, name(a)])], state.acct, (v) => { state.acct = v; setPref("acct", v); draw(); }) : null,
+          practiceCount ? select("Practice Tool", [["out", `Left out (${practiceCount})`], ["in", "Included"]], state.practice, (v) => {
+            state.practice = v; setPref("practice", v);
+            matches = v === "in" ? allMatches : allMatches.filter((m) => !isPractice(m));
+            draw();
+          }) : null));
 
       if (!games.length) {
         body.replaceChildren(h("div", { class: "card empty" }, "No games in this selection."));

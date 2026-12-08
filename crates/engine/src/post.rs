@@ -150,6 +150,8 @@ fn cut_auto_clips(lib: &mut Library, ffmpeg: &Ffmpeg, t: &ClipTarget, rules: &Au
         return Ok(());
     }
     let existing: Vec<(f64, f64)> = lib.clips(Some(t.match_id))?.iter().filter(|c| c.auto).map(|c| (c.start, c.end)).collect();
+    // A copied cut keeps every track of the recording.
+    let tracks = lib.get_match(t.match_id).map(|m| m.audio_tracks).unwrap_or_default();
     let dir = clips_dir(t.base_dir, t.stem);
     std::fs::create_dir_all(&dir)?;
     for (i, plan) in plans.iter().enumerate() {
@@ -169,7 +171,7 @@ fn cut_auto_clips(lib: &mut Library, ffmpeg: &Ffmpeg, t: &ClipTarget, rules: &Au
         };
         let clip_thumb = dir.join(format!("{name}.jpg"));
         let thumb_ok = ffmpeg.thumbnail(&clip, (plan.end - start) * 0.5, &clip_thumb).is_ok();
-        lib.insert_clip(&NewClip {
+        let id = lib.insert_clip(&NewClip {
             match_id: Some(t.match_id),
             start,
             end: plan.end,
@@ -179,6 +181,9 @@ fn cut_auto_clips(lib: &mut Library, ffmpeg: &Ffmpeg, t: &ClipTarget, rules: &Au
             auto: true,
             created_at: now_unix,
         })?;
+        if tracks.len() > 1 {
+            lib.set_clip_audio_tracks(id, &tracks)?;
+        }
         report.clips.push(clip);
     }
     Ok(())

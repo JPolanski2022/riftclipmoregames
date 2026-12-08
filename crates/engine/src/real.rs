@@ -32,6 +32,12 @@ fn recorder_settings(settings: &AppSettings) -> Settings {
     Settings { fps: settings.fps, bitrate_kbps: settings.bitrate_kbps, audio_sources, ..Settings::default() }
 }
 
+
+/// The microphones that can be recorded: (device id, name).
+pub fn microphones() -> Vec<(String, String)> {
+    recorder::microphones()
+}
+
 /// Records the League game window, or another game's.
 #[derive(Default)]
 pub struct GameRecorder;

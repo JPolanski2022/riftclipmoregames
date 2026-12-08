@@ -293,7 +293,7 @@ fn clips_go_online_and_leave_again() {
     lib.set_favorite(fav, true).unwrap();
     let recent = add(&lib, "Double kill", now - 3600);
     let _old = add(&lib, "Old kill", now - 30 * 86_400);
-    let opts = cloud::ClipOptions { favorites: true, recent_days: 7 };
+    let opts = cloud::ClipOptions { favorites: true, recent_days: 7, budget_bytes: 0 };
     let work = dir.path().join("web-cache");
     let ff = library::Ffmpeg::new("ffmpeg");
     let run = |lib: &mut Library, session: &mut Session| cloud::sync_clips(lib, &client, session, &ff, &work, opts, now, &mut |_, _| {}, &|| false).unwrap();

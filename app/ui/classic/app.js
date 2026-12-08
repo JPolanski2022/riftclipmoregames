@@ -1786,8 +1786,8 @@ function renderClipBanner() {
     h("span", {}, "Clip: ", h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, `  ${clock(c.start)} – ${clock(c.end)}`)),
     h("button", { onclick: () => playClip(c) }, "Replay clip"),
     state.clipFile && !c.source && !c.file_offset && h("button", { class: "ghost", title: "Move this clip's sound earlier or later (this clip only)", onclick: () => clipSyncDialog(c, async () => { await selectMatch(state.details.match.id); playClip(c); }).catch(fail) }, "Audio sync"),
-    !c.source && !c.file_offset && state.details.match.recording_path && audioPresets(state.details.match.audio_tracks).length
-      ? h("button", { class: "ghost", title: "Cut it again with another sound: game only, with Discord, with your voice", onclick: () => clipAudioDialog(c, state.details.match.audio_tracks, async () => { await selectMatch(state.details.match.id); }) }, "Sound: " + clipAudioLabel(c, state.details.match.audio_tracks)) : null,
+    !c.source && !c.file_offset && clipTracks(c, state.details.match.audio_tracks, state.details.match.recording_path)
+      ? h("button", { class: "ghost", title: "Change its sound: game only, with Discord, with your voice", onclick: () => clipAudioDialog(c, clipTracks(c, state.details.match.audio_tracks, state.details.match.recording_path), async () => { await selectMatch(state.details.match.id); }) }, "Sound: " + (clipAudioLabel(c, state.details.match.audio_tracks) || "as recorded")) : null,
     h("button", { class: "ghost", title: "On the website: by the rules, always or never", onclick: () => clipWebDialog(c, async () => { await selectMatch(state.details.match.id); }) }, c.web === 1 ? "Web ✓" : c.web === -1 ? "Web ✕" : "Web"),
     !state.clipFile && h("button", { class: "ghost", onclick: clearClip }, "Back to full match")));
 }
@@ -2601,8 +2601,9 @@ function openClipPlayer(c) {
       (() => {
         const m = state.matches.find((x) => x.id === c.match_id);
         const tracks = m && m.audio_tracks;
-        return !c.source && !c.file_offset && m && m.recording_path && audioPresets(tracks).length
-          ? h("button", { title: "Cut it again with another sound: game only, with Discord, with your voice", onclick: () => { closeModal(); clipAudioDialog(c, tracks, async () => { state.allClips = await invoke("list_clips"); }); } }, "Sound") : null;
+        const from = !c.source && !c.file_offset && clipTracks(c, tracks, m && m.recording_path);
+        return from
+          ? h("button", { title: "Change its sound: game only, with Discord, with your voice", onclick: () => { closeModal(); clipAudioDialog(c, from, async () => { state.allClips = await invoke("list_clips"); }); } }, "Sound") : null;
       })(),
       h("button", { title: "On the website: by the rules, always or never", onclick: () => { closeModal(); clipWebDialog(c, async () => { state.allClips = await invoke("list_clips"); }); } }, c.web === 1 ? "Web ✓" : c.web === -1 ? "Web ✕" : "Web"),
       h("button", { onclick: () => invoke("show_in_folder", { path: c.path }).catch(fail) }, "File"),
@@ -2940,6 +2941,7 @@ function renderSettings(info) {
       field("Upload new matches automatically", "After each match, and every 15 minutes if anything changed. Never during a game.", check("s-cloud-auto", s.cloud?.auto_upload !== false)),
       field("Put favorite clips online", "As 720p60 copies (about 7 MB for 15 seconds) that play on your phone. Un-starring a clip takes it down again.", check("s-cloud-favs", s.cloud?.clips_favorites !== false)),
       field("Also clips from the last … days", "Every clip made in these days, whether starred or not; older ones come down by themselves. 0 turns this off. Supabase's free plan holds about 1 GB.", num("s-cloud-days", s.cloud?.clips_recent_days ?? 7, 0, 365)),
+      field("Space for clips online (MB)", "Supabase's free plan holds 1 GB; going over is billed or blocked. Clips you keep online come first, then favorites, then the newest, until this is full; the rest stay off. 0 means no limit.", num("s-cloud-budget", s.cloud?.clips_budget_mb ?? 900, 0, 100000, 50)),
       h("div", { id: "cloud-box", class: "cloud-box" })),
     card("Champ select",
       field("Open Riftclip on the champ select page when champ select starts", "Shows both teams, ranks and op.gg profiles the client reveals, and build and matchup links.", check("s-cs-open", s.open_on_champ_select))),
@@ -3049,7 +3051,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.replay = { ...s.replay, enabled: $("s-replay").checked, length_secs: n("s-replay-len"), corner: $("s-replay-corner").value, size_pct: n("s-replay-size") };
   s.ffmpeg_path = $("s-ffmpeg").value.trim() || null;
   s.cloud = { ...s.cloud, url: $("s-cloud-url").value.trim(), anon_key: $("s-cloud-key").value.trim(), auto_upload: $("s-cloud-auto").checked,
-    clips_favorites: $("s-cloud-favs").checked, clips_recent_days: Math.max(0, Math.round(n("s-cloud-days"))) };
+    clips_favorites: $("s-cloud-favs").checked, clips_recent_days: Math.max(0, Math.round(n("s-cloud-days"))), clips_budget_mb: Math.max(0, Math.round(n("s-cloud-budget"))) };
   s.insights = { ...(s.insights || {}), enabled: $("s-ins-on").checked, valorant_names: $("s-ins-val").value.split(/[\n,]/).map((x) => x.trim()).filter(Boolean),
     db_path: $("s-ins-db").value.trim().replace(/^"|"$/g, "") || null };
   if ($("s-audio-game-vol")) s.audio = readAudioCard(s.audio);

@@ -333,6 +333,9 @@ pub struct ClipRow {
     pub audio: String,
     /// On the website: 0 by the rules (favorites, recent days), 1 always, -1 never.
     pub web: i64,
+    /// What each audio track of the clip file holds (see `audiomix`): the
+    /// clip's sound first, then each source; empty for one-track clips.
+    pub audio_tracks: Vec<String>,
 }
 
 /// Add a column to an existing table if it is not there yet.
@@ -397,10 +400,11 @@ fn clip_row(r: &Row) -> rusqlite::Result<ClipRow> {
         file_offset: r.get(11)?,
         audio: r.get(12)?,
         web: r.get(13)?,
+        audio_tracks: serde_json::from_str(&r.get::<_, String>(14)?).unwrap_or_default(),
     })
 }
 
-const CLIP_COLS: &str = "id, match_id, start_time, end_time, path, thumbnail_path, title, auto, created_at, favorite, source, file_offset, audio, web";
+const CLIP_COLS: &str = "id, match_id, start_time, end_time, path, thumbnail_path, title, auto, created_at, favorite, source, file_offset, audio, web, audio_tracks";
 
 impl Library {
     pub fn open(path: &Path) -> Result<Self> {
@@ -430,6 +434,7 @@ impl Library {
         add_column(&conn, "matches", "audio_tracks", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "audio", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "web", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column(&conn, "clips", "audio_tracks", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "players", "riot_id", "TEXT NOT NULL DEFAULT ''")?;
         add_column(&conn, "clips", "favorite", "INTEGER NOT NULL DEFAULT 0")?;
         // How long the game itself lasted (from the match history), 0 when
@@ -585,6 +590,12 @@ impl Library {
     pub fn set_match_audio_tracks(&self, id: i64, tracks: &[String]) -> Result<()> {
         let text = if tracks.is_empty() { String::new() } else { serde_json::to_string(tracks).unwrap_or_default() };
         self.changed(self.conn.execute("UPDATE matches SET audio_tracks = ?2 WHERE id = ?1", params![id, text])?)
+    }
+
+    /// Record what each audio track of a clip's file holds.
+    pub fn set_clip_audio_tracks(&self, id: i64, tracks: &[String]) -> Result<()> {
+        let text = if tracks.len() < 2 { String::new() } else { serde_json::to_string(tracks).unwrap_or_default() };
+        self.changed(self.conn.execute("UPDATE clips SET audio_tracks = ?2 WHERE id = ?1", params![id, text])?)
     }
 
     /// Whether a clip goes on the website: 0 by the rules, 1 always, -1 never.
@@ -1273,11 +1284,13 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Ids of the matches played before `match_id`, newest first.
+    /// Ids of the matches played before `match_id`, newest first. Practice
+    /// Tool games only count when `match_id` is one too.
     pub fn earlier_match_ids(&self, match_id: i64, limit: u32) -> Result<Vec<i64>> {
         let mut stmt = self.conn.prepare(
             "SELECT m.id FROM matches m, matches cur WHERE cur.id = ?1
                AND (m.started_at < cur.started_at OR (m.started_at = cur.started_at AND m.id < cur.id))
+               AND (m.game_mode <> 'PRACTICETOOL' OR cur.game_mode = 'PRACTICETOOL')
              ORDER BY m.started_at DESC, m.id DESC LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![match_id, limit], |r| r.get(0))?;

@@ -154,3 +154,61 @@ fn clips_are_cut_again_from_their_recording() {
     assert_eq!(r.recut, 1, "only the clip Riftclip cut: {r:?}");
     assert_eq!(std::fs::metadata(&_rec).unwrap().len(), before, "the highlight file is untouched");
 }
+
+fn audio_tracks_of(path: &Path) -> usize {
+    let out = Command::new("ffprobe").args(["-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0"]).arg(path).output().unwrap();
+    String::from_utf8_lossy(&out.stdout).lines().filter(|l| !l.trim().is_empty()).count()
+}
+
+/// A recording with the default mix and three sources: clips keep every
+/// track, change their sound from the clip alone, and shed sources in bulk.
+#[test]
+fn clips_keep_and_shed_source_tracks() {
+    if !have_ffmpeg() {
+        eprintln!("skipping: ffmpeg not installed");
+        return;
+    }
+    use engine::manage::{remove_clip_tracks, set_clip_audio};
+    let dir = tempfile::tempdir().unwrap();
+    let (lib, id, rec) = setup(dir.path());
+    // Replace the recording with a four-track one.
+    let ok = Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=60"])
+        .args(["-f", "lavfi", "-i", "sine=f=440:sample_rate=48000", "-f", "lavfi", "-i", "sine=f=550:sample_rate=48000", "-f", "lavfi", "-i", "sine=f=660:sample_rate=48000", "-f", "lavfi", "-i", "sine=f=770:sample_rate=48000"])
+        .args(["-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:a", "-map", "4:a", "-ac", "2"])
+        .args(["-t", "20", "-c:v", "libx264", "-preset", "ultrafast", "-g", "60", "-bf", "0", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart"])
+        .arg(&rec)
+        .status()
+        .unwrap();
+    assert!(ok.success());
+    let tracks: Vec<String> = ["mix:game,discord", "game", "discord", "mic"].iter().map(|s| s.to_string()).collect();
+    lib.set_match_audio_tracks(id, &tracks).unwrap();
+    let ff = Ffmpeg::locate(None);
+    let v = library::AudioSettings::default();
+
+    // Cut with the default sound: every track copied.
+    let c = create_clip(&lib, &ff, dir.path(), id, 5.0, 11.0, "Fight", "", &v, 1).unwrap();
+    assert_eq!(c.audio_tracks, tracks);
+    assert_eq!(audio_tracks_of(Path::new(&c.path)), 4);
+    // Another sound, with the recording gone: made from the clip's own tracks.
+    delete_recording(&lib, id).unwrap();
+    let c = set_clip_audio(&lib, &ff, c.id, "game_discord_mic", &v).unwrap();
+    assert_eq!(c.audio_tracks[0], "mix:game,discord,mic");
+    assert_eq!(audio_tracks_of(Path::new(&c.path)), 4);
+
+    // Discord out of every clip: out of its sound too.
+    let r = remove_clip_tracks(&lib, &ff, Some("discord"), &v, &mut |_, _| {}).unwrap();
+    assert_eq!((r.changed, r.failed.len()), (1, 0), "{r:?}");
+    let c = lib.get_clip(c.id).unwrap();
+    assert_eq!(c.audio_tracks, vec!["mix:game,mic", "game", "mic"]);
+    assert_eq!(audio_tracks_of(Path::new(&c.path)), 3);
+    assert!((duration(Path::new(&c.path)) - 6.0).abs() < 1.2);
+
+    // Every separate track out: the clip keeps its sound only.
+    let r = remove_clip_tracks(&lib, &ff, None, &v, &mut |_, _| {}).unwrap();
+    assert_eq!(r.changed, 1);
+    let c = lib.get_clip(c.id).unwrap();
+    assert!(c.audio_tracks.is_empty(), "one track: nothing to choose from any more");
+    assert_eq!(audio_tracks_of(Path::new(&c.path)), 1);
+    assert!(set_clip_audio(&lib, &ff, c.id, "game", &v).is_err());
+}

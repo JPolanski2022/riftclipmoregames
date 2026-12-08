@@ -77,17 +77,79 @@ pub fn plan(tracks: &[String], preset: &str, volumes: &AudioSettings) -> Option<
     if want.is_empty() {
         return None;
     }
-    let volume = |s: &str| {
-        (match s {
-            "discord" => volumes.discord_volume,
-            "mic" => volumes.mic_volume,
-            "system" => volumes.system_volume,
-            _ => volumes.game_volume,
-        })
-        .min(200) as f32
-            / 100.0
-    };
-    Some(want.iter().filter_map(|s| tracks.iter().position(|t| t == s).map(|i| (i, volume(s)))).collect())
+    Some(want.iter().filter_map(|s| tracks.iter().position(|t| t == s).map(|i| (i, volume_of(s, volumes)))).collect())
+}
+
+/// The audio tracks that hold one source each (not the mix), by index.
+pub fn source_indexes(tracks: &[String]) -> Vec<usize> {
+    if tracks.len() < 2 {
+        return Vec::new();
+    }
+    tracks.iter().enumerate().filter(|(_, t)| !t.starts_with("mix:")).map(|(i, _)| i).collect()
+}
+
+/// The sources in the first track's mix ("mix:game,discord"), or the one
+/// source of a single-source file.
+pub fn mix_sources(tracks: &[String]) -> Vec<&str> {
+    match tracks.first() {
+        Some(t) => match t.strip_prefix("mix:") {
+            Some(list) => list.split(',').filter(|s| !s.is_empty()).collect(),
+            None => vec![t.as_str()],
+        },
+        None => Vec::new(),
+    }
+}
+
+/// The tracks a clip has after being cut from a file with `tracks`: copied
+/// as they are, or (with a mix planned for `preset`) the new mix first and
+/// then the sources.
+pub fn tracks_after(tracks: &[String], preset: &str, mixed: bool) -> Vec<String> {
+    if !mixed {
+        return tracks.to_vec();
+    }
+    let src = sources(tracks);
+    let mix = preset_sources(preset, &src);
+    std::iter::once(format!("mix:{}", mix.join(","))).chain(src.iter().map(|s| s.to_string())).collect()
+}
+
+/// How to take `source` out of a clip: the tracks to remix its sound from
+/// (`None` when its sound didn't include `source`), the tracks to keep after
+/// it, and the tracks it has afterwards. `None` when it has no such track.
+pub struct Removal {
+    pub remix: Option<Vec<(usize, f32)>>,
+    pub keep: Vec<usize>,
+    pub tracks: Vec<String>,
+}
+
+pub fn remove_source(tracks: &[String], source: &str, volumes: &AudioSettings) -> Option<Removal> {
+    let idx = tracks.iter().position(|t| t == source)?;
+    if tracks.len() < 2 {
+        return None;
+    }
+    let keep: Vec<usize> = source_indexes(tracks).into_iter().filter(|&i| i != idx).collect();
+    let mut mix: Vec<&str> = mix_sources(tracks);
+    let in_mix = mix.contains(&source);
+    mix.retain(|s| *s != source);
+    if mix.is_empty() {
+        let left: Vec<&str> = keep.iter().map(|&i| tracks[i].as_str()).collect();
+        mix = if left.contains(&"game") { vec!["game"] } else { left.into_iter().take(1).collect() };
+    }
+    let remix = in_mix.then(|| mix.iter().filter_map(|s| tracks.iter().position(|t| t == s).map(|i| (i, volume_of(s, volumes)))).collect::<Vec<_>>());
+    let head = if in_mix { format!("mix:{}", mix.join(",")) } else { tracks[0].clone() };
+    let new_tracks = std::iter::once(head).chain(keep.iter().map(|&i| tracks[i].clone())).collect();
+    // The remix reads the old file, whose track numbers `keep` refers to.
+    Some(Removal { remix, keep, tracks: new_tracks })
+}
+
+fn volume_of(s: &str, v: &AudioSettings) -> f32 {
+    (match s {
+        "discord" => v.discord_volume,
+        "mic" => v.mic_volume,
+        "system" => v.system_volume,
+        _ => v.game_volume,
+    })
+    .min(200) as f32
+        / 100.0
 }
 
 #[cfg(test)]
@@ -124,5 +186,34 @@ mod tests {
         assert_eq!(plan(&t, "everything", &v), Some(vec![(1, 1.0), (2, 0.6), (3, 1.0)]), "without the whole computer: all sources");
         let t = tracks(&["mix:game", "game", "mic", "system"]);
         assert_eq!(plan(&t, "everything", &v), Some(vec![(3, 1.0), (2, 1.0)]));
+    }
+
+    #[test]
+    fn clips_keep_their_sources() {
+        let t = tracks(&["mix:game,discord", "game", "discord", "mic"]);
+        assert_eq!(tracks_after(&t, "game_discord", false), t, "copied as they are");
+        assert_eq!(tracks_after(&t, "game", true), tracks(&["mix:game", "game", "discord", "mic"]));
+        assert_eq!(source_indexes(&t), vec![1, 2, 3]);
+        assert_eq!(mix_sources(&t), vec!["game", "discord"]);
+        assert!(source_indexes(&tracks(&["game"])).is_empty());
+    }
+
+    #[test]
+    fn removing_a_source() {
+        let v = AudioSettings::default();
+        let t = tracks(&["mix:game,discord", "game", "discord", "mic"]);
+        // Not in the clip's sound: just its track goes.
+        let r = remove_source(&t, "mic", &v).unwrap();
+        assert!(r.remix.is_none());
+        assert_eq!(r.keep, vec![1, 2]);
+        assert_eq!(r.tracks, tracks(&["mix:game,discord", "game", "discord"]));
+        // In it: the sound is made again without it.
+        let r = remove_source(&t, "discord", &v).unwrap();
+        assert_eq!(r.remix, Some(vec![(1, 1.0)]));
+        assert_eq!(r.keep, vec![1, 3]);
+        assert_eq!(r.tracks, tracks(&["mix:game", "game", "mic"]));
+        // A clip without that source: nothing to do.
+        assert!(remove_source(&tracks(&["mix:game", "game", "mic"]), "discord", &v).is_none());
+        assert!(remove_source(&tracks(&["game"]), "game", &v).is_none());
     }
 }

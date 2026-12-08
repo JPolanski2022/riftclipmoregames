@@ -3,7 +3,7 @@
 // update. They use the helpers each look's app.js defines (h, $, invoke,
 // toast, fail, openModal, closeModal, confirmBox, showTab, trashDays).
 /* global h, $, invoke, toast, fail, openModal, closeModal, confirmBox, showTab, trashDays, loadPref, savePref, isLeague, loadMatches, modeOf, gameName, shortDate, state, tauri, champIcon, wantIcons, openMatch, openClipPlayer, playerMenu, queueKey, renderHistory, RiftInsights, closeSiteMenu, closeSiteMenuOutside, selectMatch, audioSyncDialog, editVideoKind, deleteDialog, matchName, renderMatchList, refreshDetails */
-/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, clipSyncDialog, matchActions, playerGrip, pickIconUrl, audioCard, readAudioCard, clipAudioDialog, clipWebDialog, audioPresets, clipAudioLabel, defaultPreset, loadAudioDevices, insightsCard, otherGamesCard, renderCustomGames, loadWindows, recutOne, recutDialog, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
+/* exported copyForDiscord, insightsOptions, lpChip, driftDialog, clipSyncDialog, matchActions, playerGrip, pickIconUrl, audioCard, readAudioCard, clipAudioDialog, clipWebDialog, audioPresets, clipAudioLabel, defaultPreset, clipTracks, clipSoundSelect, loadAudioDevices, insightsCard, otherGamesCard, renderCustomGames, loadWindows, recutOne, recutDialog, renderStorage, showWhatsNew, whatsNewDialog, accountMoveRow, modeFixRow, modeButton, riotCard, fillFromRiot */
 "use strict";
 
 // ================================================================ accounts
@@ -536,7 +536,7 @@ async function renderStorage() {
   check().catch(fail);
   invoke("storage_overview").then((st) => {
     const more = $("st-more");
-    if (more) more.replaceChildren(h("div", { class: "st-grid" }, largestRecordingsCard(st, renderStorage), onlineStorageCard(st.online, renderStorage)));
+    if (more) more.replaceChildren(h("div", { class: "st-grid" }, largestRecordingsCard(st, renderStorage), clipTracksCard(st, renderStorage), onlineStorageCard(st.online, renderStorage)));
   }).catch((e) => { const more = $("st-more"); if (more) more.replaceChildren(h("div", { class: "dim" }, String(e))); });
 }
 
@@ -585,6 +585,34 @@ function largestRecordingsCard(st, rerender) {
       h("button", { class: "ghost", onclick: async () => { const n = await invoke("clear_web_cache").catch(fail); if (n !== undefined) { toast(`Freed ${bytesText(n)}`); rerender(); } } }, "Clear")) : null);
 }
 
+/** Each source's separate tracks kept in clips, with removing a source from
+ *  every clip or dropping the separate tracks (as in the Home look). */
+function clipTracksCard(st, rerender) {
+  if (!st.clips_with_tracks) return null;
+  const srcName = { game: "Game", discord: "Discord", mic: "Your microphone", system: "Everything the computer played" };
+  const run = async (source, title, text) => {
+    if (!(await confirmBox(title, text, "Remove"))) return;
+    try {
+      toast("Working through the clips …");
+      const r = await invoke("remove_clip_tracks", { source });
+      toast(`${r.changed} clip${r.changed === 1 ? "" : "s"} changed${r.failed.length ? `, ${r.failed.length} could not be (see riftclip.log)` : ""}`);
+      rerender();
+    } catch (e) { fail(e); }
+  };
+  return h("div", { class: "card st-card" },
+    h("h3", {}, "Sound tracks in clips", h("span", { class: "r dim num" }, `${st.clips_with_tracks} clip${st.clips_with_tracks === 1 ? "" : "s"} · ${bytesText(st.clip_tracks.reduce((n, t) => n + t.bytes, 0))}`)),
+    h("p", { class: "dim st-rule" }, "Clips keep each sound on its own track, so their sound can be changed any time (Sound, on a clip). Take a sound out of every clip, or drop the separate tracks once you're happy with how the clips sound."),
+    h("div", { class: "st-list" }, ...st.clip_tracks.map((t) => h("div", { class: "st-row" },
+      h("span", { class: "st-what" }, h("span", {}, h("b", {}, srcName[t.source] || t.source), h("span", { class: "dim num" }, `In ${t.clips} clip${t.clips === 1 ? "" : "s"}`))),
+      h("span", {}),
+      h("b", { class: "num st-size" }, bytesText(t.bytes)),
+      t.source === "game" ? h("span", { class: "dim st-keep" }, "Kept") : h("button", { class: "ghost", onclick: () => run(t.source, `Take ${(srcName[t.source] || t.source).toLowerCase()} out of every clip?`,
+        `Its track is removed from ${t.clips} clip${t.clips === 1 ? "" : "s"}, and clips whose sound included it get their sound made again without it. This can't be undone.`) }, "Remove from all clips")))),
+    h("div", { class: "st-danger" },
+      h("div", {}, h("b", {}, "Keep each clip's sound only"), h("span", { class: "dim" }, "Removes every separate track and frees their space. Each clip keeps the sound it has now, but its sound can no longer be changed.")),
+      h("button", { class: "danger", onclick: () => run("", "Drop every clip's separate tracks?", `${st.clips_with_tracks} clip${st.clips_with_tracks === 1 ? "" : "s"} keep their sound as it is now; it can no longer be changed. This can't be undone.`) }, "Drop separate tracks")));
+}
+
 /** What is online: the clips' share of the free 1 GB, why each clip is
  *  there, keeping clips on or off the web, and removing everything. */
 function onlineStorageCard(o, rerender) {
@@ -605,7 +633,8 @@ function onlineStorageCard(o, rerender) {
   const used = h("i", { class: "clips" }); used.style.width = `${pct}%`;
   return h("div", { class: "card st-card" },
     h("h3", {}, "Online", h("span", { class: "r dim num" }, `${o.matches.toLocaleString()} matches · ${o.clips.length} clips`)),
-    h("div", { class: "st-bar online", role: "img", "aria-label": `${bytesText(o.clips_bytes)} of ${bytesText(o.quota_bytes)} used` }, used),
+    h("div", { class: "st-bar online" + (o.clips_bytes > o.quota_bytes ? " over" : ""), role: "img", "aria-label": `${bytesText(o.clips_bytes)} of ${bytesText(o.quota_bytes)} used` }, used),
+    o.clips_bytes > o.quota_bytes ? h("p", { class: "st-warn" }, `Over the free ${bytesText(o.quota_bytes)} by ${bytesText(o.clips_bytes - o.quota_bytes)}. ${o.budget_bytes ? `The next upload brings it down to ${bytesText(o.budget_bytes)}: clips you keep online first, then favorites, then the newest.` : "Set a space limit in Settings › Online history, or remove clips below."}`) : null,
     h("div", { class: "st-legend" }, h("span", {}, h("i", { class: "clips" }), `Clips' web copies ${bytesText(o.clips_bytes)}`), h("span", {}, h("i", { class: "free" }), `${bytesText(Math.max(0, o.quota_bytes - o.clips_bytes))} left of the free ${bytesText(o.quota_bytes)}`)),
     h("p", { class: "dim st-rule" },
       o.auto_upload ? `Matches upload after each game. Clips go online when they are ${[o.favorites ? "favorites" : "", o.recent_days ? `made in the last ${o.recent_days} days` : ""].filter(Boolean).join(" or ") || "kept online by you"}, and leave when they no longer are.` : "Automatic uploads are off: nothing new goes online.",
@@ -689,13 +718,54 @@ function defaultPreset(tracks) {
   const src = trackSources(tracks);
   return (AUDIO_PRESETS.find(([k]) => presetSources(k, src).slice().sort().join(",") === mix) || [""])[0];
 }
-/** A clip's sound, by name: its own choice, or the recording's default. */
-const clipAudioLabel = (c, tracks) => audioLabel(c.audio || defaultPreset(tracks));
+/** The tracks a clip's sound can be chosen from: its own, else (while the
+ *  full recording is kept) the recording's. */
+const clipTracks = (c, matchTracks, recording) => (audioPresets(c.audio_tracks).length ? c.audio_tracks : recording && audioPresets(matchTracks).length ? matchTracks : null);
+const SOURCE_NAMES = { game: "Game", discord: "Discord", mic: "my voice", system: "everything" };
+/** A clip's sound, by name. */
+function clipAudioLabel(c, tracks) {
+  if (c.audio_tracks && c.audio_tracks.length) {
+    const p = defaultPreset(c.audio_tracks);
+    if (p) return audioLabel(p);
+    const first = c.audio_tracks[0];
+    return first.startsWith("mix:") ? first.slice(4).split(",").map((s) => SOURCE_NAMES[s] || s).join(" + ") : "";
+  }
+  return audioLabel(c.audio || defaultPreset(tracks));
+}
+
+/** The sound new clips get, on the player of a match recorded with more
+ *  than one sound. It is the default for automatic clips too, so changing
+ *  it here saves it at once. */
+function currentClipSound(tracks) {
+  const presets = audioPresets(tracks);
+  if (!presets.length) return null;
+  const want = state.settings && state.settings.audio && state.settings.audio.clip_default;
+  return presets.includes(want) ? want : presets.includes("game_discord") ? "game_discord" : presets[0];
+}
+function clipSoundSelect() {
+  const tracks = state.details && state.details.match.audio_tracks;
+  const presets = audioPresets(tracks);
+  if (!presets.length || state.clipFile) return null;
+  const current = currentClipSound(tracks);
+  const sel = h("select", { id: "clip-sound", title: "The sound new clips get (and automatic clips after future games). Each clip's own sound can be changed with Sound on the clip." },
+    ...presets.map((k) => h("option", { value: k, selected: k === current }, `Clips: ${audioLabel(k)}`)));
+  sel.addEventListener("change", async () => {
+    try {
+      const settings = state.settings || await invoke("get_settings");
+      const next = { ...settings, audio: { ...(settings.audio || {}), clip_default: sel.value } };
+      await invoke("save_settings", { settings: next });
+      state.settings = next;
+      toast(`New clips: ${audioLabel(sel.value)}`);
+    } catch (e) { fail(e); }
+  });
+  return sel;
+}
 
 /** Pick another sound for a clip; it is cut again from the full recording. */
 async function clipAudioDialog(c, tracks, after) {
   const presets = audioPresets(tracks);
-  const current = c.audio || defaultPreset(tracks);
+  const current = (c.audio_tracks && c.audio_tracks.length ? defaultPreset(c.audio_tracks) : "") || c.audio || defaultPreset(tracks);
+  const fromClip = tracks === c.audio_tracks;
   const pick = await new Promise((resolve) => {
     const done = (v) => { closeModal(); resolve(v); };
     let chosen = current;
@@ -703,7 +773,7 @@ async function clipAudioDialog(c, tracks, after) {
       h("input", { type: "radio", name: "clip-audio", value: k, checked: k === current, onchange: () => { chosen = k; } }),
       h("span", {}, audioLabel(k))));
     openModal(false, h("h3", {}, "Clip sound"),
-      h("div", { class: "sub" }, "The clip is cut again from the match's full recording with the sound you pick. Volumes come from Settings › Audio."),
+      h("div", { class: "sub" }, fromClip ? "The clip carries each sound on its own track, so its sound is made again from those, with or without the full recording. Volumes come from Settings › Audio." : "The clip is cut again from the match's full recording with the sound you pick. Volumes come from Settings › Audio."),
       h("div", { class: "radio-list" }, ...opts),
       h("div", { class: "btns" },
         h("button", { onclick: () => done(null) }, "Cancel"),
@@ -975,6 +1045,11 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.53", items: ["From the original Riftclip: clips keep every sound track, so a clip's Sound can be changed even after the full recording is deleted. Storage › Sound tracks in clips shows what each source's tracks take and can remove a source from every clip, or drop the separate tracks.",
+    "From the original Riftclip: Practice Tool games are left out of Insights and summaries (they stay in your lists); Insights has a Practice Tool filter to include them.",
+    "From the original Riftclip: a space limit for clips online (Settings › Online history, 900 MB by default) so the free 1 GB is never overrun; clips go online by priority (kept online by you, favorites, newest).",
+    "From the original Riftclip: the website's stealth mode (Me › Stealth mode: no pictures at all).",
+    "A chosen output device or microphone that isn't plugged in falls back to the Windows default, and the game's log says so."] },
   { v: "0.2.52", items: ["Rainbow Six Siege operator icons are square and fill their frame instead of sitting small inside a circle."] },
   { v: "0.2.51", items: ["Valorant agents and Rainbow Six Siege operators get their portraits: in the match list, the Champion tab and the match header (New and Classic looks). Agent portraits are downloaded once from valorant-api.com (new agents are picked up within a few days); operator icons come with the app (r6operators, MIT License)."] },
   { v: "0.2.50", items: ["The video player can be resized: hover over the video and drag the bar along its bottom edge down to make it bigger, up to make it smaller. Double-click the bar for the usual size. It's remembered for every match. Larger and Full screen work as before."] },

@@ -83,8 +83,9 @@ struct Source {
     volume: f32,
 }
 
-/// Open one source in the shared float format the mixer works in.
-fn open_source(kind: Kind, volume: f32) -> Result<Source, String> {
+/// Open one source in the shared float format the mixer works in. `notes`
+/// gets anything worth reporting (a chosen device that is gone).
+fn open_source(kind: Kind, volume: f32, notes: &mut Vec<String>) -> Result<Source, String> {
     let format = WaveFormat::new(32, 32, SampleType::Float, AUDIO_RATE as usize, 2, None);
     let what = kind.name();
     let (mut client, buffer) = match &kind {
@@ -98,7 +99,14 @@ fn open_source(kind: Kind, volume: f32) -> Result<Source, String> {
             let direction = if matches!(kind, Kind::Mic(_)) { Direction::Capture } else { Direction::Render };
             let e = DeviceEnumerator::new().map_err(|e| format!("find the {what} device: {e}"))?;
             let device = match id {
-                Some(id) => e.get_device(id).map_err(|_| format!("the chosen {what} device is not connected"))?,
+                Some(id) => match e.get_device(id) {
+                    Ok(d) => d,
+                    // Unplugged or renamed: Windows' default, and say so.
+                    Err(_) => {
+                        notes.push(format!("the chosen {what} device was not found; the Windows default was used"));
+                        e.get_default_device(direction).map_err(|e| format!("find the {what} device: {e}"))?
+                    }
+                },
                 None => e.get_default_device(direction).map_err(|e| format!("find the {what} device: {e}"))?,
             };
             (device.get_iaudioclient().map_err(|e| format!("open {what} audio: {e}"))?, EXTRA_BUFFER_HNS)
@@ -195,8 +203,9 @@ impl AudioThread {
                 let _ = wasapi::initialize_mta();
                 let mut srcs: Vec<Source> = Vec::new();
                 let mut missing: Vec<String> = Vec::new();
+                let mut notes: Vec<String> = Vec::new();
                 for (kind, volume) in wanted {
-                    match open_source(kind, volume) {
+                    match open_source(kind, volume, &mut notes) {
                         Ok(s) => srcs.push(s),
                         Err(e) => missing.push(e),
                     }
@@ -355,6 +364,7 @@ impl AudioThread {
                     started_after / 10_000,
                     if first < 0 { "never".to_string() } else { format!("{} ms", first / 10_000) }
                 ));
+                report.extend(notes);
                 *shared.audio_sync.lock().unwrap() = Some(report.join(" | "));
             })
             .map_err(|e| format!("start audio thread: {e}"))?;

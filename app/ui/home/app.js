@@ -658,10 +658,11 @@ async function renderStorage() {
     wantIcons([...o.clips, ...o.kept_off].map((c) => c.champion));
     online = h("div", { class: "card st-card" },
       h("h3", {}, "Online", h("span", { class: "r dim num" }, `${o.matches.toLocaleString()} matches · ${o.clips.length} clips`)),
-      h("div", { class: "st-bar online", role: "img", "aria-label": `${bytesText(o.clips_bytes)} of ${bytesText(o.quota_bytes)} used` }, (() => { const i = h("i", { class: "clips" }); i.style.width = `${pct}%`; return i; })()),
+      h("div", { class: "st-bar online" + (o.clips_bytes > o.quota_bytes ? " over" : ""), role: "img", "aria-label": `${bytesText(o.clips_bytes)} of ${bytesText(o.quota_bytes)} used` }, (() => { const i = h("i", { class: "clips" }); i.style.width = `${pct}%`; return i; })()),
+      o.clips_bytes > o.quota_bytes ? h("p", { class: "st-warn" }, `Over the free ${bytesText(o.quota_bytes)} by ${bytesText(o.clips_bytes - o.quota_bytes)}. ${o.budget_bytes ? `The next upload brings it down to ${bytesText(o.budget_bytes)}: clips you keep online first, then favorites, then the newest.` : "Set a space limit in Settings › Online history, or remove clips below."}`) : null,
       h("div", { class: "st-legend" }, h("span", {}, h("i", { class: "clips" }), `Clips' web copies ${bytesText(o.clips_bytes)}`), h("span", {}, h("i", { class: "free" }), `${bytesText(Math.max(0, o.quota_bytes - o.clips_bytes))} left of the free ${bytesText(o.quota_bytes)}`)),
       h("p", { class: "dim st-rule" },
-        o.auto_upload ? `Matches upload after each game. Clips go online when they are ${[o.favorites ? "favorites" : "", o.recent_days ? `made in the last ${o.recent_days} days` : ""].filter(Boolean).join(" or ") || "kept online by you"}, and leave when they no longer are.` : "Automatic uploads are off: nothing new goes online.",
+        o.auto_upload ? `Matches upload after each game. Clips go online when they are ${[o.favorites ? "favorites" : "", o.recent_days ? `made in the last ${o.recent_days} days` : ""].filter(Boolean).join(" or ") || "kept online by you"}${o.budget_bytes ? `, up to ${bytesText(o.budget_bytes)} in all` : ""}, and leave when they no longer are.` : "Automatic uploads are off: nothing new goes online.",
         " ", h("a", { href: "#", onclick: (e) => { e.preventDefault(); openSettingsSection("Online history"); } }, "Change")),
       o.clips.length ? h("div", { class: "st-list" }, ...o.clips.map(clipRow)) : h("div", { class: "empty" }, "No clips online."),
       o.kept_off.length ? h("div", { class: "st-sub" }, h("h4", {}, "Kept off the web by you"),
@@ -676,7 +677,30 @@ async function renderStorage() {
           try { const r = await invoke("cloud_wipe"); toast(`Removed ${r.matches} matches and ${r.clips} clips online`); renderStorage(); } catch (e) { fail(e); }
         } }, "Remove everything")));
   }
-  root.replaceChildren(h("div", { class: "st-grid" }, device, recCard, online));
+  // ---- the sources' own tracks in clips
+  const srcName = { game: "Game", discord: "Discord", mic: "Your microphone", system: "Everything the computer played" };
+  const runTracks = async (source, title, text) => {
+    if (!(await confirmBox(title, text, "Remove"))) return;
+    try {
+      toast("Working through the clips …");
+      const r = await invoke("remove_clip_tracks", { source });
+      toast(`${r.changed} clip${r.changed === 1 ? "" : "s"} changed${r.failed.length ? `, ${r.failed.length} could not be (see riftclip.log)` : ""}`);
+      renderStorage();
+    } catch (e) { fail(e); }
+  };
+  const tracksCard = st.clips_with_tracks ? h("div", { class: "card st-card" },
+    h("h3", {}, "Sound tracks in clips", h("span", { class: "r dim num" }, `${st.clips_with_tracks} clip${st.clips_with_tracks === 1 ? "" : "s"} · ${bytesText(st.clip_tracks.reduce((n, t) => n + t.bytes, 0))}`)),
+    h("p", { class: "dim st-rule" }, "Clips keep each sound on its own track, so their sound can be changed any time (Sound, on a clip). Take a sound out of every clip, or drop the separate tracks once you're happy with how the clips sound."),
+    h("div", { class: "st-list" }, ...st.clip_tracks.map((t) => h("div", { class: "st-row" },
+      h("span", { class: "st-what" }, h("span", {}, h("b", {}, srcName[t.source] || t.source), h("span", { class: "dim num" }, `In ${t.clips} clip${t.clips === 1 ? "" : "s"}`))),
+      h("span", {}),
+      h("b", { class: "num st-size" }, bytesText(t.bytes)),
+      t.source === "game" ? h("span", { class: "dim st-keep" }, "Kept") : h("button", { class: "ghost", onclick: () => runTracks(t.source, `Take ${(srcName[t.source] || t.source).toLowerCase()} out of every clip?`,
+        `Its track is removed from ${t.clips} clip${t.clips === 1 ? "" : "s"}, and clips whose sound included it get their sound made again without it. This can't be undone.`) }, "Remove from all clips")))),
+    h("div", { class: "st-danger" },
+      h("div", {}, h("b", {}, "Keep each clip's sound only"), h("span", { class: "dim" }, "Removes every separate track and frees their space. Each clip keeps the sound it has now, but its sound can no longer be changed.")),
+      h("button", { class: "danger", onclick: () => runTracks("", "Drop every clip's separate tracks?", `${st.clips_with_tracks} clip${st.clips_with_tracks === 1 ? "" : "s"} keep their sound as it is now; it can no longer be changed. This can't be undone.`) }, "Drop separate tracks"))) : null;
+  root.replaceChildren(h("div", { class: "st-grid" }, device, recCard, tracksCard, online));
 }
 
 // ================================================================ home
@@ -711,9 +735,13 @@ function keyMoments(events) {
 
 let homeInsights = null; // { count, notes } for the matches the notes were worked out from
 
+/** A Practice Tool game: in the lists, but left out of summaries and stats. */
+const isPractice = (m) => m.game_mode === "PRACTICETOOL" || /practice/i.test(m.queue || "");
+
 async function renderHome() {
   const box = $("home");
   const ms = state.matches;
+  const real = ms.filter((m) => !isPractice(m));
   const st = state.status;
   const statusLine = st.recording
     ? h("div", { class: "home-live" }, h("span", { class: "dot live" }), h("b", {}, "Recording"), h("span", { class: "dim" }, st.text || ""))
@@ -775,7 +803,7 @@ async function renderHome() {
         sub: clock(c.start), champion: last.champion, active: false })))) : null);
 
   // ---- the session
-  const session = latestSession(ms);
+  const session = latestSession(real.length ? real : ms);
   const sw = session.filter((m) => m.result === "win").length, sl = session.filter((m) => m.result === "loss").length;
   const fresh = Date.now() / 1000 - last.started_at < 12 * 3600;
   const sessionCard = h("section", { class: "card home-session" },
@@ -785,7 +813,7 @@ async function renderHome() {
     h("div", { class: "rank-move", id: "home-rank" }));
 
   // ---- form: the last 20 results
-  const recent = ms.slice(0, 20);
+  const recent = real.slice(0, 20);
   const fw = recent.filter((m) => m.result === "win").length, fl = recent.filter((m) => m.result === "loss").length;
   let streak = 0;
   for (const m of ms) { if (!m.result || m.result !== ms[0].result) break; streak++; }
@@ -1309,6 +1337,7 @@ function renderTransport() {
   volume.addEventListener("input", () => { video.volume = Number(volume.value); video.muted = false; });
   const speed = h("select", { title: "Playback speed" }, ...[0.25, 0.5, 1, 1.5, 2].map((s) => h("option", { value: s, selected: s === 1 }, s + "x")));
   speed.addEventListener("change", () => { video.playbackRate = Number(speed.value); });
+  const sound = clipSoundSelect();
 
   const counts = {};
   for (const e of state.details.events) if (!hiddenTypes.includes(e.type)) counts[category(e)] = (counts[category(e)] || 0) + 1;
@@ -1321,7 +1350,7 @@ function renderTransport() {
   box.replaceChildren(
     h("button", { id: "play-btn", onclick: togglePlay }, icon("play"), "Play"),
     h("span", { class: "time num", id: "time-label" }, "00:00 / 00:00"),
-    volume, speed,
+    volume, speed, sound,
     h("button", { id: "large-btn", class: "ghost", onclick: () => setView(view === "large" ? "normal" : "large"), title: "Larger player (L)" }, icon("larger"), view === "large" ? "Smaller" : "Larger"),
     h("button", { id: "full-btn", class: "ghost", onclick: () => setView(view === "full" ? "normal" : "full"), title: "Full screen (F, Esc to leave)" }, icon("full"), view === "full" ? "Exit full screen" : "Full screen"),
     h("span", { class: "gap" }),
@@ -1505,19 +1534,12 @@ function renderClipBar() {
   const previous = bar.querySelector("#clip-title");
   const titleInput = h("input", { type: "text", id: "clip-title", placeholder: "Clip name", maxLength: 80, value: previous ? previous.value : "" });
   titleInput.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") saveClip(); if (e.key === "Escape") stopEditing(); });
-  const tracks = state.details && state.details.match.audio_tracks;
-  const presets = audioPresets(tracks);
-  const prevAudio = bar.querySelector("#clip-audio");
-  const wanted = prevAudio ? prevAudio.value : (state.settings && state.settings.audio && state.settings.audio.clip_default) || defaultPreset(tracks);
-  const audioSel = presets.length ? h("select", { id: "clip-audio", title: "The clip's sound" },
-    ...presets.map((k) => h("option", { value: k, selected: k === (presets.includes(wanted) ? wanted : defaultPreset(tracks)) }, audioLabel(k)))) : null;
   bar.replaceChildren(
     h("span", { class: "lbl" }, "New clip"),
     h("button", { onclick: () => setSel("start"), title: "Start the clip at the current time (I)" }, "Set start"),
     h("button", { onclick: () => setSel("end"), title: "End the clip at the current time (O)" }, "Set end"),
     h("span", { class: "sel num", id: "sel-label" }),
     titleInput,
-    audioSel,
     h("button", { class: "primary", id: "save-clip", onclick: saveClip, disabled: true }, icon("scissors"), "Save clip"),
     h("button", { class: "ghost", id: "clear-sel", onclick: stopEditing }, "Cancel"),
     h("span", { class: "hint" }, "Drag the green handles on the timeline to adjust."));
@@ -1584,7 +1606,7 @@ async function saveClip() {
   save.disabled = true;
   save.lastChild.textContent = "Saving …";
   try {
-    const audio = $("clip-audio") ? $("clip-audio").value : null;
+    const audio = $("clip-sound") ? $("clip-sound").value : currentClipSound(state.details.match.audio_tracks);
     await invoke("create_clip", { matchId: state.details.match.id, start: s.start, end: s.end, title, audio });
     toast(`Saved clip "${title}"`);
     state.sel = null;
@@ -1851,7 +1873,7 @@ function clipCard(c, o) {
         const name = await promptBox("Rename clip", c.title, "Rename");
         if (name) { try { await invoke("rename_clip", { id: c.id, title: name }); await o.after(); } catch (e) { fail(e); } }
       }) }, "Rename"),
-      o.tracks && o.recording && audioPresets(o.tracks).length ? h("button", { title: "Cut it again with another sound: game only, with Discord, with your voice", onclick: stop(() => clipAudioDialog(c, o.tracks, o.after)) }, "Sound") : null,
+      clipTracks(c, o.tracks, o.recording) ? h("button", { title: `Sound: ${clipAudioLabel(c, o.tracks) || "as recorded"}. Pick game only, with Discord, with your voice…`, onclick: stop(() => clipAudioDialog(c, clipTracks(c, o.tracks, o.recording), o.after)) }, "Sound") : null,
       h("button", { title: "On the website: by the rules, always or never", class: c.web ? "web-set" : "", onclick: stop(() => clipWebDialog(c, o.after)) }, c.web === 1 ? "Web ✓" : c.web === -1 ? "Web ✕" : "Web"),
       h("button", { title: "Show the file in File Explorer", onclick: stop(() => invoke("show_in_folder", { path: c.path }).catch(fail)) }, "File"),
       h("button", { class: "danger", title: "Delete this clip", onclick: stop(async () => {
@@ -2143,7 +2165,7 @@ $("hist-acct").addEventListener("change", (e) => { hist.acct = e.target.value; r
 
 /** Win/loss, KDA and the most played champions of the last 20 matches shown. */
 function historySummary(list) {
-  const recent = list.slice(0, 20);
+  const recent = list.filter((m) => !isPractice(m)).slice(0, 20);
   if (!recent.length) return null;
   const t = totals(recent);
   const decided = t.w + t.l;
@@ -2588,7 +2610,8 @@ function renderSettings(info) {
       field("Public key", "The anon or publishable key from Project Settings > API Keys (never the service role or secret key).", h("input", { type: "text", id: "s-cloud-key", value: s.cloud?.anon_key || "", style: "width:260px" })),
       field("Upload new matches automatically", "After each match, and every 15 minutes if anything changed. Never during a game.", check("s-cloud-auto", s.cloud?.auto_upload !== false)),
       field("Put favorite clips online", "As 720p60 copies (about 7 MB for 15 seconds) that play on your phone. Un-starring a clip takes it down again.", check("s-cloud-favs", s.cloud?.clips_favorites !== false)),
-      field("Also clips from the last … days", "Every clip made in these days, whether starred or not; older ones come down by themselves. 0 turns this off. Supabase's free plan holds about 1 GB.", num("s-cloud-days", s.cloud?.clips_recent_days ?? 7, 0, 365)),
+      field("Also clips from the last … days", "Every clip made in these days, whether starred or not; older ones come down by themselves. 0 turns this off.", num("s-cloud-days", s.cloud?.clips_recent_days ?? 7, 0, 365)),
+      field("Space for clips online (MB)", "Supabase's free plan holds 1 GB; going over is billed or blocked. Clips you keep online come first, then favorites, then the newest, until this is full; the rest stay off. 0 means no limit.", num("s-cloud-budget", s.cloud?.clips_budget_mb ?? 900, 0, 100000, 50)),
       h("div", { id: "cloud-box", class: "cloud-box" })),
     card("Updates",
       field("Version", info.version ? `${info.version}${info.version_date ? " · " + new Date(info.version_date).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" }) : ""}` : "Unknown (built without git)",
@@ -2622,9 +2645,8 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.home_theme = $("s-theme").value;
   s.archive_dir = $("s-archive").value.trim().replace(/^"|"$/g, "") || null;
   s.fps = n("s-fps");
-  s.audio = { ...(s.audio || {}), whole_computer: $("s-audio-whole").checked, discord: $("s-audio-discord").checked, mic: $("s-audio-mic").checked,
-    game_volume: Math.round(n("s-audio-game-vol")), discord_volume: Math.round(n("s-audio-discord-vol")), mic_volume: Math.round(n("s-audio-mic-vol")),
-    system_volume: Math.round(n("s-audio-whole-vol")), clip_default: $("s-audio-default").value || "game_discord" };
+  // The Audio card is the shared one (../extras.js), with both device choices.
+  s.audio = readAudioCard(s.audio);
   s.bitrate_kbps = Math.round(n("s-bitrate") * 1000);
   s.auto_clips = { ...s.auto_clips, enabled: $("s-auto").checked, kills: $("s-kills").checked, deaths: $("s-deaths").checked, assists: $("s-assists").checked, objectives: $("s-objectives").checked, pad_before: n("s-before"), pad_after: n("s-after") };
   s.keep_recent_recordings = Math.round(n("s-keep"));
@@ -2639,7 +2661,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.replay = { ...s.replay, enabled: $("s-replay").checked, length_secs: n("s-replay-len"), corner: $("s-replay-corner").value, size_pct: n("s-replay-size") };
   s.ffmpeg_path = $("s-ffmpeg").value.trim() || null;
   s.cloud = { ...s.cloud, url: $("s-cloud-url").value.trim(), anon_key: $("s-cloud-key").value.trim(), auto_upload: $("s-cloud-auto").checked,
-    clips_favorites: $("s-cloud-favs").checked, clips_recent_days: Math.max(0, Math.round(n("s-cloud-days"))) };
+    clips_favorites: $("s-cloud-favs").checked, clips_recent_days: Math.max(0, Math.round(n("s-cloud-days"))), clips_budget_mb: Math.max(0, Math.round(n("s-cloud-budget"))) };
   try {
     const warning = await invoke("save_settings", { settings: s });
     if (warning) toast(warning, true); else toast("Settings saved");

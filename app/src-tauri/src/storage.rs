@@ -49,8 +49,19 @@ pub struct Online {
     clips: Vec<OnlineClip>,
     clips_bytes: i64,
     quota_bytes: i64,
+    /// The space limit for clips set in Settings (0: none).
+    budget_bytes: i64,
     /// Clips kept off the website by hand.
     kept_off: Vec<OnlineClip>,
+}
+
+/// A source's tracks kept in clips, so their sound can still be changed.
+#[derive(Serialize)]
+pub struct ClipTracks {
+    source: String,
+    clips: usize,
+    /// Estimated: the tracks are 192 kbps each.
+    bytes: i64,
 }
 
 #[derive(Serialize)]
@@ -60,6 +71,10 @@ pub struct Storage {
     recordings_bytes: i64,
     clips: usize,
     clips_bytes: i64,
+    /// The sources' own tracks carried in clips, by source.
+    clip_tracks: Vec<ClipTracks>,
+    /// Clips carrying separate tracks at all.
+    clips_with_tracks: usize,
     /// Web copies left over from uploads.
     cache_bytes: i64,
     /// The library database and downloaded game data (icons, names).
@@ -148,6 +163,22 @@ pub fn storage_overview(state: State<AppState>) -> Result<Storage, String> {
     // Riftclip's own clip files (Insights' highlights are its files).
     let clips_bytes = clips.iter().filter(|c| c.source.is_empty() && c.file_offset.is_none()).map(|c| file_len(&c.path) + c.thumbnail_path.as_deref().map_or(0, file_len)).sum();
 
+    let mut clip_tracks: Vec<ClipTracks> = Vec::new();
+    for c in clips.iter().filter(|c| c.audio_tracks.len() > 1) {
+        for t in library::audiomix::source_indexes(&c.audio_tracks).into_iter().map(|i| &c.audio_tracks[i]) {
+            let bytes = ((c.end - c.start).max(0.0) * 24_000.0) as i64;
+            match clip_tracks.iter_mut().find(|x| &x.source == t) {
+                Some(x) => {
+                    x.clips += 1;
+                    x.bytes += bytes;
+                }
+                None => clip_tracks.push(ClipTracks { source: t.clone(), clips: 1, bytes }),
+            }
+        }
+    }
+    let order = |s: &str| ["game", "discord", "mic", "system"].iter().position(|x| *x == s).unwrap_or(9);
+    clip_tracks.sort_by_key(|x| order(&x.source));
+    let clips_with_tracks = clips.iter().filter(|c| c.audio_tracks.len() > 1).count();
     let data_bytes = file_len(&db_path(&state.base_dir).to_string_lossy()) + dir_size(&state.base_dir.join("ddragon")) + dir_size(&state.base_dir.join("ranks"));
     let where_recordings = settings.recordings_dir.clone().unwrap_or_else(|| state.base_dir.clone());
     let (drive_free, drive_total) = drive_space(&where_recordings);
@@ -171,6 +202,8 @@ pub fn storage_overview(state: State<AppState>) -> Result<Storage, String> {
         recordings_bytes,
         clips: clips.len(),
         clips_bytes,
+        clip_tracks,
+        clips_with_tracks,
         cache_bytes: dir_size(&state.base_dir.join("web-cache")),
         data_bytes,
         drive_free,
@@ -187,6 +220,7 @@ pub fn storage_overview(state: State<AppState>) -> Result<Storage, String> {
             clips_bytes: online_clips.iter().map(|c| c.bytes).sum(),
             clips: online_clips,
             quota_bytes: ONLINE_QUOTA,
+            budget_bytes: settings.cloud.clips_budget_mb as i64 * 1024 * 1024,
             kept_off,
         },
     })
@@ -207,6 +241,31 @@ pub fn delete_recordings(state: State<AppState>, ids: Vec<i64>) -> Result<usize,
     }
     crate::log(&state.base_dir, &format!("storage: {n} full recordings deleted"));
     Ok(n)
+}
+
+/// Take a source's track out of every clip (`source`: "discord", "mic",
+/// "system"; also out of each clip's sound), or every clip's separate tracks
+/// (`source` empty: each keeps its sound as it is). Reports progress as
+/// "tracks-progress".
+#[tauri::command(async)]
+pub fn remove_clip_tracks(app: tauri::AppHandle, state: State<AppState>, source: String) -> Result<engine::manage::TrackReport, String> {
+    use tauri::Emitter;
+    let lib = open(&state)?;
+    let settings = lib.settings().map_err(|e| e.to_string())?;
+    let ffmpeg = library::Ffmpeg::locate(settings.ffmpeg_path.as_deref());
+    if !ffmpeg.is_available() {
+        return Err("ffmpeg was not found (see Settings › Hotkey and tools).".into());
+    }
+    let which = (!source.is_empty()).then_some(source.as_str());
+    let report = engine::manage::remove_clip_tracks(&lib, &ffmpeg, which, &settings.audio, &mut |done, total| {
+        let _ = app.emit("tracks-progress", (done, total));
+    })?;
+    state.cloud.kick();
+    crate::log(&state.base_dir, &format!("clip tracks removed ({}): {} clips changed, {} failed", if source.is_empty() { "all separate tracks" } else { &source }, report.changed, report.failed.len()));
+    for f in report.failed.iter().take(20) {
+        crate::log(&state.base_dir, &format!("  not changed: {f}"));
+    }
+    Ok(report)
 }
 
 /// Remove web copies left over from uploads. Returns the bytes freed.
