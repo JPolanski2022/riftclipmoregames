@@ -697,3 +697,5 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 .recut-tools { display: flex; gap: 6px; }
 /* Agent and operator portraits: the whole image, not a zoomed crop. */
 .champ.pick { background-size: contain; }
+/* Siege operator badges are square: fill a square frame instead of a circle. */
+.champ.pick.r6 { border-radius: 4px; background-color: transparent; background-size: 134%; box-shadow: none; }

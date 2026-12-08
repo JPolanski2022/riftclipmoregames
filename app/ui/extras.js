@@ -975,6 +975,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.52", items: ["Rainbow Six Siege operator icons are square and fill their frame instead of sitting small inside a circle."] },
   { v: "0.2.51", items: ["Valorant agents and Rainbow Six Siege operators get their portraits: in the match list, the Champion tab and the match header (New and Classic looks). Agent portraits are downloaded once from valorant-api.com (new agents are picked up within a few days); operator icons come with the app (r6operators, MIT License)."] },
   { v: "0.2.50", items: ["The video player can be resized: hover over the video and drag the bar along its bottom edge down to make it bigger, up to make it smaller. Double-click the bar for the usual size. It's remembered for every match. Larger and Full screen work as before."] },
   { v: "0.2.49", items: ["Recent matches: the Game and Date tabs are now one tab, All: every match from every account in one list, newest at the top. Mode and Champion stay as they were. The calendar button now shows on All."] },

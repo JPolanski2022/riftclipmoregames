@@ -336,7 +336,7 @@ function wantIcons(names) {
 function champIcon(name, cls, game) {
   // Valorant agents and Siege operators have portraits of their own.
   const url = game && game !== "league" ? pickIconUrl(game, name) : champIcons.get(name);
-  const el = h("span", { class: "champ " + (cls || ""), title: name || "" });
+  const el = h("span", { class: "champ " + (cls || "") + (url && game === "r6" ? " pick r6" : ""), title: name || "" });
   if (url) el.style.backgroundImage = `url("${url}")`;
   else el.textContent = (name || "?").slice(0, 1);
   return el;
