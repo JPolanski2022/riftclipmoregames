@@ -212,7 +212,7 @@ fn fill_builds(base_dir: &std::path::Path, lib: &mut Library) {
     let client = league::client::LcuClient::new(&creds);
     let Ok(puuid) = client.my_puuid() else { return };
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-    match engine::backfill::fill_builds(lib, |oldest| engine::backfill::fetch_history(&client, &puuid, oldest), |id| client.game(id).ok(), &champs, now) {
+    match engine::backfill::fill_builds(lib, |oldest| engine::backfill::fetch_history(&client, &puuid, oldest), |id| client.game(id).ok(), |id| client.game_timeline(id).ok(), &champs, now) {
         Ok(0) => {}
         Ok(n) => crate::log(base_dir, &format!("builds: items, runes and damage filled in for {n} matches")),
         Err(e) => crate::log(base_dir, &format!("builds: {e}")),

@@ -2040,7 +2040,7 @@ function renderBelow() {
   const side = $("side");
   if (side) side.replaceChildren(moments(true));
   if (state.matchMode === "review") {
-    box.replaceChildren(...[performanceRow(), parCard(), playersCard(), teamCompareCard(), buildCard()].filter(Boolean));
+    box.replaceChildren(...[performanceRow(), parCard(), deathsReview(), playersCard(), teamCompareCard(), buildCard()].filter(Boolean));
   } else {
     box.replaceChildren(h("div", { class: "sec-title" }, h("h2", {}, "Clips"), h("span", { class: "dim" }, d.clips.length ? `${d.clips.length} from this game` : "")), highlights());
   }
@@ -2315,6 +2315,34 @@ function playersCard() {
     h("table", { class: "players" },
       h("tr", {}, h("th", {}, "Champion"), h("th", {}, "Player"), h("th", {}, "Rank"), h("th", {}, "Mastery"), h("th", { style: "text-align:right" }, "K/D/A"), anyBuild ? h("th", { style: "text-align:right" }, "Damage") : null, h("th", { style: "text-align:right" }, "CS", h("span", { class: "dim cspm" }, "/min")), anyBuild ? h("th", {}, "Items") : null),
       ...rows));
+}
+
+/** How each death happened (from the game's timeline), loaded on demand. */
+const deathReports = new Map(); // match id -> report or null
+function deathsReview() {
+  const d = state.details;
+  if (!d || !window.RiftInsights) return null;
+  const id = d.match.id;
+  const holder = h("div", { id: "deaths-card" });
+  const draw = (report) => {
+    const myDeaths = d.events.filter((e) => e.type === "champion_kill" && e.involvement === "victim");
+    // The timeline counts game time; the player plays recording time.
+    const toRec = (t) => {
+      const near = [...myDeaths, ...d.events].filter((e) => e.game_time !== null && e.game_time !== undefined)
+        .sort((a, b) => Math.abs(a.game_time - t) - Math.abs(b.game_time - t))[0];
+      return near ? t + (near.rec_time - near.game_time) : t;
+    };
+    const canWatch = !!video;
+    holder.replaceChildren(RiftInsights.deathsCard(report, {
+      onWatch: canWatch ? (death) => { setMatchMode("watch"); goTo(toRec(death.t), 6); } : null,
+    }));
+  };
+  if (deathReports.has(id)) draw(deathReports.get(id));
+  else {
+    holder.append(h("div", { class: "card" }, h("h3", {}, "Deaths"), h("p", { class: "dim" }, "Looking at your deaths …")));
+    invoke("match_deaths", { matchId: id }).then((r) => { deathReports.set(id, r || null); if (holder.isConnected) draw(r || null); }).catch(() => draw(null));
+  }
+  return holder;
 }
 
 let compareStat = loadPref("compareStat", "damage");

@@ -1078,14 +1078,20 @@ async function buildMatch(scr, id) {
         h("button", { type: "button", role: "tab", class: key === tab ? "on" : "", "aria-selected": String(key === tab), onclick: () => { tab = key; setPref("matchTab", key); drawTab(); } }, label)));
       put(tabsBox, seg,
         tab === "overview" ? sbScoreboard(players, opgg.players || [], m)
-          : tab === "analysis" ? [sbAnalysis(players, m, s), goldCard(s, m)]
+          : tab === "analysis" ? [deathsOnline(d), sbAnalysis(players, m, s), goldCard(s, m)]
             : sbBuild(me));
     };
     drawTab();
     put(scr.body, sbMatchHead(m, s, me, players, opgg), timelineCard(d.events || [], clipsHere, m), tabsBox);
     return;
   }
-  put(scr.body, head, timelineCard(d.events || [], clipsHere, m), h("div", { class: "mw-below" }, teamsCard(players, opgg.players || []), goldCard(s, m)));
+  put(scr.body, head, timelineCard(d.events || [], clipsHere, m), deathsOnline(d), h("div", { class: "mw-below" }, teamsCard(players, opgg.players || []), goldCard(s, m)));
+}
+
+/** How each death happened, when Riftclip has read the game's timeline. */
+function deathsOnline(d) {
+  if (!window.RiftInsights || !RiftInsights.deathsCard) return null;
+  return RiftInsights.deathsCard(d.deaths || null, { pending: "Appears once Riftclip on your PC has read this game's timeline from the League client and uploaded it." });
 }
 
 /** Win rate, average K/D/A and most played champions of the last 20 shown. */

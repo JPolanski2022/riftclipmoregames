@@ -514,6 +514,7 @@ fn main() {
             commands::create_clip,
             commands::set_clip_audio,
             commands::list_microphones,
+            commands::match_deaths,
             storage::storage_overview,
             storage::delete_recordings,
             storage::clear_web_cache,

@@ -59,7 +59,8 @@ pub fn payload(lib: &Library, user_id: &str, summary: &MatchSummary, players: &[
     let region = &summary.row.region;
     let my_team = players.iter().find(|p| p.is_me).map(|p| p.team.as_str()).unwrap_or("");
     let team = |mine: bool| -> Vec<&str> { players.iter().filter(|p| (p.team == my_team) == mine).map(|p| p.riot_id.as_str()).collect() };
-    let details = json!({
+    let deaths = library::deaths::for_match(lib, id).map_err(e)?;
+    let mut details = json!({
         "user_id": user_id,
         "id": id,
         "details": {
@@ -75,6 +76,10 @@ pub fn payload(lib: &Library, user_id: &str, summary: &MatchSummary, players: &[
             },
         },
     });
+    // Only for matches whose timeline has been read (others upload unchanged).
+    if let Some(d) = deaths {
+        details["details"]["deaths"] = serde_json::to_value(d).map_err(|x| Error::Other(x.to_string()))?;
+    }
     Ok((row, details))
 }
 

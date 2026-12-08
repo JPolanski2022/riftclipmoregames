@@ -69,6 +69,15 @@ pub fn create_clip(state: State<AppState>, match_id: i64, start: f64, end: f64, 
     Ok(clip)
 }
 
+/// How each of my deaths in a match happened, and a few habits, from the
+/// game's timeline (read from the League client after the game). `None`
+/// until the timeline has been read.
+#[tauri::command(async)]
+pub fn match_deaths(state: State<AppState>, match_id: i64) -> Result<Option<library::deaths::Report>, String> {
+    let lib = lib(&state)?;
+    library::deaths::for_match(&lib, match_id).map_err(|e| e.to_string())
+}
+
 /// The microphones that can be recorded, as (device id, name).
 #[tauri::command(async)]
 pub fn list_microphones() -> Vec<(String, String)> {

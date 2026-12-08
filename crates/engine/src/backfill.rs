@@ -68,6 +68,12 @@ pub fn fetch_history(client: &league::client::LcuClient, puuid: &str, oldest: i6
 /// Which of the game record's players each stored player is: by Riot ID,
 /// else by team and champion. Players not found get `None`.
 pub fn assign_builds(players: &[PlayerRow], game: &[GamePlayer], champs: &ChampionNames) -> Vec<Option<PlayerBuild>> {
+    assign_players(players, game, champs).into_iter().map(|j| j.map(|j| game[j].build.clone())).collect()
+}
+
+/// For each stored player, which of the game record's players it is (by
+/// Riot ID, else by team and champion).
+pub fn assign_players(players: &[PlayerRow], game: &[GamePlayer], champs: &ChampionNames) -> Vec<Option<usize>> {
     let mut used = vec![false; game.len()];
     let mut out = vec![None; players.len()];
     let by_id = |p: &PlayerRow, g: &GamePlayer| !p.riot_id.is_empty() && p.riot_id.eq_ignore_ascii_case(&g.riot_id);
@@ -80,9 +86,9 @@ pub fn assign_builds(players: &[PlayerRow], game: &[GamePlayer], champs: &Champi
                 continue;
             }
             let hit = game.iter().enumerate().find(|(j, g)| !used[*j] && if pass == 0 { by_id(p, g) } else { by_champ(p, g) });
-            if let Some((j, g)) = hit {
+            if let Some((j, _)) = hit {
                 used[j] = true;
-                out[i] = Some(g.build.clone());
+                out[i] = Some(j);
             }
         }
     }
@@ -94,6 +100,7 @@ const BUILD_DAYS: i64 = 60;
 /// Matches looked at per run, newest first.
 const BUILD_BATCH: usize = 40;
 const NO_BUILD_KEY: &str = "builds_missing";
+const NO_TIMELINE_KEY: &str = "timelines_missing";
 
 /// Fill in items, runes and damage for recent matches that have players but
 /// no builds yet, from the League client's match history. A match whose game
@@ -103,9 +110,13 @@ pub fn fill_builds(
     lib: &mut Library,
     history: impl FnOnce(i64) -> Vec<HistoryGame>,
     game: impl Fn(i64) -> Option<serde_json::Value>,
+    timeline: impl Fn(i64) -> Option<serde_json::Value>,
     champs: &ChampionNames,
     now: i64,
 ) -> library::Result<usize> {
+    let have_timeline = lib.timeline_ids()?;
+    // Games the client has no timeline for: not asked for one again.
+    let mut no_timeline: Vec<i64> = lib.value(NO_TIMELINE_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
     let mut skip: Vec<i64> = lib.value(NO_BUILD_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
     let mut wanted = Vec::new();
     for m in lib.list_matches()? {
@@ -114,7 +125,8 @@ pub fn fill_builds(
             continue;
         }
         let players = lib.players(m.id)?;
-        if players.len() >= 2 && players.iter().all(|p| p.build.is_none()) {
+        let needs_timeline = !have_timeline.contains(&m.id) && !no_timeline.contains(&m.id);
+        if players.len() >= 2 && (players.iter().all(|p| p.build.is_none()) || needs_timeline) {
             wanted.push((m, players));
         }
         if wanted.len() >= BUILD_BATCH {
@@ -130,9 +142,30 @@ pub fn fill_builds(
         match best {
             Some(g) => {
                 let Some(v) = game(g.game_id) else { continue };
-                let builds = assign_builds(&players, &parse_game(&v), champs);
-                if builds.iter().any(Option::is_some) {
-                    lib.set_player_builds(m.id, &builds)?;
+                let record = parse_game(&v);
+                let slots = assign_players(&players, &record, champs);
+                if slots.iter().any(Option::is_some) {
+                    if players.iter().all(|p| p.build.is_none()) {
+                        let builds: Vec<_> = slots.iter().map(|j| j.map(|j| record[j].build.clone())).collect();
+                        lib.set_player_builds(m.id, &builds)?;
+                    }
+                    let t = timeline(g.game_id);
+                    if t.is_none() {
+                        no_timeline.push(m.id);
+                    }
+                    if let Some(t) = t {
+                        // Participant id -> the stored player it is.
+                        let mut map = vec![-1i64; 10];
+                        for (i, j) in slots.iter().enumerate() {
+                            if let Some(j) = j {
+                                let pid = record[*j].participant_id;
+                                if (1..=10).contains(&pid) {
+                                    map[pid as usize - 1] = i as i64;
+                                }
+                            }
+                        }
+                        lib.set_timeline(m.id, &library::MatchTimeline { timeline: league::timeline::parse_timeline(&t), players: map })?;
+                    }
                     filled += 1;
                 }
             }
@@ -144,6 +177,9 @@ pub fn fill_builds(
     skip.sort_unstable();
     skip.dedup();
     lib.set_value(NO_BUILD_KEY, Some(&serde_json::to_string(&skip).unwrap_or_default()))?;
+    no_timeline.sort_unstable();
+    no_timeline.dedup();
+    lib.set_value(NO_TIMELINE_KEY, Some(&serde_json::to_string(&no_timeline).unwrap_or_default()))?;
     Ok(filled)
 }
 
@@ -211,7 +247,9 @@ mod tests {
             ]
         });
         let history = |_| vec![game(9, now - 4950, 103, true)];
-        let n = fill_builds(&mut lib, history, |id| (id == 9).then(|| record.clone()), &champs(), now).unwrap();
+        let tl = serde_json::json!({"frameInterval": 60000, "frames": [{"timestamp": 0, "participantFrames": {}, "events": [
+            {"type": "CHAMPION_KILL", "timestamp": 200000, "position": {"x": 1000, "y": 1000}, "killerId": 2, "victimId": 1, "assistingParticipantIds": []}]}]});
+        let n = fill_builds(&mut lib, history, |id| (id == 9).then(|| record.clone()), |id| (id == 9).then(|| tl.clone()), &champs(), now).unwrap();
         assert_eq!(n, 1);
         let p = lib.players(found).unwrap();
         assert_eq!(p[0].build.as_ref().unwrap().damage, 21000, "me, by Riot ID ignoring case");
@@ -219,7 +257,10 @@ mod tests {
         assert_eq!(p[1].build.as_ref().unwrap().damage, 9000, "the other, by team and champion");
         assert!(lib.players(practice).unwrap().iter().all(|p| p.build.is_none()));
         // The practice game is not in a history that reaches past it: not asked for again.
-        let n = fill_builds(&mut lib, |_| panic!("nothing left to look for"), |_| None, &champs(), now).unwrap();
+        let t = lib.timeline(found).unwrap().expect("timeline stored");
+        assert_eq!(t.timeline.kills.len(), 1);
+        assert_eq!((t.players[0], t.players[1]), (0, 1), "participant 1 is me (player 0), 2 the other");
+        let n = fill_builds(&mut lib, |_| panic!("nothing left to look for"), |_| None, |_| None, &champs(), now).unwrap();
         assert_eq!(n, 0);
     }
 }
