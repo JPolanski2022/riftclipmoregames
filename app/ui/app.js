@@ -1308,8 +1308,43 @@ function seek(t, play, clip) {
 /** Jump to a few seconds before a moment (without the full recording, not before its clip starts). */
 function seekToEvent(e) {
   if (!playable(e.rec_time)) return;
-  clearClipIfFull();
-  seek(e.rec_time - 5, true, state.clipFile ? clipAt(e.rec_time) : null);
+  goTo(e.rec_time, 5);
+}
+
+/**
+ * The timeline is for watching clips first: a moment or a spot inside a
+ * clip opens that clip (with its sound choice), `lead` seconds before it;
+ * anywhere else plays the full recording there.
+ */
+function goTo(t, lead = 0) {
+  if (!video) return;
+  const c = clipAt(t);
+  const at = t - lead;
+  if (c) {
+    const same = state.activeClip && state.activeClip.id === c.id;
+    if (same) seek(Math.max(at, c.start), true, c);
+    else playClip(c, { at: Math.max(at, c.start), playing: true });
+    return;
+  }
+  if (!state.details.match.recording_path) { seek(at, true); return; }
+  leaveClipTo(at);
+}
+
+/** Back to the full recording (from a clip, or a clip's own file), at `t`. */
+function leaveClipTo(t) {
+  if (state.ownFile) {
+    state.ownFile = false;
+    state.clipFile = false;
+    state.activeClip = null;
+    video.src = fileUrl(state.details.match.recording_path);
+    video.addEventListener("loadedmetadata", function go() { video.removeEventListener("loadedmetadata", go); seek(t, true); updatePlayhead(); });
+  } else {
+    state.activeClip = null;
+    seek(t, true);
+  }
+  renderClipBanner();
+  renderTimeline();
+  renderBelow();
 }
 
 /** Without the full recording: switch the player to clip `c`, at match time `at`. */
@@ -1659,7 +1694,11 @@ function renderTimeline() {
     return lo + clamp((clientX - r.left) / r.width, 0, 1) * duration();
   };
   track.addEventListener("pointerdown", (e) => {
-    if (state.clipFile) { seek(timeAt(e.clientX), false); return; } // jumps to the clip there, or the next one
+    const t0 = timeAt(e.clientX);
+    // A clip there: open it (its sound and all). Otherwise scrub the recording.
+    if (clipAt(t0) || !state.details.match.recording_path) { goTo(t0); return; }
+    // Leaving a clip redraws the timeline: just jump there.
+    if (state.activeClip) { leaveClipTo(t0); return; }
     track.setPointerCapture(e.pointerId);
     const move = (ev) => seek(timeAt(ev.clientX), false);
     move(e);
