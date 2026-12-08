@@ -1045,6 +1045,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.54", items: ["Classic is now the only look: Riftclip opens in it, and Settings › Appearance › Look lists just Classic."] },
   { v: "0.2.53", items: ["From the original Riftclip: clips keep every sound track, so a clip's Sound can be changed even after the full recording is deleted. Storage › Sound tracks in clips shows what each source's tracks take and can remove a source from every clip, or drop the separate tracks.",
     "From the original Riftclip: Practice Tool games are left out of Insights and summaries (they stay in your lists); Insights has a Practice Tool filter to include them.",
     "From the original Riftclip: a space limit for clips online (Settings › Online history, 900 MB by default) so the free 1 GB is never overrun; clips go online by priority (kept online by you, favorites, newest).",

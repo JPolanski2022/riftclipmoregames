@@ -1950,8 +1950,8 @@ pub fn get_champ_select(state: State<AppState>) -> Option<engine::champselect::C
 /// (Settings > Appearance). The window reloads in the other look.
 #[tauri::command]
 pub fn set_look(app: AppHandle, state: State<AppState>, look: String) -> Result<(), String> {
-    if !matches!(look.as_str(), "new" | "linen" | "classic") {
-        return Err("Unknown look.".into());
+    if !crate::ENABLED_LOOKS.contains(&look.as_str()) {
+        return Err("That look isn't available.".into());
     }
     {
         let lib = lib(&state)?;

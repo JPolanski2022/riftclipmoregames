@@ -351,7 +351,7 @@ impl Default for AppSettings {
             open_on_champ_select: true,
             start_with_windows: true,
             heading_font: "inter".into(),
-            look: "new".into(),
+            look: "classic".into(),
             home_theme: "linen".into(),
             stats_site: "opgg".into(),
             discord_limit_mb: 10,

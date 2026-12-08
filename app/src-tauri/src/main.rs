@@ -175,7 +175,8 @@ fn open_library(app: &AppHandle) {
         let _ = window.set_focus();
         return;
     }
-    let look = current_settings(&app.state::<AppState>()).look;
+    // Only the classic look is offered for now (see `ENABLED_LOOKS`).
+    let look = enabled_look(&current_settings(&app.state::<AppState>()).look).to_string();
     let classic = look == "classic";
     let built = WebviewWindowBuilder::new(app, "library", WebviewUrl::App(look_page(&look).trim_start_matches('/').into()))
         .title("Riftclip")
@@ -190,6 +191,15 @@ fn open_library(app: &AppHandle) {
     if let Err(e) = built {
         log(&app.state::<AppState>().base_dir, &format!("could not open the library window: {e}"));
     }
+}
+
+/// The looks that can be picked. The New and Home looks' pages are still in
+/// the app (and kept merged), just not offered; add them back here.
+pub const ENABLED_LOOKS: &[&str] = &["classic"];
+
+/// `look` if it is offered, else the first look that is.
+pub fn enabled_look(look: &str) -> &str {
+    if ENABLED_LOOKS.contains(&look) { look } else { ENABLED_LOOKS[0] }
 }
 
 /// The library window's page for a look: "new", "linen" (the Home window)
