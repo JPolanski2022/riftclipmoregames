@@ -47,8 +47,11 @@ pub struct Habits {
     pub cs_diff10: Option<i32>,
     pub gold_diff10: Option<i32>,
     pub gold_diff15: Option<i32>,
-    pub wards_placed: i32,
-    pub wards_killed: i32,
+    /// Unknown (None) when neither the timeline nor the game record has them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wards_placed: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wards_killed: Option<i32>,
     /// Minutes between 3:00 and 14:00 spent away from my lane (laners only).
     pub roam_minutes: i32,
 }
@@ -118,7 +121,18 @@ pub fn report(players: &[PlayerRow], t: &MatchTimeline) -> Option<Report> {
     }
 
     // Habits.
-    let mut h = Habits { wards_placed: *tl.wards_placed.get(me_pid as usize - 1).unwrap_or(&0), wards_killed: *tl.wards_killed.get(me_pid as usize - 1).unwrap_or(&0), ..Default::default() };
+    // The client's timeline usually carries no ward events; then wards placed
+    // come from the game record and wards killed stay unknown.
+    let has_ward_events = tl.wards_placed.iter().chain(&tl.wards_killed).any(|&n| n > 0);
+    let mut h = if has_ward_events {
+        Habits {
+            wards_placed: Some(*tl.wards_placed.get(me_pid as usize - 1).unwrap_or(&0)),
+            wards_killed: Some(*tl.wards_killed.get(me_pid as usize - 1).unwrap_or(&0)),
+            ..Default::default()
+        }
+    } else {
+        Habits { wards_placed: me.build.as_ref().map(|b| b.wards as i32), ..Default::default() }
+    };
     let opp_pid = (1..=10).find(|&pid| enemy(pid) && player(pid).is_some_and(|p| !me.position.is_empty() && p.position == me.position));
     let at = |pid: i32, min: f64| if tl.frames.len() as f64 > min * 60.0 / tl.step.max(1.0) { tl.at(pid, min * 60.0) } else { None };
     if let Some(mine) = at(me_pid, 10.0) {
@@ -252,8 +266,20 @@ mod tests {
         assert_eq!(h.cs_diff10, Some(10));
         assert_eq!(h.gold_diff10, Some(500));
         assert_eq!(h.gold_diff15, Some(750));
-        assert_eq!((h.wards_placed, h.wards_killed), (7, 2));
+        assert_eq!((h.wards_placed, h.wards_killed), (Some(7), Some(2)));
         assert_eq!(h.roam_minutes, 1, "minute 6 away from mid");
+    }
+
+    #[test]
+    fn wards_fall_back_to_the_game_record() {
+        let (mut players, mut t) = game();
+        t.timeline.wards_placed = vec![0; 10];
+        t.timeline.wards_killed = vec![0; 10];
+        let h = report(&players, &t).unwrap().habits;
+        assert_eq!((h.wards_placed, h.wards_killed), (None, None), "unknown, not zero");
+        players[0].build = Some(league::lcu::PlayerBuild { wards: 9, ..Default::default() });
+        let h = report(&players, &t).unwrap().habits;
+        assert_eq!((h.wards_placed, h.wards_killed), (Some(9), None));
     }
 
     #[test]

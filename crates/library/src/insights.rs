@@ -96,7 +96,7 @@ pub fn facts(lib: &Library, summary: &MatchSummary, players: &[PlayerRow]) -> Re
         f.dk = Some(dk);
         f.ov = Some(r.deaths.iter().filter(|d| d.overstayed).count() as i32);
         f.dp = Some(r.deaths.iter().filter(|d| d.deep).count() as i32);
-        f.wp = Some(r.habits.wards_placed);
+        f.wp = r.habits.wards_placed;
         f.c10 = r.habits.cs_diff10;
         f.rm = Some(r.habits.roam_minutes);
     }
