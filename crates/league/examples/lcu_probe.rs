@@ -135,6 +135,13 @@ fn main() {
                     let keys: Vec<&String> = v.as_object().map(|o| o.keys().collect()).unwrap_or_default();
                     let t = league::timeline::parse_timeline(&v);
                     println!("  timeline: top-level keys {keys:?}");
+                    let mut kinds: std::collections::BTreeMap<String, usize> = Default::default();
+                    for f in v["frames"].as_array().into_iter().flatten() {
+                        for e in f["events"].as_array().into_iter().flatten() {
+                            *kinds.entry(e["type"].as_str().unwrap_or("?").to_string()).or_default() += 1;
+                        }
+                    }
+                    println!("  event types: {kinds:?}");
                     println!("  {} frames every {} s, {} kills, wards placed {:?}", t.frames.len(), t.step, t.kills.len(), t.wards_placed);
                     if let Some(k) = t.kills.first() {
                         println!("  first kill: {k:?}");

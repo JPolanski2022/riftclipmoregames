@@ -1116,6 +1116,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.59", items: ["From the original Riftclip: wards placed come from the game's record (the client's timeline has no ward events, so every player showed 0); the ward stat is hidden when it isn't known."] },
   { v: "0.2.58", items: ["A tidier player: the buttons along its bottom are now Sound ▾, Audio sync and ⋯. Sound has what you're listening to (one track, or Discord + my voice) and the clip's sound (or the sound new clips get), with the current ones ticked; it shows in gold while you listen to a single track. ⋯ has Fix drift, Show file and Delete. The clip banner keeps Replay and Back to full match, with its other actions in its own ⋯."] },
   { v: "0.2.57", items: ["From the original Riftclip: after each game (and for games up to 60 days old) Riftclip reads the game's timeline from the League client. A match's page gets a Deaths card: a minimap of where you died, how each death happened (ganked, roamed on, lane fight, collapsed on, picked off, executed) with who took part and a Watch button, and habits (CS at 10, CS and gold lead over your lane opponent, wards, roaming). Insights gets Deaths & habits across games.",
     "Clip sound buttons beside Audio sync: with a clip selected, its sound (changing it shows the work until it's done, and a clip playing from its own file carries on from the same moment); otherwise the sound new clips get.",
