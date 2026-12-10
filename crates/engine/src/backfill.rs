@@ -99,8 +99,23 @@ pub fn assign_players(players: &[PlayerRow], game: &[GamePlayer], champs: &Champ
 const BUILD_DAYS: i64 = 60;
 /// Matches looked at per run, newest first.
 const BUILD_BATCH: usize = 40;
-const NO_BUILD_KEY: &str = "builds_missing";
-const NO_TIMELINE_KEY: &str = "timelines_missing";
+// Renamed from "builds_missing" and "timelines_missing", whose lists could
+// hold games the client simply hadn't finished yet: those get another look.
+const NO_BUILD_KEY: &str = "builds_missing_v2";
+const TIMELINE_TRIES_KEY: &str = "timeline_tries";
+/// A game whose record has no timeline is asked again for this long after
+/// the first miss (the client can be slow to have it right after the game).
+const TIMELINE_PATIENCE: i64 = 6 * 3600;
+const TIMELINE_MIN_TRIES: u32 = 3;
+
+/// Games whose timeline the client didn't give: (match id, first miss, tries).
+fn timeline_tries(lib: &Library) -> library::Result<Vec<(i64, i64, u32)>> {
+    Ok(lib.value(TIMELINE_TRIES_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+}
+
+fn gave_up_on_timeline(tries: &[(i64, i64, u32)], match_id: i64, now: i64) -> bool {
+    tries.iter().any(|&(id, first, n)| id == match_id && n >= TIMELINE_MIN_TRIES && now - first >= TIMELINE_PATIENCE)
+}
 
 /// Whether a match's items, runes and timeline can no longer be read from
 /// the League client: too old, too few players known, or looked for and not
@@ -111,7 +126,7 @@ pub fn details_unavailable(lib: &Library, match_id: i64, now: i64) -> library::R
     Ok(now - m.started_at > BUILD_DAYS * 86_400
         || lib.players(match_id)?.len() < 2
         || list(NO_BUILD_KEY)?.contains(&match_id)
-        || list(NO_TIMELINE_KEY)?.contains(&match_id))
+        || gave_up_on_timeline(&timeline_tries(lib)?, match_id, now))
 }
 
 /// Fill in items, runes and damage for recent matches that have players but
@@ -128,7 +143,7 @@ pub fn fill_builds(
 ) -> library::Result<usize> {
     let have_timeline = lib.timeline_ids()?;
     // Games the client has no timeline for: not asked for one again.
-    let mut no_timeline: Vec<i64> = lib.value(NO_TIMELINE_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+    let mut tries = timeline_tries(lib)?;
     let mut skip: Vec<i64> = lib.value(NO_BUILD_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
     let mut wanted = Vec::new();
     for m in lib.list_matches()? {
@@ -137,7 +152,7 @@ pub fn fill_builds(
             continue;
         }
         let players = lib.players(m.id)?;
-        let needs_timeline = !have_timeline.contains(&m.id) && !no_timeline.contains(&m.id);
+        let needs_timeline = !have_timeline.contains(&m.id) && !gave_up_on_timeline(&tries, m.id, now);
         if players.len() >= 2 && (players.iter().all(|p| p.build.is_none()) || needs_timeline) {
             wanted.push((m, players));
         }
@@ -157,13 +172,18 @@ pub fn fill_builds(
                 let record = parse_game(&v);
                 let slots = assign_players(&players, &record, champs);
                 if slots.iter().any(Option::is_some) {
+                    let mut changed = false;
                     if players.iter().all(|p| p.build.is_none()) {
                         let builds: Vec<_> = slots.iter().map(|j| j.map(|j| record[j].build.clone())).collect();
                         lib.set_player_builds(m.id, &builds)?;
+                        changed = true;
                     }
                     let t = timeline(g.game_id);
                     if t.is_none() {
-                        no_timeline.push(m.id);
+                        match tries.iter_mut().find(|e| e.0 == m.id) {
+                            Some(e) => e.2 += 1,
+                            None => tries.push((m.id, now, 1)),
+                        }
                     }
                     if let Some(t) = t {
                         // Participant id -> the stored player it is.
@@ -177,8 +197,9 @@ pub fn fill_builds(
                             }
                         }
                         lib.set_timeline(m.id, &library::MatchTimeline { timeline: league::timeline::parse_timeline(&t), players: map })?;
+                        changed = true;
                     }
-                    filled += 1;
+                    filled += changed as usize;
                 }
             }
             // The history has games from after this one but not this one.
@@ -189,9 +210,9 @@ pub fn fill_builds(
     skip.sort_unstable();
     skip.dedup();
     lib.set_value(NO_BUILD_KEY, Some(&serde_json::to_string(&skip).unwrap_or_default()))?;
-    no_timeline.sort_unstable();
-    no_timeline.dedup();
-    lib.set_value(NO_TIMELINE_KEY, Some(&serde_json::to_string(&no_timeline).unwrap_or_default()))?;
+    // Forget games that got their timeline or are out of reach.
+    tries.retain(|e| !have_timeline.contains(&e.0) && now - e.1 < BUILD_DAYS * 86_400);
+    lib.set_value(TIMELINE_TRIES_KEY, Some(&serde_json::to_string(&tries).unwrap_or_default()))?;
     Ok(filled)
 }
 
@@ -274,5 +295,45 @@ mod tests {
         assert_eq!((t.players[0], t.players[1]), (0, 1), "participant 1 is me (player 0), 2 the other");
         let n = fill_builds(&mut lib, |_| panic!("nothing left to look for"), |_| None, |_| None, &champs(), now).unwrap();
         assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_missing_timeline_is_asked_for_again_for_a_while() {
+        let mut lib = Library::open_in_memory().unwrap();
+        let now = 1_000_000;
+        let id = lib.insert_match(&NewMatch { started_at: now - 3000, champion: "Ahri".into(), game_mode: "CLASSIC".into(), recording_path: None }).unwrap();
+        lib.finish_match(id, 1500.0, "win").unwrap();
+        lib.set_players(id, &[
+            PlayerRow { team: "ORDER".into(), riot_id: "Me#NA1".into(), is_me: true, champion: "Ahri".into(), ..Default::default() },
+            PlayerRow { team: "CHAOS".into(), champion: "Zed".into(), ..Default::default() },
+        ]).unwrap();
+        let record = serde_json::json!({
+            "participantIdentities": [{"participantId": 1, "player": {"gameName": "Me", "tagLine": "NA1"}}],
+            "participants": [{"participantId": 1, "teamId": 100, "championId": 103, "stats": {}}]
+        });
+        let tl = serde_json::json!({"frames": [{"timestamp": 0, "participantFrames": {}, "events": []}]});
+        let run = |lib: &mut Library, at: i64, has_tl: bool| {
+            fill_builds(lib, |_| vec![game(9, now - 2950, 103, true)], |_| Some(record.clone()), |_| has_tl.then(|| tl.clone()), &champs(), at).unwrap()
+        };
+        // Just after the game: a record but no timeline yet.
+        assert_eq!(run(&mut lib, now, false), 1, "builds stored");
+        assert_eq!(run(&mut lib, now + 60, false), 0);
+        assert!(!details_unavailable(&lib, id, now + 60).unwrap(), "still waiting for it");
+        assert_eq!(run(&mut lib, now + 120, true), 1, "the timeline came later");
+        assert!(lib.timeline(id).unwrap().is_some());
+
+        // A game whose timeline never comes is given up on after a while.
+        lib.delete_match(id).unwrap();
+        let id = lib.insert_match(&NewMatch { started_at: now - 3000, champion: "Ahri".into(), game_mode: "CLASSIC".into(), recording_path: None }).unwrap();
+        lib.finish_match(id, 1500.0, "win").unwrap();
+        lib.set_players(id, &[
+            PlayerRow { team: "ORDER".into(), riot_id: "Me#NA1".into(), is_me: true, champion: "Ahri".into(), ..Default::default() },
+            PlayerRow { team: "CHAOS".into(), champion: "Zed".into(), ..Default::default() },
+        ]).unwrap();
+        for i in 0..3 {
+            run(&mut lib, now + i * 60, false);
+        }
+        assert!(!details_unavailable(&lib, id, now + 200).unwrap(), "three misses within minutes: keep asking");
+        assert!(details_unavailable(&lib, id, now + TIMELINE_PATIENCE).unwrap(), "hours later: given up");
     }
 }
