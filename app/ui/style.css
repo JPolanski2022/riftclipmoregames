@@ -955,6 +955,8 @@ body.home-look .hrow { grid-template-columns: 112px 196px 120px 150px minmax(0, 
 /* a clip's sound being made: spinner, locked buttons, dimmed player */
 .spinner { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; vertical-align: -2px; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.details-wait { display: flex; align-items: center; gap: 10px; }
+.details-wait .note { margin: 0; flex: 1; }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
 .sound-switch button:disabled { opacity: .45; cursor: progress; }
 .sound-switch button.working { opacity: 1; display: inline-flex; align-items: center; gap: 6px; background: var(--gold); color: #1a1408; border-color: transparent; }

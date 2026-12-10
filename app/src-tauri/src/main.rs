@@ -7,6 +7,7 @@
 
 mod autostart;
 mod cloud_sync;
+mod details;
 mod commands;
 mod overlay_proc;
 mod replay_window;
@@ -64,6 +65,8 @@ pub struct AppState {
     pub riot_stop: std::sync::atomic::AtomicBool,
     /// Uploads to the online match history.
     pub cloud: cloud_sync::CloudWorker,
+    /// Reads items, runes and timelines from the League client after games.
+    pub details: details::DetailsWorker,
     commands: Mutex<Sender<Command>>,
     hotkeys: Mutex<Vec<(String, KeySpec, Hotkey)>>,
     /// The tray's update item, renamed when an update is found.
@@ -411,6 +414,7 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
             Update::PostFinished(result) => {
                 finishing = finishing.saturating_sub(1);
                 app.state::<AppState>().cloud.kick();
+                app.state::<AppState>().details.after_match();
                 match result {
                     Ok(r) => {
                         log(&base_dir, &format!("saved recording: {:?}, clips: {}, old recordings deleted: {}", r.recording, r.clips.len(), r.recordings_deleted));
@@ -576,6 +580,7 @@ fn main() {
         detect_stop: std::sync::atomic::AtomicBool::new(false),
         riot_stop: std::sync::atomic::AtomicBool::new(false),
         cloud: cloud_sync::CloudWorker::new(),
+        details: details::DetailsWorker::new(),
         commands: Mutex::new(tx),
         hotkeys: Mutex::new(Vec::new()),
         update_item: Mutex::new(None),
@@ -607,6 +612,7 @@ fn main() {
             commands::set_clip_audio,
             commands::list_microphones,
             commands::match_deaths,
+            commands::fetch_details,
             storage::storage_overview,
             storage::delete_recordings,
             storage::clear_web_cache,
@@ -699,6 +705,7 @@ fn main() {
                     commands::repair_wrong_drift_fixes(&base);
                 });
             }
+            app.state::<AppState>().details.spawn(handle.clone());
             let status = MenuItem::with_id(app, "status", "Starting …", false, None::<&str>)?;
             let open = MenuItem::with_id(app, "open", "Open library", true, None::<&str>)?;
             let folder = MenuItem::with_id(app, "folder", "Open recordings folder", true, None::<&str>)?;

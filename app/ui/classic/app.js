@@ -1979,7 +1979,7 @@ function renderBelow() {
 
 /** How each of my deaths happened (from the game's timeline, read from the
  *  League client after the game), with a minimap and habits. */
-const deathReports = new Map(); // match id -> report or null
+const deathReports = new Map(); // match id -> report (only once there is one)
 function deathsReview() {
   const d = state.details;
   if (!d || !window.RiftInsights || !RiftInsights.deathsCard || !isLeague(d.match)) return null;
@@ -1997,10 +1997,38 @@ function deathsReview() {
       onWatch: video ? (death) => { goTo(toRec(death.t), 6); $("match-view").parentElement.scrollTo({ top: 0, behavior: "smooth" }); } : null,
     }));
   };
+  // Until the timeline is read: where reading it stands, with Check now.
+  const drawPending = (info) => {
+    const [text, working] = DETAILS_TEXT[info.state] || DETAILS_TEXT.waiting;
+    const retry = info.state !== "unavailable" && info.state !== "reading"
+      ? h("button", { class: "ghost", type: "button", onclick: (e) => { e.currentTarget.disabled = true; invoke("fetch_details").catch(() => {}); } }, "Check now")
+      : null;
+    holder.replaceChildren(RiftInsights.deathsCard(null, {
+      pending: h("div", { class: "details-wait" },
+        working ? h("span", { class: "spinner", "aria-hidden": "true" }) : null,
+        h("p", { class: "dim note" }, text, info.error ? h("span", {}, ` (${info.error})`) : null),
+        retry),
+    }));
+  };
+  const load = () => invoke("match_deaths", { matchId: id }).then((info) => {
+    if (info && info.report) { deathReports.set(id, info.report); holder._reload = null; draw(info.report); }
+    else drawPending(info || { state: "waiting" });
+  }).catch(() => drawPending({ state: "waiting" }));
   if (deathReports.has(id)) draw(deathReports.get(id));
-  else invoke("match_deaths", { matchId: id }).then((r) => { deathReports.set(id, r || null); if (holder.isConnected) draw(r || null); }).catch(() => draw(null));
+  else { holder._reload = load; load(); }
   return holder;
 }
+const DETAILS_TEXT = {
+  reading: ["Reading this game from the League client …", true],
+  waiting: ["Waiting for the League client to list this game. It usually takes a minute or two after the game ends; Riftclip keeps checking.", true],
+  client_closed: ["Open the League client and Riftclip will read this game's timeline by itself.", false],
+  unavailable: ["Not available for this game: the League client doesn't keep a timeline for it (Practice Tool, custom games, or older than its recent history).", false],
+};
+// The background reader reports progress: refresh a waiting deaths card.
+if (tauri.event) tauri.event.listen("details-changed", () => {
+  const card = document.getElementById("deaths-card");
+  if (card && card._reload) card._reload();
+}).catch(() => {});
 
 function sparkline(values, current, goodWhenHigher) {
   const pts = [...values, current].filter((v) => v !== null && v !== undefined && isFinite(v));

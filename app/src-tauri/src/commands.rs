@@ -109,12 +109,41 @@ pub fn audio_track_file(state: State<AppState>, path: String, index: usize) -> R
 }
 
 /// How each of my deaths in a match happened, and a few habits, from the
-/// game's timeline (read from the League client after the game). `None`
-/// until the timeline has been read.
+/// game's timeline (read from the League client after the game), with where
+/// reading it stands while there is none.
+#[derive(Serialize)]
+pub struct DeathsInfo {
+    pub report: Option<library::deaths::Report>,
+    /// "ready", "reading", "waiting" (for the client to list the game),
+    /// "client_closed" or "unavailable".
+    pub state: &'static str,
+    pub next_try: Option<i64>,
+    pub error: String,
+}
+
 #[tauri::command(async)]
-pub fn match_deaths(state: State<AppState>, match_id: i64) -> Result<Option<library::deaths::Report>, String> {
+pub fn match_deaths(state: State<AppState>, match_id: i64) -> Result<DeathsInfo, String> {
     let lib = lib(&state)?;
-    library::deaths::for_match(&lib, match_id).map_err(|e| e.to_string())
+    let report = library::deaths::for_match(&lib, match_id).map_err(|e| e.to_string())?;
+    let s = state.details.status.lock().unwrap().clone();
+    let st = if report.is_some() {
+        "ready"
+    } else if engine::backfill::details_unavailable(&lib, match_id, now_unix()).map_err(|e| e.to_string())? {
+        "unavailable"
+    } else if s.busy {
+        "reading"
+    } else if s.client_open == Some(false) {
+        "client_closed"
+    } else {
+        "waiting"
+    };
+    Ok(DeathsInfo { report, state: st, next_try: s.next_try, error: s.last_error })
+}
+
+/// Look in the League client for game details now.
+#[tauri::command]
+pub fn fetch_details(state: State<AppState>) {
+    state.details.look_now();
 }
 
 /// The microphones that can be recorded, as (device id, name).

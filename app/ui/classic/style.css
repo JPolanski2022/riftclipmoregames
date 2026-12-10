@@ -746,3 +746,5 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 .site-menu button.check { padding-left: 28px; position: relative; }
 .site-menu button.check.checked::before { content: "✓"; position: absolute; left: 10px; color: var(--gold); font-weight: 700; }
 .clip-pill button.more { width: 30px; padding: 4px 0; justify-content: center; font-size: 15px; line-height: 1; }
+.details-wait { display: flex; align-items: center; gap: 10px; }
+.details-wait .note { margin: 0; flex: 1; }
