@@ -2317,8 +2317,16 @@ function playersCard() {
       ...rows));
 }
 
-/** How each death happened (from the game's timeline), loaded on demand. */
-const deathReports = new Map(); // match id -> report or null
+/** How each death happened (from the game's timeline), loaded on demand.
+ *  Until the timeline is read, says where reading it stands, and refreshes
+ *  itself when the background reader reports progress. */
+const deathReports = new Map(); // match id -> report (only once there is one)
+const DETAILS_TEXT = {
+  reading: ["Reading this game from the League client …", true],
+  waiting: ["Waiting for the League client to list this game. It usually takes a minute or two after the game ends; Riftclip keeps checking.", true],
+  client_closed: ["Open the League client and Riftclip will read this game's timeline by itself.", false],
+  unavailable: ["Not available for this game: the League client doesn't keep a timeline for it (Practice Tool, custom games, or older than its recent history).", false],
+};
 function deathsReview() {
   const d = state.details;
   if (!d || !window.RiftInsights) return null;
@@ -2337,13 +2345,36 @@ function deathsReview() {
       onWatch: canWatch ? (death) => { setMatchMode("watch"); goTo(toRec(death.t), 6); } : null,
     }));
   };
+  const drawPending = (info) => {
+    const [text, working] = DETAILS_TEXT[info.state] || DETAILS_TEXT.waiting;
+    const retry = info.state !== "unavailable" && info.state !== "reading"
+      ? h("button", { class: "ghost", type: "button", onclick: (e) => { e.currentTarget.disabled = true; invoke("fetch_details").catch(() => {}); } }, "Check now")
+      : null;
+    holder.replaceChildren(RiftInsights.deathsCard(null, {
+      pending: h("div", { class: "details-wait" },
+        working ? h("span", { class: "spinner", "aria-hidden": "true" }) : null,
+        h("p", { class: "dim note" }, text,
+          info.error ? h("span", {}, ` (${info.error})`) : null),
+        retry),
+    }));
+  };
+  const load = () => invoke("match_deaths", { matchId: id }).then((info) => {
+    if (info && info.report) { deathReports.set(id, info.report); holder._reload = null; draw(info.report); }
+    else drawPending(info || { state: "waiting" });
+  }).catch(() => drawPending({ state: "waiting" }));
   if (deathReports.has(id)) draw(deathReports.get(id));
   else {
     holder.append(h("div", { class: "card" }, h("h3", {}, "Deaths"), h("p", { class: "dim" }, "Looking at your deaths …")));
-    invoke("match_deaths", { matchId: id }).then((r) => { deathReports.set(id, r || null); if (holder.isConnected) draw(r || null); }).catch(() => draw(null));
+    holder._reload = load;
+    load();
   }
   return holder;
 }
+// The background reader reports progress: refresh a waiting deaths card.
+if (tauri.event) tauri.event.listen("details-changed", () => {
+  const card = document.getElementById("deaths-card");
+  if (card && card._reload) card._reload();
+}).catch(() => {});
 
 let compareStat = loadPref("compareStat", "damage");
 

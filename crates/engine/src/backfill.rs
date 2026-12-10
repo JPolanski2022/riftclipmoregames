@@ -102,6 +102,18 @@ const BUILD_BATCH: usize = 40;
 const NO_BUILD_KEY: &str = "builds_missing";
 const NO_TIMELINE_KEY: &str = "timelines_missing";
 
+/// Whether a match's items, runes and timeline can no longer be read from
+/// the League client: too old, too few players known, or looked for and not
+/// kept by the client (practice tool, custom games).
+pub fn details_unavailable(lib: &Library, match_id: i64, now: i64) -> library::Result<bool> {
+    let list = |key: &str| -> library::Result<Vec<i64>> { Ok(lib.value(key)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()) };
+    let m = lib.get_match(match_id)?;
+    Ok(now - m.started_at > BUILD_DAYS * 86_400
+        || lib.players(match_id)?.len() < 2
+        || list(NO_BUILD_KEY)?.contains(&match_id)
+        || list(NO_TIMELINE_KEY)?.contains(&match_id))
+}
+
 /// Fill in items, runes and damage for recent matches that have players but
 /// no builds yet, from the League client's match history. A match whose game
 /// the history passed over without having it (practice tool, custom games)

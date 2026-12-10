@@ -505,7 +505,7 @@ window.RiftInsights = (() => {
   /** A match's deaths: the map, each death with who and where, and habits.
    *  `o.onWatch(death)` adds a Watch button; `o.myTeam` "ORDER" or "CHAOS". */
   function deathsCard(report, o = {}) {
-    if (!report) return card("Deaths", null, h("p", { class: "dim note" }, o.pending || "Appears once Riftclip has read this game's timeline from the League client (it does so by itself after the game, while the client is open)."));
+    if (!report) return card("Deaths", null, typeof o.pending === "object" && o.pending ? o.pending : h("p", { class: "dim note" }, o.pending || "Appears once Riftclip has read this game's timeline from the League client (it does so by itself after the game, while the client is open)."));
     const deaths = report.deaths || [];
     const hb = report.habits || {};
     const counts = DEATH_KINDS.map(([k, label, color]) => [label, color, deaths.filter((d) => d.kind === k).length]).filter((x) => x[2] > 0);

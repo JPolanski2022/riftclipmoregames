@@ -98,7 +98,6 @@ fn run(app: &AppHandle, job: Job) {
         return;
     }
     let Ok(mut lib) = Library::open(&db_path(&state.base_dir)) else { return };
-    fill_builds(&state.base_dir, &mut lib);
     let settings = lib.settings().unwrap_or_default();
     if !job.manual && !settings.cloud.auto_upload {
         return;
@@ -200,21 +199,5 @@ fn run(app: &AppHandle, job: Job) {
             s.last_error = e.to_string();
             crate::log(&state.base_dir, &format!("online history: upload failed: {e}"));
         }
-    }
-}
-
-/// Items, runes and damage for recent matches, from the League client's
-/// match history, when the client is open. Saved before uploading, so they
-/// go online in the same pass.
-fn fill_builds(base_dir: &std::path::Path, lib: &mut Library) {
-    let Some(champs) = league::ddragon::load(&base_dir.join("ddragon")).map(|d| d.champions) else { return };
-    let Some(creds) = league::process::ProcessWatcher::new().client_credentials() else { return };
-    let client = league::client::LcuClient::new(&creds);
-    let Ok(puuid) = client.my_puuid() else { return };
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-    match engine::backfill::fill_builds(lib, |oldest| engine::backfill::fetch_history(&client, &puuid, oldest), |id| client.game(id).ok(), |id| client.game_timeline(id).ok(), &champs, now) {
-        Ok(0) => {}
-        Ok(n) => crate::log(base_dir, &format!("builds: items, runes and damage filled in for {n} matches")),
-        Err(e) => crate::log(base_dir, &format!("builds: {e}")),
     }
 }
