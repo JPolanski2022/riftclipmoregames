@@ -16,6 +16,19 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="style.css">
+<script>
+  // The colour theme before the first paint (Me tab; app.js keeps it).
+  (function () {
+    var t = "night";
+    try { t = localStorage.getItem("rc.theme") === "linen" ? "linen" : "night"; } catch (e) {}
+    document.documentElement.dataset.theme = t;
+    if (t === "night") {
+      var m = document.querySelectorAll('meta[name="theme-color"]');
+      for (var i = 0; i < m.length; i++) m[i].content = "#000000";
+      document.querySelector('meta[name="color-scheme"]').content = "dark";
+    }
+  })();
+</script>
 </head>
 <body>
 <header class="top" id="top" hidden></header>
