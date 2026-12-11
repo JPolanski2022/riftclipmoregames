@@ -217,7 +217,7 @@ pub struct AppSettings {
     /// the others are bundled with the window).
     pub heading_font: String,
     /// The library window's look: "linen" (Linen & Ink), "frost" (Frost
-    /// Glass) or "original".
+    /// Glass), "night" (Night Relay) or "original".
     pub theme: String,
     pub bitrate_kbps: u32,
     pub fps: u32,

@@ -127,8 +127,8 @@ body.large .side, body.large .mode-tabs, body.large .crumbs { display: none; }
 .hist-list { gap: 4px; }
 .date-jump span { font-size: 13px; }
 
-/* ---- Settings › Appearance: the three looks */
-.theme-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 4px 16px 14px; }
+/* ---- Settings › Appearance: the looks */
+.theme-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; padding: 4px 16px 14px; }
 .theme-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px; border-radius: 8px; border: 1px solid var(--line); background: transparent; text-align: left; white-space: normal; font-weight: 400; color: var(--text); }
 .theme-card:hover:not(:disabled) { background: var(--hover); }
 .theme-card.on { border-color: var(--text); }
@@ -139,4 +139,5 @@ body.large .side, body.large .mode-tabs, body.large .crumbs { display: none; }
 /* Each look's own ground, surface and accent (fixed colours: they show that look, not this one). */
 .sw-linen i:nth-child(1) { background: #f7f7f4; } .sw-linen i:nth-child(2) { background: #26251e; } .sw-linen i:nth-child(3) { background: #f54e00; flex: .3; }
 .sw-frost i:nth-child(1) { background: linear-gradient(135deg, #1b3a52, #0b1218); } .sw-frost i:nth-child(2) { background: #24303c; } .sw-frost i:nth-child(3) { background: #9edffb; flex: .3; }
+.sw-night i:nth-child(1) { background: #000; box-shadow: inset 0 0 0 1px rgba(217, 237, 254, .145); } .sw-night i:nth-child(2) { background: #edeef0; flex: .5; } .sw-night i:nth-child(3) { background: linear-gradient(90deg, rgba(70, 254, 165, .83) 50%, #ff9592 50%); flex: .3; }
 .sw-original i:nth-child(1) { background: #0e0f13; } .sw-original i:nth-child(2) { background: #252932; } .sw-original i:nth-child(3) { background: #6170f5; flex: .3; }
