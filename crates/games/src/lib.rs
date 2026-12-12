@@ -56,7 +56,7 @@ pub fn reserved_process(process: &str) -> Option<&'static str> {
     if p == league::GAME_PROCESS.to_ascii_lowercase() {
         return Some("League of Legends");
     }
-    const NOT_GAMES: [&str; 8] = ["explorer.exe", "riftclip-app.exe", "riftclip-overlay.exe", "steam.exe", "steamwebhelper.exe", "discord.exe", "obs64.exe", "dwm.exe"];
+    const NOT_GAMES: [&str; 11] = ["explorer.exe", "riftclip-app.exe", "riftclip-overlay.exe", "steam.exe", "steamwebhelper.exe", "discord.exe", "discordptb.exe", "discordcanary.exe", "vesktop.exe", "obs64.exe", "dwm.exe"];
     NOT_GAMES.contains(&p.as_str()).then_some("not a game")
 }
 

@@ -8,11 +8,14 @@
 use crate::settings::AudioSettings;
 
 /// The choices, in order: key, label.
-pub const PRESETS: [(&str, &str); 4] = [
+pub const PRESETS: [(&str, &str); 7] = [
     ("game", "Game"),
     ("game_discord", "Game + Discord"),
     ("game_discord_mic", "Game + Discord + my voice"),
     ("everything", "Whole computer + my voice"),
+    ("discord_mic", "Discord + my voice"),
+    ("discord", "Discord only"),
+    ("mic", "My voice only"),
 ];
 
 /// The sources a preset is made of, with the sources a match has.
@@ -23,6 +26,9 @@ pub fn preset_sources(key: &str, sources: &[&str]) -> Vec<&'static str> {
         "game_discord_mic" => &["game", "discord", "mic"],
         "everything" if has("system") => &["system", "mic"],
         "everything" => &["game", "discord", "mic"],
+        "discord_mic" => &["discord", "mic"],
+        "discord" => &["discord"],
+        "mic" => &["mic"],
         _ => &["game"],
     };
     want.iter().copied().filter(|s| has(s)).collect()
@@ -44,7 +50,13 @@ pub fn available(tracks: &[String]) -> Vec<&'static str> {
     let mut out = Vec::new();
     for (key, _) in PRESETS {
         let set = preset_sources(key, &src);
-        if !set.is_empty() && !seen.contains(&set) {
+        // The "only" sounds are offered only when all their sources are there.
+        let whole = match key {
+            "discord_mic" => 2,
+            "discord" | "mic" => 1,
+            _ => set.len(),
+        };
+        if !set.is_empty() && set.len() == whole && !seen.contains(&set) {
             seen.push(set);
             out.push(key);
         }
@@ -170,9 +182,9 @@ mod tests {
     #[test]
     fn presets_follow_what_was_recorded() {
         let t = tracks(&["mix:game,discord", "game", "discord"]);
-        assert_eq!(available(&t), vec!["game", "game_discord"], "no mic, no system: nothing more to add");
+        assert_eq!(available(&t), vec!["game", "game_discord", "discord"], "no mic, no system: nothing more to add");
         let t = tracks(&["mix:game", "game", "discord", "mic", "system"]);
-        assert_eq!(available(&t), vec!["game", "game_discord", "game_discord_mic", "everything"]);
+        assert_eq!(available(&t), vec!["game", "game_discord", "game_discord_mic", "everything", "discord_mic", "discord", "mic"]);
         assert_eq!(default_preset(&t), Some("game"));
     }
 

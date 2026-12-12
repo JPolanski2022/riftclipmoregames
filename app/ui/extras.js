@@ -689,12 +689,13 @@ function driftCard() {
 // "discord", "mic", "system"). Clips can be cut with any of these presets.
 // Mirrors library::audiomix.
 
-const AUDIO_PRESETS = [["game", "Game"], ["game_discord", "Game + Discord"], ["game_discord_mic", "Game + Discord + my voice"], ["everything", "Whole computer + my voice"]];
+const AUDIO_PRESETS = [["game", "Game"], ["game_discord", "Game + Discord"], ["game_discord_mic", "Game + Discord + my voice"], ["everything", "Whole computer + my voice"], ["discord_mic", "Discord + my voice"], ["discord", "Discord only"], ["mic", "My voice only"]];
 const audioLabel = (k) => (AUDIO_PRESETS.find(([key]) => key === k) || [, ""])[1];
 function presetSources(key, sources) {
   const has = (s) => sources.includes(s);
   const want = key === "game_discord" ? ["game", "discord"] : key === "game_discord_mic" ? ["game", "discord", "mic"]
-    : key === "everything" ? (has("system") ? ["system", "mic"] : ["game", "discord", "mic"]) : ["game"];
+    : key === "everything" ? (has("system") ? ["system", "mic"] : ["game", "discord", "mic"])
+    : key === "discord_mic" ? ["discord", "mic"] : key === "discord" ? ["discord"] : key === "mic" ? ["mic"] : ["game"];
   return want.filter(has);
 }
 const trackSources = (tracks) => (tracks || []).filter((t) => !t.startsWith("mix:"));
@@ -704,8 +705,10 @@ function audioPresets(tracks) {
   if (src.length < 2) return [];
   const seen = [];
   return AUDIO_PRESETS.map(([k]) => k).filter((k) => {
-    const set = presetSources(k, src).join(",");
-    if (!set || seen.includes(set)) return false;
+    const list = presetSources(k, src), set = list.join(",");
+    // The "only" sounds are offered only when all their sources are there.
+    const whole = k === "discord_mic" ? 2 : k === "discord" || k === "mic" ? 1 : list.length;
+    if (!set || list.length !== whole || seen.includes(set)) return false;
     seen.push(set);
     return true;
   });
@@ -1129,7 +1132,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
-  { v: "0.2.63", items: ["The Sound menu is one list: Game, Game + Discord + my voice, Whole computer + my voice. On the full recording, picking one plays that sound right away and makes it the sound for new clips; on a clip, it changes the clip's sound."] },
+  { v: "0.2.63", items: ["The Sound menu is one list: Game, Game + Discord + my voice, Whole computer + my voice, Discord + my voice, Discord only, My voice only (when those were recorded). On the full recording, picking one plays that sound right away and makes it the sound for new clips; on a clip, it changes the clip's sound."] },
   { v: "0.2.62", items: ["The Sound menu's Listen to has \"Whole computer + my voice\" (and \"Discord + my voice\") whenever both tracks are there and the recording's mix isn't already that. The sound called Everything is now named for what it is: Whole computer + my voice.",
     "Listen to now also has every sound a clip can be given (like Game + Discord + my voice), not just single tracks.",
     "Settings: as soon as you change something, the Save button pops up in the bottom right corner (with Discard). Leaving Settings with unsaved changes asks whether to save.",

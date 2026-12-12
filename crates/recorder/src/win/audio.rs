@@ -125,7 +125,8 @@ fn open_source(kind: Kind, volume: f32, notes: &mut Vec<String>) -> Result<Sourc
 fn discord_pid() -> Option<u32> {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
-    const NAMES: [&str; 3] = ["discord.exe", "discordptb.exe", "discordcanary.exe"];
+    // Discord, its test builds, and Vesktop (a Discord client).
+    const NAMES: [&str; 4] = ["discord.exe", "discordptb.exe", "discordcanary.exe", "vesktop.exe"];
     let mut found: Vec<(u32, u32)> = Vec::new(); // (pid, parent)
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
