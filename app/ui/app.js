@@ -778,6 +778,7 @@ function showTab(tab) {
   // Settings is a page of its own, without the sidebar; Back returns to where you were.
   if (tab === "settings" && state.tab !== "settings") { state.backTab = state.tab || "matches"; $("view-settings").scrollTop = 0; }
   document.body.classList.toggle("settings-open", tab === "settings");
+  const returningToInsights = tab === "insights" && state.tab === "matches" && state.matchFrom === "insights" && state.reviewIndex != null;
   const returningToHistory = tab === "history" && (state.tab === "matches" || state.tab === "settings");
   if (state.tab === "history") {
     hist.scroll = $("view-history").scrollTop;
@@ -813,7 +814,7 @@ function showTab(tab) {
     if (hist.focus) document.querySelector(`#hist-list [data-match="${hist.focus}"]`)?.focus({ preventScroll: true });
   }).catch(fail);
   if (tab === "settings") loadSettings().catch(fail);
-  if (tab === "insights") loadInsights().catch(fail);
+  if (tab === "insights" && !returningToInsights) loadInsights().catch(fail);
   if (tab === "storage") renderStorage().catch(fail);
   if (tab === "home") renderHome().catch(fail);
 }
@@ -1066,7 +1067,7 @@ async function renderHome() {
   const kpis = s ? h("div", { class: "kpis" },
     kpi("K / D / A", `${s.kills} / ${s.deaths} / ${s.assists}`, s.kda_ratio, hist.map((x) => x.kda_ratio), true, (d) => d.toFixed(2) + " KDA"),
     kpi("CS / min", s.cs_per_min === null ? "—" : s.cs_per_min.toFixed(1), s.cs_per_min, hist.map((x) => x.cs_per_min), true, (d) => d.toFixed(1)),
-    kpi("Kill share", pct(s.kill_share), s.kill_share, hist.map((x) => x.kill_share), true, (d) => Math.round(d * 100) + " pts"),
+    kpi("Kill participation", pct(s.kill_share), s.kill_share, hist.map((x) => x.kill_share), true, (d) => Math.round(d * 100) + " pts"),
     s.gold_final !== null && s.gold_final !== undefined
       ? h("div", { class: "kpi" }, h("div", { class: "l" }, "Gold lead at the end"), h("div", { class: "v num " + sideClass(s.gold_final) }, signed(s.gold_final)), h("div", { class: "d dim" }, s.gold_peak > 0 ? `peak ${signed(s.gold_peak)}` : ""))
       : null) : null;
@@ -1160,34 +1161,91 @@ async function renderHome() {
   else invoke("insight_matches").then((all) => { homeInsights = { count: ms.length, notes: RiftInsights.highlights(all) }; fill(homeInsights.notes); }).catch(() => fill([]));
 }
 
-// Only fetch details when requested, with a bounded number of recent games.
+// Compact facts let us count patterns without loading any recordings or timelines.
+// Keep these predicates paired with the serialized counters in library/insights.rs.
+const reviewPatterns = [
+  { label: "After a kill", count: f => f.ov, matches: d => d.overstayed,
+    lead: 24, prompt: "You died within 20 seconds of a kill. When could you have disengaged?" },
+  { label: "Ganks & roams", count: f => f.dk[0] + f.dk[1], matches: d => d.kind === "gank" || d.kind === "roam",
+    lead: 15, prompt: "Before the gank or roam, what could you see on the minimap?" },
+  { label: "Lane fights", count: f => f.dk[2], matches: d => d.kind === "lane",
+    lead: 12, prompt: "Only your lane opponents were involved. Check the wave and cooldowns before the trade." },
+  { label: "Collapses", count: f => f.dk[3], matches: d => d.kind === "collapse",
+    lead: 15, prompt: "Three or more enemies joined in. When did your escape route close?" },
+  { label: "Picks", count: f => f.dk[4], matches: d => d.kind === "pick",
+    lead: 12, prompt: "One or two enemies caught you. How far away were your teammates?" },
+];
+
+function patternStats(games) {
+  const tracked = games.filter(m => m.f?.dk).sort((a, b) => b.started_at - a.started_at);
+  return reviewPatterns.map(pattern => {
+    const known = tracked.filter(m => Number.isFinite(pattern.count(m.f)));
+    const hits = known.filter(m => pattern.count(m.f) > 0);
+    const count = games => games.reduce((sum, m) => sum + pattern.count(m.f), 0);
+    const size = Math.min(10, Math.floor(known.length / 2));
+    const trend = size < 5 ? null : {
+      size, recent: count(known.slice(0, size)), prior: count(known.slice(size, size * 2)),
+    };
+    return { pattern, hits, total: count(known), n: known.length, trend };
+  }).filter(row => row.total);
+}
+
 function reviewQueue(games) {
-  const recent = games.slice(0, 20);
-  const label = h("span", { class: "dim", role: "status" }, "Checking up to " + recent.length + " recent games on request");
-  const button = h("button", { type: "button", onclick: async () => {
-    button.disabled = true;
-    const items = [];
-    let errors = 0;
-    for (const { id } of recent) {
-      if (!button.isConnected || state.tab !== "insights") { button.disabled = false; return; }
-      label.textContent = "Finding available footage…";
-      try {
-        const [details, info] = await Promise.all([invoke("match_details", { id }), invoke("match_deaths", { matchId: id })]);
-        for (const death of info.report?.deaths || []) {
-          if (!death.overstayed) continue;
-          const rec_time = Footage.recordingTime(details.events, death.t);
-          if (id !== state.status.match_id && Footage.available(details, rec_time)) items.push({ id, event: { rec_time, game_time: death.t } });
+  const stats = patternStats(games);
+  if (!stats.length) return null;
+  const options = h("div", { class: "pattern-options", role: "group", "aria-label": "Death patterns" });
+  const content = h("div", { class: "pattern-body" });
+  const choose = row => {
+    for (const [i, button] of [...options.children].entries()) button.setAttribute("aria-pressed", String(stats[i] === row));
+    const { pattern, hits, n, total, trend } = row;
+    const recent = hits.slice(0, 20);
+    const hint = h("span", { class: "dim", role: "status" }, hits.length > 20 ? "Checks the 20 latest matching games." : "");
+    const action = h("button", { class: "primary", type: "button",
+      onclick: () => findExamples(recent, pattern, action, hint) }, icon("play"), "Review examples");
+    content.replaceChildren(h("div", {},
+      h("b", {}, total + (total === 1 ? " death in " : " deaths in ") + hits.length + " of " + n + (n === 1 ? " game" : " games") + " with timelines"),
+      h("p", {}, pattern.prompt), hint),
+      trend && h("div", { class: "pattern-trend num" },
+        h("span", {}, "Previous " + trend.size + " games", h("b", {}, trend.prior)),
+        h("span", {}, "Last " + trend.size + " games", h("b", { class: sideClass(trend.prior - trend.recent) }, trend.recent))),
+      action);
+  };
+  for (const row of stats) options.append(h("button", { type: "button", onclick: () => choose(row) },
+    row.pattern.label, h("span", { class: "num" }, row.total)));
+  choose(stats[0]);
+  return h("section", { class: "card pattern-review" },
+    h("h3", {}, "Review by pattern", h("span", { class: "r" }, "A death can match multiple patterns")),
+    options, content);
+}
+
+async function findExamples(recent, pattern, button, label) {
+  button.disabled = true;
+  const items = [];
+  let errors = 0;
+  const active = () => button.isConnected && state.tab === "insights";
+  for (const [i, { id }] of recent.entries()) {
+    if (!active()) break;
+    if (id === state.status.match_id) continue;
+    label.textContent = "Checking footage · " + (i + 1) + " of " + recent.length;
+    try {
+      const [details, info] = await Promise.all([invoke("match_details", { id }), invoke("match_deaths", { matchId: id })]);
+      if (!info?.report) { errors++; continue; }
+      for (const death of info.report.deaths) {
+        if (!pattern.matches(death)) continue;
+        const rec_time = Footage.recordingTime(details.events, death.t);
+        if (rec_time >= 0 && (!details.match.duration || rec_time <= details.match.duration) && Footage.available(details, rec_time)) {
+          items.push({ id, event: { rec_time, game_time: death.t }, pattern });
         }
-      } catch { errors++; }
-    }
-    button.disabled = false;
-    if (!button.isConnected || state.tab !== "insights") return;
-    label.textContent = items.length + " playable examples in " + recent.length + " games" + (errors ? " · " + errors + " could not be checked" : "");
-    if (!items.length) return;
-    state.reviewItems = items;
-    reviewStep(0);
-  } }, "Review examples");
-  return h("div", { class: "card review-queue" }, h("b", {}, "Deaths within 20 seconds of a kill"), label, button);
+      }
+    } catch { errors++; }
+  }
+  button.disabled = false;
+  if (!active()) return;
+  label.textContent = (items.length ? items.length + (items.length === 1 ? " playable example" : " playable examples") : "No matching footage")
+    + " in " + recent.length + (recent.length === 1 ? " game" : " games") + (errors ? " · " + errors + " could not be checked" : "");
+  if (!items.length) return;
+  state.reviewItems = items;
+  reviewStep(0);
 }
 
 function reviewStep(index) {
@@ -1199,8 +1257,9 @@ function reviewControls() {
   const i = state.reviewIndex;
   if (i == null) return null;
   const items = state.reviewItems;
+  const { pattern, event } = items[i];
   return h("div", { class: "review-queue" },
-    h("b", {}, "After a kill · " + (i + 1) + " of " + items.length + " · " + clock(items[i].event.game_time)),
+    h("b", {}, pattern.label + " · " + (i + 1) + " of " + items.length + " · " + clock(event.game_time)),
     h("button", { disabled: i === 0, onclick: () => reviewStep(i - 1) }, "Previous"),
     h("button", { disabled: i + 1 >= items.length, onclick: () => reviewStep(i + 1) }, "Next example"));
 }
@@ -1658,7 +1717,7 @@ function renderHeroInfo() {
     h("div", { class: "hstats" },
       me && stat(`${me.kills}/${me.deaths}/${me.assists}`, "K/D/A"),
       s && s.cs_per_min !== null && s.cs_per_min !== undefined && stat(s.cs_per_min.toFixed(1), "CS / min"),
-      gold !== null && stat(signed(gold), "Gold lead", sideClass(gold))),
+      gold !== null && stat(signed(gold), "Item gold lead", sideClass(gold))),
     h("div", { class: "hbtns" },
       video && h("button", { class: "primary", id: "hero-play", onclick: () => { setMatchMode("watch"); clearClipIfFull(); video.play().catch(() => {}); } }, icon("play"), state.clipFile ? "Play clips" : "Play match"),
       video && !state.clipFile && h("button", { id: "make-clip", onclick: () => { setMatchMode("watch"); startEditing(); } }, icon("scissors"), "Make a clip"),
@@ -2186,7 +2245,8 @@ function renderBelow() {
     renderMoments(side);
   }
   if (state.matchMode === "review") {
-    box.replaceChildren(...[performanceRow(), parCard(), deathsReview(), playersCard(), teamCompareCard(), buildCard()].filter(Boolean));
+    const review = reviewOverview();
+    box.replaceChildren(...[review.top, performanceRow(), deathsReview(review.draw), parCard(), playersCard(), teamCompareCard(), buildCard()].filter(Boolean));
   } else {
     box.replaceChildren(h("div", { class: "sec-title" }, h("h2", {}, "Clips"), h("span", { class: "dim" }, d.clips.length ? `${d.clips.length} from this game` : "")), highlights());
   }
@@ -2232,32 +2292,154 @@ function kpi(label, valueText, current, history, goodWhenHigher, fmtDelta) {
     current !== null && current !== undefined && sparkline(vals, current, goodWhenHigher));
 }
 
+// A full recording can show the setup even when a saved clip starts mid-fight.
+function watchReview(t, lead = 0) {
+  if (!playable(t)) return toast("Footage unavailable at this moment.");
+  hideTip();
+  if (state.matchMode !== "watch") setMatchMode("watch");
+  $("view-matches").scrollTop = 0;
+  if (state.details.match.recording_path) leaveClipTo(Math.max(0, t - lead));
+  else goTo(t, lead);
+}
+
+// Pick distinct situations, giving available footage priority. This list is
+// independent of the event filters in Watch.
+function reviewPlays(details, report) {
+  const choices = [];
+  const add = (event, title, note, rank, lead = 10) => {
+    const t = event.rec_time;
+    if (!Number.isFinite(t)) return;
+    const available = t >= 0 && (!details.match.duration || t <= details.match.duration) && Footage.available(details, t);
+    choices.push({ event, title, note, rank, lead, available });
+  };
+  for (const death of report?.deaths || []) {
+    const pattern = reviewPatterns.find(p => p.matches(death));
+    const label = { gank: "Ganked", roam: "Roamed on", lane: "Lane fight", collapse: "Collapsed on",
+      pick: "Picked off", executed: "Executed" }[death.kind] || "Death";
+    const kill = death.overstayed && details.events.findLast(e => e.involvement === "killer" && e.type === "champion_kill"
+      && Number.isFinite(e.game_time) && e.game_time <= death.t && death.t - e.game_time <= 20);
+    const title = death.overstayed ? (kill ? "Died " + Math.round(death.t - kill.game_time) + "s after a kill" : "Death after a kill")
+      : label + (death.zone ? " · " + death.zone : "");
+    const event = { type: "champion_kill", involvement: "victim", game_time: death.t,
+      rec_time: Footage.recordingTime(details.events, death.t), detail: death.by?.join(" + ") || label };
+    const note = kill ? "When could you have disengaged?" : pattern?.prompt || event.detail;
+    add(event, title, note, death.overstayed ? 0 : 2, pattern?.lead);
+  }
+  for (const { event, kills } of momentEntries(details.events)) {
+    if (kills.length && event.involvement === "killer") {
+      const target = kills.find(k => Footage.available(details, k.rec_time)) || kills[0];
+      const seconds = Math.round(kills.at(-1).rec_time - kills[0].rec_time);
+      add(target, event.detail.split(" by ")[0], kills.length + " kills in " + seconds + "s. What let you stay in the fight?", 1);
+    } else if (event.type === "champion_kill" && event.involvement === "victim" && !report?.deaths?.length) {
+      add(event, event.detail, "Check your position and vision before the fight.", 3);
+    } else if (["baron", "dragon", "herald", "atakhan"].includes(event.type)) {
+      add(event, event.detail, "Check lane priority and vision around the pit.", 4, 20);
+    } else if (event.type === "champion_kill" && ["killer", "assist"].includes(event.involvement)) {
+      add(event, event.detail, "Watch how the fight started and where your team moved next.", 5);
+    }
+  }
+  choices.sort((a, b) => b.available - a.available || a.rank - b.rank || a.event.rec_time - b.event.rec_time);
+  const picks = [];
+  for (const play of choices) {
+    if (picks.some(p => Math.abs(p.event.rec_time - play.event.rec_time) < 25)) continue;
+    picks.push(play);
+    if (picks.length === 3) break;
+  }
+  return picks.sort((a, b) => a.event.rec_time - b.event.rec_time);
+}
+
+function reviewOverview() {
+  const d = state.details;
+  const plays = h("section", { class: "card review-plays" });
+  const draw = report => {
+    const rows = reviewPlays(d, report);
+    plays.replaceChildren(h("h3", {}, "Plays to review", h("span", { class: "r" }, "Game time")),
+      ...rows.map(({ event, title, note, lead, available }) => {
+        const canPlay = !!video && available;
+        const stamp = event.game_time == null ? "R " + clock(event.rec_time) : clock(event.game_time);
+        return h("button", { type: "button", class: "review-play", disabled: !canPlay,
+          title: momentTitle(event, canPlay), onclick: () => watchReview(event.rec_time, lead) },
+          h("span", { class: "num" }, stamp), eventBadge(event),
+          h("span", {}, h("b", {}, title), h("small", {}, note)),
+          canPlay ? icon("play") : h("small", {}, "No video"));
+      }));
+    if (!rows.length) plays.append(h("p", { class: "dim" }, "No individual fights or major objectives recorded for this match."));
+  };
+  draw(deathReports.get(d.match.id));
+  const chart = state.stats?.stats.gold?.length > 1 ? goldChart() : null;
+  return { top: chart ? h("div", { class: "review-top" }, plays, chart) : plays, draw };
+}
+
+// Compare the inventory gap to exactly one minute earlier. Samples normally
+// arrive every 5s. Never interpolate across a long silence or reconnect.
+function goldSwings(points) {
+  let first = 0, i = 0, gain, loss;
+  for (let j = 1; j < points.length; j++) {
+    const end = points[j], start = end.t - 60;
+    if (end.t - points[j - 1].t > 12) first = i = j;
+    if (start < points[first].t) continue;
+    while (i + 1 < j && points[i + 1].t <= start) i++;
+    const a = points[i], b = points[i + 1];
+    const before = Math.round(a.diff + (b.diff - a.diff) * (start - a.t) / (b.t - a.t));
+    const delta = end.diff - before;
+    const swing = { start, end: end.t, before, after: end.diff, delta };
+    if (delta > (gain?.delta || 0)) gain = swing;
+    if (delta < (loss?.delta || 0)) loss = swing;
+  }
+  return [gain, loss].filter(Boolean);
+}
+
+function swingControls(points, length, chart) {
+  const swings = goldSwings(points);
+  if (!swings.length) return null;
+  const band = h("span", { class: "swing-band", hidden: true });
+  chart.append(band);
+  return h("div", { class: "swing-options" }, ...swings.map(({ start, end, before, after, delta }) => {
+    const clip = state.details.clips.find(c => c.start <= start && c.end >= end);
+    const available = !!video && (state.details.match.recording_path || clip);
+    const highlight = () => {
+      band.style.left = (100 * start / length) + "%";
+      band.style.width = (6000 / length) + "%";
+      band.hidden = false;
+    };
+    const clear = () => { band.hidden = true; };
+    const label = delta > 0 ? "Biggest gain" : "Biggest drop";
+    return h("button", { class: "swing", type: "button", disabled: !available,
+      title: (available ? "Play from " + clock(start) : "Full minute unavailable") + " · Team item gold lead " + signed(before) + " to " + signed(after),
+      onmouseenter: highlight, onmouseleave: clear, onfocus: highlight, onblur: clear,
+      onclick: () => {
+        if (state.details.match.recording_path) return watchReview(start);
+        setMatchMode("watch");
+        $("view-matches").scrollTop = 0;
+        playClip(clip, { at: start, playing: true });
+      } },
+      h("span", {}, label, h("small", { class: "num" }, clock(start) + " – " + clock(end))),
+      h("b", { class: "num " + sideClass(delta) }, signed(delta)), available ? icon("play") : null);
+  }));
+}
+
 function performanceRow() {
   const st = state.stats;
   if (!st) return null;
   const s = st.stats, hist = st.history || [];
   const pct = (v) => (v === null || v === undefined ? "—" : Math.round(v * 100) + "%");
-  const perf = h("div", { class: "card" },
+  if (!myPlayer()) return null;
+  return h("div", { class: "card review-performance" },
     h("h3", {}, "Performance", h("span", { class: "r" }, hist.length ? `vs your last ${hist.length} game${hist.length === 1 ? "" : "s"}` : "first tracked game")),
     h("div", { class: "kpis" },
       kpi("KDA ratio", s.kda_ratio.toFixed(2), s.kda_ratio, hist.map((x) => x.kda_ratio), true, (d) => d.toFixed(2)),
       kpi("CS / min", s.cs_per_min === null ? "—" : s.cs_per_min.toFixed(1), s.cs_per_min, hist.map((x) => x.cs_per_min), true, (d) => d.toFixed(1)),
-      kpi("Kill share", pct(s.kill_share), s.kill_share, hist.map((x) => x.kill_share), true, (d) => Math.round(d * 100) + " pts"),
+      kpi("Kill participation", pct(s.kill_share), s.kill_share, hist.map((x) => x.kill_share), true, (d) => Math.round(d * 100) + " pts"),
       kpi("Deaths", String(s.deaths), s.deaths, hist.map((x) => x.deaths), false, (d) => d.toFixed(1))));
-  return h("div", { class: "row2" }, perf, goldChart());
 }
 
 function goldChart() {
   const s = state.stats.stats;
   const g = s.gold || [];
-  const head = h("h3", {}, "Gold lead over the game",
-    g.length ? h("span", { class: "r num " + sideClass(s.gold_final) }, `peak ${signedShort(s.gold_peak)} · end ${signedShort(s.gold_final)}`) : null);
-  if (g.length < 2) {
-    return h("div", { class: "card" }, head, h("div", { class: "chart-empty" },
-      "The gold lead is recorded during games with opponents. It will show here for matches played from now on."));
-  }
+  const head = h("h3", {}, "Team item gold lead", h("span", { class: "r num" },
+    "Peak " + signedShort(s.gold_peak) + " · End " + signedShort(s.gold_final)));
   const W = 400, H = 112;
-  const len = state.details.match.duration || g[g.length - 1].t || 1;
+  const len = Math.max(state.details.match.duration || 0, g.at(-1).t, 1);
   const lo = Math.min(0, ...g.map((p) => p.diff)), hi = Math.max(0, ...g.map((p) => p.diff));
   const pad = (hi - lo) * 0.12 || 500;
   const Y = (v) => H - ((v - (lo - pad)) / ((hi + pad) - (lo - pad))) * H;
@@ -2265,7 +2447,7 @@ function goldChart() {
   const zero = Y(0);
   const line = g.map((p) => `${X(p.t).toFixed(1)},${Y(p.diff).toFixed(1)}`).join(" ");
   const area = `${X(g[0].t).toFixed(1)},${zero.toFixed(1)} ${line} ${X(g[g.length - 1].t).toFixed(1)},${zero.toFixed(1)}`;
-  const box = h("div", { class: "chartbox", title: "Click to jump to that moment" });
+  const box = h("div", { class: "chartbox", title: "Recording time · Select a point to watch" });
   box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="chart">
     <defs><clipPath id="ab"><rect x="0" y="0" width="${W}" height="${zero}"/></clipPath><clipPath id="be"><rect x="0" y="${zero}" width="${W}" height="${H}"/></clipPath>
     <linearGradient id="gp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--up)" stop-opacity=".45"/><stop offset="1" style="stop-color:var(--up)" stop-opacity="0"/></linearGradient>
@@ -2277,12 +2459,9 @@ function goldChart() {
     <polyline points="${line}" fill="none" style="stroke:var(--down)" stroke-width="2" clip-path="url(#be)" vector-effect="non-scaling-stroke"/>
     <line id="chart-cursor" x1="0" x2="0" y1="0" y2="${H}" stroke="rgba(255,255,255,.55)" vector-effect="non-scaling-stroke"/></svg>`;
   box.addEventListener("click", (e) => {
-    if (!video) return;
     const r = box.getBoundingClientRect();
     const t = clamp((e.clientX - r.left) / r.width, 0, 1) * len;
-    if (!playable(t)) return toast("Footage unavailable at this moment.");
-    setMatchMode("watch");
-    goTo(t);
+    watchReview(t);
   });
   box.addEventListener("mousemove", (e) => {
     const r = box.getBoundingClientRect();
@@ -2292,7 +2471,9 @@ function goldChart() {
   });
   box.addEventListener("mouseleave", hideTip);
   const q = (f) => clock(len * f);
-  return h("div", { class: "card" }, head, box, h("div", { class: "axis num" }, h("span", {}, "00:00"), h("span", {}, q(1 / 3)), h("span", {}, q(2 / 3)), h("span", {}, clock(len))));
+  return h("section", { class: "card review-gold" }, head, box,
+    h("div", { class: "axis num" }, h("span", {}, "00:00"), h("span", {}, q(1 / 3)), h("span", {}, q(2 / 3)), h("span", {}, clock(len))),
+    swingControls(g, len, box), h("small", {}, "Recording time · Item purchases and sales change the lead."));
 }
 
 function highlights() {
@@ -2576,7 +2757,7 @@ const DETAILS_TEXT = {
   client_closed: ["Open the League client and Riftclips will read this game's timeline by itself.", false],
   unavailable: ["Not available for this game: the League client doesn't keep a timeline for it (Practice Tool, custom games, or older than its recent history).", false],
 };
-function deathsReview() {
+function deathsReview(onReport) {
   const d = state.details;
   if (!d || !window.RiftInsights) return null;
   const id = d.match.id;
@@ -2585,12 +2766,7 @@ function deathsReview() {
     const toRec = (t) => Footage.recordingTime(d.events, t);
     holder.replaceChildren(RiftInsights.deathsCard(report, {
       available: (death) => !!video && Footage.available(d, toRec(death.t)),
-      onWatch: (death) => {
-        const t = toRec(death.t);
-        if (!playable(t)) return toast("Footage unavailable at this moment.");
-        setMatchMode("watch");
-        goTo(t, 6);
-      },
+      onWatch: (death) => watchReview(toRec(death.t), reviewPatterns.find(p => p.matches(death))?.lead || 8),
     }));
   };
   const drawPending = (info) => {
@@ -2607,7 +2783,11 @@ function deathsReview() {
     }));
   };
   const load = () => invoke("match_deaths", { matchId: id }).then((info) => {
-    if (info && info.report) { deathReports.set(id, info.report); holder._reload = null; draw(info.report); }
+    if (info && info.report) {
+      deathReports.set(id, info.report);
+      holder._reload = null;
+      if (holder.isConnected) { draw(info.report); onReport(info.report); }
+    }
     else drawPending(info || { state: "waiting" });
   }).catch(() => drawPending({ state: "waiting" }));
   if (deathReports.has(id)) draw(deathReports.get(id));
@@ -2969,7 +3149,8 @@ async function openMatch(id, opts = {}) {
         const c = state.details.clips.find((row) => row.id === opts.clip.id);
         if (c) playClip(c);
         else toast("This clip is no longer available.");
-      } else seekToEvent(opts.event);
+      } else if (opts.reviewIndex != null) watchReview(opts.event.rec_time, state.reviewItems[opts.reviewIndex].pattern.lead);
+      else seekToEvent(opts.event);
     };
     if (player.readyState >= 1) start();
     else player.addEventListener("loadedmetadata", start, { once: true });

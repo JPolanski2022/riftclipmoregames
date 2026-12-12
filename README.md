@@ -51,6 +51,15 @@ says what happened (it is kept under 5 MB; the previous part is `riftclip.old.lo
 The match page has two views. Watch puts playback and the timeline next to Moments. Review
 shows performance, gold, deaths, players and builds where the match data is available.
 
+- **Plays to review** picks up to three distinct fights or objectives. Playback includes the
+  setup when available. The death breakdown uses the League client's postgame timeline.
+- **Team item gold lead** shows the difference in inventory value. The biggest gain and drop
+  compare one-minute windows in recording time, skipping gaps longer than 12 seconds.
+  Purchases and sales can change the lead even without a fight.
+- **Insights → Review by pattern** counts deaths in games with timelines under the current filters.
+  With at least ten tracked games it compares the latest 5–10 games with the same number before them.
+  Select a pattern and choose Review examples to check up to 20 recent matching games for footage.
+
 - **Moments** shows the game clock when available. Hover for game and recording times.
   A jump starts up to five seconds early, within the available footage. The timeline uses recording time.
 - **Multikills** appear as a single fight. Expand the arrow to jump to a specific kill.

@@ -161,7 +161,7 @@ window.RiftInsights = (() => {
     const after = { loss2: [], other: [] };
     for (const s of sessions) for (let i = 2; i < s.length; i++) (s[i - 1].r === "loss" && s[i - 2].r === "loss" ? after.loss2 : after.other).push(s[i]);
     const t2 = rec(after.loss2), to = rec(after.other);
-    if (t2.n >= 8 && to.n >= 8 && to.wr - t2.wr >= 0.08) say(`After two losses in a row you win ${pct(t2.wr)} (${t2.n} games), against ${pct(to.wr)} otherwise. A break after two losses would likely pay.`, "down");
+    if (t2.n >= 8 && to.n >= 8 && to.wr - t2.wr >= 0.08) say(`After two losses in a row you win ${pct(t2.wr)} (${t2.n} games), compared with ${pct(to.wr)} in ${to.n} other games from the third game of a session onward.`, "down");
     // Session length.
     const late = rec(sessions.flatMap((s) => s.slice(3))), early = rec(sessions.flatMap((s) => s.slice(0, 3)));
     if (late.n >= 10 && early.n >= 10 && Math.abs(early.wr - late.wr) >= 0.08)
@@ -455,9 +455,9 @@ window.RiftInsights = (() => {
       }
       const sessions = sessionsOf(habitGames);
       const notes = findings(games, scoped, sessions);
-      body.replaceChildren(
+      body.replaceChildren(...[
         overview(games),
-        opts.reviewQueue && games.some((m) => m.f?.ov > 0) ? opts.reviewQueue(games.filter((m) => m.f?.ov > 0)) : null,
+        opts.reviewQueue?.(games),
         notes.length ? card("What stands out", null, h("ul", { class: "ins-notes" }, ...notes.map((n) => h("li", { class: n.tone ? "tone-" + n.tone : "" }, n.text)))) : null,
         h("div", { class: "ins-grid" },
           trends(games, scoped, o),
@@ -466,7 +466,7 @@ window.RiftInsights = (() => {
           matchupCard(games, o),
           teammatesCard(games),
           habitsCard(habitGames),
-          deathsInsight(games)));
+          deathsInsight(games))].filter(Boolean));
     };
     draw();
     root.replaceChildren(filters, body);

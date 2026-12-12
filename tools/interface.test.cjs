@@ -313,16 +313,115 @@ test("a delayed media load cannot play over another match", () => {
   assert.equal(n, 0);
 });
 
+test("gold swings compare one minute, interpolate odd intervals and skip recording gaps", () => {
+  const run = desktopApp({});
+  run(`
+    const points = Array.from({ length: 12 }, (_, i) => ({ t: i * 6, diff: i * 60 }));
+    points[10].t = 61;
+    points[10].diff = 650;
+    const later = Array.from({ length: 11 }, (_, i) => ({ t: 125 + i * 6, diff: -2000 - i * 30 }));
+    const swings = goldSwings(points.concat(later));
+  `);
+  assert.equal(run("swings[0].start"), 1);
+  assert.equal(run("swings[0].before"), 10);
+  assert.equal(run("swings[0].delta"), 640);
+  assert.equal(run("swings[1].delta"), -300);
+  assert.equal(run("goldSwings(points.slice(0, 9)).length"), 0);
+  assert.equal(run("goldSwings([{t:0,diff:0}, {t:60,diff:4000}]).length"), 0);
+});
+
+test("postgame picks merge nearby deaths, retain a multikill and use the playable kill", () => {
+  const run = desktopApp({ details });
+  run(`
+    const events = [
+      { type: "champion_kill", involvement: "killer", detail: "Gwen killed Vi", rec_time: 117, game_time: 62 },
+      { type: "champion_kill", involvement: "killer", detail: "Gwen killed Jhin", rec_time: 123, game_time: 68 },
+      { type: "multikill", involvement: "killer", detail: "Double kill by Gwen", rec_time: 123, game_time: 68 },
+      { type: "champion_kill", involvement: "victim", detail: "Vi killed Gwen", rec_time: 311, game_time: 256 }
+    ];
+    const report = { deaths: [{ t: 256, kind: "lane", overstayed: true }, { t: 270, kind: "lane" }] };
+    const plays = reviewPlays({ ...details, events }, report);
+  `);
+  assert.equal(run("plays.length"), 2);
+  assert.equal(run("plays[0].title"), "Double kill");
+  assert.equal(run("plays[0].event.rec_time"), 123);
+  assert.equal(run("plays[1].event.rec_time"), 311);
+  assert.equal(run("plays[1].lead"), 24);
+  assert.equal(run("reviewPlays({ ...details, events }, null)[1].title"), "Vi killed Gwen");
+  assert.equal(run("reviewPlays({ ...details, events: [], clips: [] }, report)[0].available"), false);
+});
+
+test("pattern counts use only known timelines and count overlapping deaths separately", () => {
+  const run = desktopApp({});
+  run(`const groups = patternStats([
+    { id: 3, f: {} },
+    { id: 1, f: { dk: [1, 1, 0, 0, 0, 0], ov: 1 }, started_at: 10 },
+    { id: 2, f: { dk: [0, 1, 0, 0, 0, 0], ov: 0 }, started_at: 20 },
+    { id: 4, f: { dk: [0, 0, 0, 0, 0, 0], ov: 0 } }
+  ]);`);
+  assert.equal(run("groups.length"), 2);
+  assert.equal(run("groups[0].n"), 3);
+  assert.equal(run("groups[0].hits.length"), 1);
+  assert.equal(run("groups[1].total"), 3);
+  assert.equal(run("groups[1].hits[0].id"), 2);
+  assert.equal(run("reviewQueue([{f:{}}])"), null);
+});
+
+test("pattern trends compare equal recent windows, including games without a death", () => {
+  const run = desktopApp({});
+  run(`const games = Array.from({ length: 24 }, (_, i) => ({
+    started_at: i, f: { dk: [0, 0, 0, 0, 0, 0], ov: i < 14 ? 1 : 0 }
+  }));`);
+  assert.equal(run("patternStats(games.slice(0,9))[0].trend"), null);
+  assert.equal(run("patternStats(games.slice(0,11))[0].trend.size"), 5);
+  assert.equal(run("patternStats(games)[0].trend.prior"), 10);
+  assert.equal(run("patternStats(games)[0].trend.recent"), 0);
+});
+
+test("an example search stops if filters change during a match lookup", async () => {
+  const run = desktopApp({ details });
+  await run(`
+    state.tab = "insights";
+    const action = { isConnected: true };
+    let checked = 0;
+    tauri.core.invoke = async cmd => {
+      if (cmd === "match_details") {
+        action.isConnected = false;
+        checked++;
+        return { ...details, events: [] };
+      }
+      return { report: { deaths: [{ t: 310, kind: "collapse" }] } };
+    };
+    openMatch = () => { throw Error("stale scan opened a match"); };
+    findExamples([{id: 1}, {id: 2}], reviewPatterns[3], action, {});
+  `);
+  assert.equal(run("checked"), 1);
+});
+
 test("review examples skip gaps and use the selected games", async () => {
   const opened = [];
   const run = desktopApp({ details, opened, element });
   await run(`
     state.tab = "insights";
-    h = (tag, props, ...children) => ({ ...props, isConnected: true, children });
     tauri.core.invoke = async (cmd) => cmd === "match_details" ? { ...details, events: [] } :
       { report: { deaths: [{ t: 200, overstayed: true }, { t: 310, overstayed: true }, { t: 312, overstayed: false }] } };
     openMatch = (id, opts) => opened.push(id, opts.event.rec_time);
-    reviewQueue([{ id: 1 }]).children.at(-1).onclick();
+    findExamples([{ id: 1 }], reviewPatterns[0], { isConnected: true }, {});
   `);
   assert.deepEqual(opened, [1, 310]);
+});
+
+test("example playback uses the setup before a saved clip and respects clip-only boundaries", () => {
+  const run = desktopApp({ details });
+  run(`
+    state.details = { ...details, match: { recording_path: "full" } };
+    state.matchMode = "watch";
+    video = {};
+    let destination;
+    leaveClipTo = t => destination = t;
+    playClip = (c, opts) => destination = opts.at;
+    watchReview(125, 24);
+  `);
+  assert.equal(run("destination"), 101);
+  assert.equal(run("state.details = details; watchReview(125, 24); destination"), 120);
 });
