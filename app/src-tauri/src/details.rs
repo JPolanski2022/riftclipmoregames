@@ -151,13 +151,25 @@ fn run(app: &AppHandle, status: &Arc<Mutex<DetailsStatus>>) -> bool {
         Ok(n) => crate::log(base_dir, &format!("details: items, runes and timelines read for {n} matches")),
         Err(e) => crate::log(base_dir, &format!("details: {e}")),
     }
+    // LP: compare my ranks now with those after the previous game.
+    let mut lp_recorded = 0;
+    if let Ok((solo, flex)) = client.ranks(&puuid) {
+        match library::lp::record(&lib, &solo, &flex, now) {
+            Ok(ids) if !ids.is_empty() => {
+                lp_recorded = ids.len();
+                crate::log(base_dir, &format!("details: LP change recorded for {} match(es)", ids.len()));
+            }
+            Ok(_) => {}
+            Err(e) => crate::log(base_dir, &format!("details: LP: {e}")),
+        }
+    }
     set(&|s| {
         s.busy = false;
         if let Err(e) = &result {
             s.last_error = e.to_string();
         }
     });
-    if matches!(result, Ok(n) if n > 0) {
+    if matches!(result, Ok(n) if n > 0) || lp_recorded > 0 {
         // Upload what was filled in.
         state.cloud.kick();
     }

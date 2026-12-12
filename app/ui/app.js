@@ -1697,6 +1697,16 @@ function renderMatchView() {
   renderBelow();
 }
 
+/** "+21 LP" for a ranked game whose change was recorded; says so on a
+ *  promotion or demotion. */
+function lpPill(c) {
+  if (!c || c.delta === undefined) return null;
+  const name = (r) => [r.tier ? r.tier[0] + r.tier.slice(1).toLowerCase() : "", r.division].filter(Boolean).join(" ");
+  const moved = name(c.before) !== name(c.after);
+  const text = `${c.delta > 0 ? "+" : c.delta < 0 ? "−" : "±"}${Math.abs(c.delta)} LP` + (moved ? (c.delta > 0 ? ` · up to ${name(c.after)}` : ` · down to ${name(c.after)}`) : "");
+  return h("span", { class: "lp-pill num " + (c.delta > 0 ? "up" : c.delta < 0 ? "down" : "dim"), title: `${name(c.before)} ${c.before.lp} LP → ${name(c.after)} ${c.after.lp} LP` }, text);
+}
+
 function renderHeroInfo() {
   const box = $("hero-info");
   if (!box || !state.details) return;
@@ -1717,6 +1727,7 @@ function renderHeroInfo() {
       h("h1", {}, matchName(m)),
       h("div", { class: "meta" },
         result && h("span", { class: "result " + (m.result === "win" ? "up" : m.result === "loss" ? "down" : live ? "live" : "") }, result),
+        lpPill(state.details.lp),
         ...meta.map((t, i) => h("span", { class: "mi" + (i ? " num" : "") }, i ? h("span", { class: "sep" }, "·") : null, t)),
         me && multiBadge(me.build)),
       me && me.build ? h("div", { class: "hbuild" }, loadout(me.build, "sm"), itemsRow(me.build)) : null),
@@ -3650,6 +3661,8 @@ function buildChampionPanel(champion, opp, games, extra) {
   const csm = withCs.length ? withCs.reduce((n, m) => n + m.f.cs, 0) / withCs.reduce((n, m) => n + m.dur / 60, 0) : null;
   const leads = games.map((m) => m.f?.l10).filter((v) => v !== null && v !== undefined);
   const lead10 = leads.length ? leads.reduce((x, y) => x + y, 0) / leads.length : null;
+  const lpGames = games.filter((m) => m.f?.lp !== undefined && m.f?.lp !== null);
+  const lpNet = lpGames.length ? lpGames.reduce((n, m) => n + m.f.lp, 0) : null;
   const wrText = (r) => (r.wr === null ? r.n + (r.n === 1 ? " game" : " games") : `${r.wr}% · ${r.w}W ${r.l}L`);
   const tile = (label, value, cls) => h("div", { class: "cp-tile" }, h("span", { class: "dim" }, label), h("b", { class: "num " + (cls || "") }, value));
 
@@ -3696,7 +3709,8 @@ function buildChampionPanel(champion, opp, games, extra) {
           tile("Win rate", all.wr === null ? "—" : all.wr + "%", all.wr === null ? "" : all.wr >= 50 ? "up" : "down"),
           tile("KDA", ((k + a) / Math.max(1, d)).toFixed(2)),
           tile("CS / min", csm === null ? "—" : csm.toFixed(1)),
-          lead10 === null ? null : tile("Lane gold at 10", signed(lead10), sideClass(lead10))),
+          lead10 === null ? null : tile("Lane gold at 10", signed(lead10), sideClass(lead10)),
+          lpNet === null ? null : tile(`LP (${lpGames.length} game${lpGames.length === 1 ? "" : "s"})`, (lpNet > 0 ? "+" : lpNet < 0 ? "−" : "±") + Math.abs(lpNet), sideClass(lpNet))),
         matchup, habit),
       h("div", { class: "cp-recent" }, h("h4", {}, "Recent games to review"), ...recent))),
     reviewQueue(games));

@@ -65,6 +65,15 @@ shows performance, gold, deaths, players and builds where the match data is avai
   With at least ten tracked games it compares the latest 5–10 games with the same number before them.
   Select a pattern and choose Review examples to check up to 20 recent matching games for footage.
 
+- **After the game** (while the League client is open) Riftclips reads the game's record and
+  timeline. Review then shows **Your game in numbers** (damage by kind and to objectives, damage
+  blocked, healing, crowd control, vision, gold, stolen jungle, against your lane opponent),
+  **Objectives and bans** for both teams, more stats in the team comparison, and a **Build path**:
+  items by trip to the shop and your skill order (logged during the game, or from the timeline).
+- **LP:** after each ranked game Riftclips compares your rank with the one after your previous game
+  and shows the change on the match ("+20 LP · up to Gold I"), in an **LP** card in Insights (rank
+  now, net LP lately, average win and loss, LP by champion) and in the champ select panel. Games it
+  cannot tell apart (several since it last looked, or played on another PC) get none.
 - **Moments** shows recording time, matching the player and timeline. Hover for the game clock too.
   A jump starts up to five seconds early, within the available footage. The timeline uses recording time.
 - **Multikills** appear as a single fight. Expand the arrow to jump to a specific kill.

@@ -36,6 +36,8 @@ pub struct MatchDetails {
     clips: Vec<ClipRow>,
     /// Both teams' objectives and bans, once the game's record has been read.
     teams: Vec<league::lcu::TeamStats>,
+    /// The LP this ranked game gained or lost, when recorded.
+    lp: Option<library::lp::LpChange>,
 }
 
 #[tauri::command]
@@ -48,6 +50,7 @@ pub fn match_details(state: State<AppState>, id: i64) -> Result<MatchDetails, St
         events: lib.events(id).map_err(e)?,
         clips: lib.clips(Some(id)).map_err(e)?,
         teams: lib.match_teams(id).map_err(e)?,
+        lp: lib.lp_change(id).map_err(e)?,
     })
 }
 

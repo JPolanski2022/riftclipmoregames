@@ -47,6 +47,12 @@ pub struct Facts {
     pub c10: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rm: Option<i32>,
+    /// LP gained or lost in this ranked game, and my rank after it as one
+    /// number (see `lp::lp_value`), when recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lp: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lpv: Option<i64>,
 }
 
 /// The value at `minute`: the last sample at or before it, if one is close
@@ -112,6 +118,10 @@ pub fn facts(lib: &Library, summary: &MatchSummary, players: &[PlayerRow]) -> Re
         f.wp = r.habits.wards_placed;
         f.c10 = r.habits.cs_diff10;
         f.rm = Some(r.habits.roam_minutes);
+    }
+    if let Some(c) = lib.lp_change(id)? {
+        f.lp = Some(c.delta);
+        f.lpv = crate::lp::lp_value(&c.after);
     }
     Ok(f)
 }
