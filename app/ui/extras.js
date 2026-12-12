@@ -857,19 +857,22 @@ function stopTrack() {
 function listenOptions(tracks) {
   if (!tracks || tracks.length < 2) return [];
   const options = tracks.map((t, i) => [String(i), trackName(t)]);
-  const di = tracks.indexOf("discord"), mi = tracks.indexOf("mic"), si = tracks.indexOf("system");
   const mix = (tracks[0] || "").startsWith("mix:") ? tracks[0].slice(4).split(",").sort().join(",") : "";
-  // Two tracks together, after the last of them, unless that's already the mix.
-  const pair = (a, b, label) => {
-    if (a > 0 && b > 0 && mix !== [tracks[a], tracks[b]].sort().join(",")) {
-      const after = options.findIndex(([v]) => v === String(Math.max(a, b)));
-      options.splice(after + 1, 0, [`${a},${b}`, label]);
-    }
+  const seen = [mix];
+  // Tracks played together: every sound a clip can be given (so this list
+  // has everything "This clip's sound" has), plus the conversation alone
+  // (Discord + my voice). Not the mix again, nor a single track.
+  const combo = (names, label) => {
+    const idx = names.map((n) => tracks.indexOf(n));
+    const key = names.slice().sort().join(",");
+    if (names.length < 2 || idx.some((x) => x < 1) || seen.includes(key)) return;
+    seen.push(key);
+    options.push([idx.join(","), label]);
   };
-  // The whole conversation: your friends (Discord) and you (the microphone).
-  pair(di, mi, "Discord + my voice");
-  // Everything you heard, and you.
-  pair(si, mi, "Whole computer + my voice");
+  const src = trackSources(tracks);
+  for (const k of audioPresets(tracks)) combo(presetSources(k, src), audioLabel(k));
+  combo(["discord", "mic"], "Discord + my voice");
+  combo(["system", "mic"], "Whole computer + my voice");
   return options;
 }
 
@@ -1127,6 +1130,7 @@ function addCustomGame() {
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
   { v: "0.2.62", items: ["The Sound menu's Listen to has \"Whole computer + my voice\" (and \"Discord + my voice\") whenever both tracks are there and the recording's mix isn't already that. The sound called Everything is now named for what it is: Whole computer + my voice.",
+    "Listen to now also has every sound a clip can be given (like Game + Discord + my voice), not just single tracks.",
     "Settings: as soon as you change something, the Save button pops up in the bottom right corner (with Discard). Leaving Settings with unsaved changes asks whether to save.",
     "The raw .rec.mp4 file left next to a finished recording (Windows kept it open when Riftclip tried to delete it) is now deleted on a retry, and any left over are removed when Riftclip starts."] },
   { v: "0.2.61", items: ["New theme, Night Relay (from the original Riftclip's design): pure black, hairline borders, white text, one white main button, and colour only for results. It's on by default; Settings › Appearance › Theme switches back to Classic colors (and your own colors).",
