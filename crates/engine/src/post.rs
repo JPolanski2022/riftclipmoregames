@@ -3,7 +3,7 @@
 
 use crate::naming::{clips_dir, matches_dir, path_string, slug, thumbs_dir};
 use library::{plan_clips, AutoClipRules, Ffmpeg, Library, NewClip};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
 pub struct PostJob {
@@ -68,7 +68,7 @@ impl PostJob {
                 match joined_ok {
                     Ok(()) => {
                         let _ = std::fs::remove_file(&first);
-                        let _ = std::fs::remove_file(raw);
+                        remove_raw(raw, &mut report.warnings);
                         std::fs::rename(&joined, &final_path)?;
                         final_path
                     }
@@ -81,7 +81,7 @@ impl PostJob {
             } else {
                 match ffmpeg.remux_synced(raw, &final_path, self.audio_shift_ms) {
                     Ok(()) => {
-                        let _ = std::fs::remove_file(raw);
+                        remove_raw(raw, &mut report.warnings);
                         lib.set_audio_shift(self.match_id, self.audio_shift_ms)?;
                         final_path
                     }
@@ -211,7 +211,7 @@ pub fn resume(lib: &mut Library, ffmpeg: &Ffmpeg, match_id: i64, base_dir: &std:
         std::fs::create_dir_all(matches_dir(base_dir))?;
         match ffmpeg.remux(&recording, &final_path) {
             Ok(()) => {
-                let _ = std::fs::remove_file(&recording);
+                remove_raw(&recording, &mut report.warnings);
                 let bytes = std::fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
                 lib.set_recording(match_id, Some(&path_string(&final_path)), bytes)?;
                 recording = final_path;
@@ -246,6 +246,39 @@ pub fn resume(lib: &mut Library, ffmpeg: &Ffmpeg, match_id: i64, base_dir: &std:
     lib.set_post_done(match_id)?;
     report.recording = Some(recording);
     Ok(report)
+}
+
+/// Delete the raw recording once it is finalized. Windows can briefly
+/// hold the file open (Explorer making a thumbnail, antivirus), so try for
+/// a few seconds; whatever is left is removed at the next start.
+pub fn remove_raw(raw: &std::path::Path, warnings: &mut Vec<String>) {
+    for attempt in 0..20 {
+        match std::fs::remove_file(raw) {
+            Ok(()) => return,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(e) if attempt == 19 => warnings.push(format!("could not delete the raw file {} ({e}); it is removed at the next start", raw.display())),
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(500)),
+        }
+    }
+}
+
+/// Raw files (.rec.mp4) left next to a finished recording of the same
+/// name: the recording was finalized but the raw file could not be deleted.
+/// Returns how many were removed.
+pub fn remove_leftover_raw(lib: &Library) -> usize {
+    let Ok(list) = lib.list_matches() else { return 0 };
+    let mut removed = 0;
+    for m in list {
+        let Some(path) = m.row.recording_path.as_deref() else { continue };
+        if path.ends_with(".rec.mp4") || !Path::new(path).is_file() {
+            continue;
+        }
+        let raw = Path::new(path).with_extension("rec.mp4");
+        if raw.is_file() && std::fs::remove_file(&raw).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
 }
 
 /// When the match picture is taken: halfway, but no later than two minutes in.

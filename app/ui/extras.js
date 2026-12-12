@@ -1127,7 +1127,8 @@ function addCustomGame() {
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
   { v: "0.2.62", items: ["The Sound menu's Listen to has \"Whole computer + my voice\" (and \"Discord + my voice\") whenever both tracks are there and the recording's mix isn't already that. The sound called Everything is now named for what it is: Whole computer + my voice.",
-    "Settings: as soon as you change something, the Save button pops up in the bottom right corner (with Discard). Leaving Settings with unsaved changes asks whether to save."] },
+    "Settings: as soon as you change something, the Save button pops up in the bottom right corner (with Discard). Leaving Settings with unsaved changes asks whether to save.",
+    "The raw .rec.mp4 file left next to a finished recording (Windows kept it open when Riftclip tried to delete it) is now deleted on a retry, and any left over are removed when Riftclip starts."] },
   { v: "0.2.61", items: ["New theme, Night Relay (from the original Riftclip's design): pure black, hairline borders, white text, one white main button, and colour only for results. It's on by default; Settings › Appearance › Theme switches back to Classic colors (and your own colors).",
     "From the original Riftclip: Night Relay is also the website's default theme (Linen & Ink stays on the Me tab)."] },
   { v: "0.2.60", items: ["From the original Riftclip: each game's items, runes and timeline are read right after the match (and again while the client hasn't listed it yet, and every 15 minutes), not only with the online upload. Games whose timeline wasn't ready are asked for again for six hours. Until it's read, the Deaths card says where it stands (reading, waiting for the client, open the client, or not available), has Check now, and fills in by itself."] },

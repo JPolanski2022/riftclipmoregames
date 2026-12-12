@@ -714,6 +714,12 @@ fn main() {
                 std::thread::spawn(move || {
                     commands::undo_old_audio_sync(&base);
                     commands::repair_wrong_drift_fixes(&base);
+                    if let Ok(lib) = Library::open(&db_path(&base)) {
+                        let n = engine::post::remove_leftover_raw(&lib);
+                        if n > 0 {
+                            log(&base, &format!("removed {n} leftover raw recording file(s)"));
+                        }
+                    }
                 });
             }
             app.state::<AppState>().details.spawn(handle.clone());
