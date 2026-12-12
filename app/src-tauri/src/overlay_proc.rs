@@ -63,6 +63,17 @@ impl Drop for OverlayProcess {
     }
 }
 
+/// Run the overlay's version check once, in the background, so that Windows
+/// has checked a newly built overlay program before a game needs it.
+pub fn warm_up() {
+    let name = if cfg!(windows) { "riftclip-overlay.exe" } else { "riftclip-overlay" };
+    if let Some(exe) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(name))).filter(|p| p.is_file()) {
+        std::thread::spawn(move || {
+            let _ = check_protocol(&exe);
+        });
+    }
+}
+
 /// The overlay is a separate program; `cargo run -p riftclip-app` does not
 /// rebuild it, and an old one misreads (or ignores) what the app sends.
 fn check_protocol(exe: &std::path::Path) -> Result<(), String> {
@@ -82,13 +93,15 @@ fn check_protocol(exe: &std::path::Path) -> Result<(), String> {
     }
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     // An old overlay does not know the flag; it starts, sees its input
-    // closed and exits, printing nothing.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    // closed and exits, printing nothing. A newly built one can take a while
+    // to answer the first time, while Windows scans it: not answering in
+    // time is not "out of date", and is tried again at the next chance.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
     while child.try_wait().map_err(|e| e.to_string())?.is_none() {
         if std::time::Instant::now() > deadline {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(stale());
+            return Err(format!("{} did not answer in time (Windows may still be checking the new program); trying again later", exe.display()));
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }

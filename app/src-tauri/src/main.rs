@@ -580,6 +580,9 @@ fn main() {
             let handle = app.handle().clone();
             app.state::<AppState>().cloud.spawn(handle.clone());
             app.state::<AppState>().details.spawn(handle.clone());
+            // A newly built overlay is checked by Windows on its first run:
+            // get that done now rather than on a game's loading screen.
+            overlay_proc::warm_up();
             let status = MenuItem::with_id(app, "status", "Starting …", false, None::<&str>)?;
             let open = MenuItem::with_id(app, "open", "Open library", true, None::<&str>)?;
             let folder = MenuItem::with_id(app, "folder", "Open recordings folder", true, None::<&str>)?;
