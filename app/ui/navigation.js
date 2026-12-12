@@ -149,10 +149,31 @@ const Nav = (() => {
     button.setAttribute("aria-expanded", String(!value));
   }
 
+  // Closing and opening: the rail's contents fade out, its width slides
+  // (the page beside it follows), then the new contents fade in. Nothing
+  // jumps mid-slide; with reduced motion it switches at once.
+  const FADE = 110, SLIDE = 230;
+  let run = 0;
+  function animateTo(value) {
+    const root = document.documentElement;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return compact(value);
+    const mine = ++run;
+    const later = (ms, f) => setTimeout(() => { if (mine === run) f(); }, ms);
+    root.classList.add("rail-fading");
+    later(FADE, () => {
+      root.classList.add("rail-moving");
+      compact(value);
+      later(SLIDE, () => {
+        root.classList.remove("rail-fading");
+        later(FADE + 20, () => root.classList.remove("rail-moving"));
+      });
+    });
+  }
+
   function toggle() {
     const value = !document.documentElement.classList.contains("compact-rail");
     savePref("compactRail", value);
-    compact(value);
+    animateTo(value);
   }
 
   function init() {

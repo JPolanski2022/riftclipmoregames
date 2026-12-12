@@ -154,3 +154,12 @@ body:not(.large):not(.settings-open) .nav { margin-top: calc(-1 * var(--tb)); he
 :root[data-theme="frost"] body:not(.large):not(.settings-open) .nav { margin-top: calc(12px - var(--tb)); height: calc(100vh - 24px); }
 body:not(.large):not(.settings-open) .rail-head { min-height: calc(var(--tb) - 4px); }
 .rail-head .logo > * { pointer-events: none; }
+
+/* Closing and opening the rail (navigation.js animateTo): contents fade,
+   then the width slides, then the new contents fade in. */
+body:not(.large):not(.settings-open) .nav { overflow-x: hidden; }
+.nav > * { transition: opacity .11s ease; }
+:root.rail-fading .nav > * { opacity: 0; }
+:root.rail-moving body:not(.large):not(.settings-open) { transition: grid-template-columns .23s cubic-bezier(.2, .8, .2, 1); }
+:root.rail-moving body:not(.large):not(.settings-open):not(.full) .titlebar { transition: left .23s cubic-bezier(.2, .8, .2, 1); }
+@media (prefers-reduced-motion: reduce) { .nav > * { transition: none; } }
