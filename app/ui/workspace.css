@@ -1,14 +1,10 @@
 /* Shared layout across themes. Keep match controls close to the footage. */
-.clip-tools, .review-queue, .upload-preview {
+.review-queue, .upload-preview {
   display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0 0 14px;
 }
-.clip-tools label { color: var(--dim); display: inline-flex; align-items: center; gap: 8px; }
-.clip-tools select, .clip-tools input { min-height: 34px; }
 .review-queue b { margin-right: auto; }
 .upload-preview p { flex-basis: 100%; margin: 0; }
 .upload-preview p:empty { display: none; }
-#view-clips .page-head, #hist-queue { flex-wrap: wrap; }
-#view-clips #clip-search { min-width: 205px; flex: 1 1 240px; }
 #storage-root[aria-busy=true]::before { content: "Checking storage…"; color: var(--dim); }
 .drive-summary { margin: 14px 0; }
 .drive-summary .st-legend { margin: 0 0 6px; flex-wrap: wrap; }

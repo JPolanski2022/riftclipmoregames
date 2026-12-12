@@ -6,7 +6,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const Footage = require("../app/ui/footage.js");
 const read = (file) => fs.readFileSync(path.resolve(__dirname, "..", file), "utf8");
-const desktop = read("app/ui/app.js");
+const desktop = read("app/ui/navigation.js") + "\n" + read("app/ui/app.js");
 const mobile = read("web/site/app.js");
 const clips = [{ id: 5, match_id: 1, start: 120, end: 140 }, { id: 6, match_id: 1, start: 300, end: 325 }];
 const details = { match: { id: 1 }, clips };
@@ -27,6 +27,127 @@ function desktopApp(context) {
   vm.runInContext(desktop.slice(0, desktop.lastIndexOf("(async () => {")), run);
   return (code) => vm.runInContext(code, run);
 }
+
+test("Quick find searches match summaries, caps results and only offers live champ select", () => {
+  const games = Array.from({ length: 9 }, (_, id) => ({
+    id, champion: id ? "Gwen" : "Senna", queue: "Ranked Solo", result: "win", account: "Player#NA",
+  }));
+  const run = desktopApp({ games });
+  assert.equal(run('Nav.search("", games, false).filter(x => x.match).length'), 3);
+  assert.equal(run('Nav.search("GWEN ranked  player", games, false).filter(x => x.match).length'), 6);
+  assert.equal(run('Nav.search("champ select", games, false)[0].page'), undefined);
+  assert.equal(run('Nav.search("champ select", games, true)[0].page'), "champselect");
+  assert.equal(run('Nav.search("  first blood  ", games, false)[0].term'), "first blood");
+});
+
+function navigationApp() {
+  const ids = new Map();
+  function control() {
+    const handlers = {}, classes = new Set();
+    return Object.assign(element(), {
+      id: "", value: "", attrs: {}, nodeType: 1, hidden: true,
+      addEventListener(k, fn) { handlers[k] = fn; },
+      emit(k, key) { handlers[k]({ key, preventDefault() {} }); },
+      setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; },
+      classList: {
+        contains: (k) => classes.has(k),
+        toggle(k, on) { if (on) classes.add(k); else classes.delete(k); },
+      },
+      showModal() { this.open = true; }, close() { this.open = false; },
+      focus() { this.focused = true; }, scrollIntoView() {},
+    });
+  }
+  const html = read("app/ui/index.html");
+  for (const [, id] of html.matchAll(/\bid="([^"]+)"/g)) ids.set(id, control());
+  const buttons = {};
+  for (const [, tab] of html.matchAll(/data-tab="(\w+)"/g)) {
+    buttons[tab] = control();
+    buttons[tab].dataset.tab = tab;
+  }
+  const prefs = new Map();
+  const run = desktopApp({ ids, buttons, control, clearTimeout, localStorage: {
+    getItem: k => prefs.get(k) ?? null, setItem: (k, v) => prefs.set(k, v),
+  } });
+  run(`
+    document.getElementById = id => ids.get(id);
+    document.createElement = control;
+    document.documentElement = control();
+    document.querySelectorAll = sel => sel === "#rail [data-tab]" ? Object.values(buttons) : [];
+    window.matchMedia = () => ({ matches: true, addEventListener() {} });
+    wantIcons = () => {};
+    loadClips = async () => {};
+    Nav.init();
+  `);
+  return { run, buttons, get: id => ids.get(id), prefs };
+}
+
+test("the compact sidebar remembers expansion and Favorites stays selected through match navigation", () => {
+  const { run, buttons, get, prefs } = navigationApp();
+  assert.equal(get("rail-toggle").attrs["aria-expanded"], "false");
+  get("rail-toggle").emit("click");
+  assert.equal(prefs.get("riftclip.compactRail"), "false");
+  run("state.clipCounts = [102, 7]; renderCounts()");
+  buttons.favorites.emit("click");
+  assert.equal(get("clips-total").textContent, "7 total");
+  run('state.matchFrom = "clips"; showTab("matches")');
+  assert.equal(buttons.favorites.attrs["aria-current"], "page");
+  run("showTab(state.matchFrom)");
+  assert.equal(get("clips-title").textContent, "Favorites");
+  buttons.clips.emit("click");
+  assert.equal(run("state.clipFilter"), "all");
+  assert.equal(buttons.favorites.attrs["aria-current"], undefined);
+  assert.equal(buttons.clips.attrs["aria-current"], "page");
+});
+
+test("Quick find supports keyboard selection, dismissal and a fresh clip search", () => {
+  const { run, get } = navigationApp();
+  const input = get("find-input");
+  run('state.matches = [{id: 42, champion: "Gwen", started_at: 1000}]; openMatch = id => state.selectedId = id; Nav.recent()');
+  get("recent-games").children[0].emit("click");
+  assert.equal(run("state.selectedId"), 42);
+  get("quick-open").emit("click");
+  input.emit("keydown", "Escape");
+  assert.equal(get("quick-find").open, false);
+  run('state.clipFilter = "fav"; $("clip-event").value = "victim"; Nav.open()');
+  input.value = "Gwen";
+  input.emit("input");
+  input.emit("keydown", "ArrowDown");
+  assert.equal(input.attrs["aria-activedescendant"], "result-1");
+  input.emit("keydown", "Enter");
+  assert.equal(get("quick-find").open, false);
+  assert.equal(get("clip-search").value, "Gwen");
+  assert.equal(get("clip-event").value, "");
+  assert.equal(run("state.tab"), "clips");
+  assert.equal(run("state.clipFilter"), "all");
+});
+
+test("returning to Matches restores a date jump and loaded pages", async () => {
+  const { run, get } = navigationApp();
+  run(`
+    state.tab = "history";
+    state.matches = Array.from({length: 128}, (_, id) => ({ id, started_at: 1000 }));
+    renderHistoryFilters = fillPlayers = () => {};
+    historySummary = () => null;
+    historyRow = m => m;
+    const make = document.createElement;
+    document.createElement = () => Object.assign(make(), { before() {} });
+    loadMatches = async () => {};
+    renderHistory(43, 103);
+    const focusedRow = control();
+    focusedRow.dataset.match = "64";
+    document.activeElement = { closest: () => focusedRow };
+    document.querySelector = selector => selector === '#hist-list [data-match="64"]' ? focusedRow : null;
+    $("view-history").scrollTop = 1200;
+    showTab("matches");
+    $("view-history").scrollTop = 0;
+    showTab("history");
+  `);
+  await new Promise(setImmediate);
+  assert.equal(run("focusedRow.focused"), true);
+  assert.equal(run("hist.start"), 43);
+  assert.equal(run("hist.shown"), 103);
+  assert.equal(get("view-history").scrollTop, 1200);
+});
 
 test("Home requests summaries and counts without opening a player", async () => {
   const calls = [];

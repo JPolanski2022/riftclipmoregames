@@ -778,19 +778,25 @@ function showTab(tab) {
   // Settings is a page of its own, without the sidebar; Back returns to where you were.
   if (tab === "settings" && state.tab !== "settings") { state.backTab = state.tab || "matches"; $("view-settings").scrollTop = 0; }
   document.body.classList.toggle("settings-open", tab === "settings");
+  const returningToHistory = tab === "history" && (state.tab === "matches" || state.tab === "settings");
+  if (state.tab === "history") {
+    hist.scroll = $("view-history").scrollTop;
+    hist.focus = document.activeElement?.closest?.("#hist-list [data-match]")?.dataset.match;
+  }
   if (state.tab === "clips") state.gridScroll = $("view-clips").scrollTop;
   if (state.tab === "matches" && tab !== "matches") { navigation++; state.opening = false; }
-  if (tab === "favorites") { state.clipFilter = "fav"; state.gridDirty = true; tab = "clips"; }
+  if (tab === "favorites") {
+    if (state.clipFilter !== "fav") state.gridDirty = true;
+    state.clipFilter = "fav"; tab = "clips";
+  }
   state.tab = tab;
-  // Keep the originating tab highlighted while watching a match.
-  for (const b of $("tabs").children) b.classList.toggle("active", b.dataset.tab === tab || (tab === "matches" && b.dataset.tab === (state.matchFrom || "history")));
+  Nav.sync();
   $("tab-champselect").hidden = !champSelect && tab !== "champselect";
   const shown = tab;
   for (const t of ["home", "history", "matches", "champselect", "clips", "insights", "storage", "settings"]) $("view-" + t).hidden = t !== shown;
   if (tab === "champselect") renderChampSelect();
   // A font picked in Settings but not saved is only a preview.
   if (tab !== "settings" && state.settings) { applyHeadingFont(state.settings.heading_font); applyTheme(state.settings.theme); }
-  for (const x of $("clip-filter").children) x.classList.toggle("active", x.dataset.filter === state.clipFilter);
   if (tab !== "matches" && video) video.pause();
   if (tab === "clips") {
     if (state.gridDirty) loadClips().catch(fail);
@@ -799,7 +805,13 @@ function showTab(tab) {
       state.gridFocus?.focus({ preventScroll: true });
     }
   }
-  if (tab === "history") loadMatches().then(renderHistory).catch(fail);
+  if (tab === "history") loadMatches().then(() => {
+    if (state.tab !== "history") return;
+    if (!returningToHistory) return renderHistory();
+    renderHistory(hist.start, hist.shown);
+    $("view-history").scrollTop = hist.scroll || 0;
+    if (hist.focus) document.querySelector(`#hist-list [data-match="${hist.focus}"]`)?.focus({ preventScroll: true });
+  }).catch(fail);
   if (tab === "settings") loadSettings().catch(fail);
   if (tab === "insights") loadInsights().catch(fail);
   if (tab === "storage") renderStorage().catch(fail);
@@ -1021,11 +1033,13 @@ async function renderHome() {
   const ms = state.matches;
   const real = ms.filter((m) => !isPractice(m));
   const st = state.status;
+  const heading = h("div", { class: "page-head" }, h("h1", {}, "Home"),
+    h("span", { class: "page-meta" }, new Date().toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })));
   const statusLine = st.recording
     ? h("div", { class: "home-live" }, h("span", { class: "dot live" }), h("b", {}, "Recording"), h("span", { class: "dim" }, st.text || ""))
     : null;
   if (!ms.length) {
-    box.replaceChildren(...[h("div", { class: "page-head" }, h("h1", {}, "Home")), statusLine,
+    box.replaceChildren(...[heading, statusLine,
       h("div", { class: "card home-empty" }, h("h2", {}, "Your games will show up here."),
         h("p", { class: "dim" }, "Riftclips records each League match by itself, marks your kills, deaths and objectives, and makes clips of them. Play a game with Riftclips running in the tray, and it opens here afterwards with the moments to rewatch and how it went."),
         h("p", { class: "dim" }, "Have old Outplayed clips? Import them in Settings › Import from Outplayed."))].filter(Boolean));
@@ -1117,7 +1131,7 @@ async function renderHome() {
     h("div", { class: "hist-list" }, ...moreRows));
 
   box.replaceChildren(...[
-    h("div", { class: "page-head" }, h("h1", {}, "Home")),
+    heading,
     statusLine, lastCard,
     h("div", { class: "home-row" }, sessionCard, formCard, notesCard),
     more.length ? recentList : null].filter(Boolean));
@@ -1201,14 +1215,7 @@ async function loadInsights() {
   }
   RiftInsights.render(root, matches, { reviewQueue, champIcon: (name, cls) => { wantIcons([name]); return champIcon(name, cls); } });
 }
-for (const b of $("tabs").children) {
-  b.addEventListener("click", () => showTab(b.dataset.tab));
-  const ti = b.querySelector(".ti");
-  if (ti) ti.append(icon(ti.dataset.icon));
-}
 $("logo-mark").append(h("img", { src: "img/icon-64.png", alt: "" }));
-$("open-settings").querySelector(".ti").append(icon("cog"));
-$("open-settings").addEventListener("click", () => showTab("settings"));
 $("settings-back").querySelector(".ti").append(icon("chevl"));
 
 // Window controls: the window has no system frame, so the title bar is ours.
@@ -1246,10 +1253,12 @@ function buildSettingsNav() {
 }
 
 function renderCounts() {
-  $("count-matches").textContent = state.matches.length || "";
+  $("count-matches").textContent = state.matches.length.toLocaleString();
   const [clips, favs] = state.clipCounts;
   $("count-clips").textContent = clips ? clips.toLocaleString() : "";
   $("count-favorites").textContent = favs ? favs.toLocaleString() : "";
+  $("rail-favorites").textContent = favs.toLocaleString();
+  Nav.sync();
 }
 
 function renderStatus() {
@@ -1285,6 +1294,7 @@ async function loadLibrary() {
   if (counts.some((n, i) => n !== state.clipCounts[i])) state.gridDirty = true;
   state.matches = matches;
   state.clipCounts = counts;
+  Nav.recent();
   renderMatchList();
   renderCounts();
 }
@@ -1545,14 +1555,14 @@ function renderMatchView() {
 
   const player = h("div", { class: "player", id: "player" });
   const hero = h("div", { class: "hero", id: "hero" }, player, h("div", { id: "clip-banner" }));
-  const origins = { clips: "Clips", home: "Home", insights: "Insights", storage: "Storage" };
+  const origins = { clips: state.clipFilter === "fav" ? "Favorites" : "Clips", home: "Home", insights: "Insights", storage: "Storage", champselect: "Champ select" };
   const from = origins[state.matchFrom] ? [state.matchFrom, origins[state.matchFrom]] : ["history", "Matches"];
   const at = state.matches.findIndex((x) => x.id === m.id);
   const older = state.matches[at + 1], newer = at > 0 ? state.matches[at - 1] : null;
   const step = (target, label, ic, after) => h("button", { class: "ghost crumb", disabled: !target, title: target ? `${matchName(target)} · ${shortDate(target.started_at)}` : "",
     onclick: () => target && openMatch(target.id) }, after ? null : icon(ic), label, after ? icon(ic) : null);
   const crumbs = h("div", { class: "crumbs" },
-    h("button", { class: "ghost crumb", onclick: () => showTab(from[0]) }, icon("chevl"), from[1]),
+    h("button", { class: "ghost crumb", title: "Back (Alt+Left)", onclick: () => showTab(from[0]) }, icon("chevl"), from[1]),
     h("span", { class: "grow" }),
     step(older, "Older", "chevl", false), step(newer, "Newer", "chevr", true));
   const modeTabs = h("div", { class: "mode-tabs", id: "mode-tabs", role: "tablist", "aria-label": "Match view" },
@@ -2616,10 +2626,20 @@ async function deleteMatch() {
 // ================================================================ keyboard
 
 document.addEventListener("keydown", (e) => {
+  if ($("quick-find").open || e.defaultPrevented || e.isComposing) return;
+  if ($("modal").hidden && state.tab !== "settings" && e.ctrlKey && !e.altKey && !e.shiftKey) {
+    if (e.key.toLowerCase() === "k") { e.preventDefault(); Nav.open(); return; }
+    if (e.key === "\\" && view === "normal") { e.preventDefault(); if (!e.repeat) Nav.toggle(); return; }
+  }
+  if (e.altKey && e.key === "ArrowLeft" && $("modal").hidden && ["matches", "settings"].includes(state.tab)) {
+    e.preventDefault();
+    if (state.tab === "settings") closeSettings(); else showTab(state.matchFrom || "history");
+    return;
+  }
   if (e.key === "Escape" && !$("modal").hidden) { if (!modalLocked) closeModal(); return; }
   if (e.key === "Escape" && state.tab === "settings") { closeSettings(); return; }
   if (e.key === "Escape" && view !== "normal") { setView("normal"); return; }
-  if (state.tab === "clips" && $("modal").hidden && e.ctrlKey && ["k", "f"].includes(e.key.toLowerCase())) {
+  if (state.tab === "clips" && $("modal").hidden && e.ctrlKey && e.key.toLowerCase() === "f") {
     e.preventDefault(); $("clip-search").focus(); $("clip-search").select(); return;
   }
   // A button reached with Tab keeps its own Space/Enter; one just clicked
@@ -2732,12 +2752,15 @@ function historySummary(list) {
         : h("div", { class: "hs-s" }, "No champions recorded yet")));
 }
 
-function renderHistory(startAt = 0) {
+function renderHistory(startAt = 0, restoreThrough = 0) {
   renderHistoryFilters();
   const list = histMatches();
+  $("history-total").textContent = list.length.toLocaleString() + (list.length === state.matches.length
+    ? " total" : " of " + state.matches.length.toLocaleString());
   $("hist-summary").replaceChildren(...[historySummary(list)].filter(Boolean));
   const box = $("hist-list");
-  hist.shown = startAt;
+  if (startAt >= list.length) startAt = restoreThrough = 0;
+  hist.start = hist.shown = startAt;
   if (!list.length) {
     box.replaceChildren(h("div", { class: "empty" }, state.matches.length ? "No matches with these filters." : "No matches yet. Play a game and it shows up here."));
     return;
@@ -2749,7 +2772,7 @@ function renderHistory(startAt = 0) {
   for (const m of list) { const e = days.get(dayOf(m)) || { w: 0, l: 0 }; e.w += m.result === "win"; e.l += m.result === "loss"; days.set(dayOf(m), e); }
   let lastDay = null;
   const addBatch = () => {
-    const next = list.slice(hist.shown, hist.shown + HIST_BATCH);
+    const next = list.slice(hist.shown, Math.max(restoreThrough, hist.shown + HIST_BATCH));
     hist.shown += next.length;
     const rows = next.map(historyRow);
     const els = [];
@@ -2779,7 +2802,13 @@ async function fillPlayers(matches, rows) {
     try { for (const [id, players] of await invoke("match_players", { ids: want })) hist.players.set(id, players); } catch (e) { fail(e); }
   }
   wantIcons(matches.flatMap((m) => hist.players.get(m.id).map((p) => p.champion)));
-  matches.forEach((m, i) => { const r = historyRow(m); rows[i].replaceWith(r); rows[i] = r; });
+  matches.forEach((m, i) => {
+    const focused = document.activeElement === rows[i];
+    const r = historyRow(m);
+    rows[i].replaceWith(r);
+    rows[i] = r;
+    if (focused) r.focus({ preventScroll: true });
+  });
 }
 
 function historyRow(m) {
@@ -2923,7 +2952,7 @@ function gridStar(c) {
 for (const b of $("clip-filter").children) {
   b.addEventListener("click", () => {
     state.clipFilter = b.dataset.filter;
-    for (const x of $("clip-filter").children) x.classList.toggle("active", x === b);
+    Nav.sync();
     loadClips();
   });
 }
@@ -3576,7 +3605,7 @@ function showUpdate(r) {
   const pill = $("update-pill");
   const ok = r && r.Ok;
   pill.hidden = !(ok && ok.behind > 0);
-  if (ok && ok.behind > 0) pill.textContent = `Update available (${ok.behind})`;
+  if (ok && ok.behind > 0) pill.lastElementChild.textContent = `Update available (${ok.behind})`;
   const box = $("upd-result");
   if (!box) return;
   if (!r) { box.textContent = ""; return; }
@@ -3611,7 +3640,7 @@ async function installUpdate() {
 }
 
 $("update-pill").addEventListener("click", () => {
-  showTab("settings");
+  openSettingsSection("Updates");
   setTimeout(() => { const el = $("upd-result"); if (el) { el.scrollIntoView({ block: "center", behavior: "smooth" }); showUpdate(lastUpdate); } }, 300);
 });
 // The app checks in the background; pick up its result now and then.
@@ -3626,6 +3655,7 @@ window.addEventListener("focus", () => {
 });
 
 (async () => {
+  Nav.init();
   try {
     const settings = await invoke("get_settings");
     applyHeadingFont(settings.heading_font);
