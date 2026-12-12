@@ -1880,18 +1880,35 @@ function renderSoundControl() {
   const c = state.activeClip;
   // What the player is playing: a clip's own file, or the full recording.
   const file = !m ? null : state.clipFile ? (c ? { path: c.path, tracks: c.audio_tracks } : null) : m.recording_path ? { path: m.recording_path, tracks: m.audio_tracks } : null;
-  const listen = file ? listenOptions(file.tracks) : [];
   if (file && listening.path !== file.path) { stopTrack(); listening.path = file.path; listening.value = "0"; }
   const tracks = !m ? null : c ? (!c.source && !c.file_offset ? clipTracks(c, m.audio_tracks, !!m.recording_path) : null) : audioPresets(m.audio_tracks).length ? m.audio_tracks : null;
   const presets = tracks ? audioPresets(tracks) : [];
-  if (!presets.length && !listen.length) { box.replaceChildren(); box.hidden = true; return; }
+  if (!presets.length) { box.replaceChildren(); box.hidden = true; return; }
   box.hidden = false;
+  // One list: Game, Game + Discord + my voice, Whole computer + my voice.
+  // On a clip, picking one makes the clip's sound again. On the full
+  // recording, it plays that sound while watching and becomes the sound
+  // for new clips.
+  const valueFor = (k) => {
+    if (!file || !file.tracks) return null;
+    const names = presetSources(k, trackSources(file.tracks));
+    const mix = (file.tracks[0] || "").startsWith("mix:") ? file.tracks[0].slice(4).split(",").sort().join(",") : file.tracks[0];
+    if (names.slice().sort().join(",") === mix) return "0";
+    const idx = names.map((n) => file.tracks.indexOf(n));
+    return names.length && idx.every((x) => x >= 0) ? idx.join(",") : null;
+  };
   const current = !presets.length ? null : c
     ? (c.audio_tracks && c.audio_tracks.length ? defaultPreset(c.audio_tracks) : "") || c.audio || defaultPreset(m.audio_tracks)
-    : currentClipSound(m.audio_tracks);
+    : presets.find((k) => valueFor(k) === listening.value) || null;
   const choose = async (k) => {
-    if (k === current || soundBusy) return;
-    if (c) { await changeClipSound(c, k, refreshAfterClipChange, true); return; }
+    if (soundBusy) return;
+    if (c) { if (k !== current) await changeClipSound(c, k, refreshAfterClipChange, true); return; }
+    const v = valueFor(k);
+    if (v !== null && v !== listening.value) {
+      const b = box.querySelector("button"); if (b) b.classList.add("loading");
+      listenTo(file.path, v, () => video, renderSoundControl).catch(fail);
+    }
+    if (state.settings && state.settings.audio && state.settings.audio.clip_default === k) return;
     try {
       const settings = state.settings || await invoke("get_settings");
       const next = { ...settings, audio: { ...(settings.audio || {}), clip_default: k } };
@@ -1901,21 +1918,17 @@ function renderSoundControl() {
       renderSoundControl();
     } catch (e) { fail(e); }
   };
-  const heard = listen.find(([v]) => v === listening.value);
-  const solo = heard && listening.value !== "0";
+  const solo = !c && listening.value !== "0" && current;
   const open = (e) => actionMenu(e, null, [
-    listen.length ? { header: "Listen to (just while watching)" } : null,
-    ...listen.map(([v, label]) => ({ label, checked: v === listening.value,
-      run: () => { const b = box.querySelector("button"); if (b) b.classList.add("loading"); return listenTo(file.path, v, () => video, renderSoundControl); } })),
-    listen.length && presets.length ? "-" : null,
-    presets.length ? { header: c ? "This clip's sound" : "Sound for new clips" } : null,
-    ...presets.map((k) => ({ label: audioLabel(k), checked: k === current, title: c ? "Makes the clip's sound again from its tracks" : "The sound new clips and automatic clips get", run: () => choose(k) })),
+    { header: c ? "This clip's sound" : "Sound (also for new clips)" },
+    ...presets.filter((k) => k !== "game_discord" || k === current).map((k) => ({ label: audioLabel(k), checked: k === current,
+      title: c ? "Makes the clip's sound again from its tracks" : "Plays this sound now, and new clips get it", run: () => choose(k) })),
   ]);
   const working = soundBusy && c && soundBusy.clipId === c.id;
   box.replaceChildren(h("button", { class: "sound-btn" + (solo ? " solo" : ""), disabled: !!soundBusy, "aria-haspopup": "menu",
-    title: "Listen to one sound, and choose the clip's sound", onclick: open },
+    title: "Choose the sound", onclick: open },
     ...(working ? [h("span", { class: "spinner", "aria-hidden": "true" }), `Making ${audioLabel(soundBusy.preset)} …`]
-      : [icon("sound"), solo ? heard[1] : "Sound", h("span", { class: "caret", "aria-hidden": "true" }, "▾")])));
+      : [icon("sound"), solo ? audioLabel(current) : "Sound", h("span", { class: "caret", "aria-hidden": "true" }, "▾")])));
 }
 
 function renderClipBanner() {

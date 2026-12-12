@@ -1129,6 +1129,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.63", items: ["The Sound menu is one list: Game, Game + Discord + my voice, Whole computer + my voice. On the full recording, picking one plays that sound right away and makes it the sound for new clips; on a clip, it changes the clip's sound."] },
   { v: "0.2.62", items: ["The Sound menu's Listen to has \"Whole computer + my voice\" (and \"Discord + my voice\") whenever both tracks are there and the recording's mix isn't already that. The sound called Everything is now named for what it is: Whole computer + my voice.",
     "Listen to now also has every sound a clip can be given (like Game + Discord + my voice), not just single tracks.",
     "Settings: as soon as you change something, the Save button pops up in the bottom right corner (with Discard). Leaving Settings with unsaved changes asks whether to save.",
