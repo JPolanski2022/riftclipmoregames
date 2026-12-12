@@ -40,7 +40,7 @@ html[data-theme="nightrelay"] .site-menu, html[data-theme="nightrelay"] .modal-b
 html[data-theme="nightrelay"] .site-menu button:hover:not(:disabled) { background: var(--nr-surface-hover); }
 html[data-theme="nightrelay"] .status { background: transparent; border: 1px solid var(--nr-border); }
 html[data-theme="nightrelay"] .status .dot { box-shadow: none; background: var(--up); }
-html[data-theme="nightrelay"] .logo i { background: #fff; }
+html[data-theme="nightrelay"] .logo i:not(:has(img)) { background: #fff; }
 
 /* buttons: quiet hairline buttons, one white primary */
 html[data-theme="nightrelay"] button { background: var(--nr-surface); box-shadow: inset 0 0 0 1px var(--nr-border); color: var(--text); font-weight: 500; }

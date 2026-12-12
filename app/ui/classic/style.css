@@ -88,6 +88,8 @@ body.resizing, body.resizing * { cursor: col-resize !important; }
 .logo { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 17px; letter-spacing: -.02em; padding: 0 8px 20px; }
 .logo i { width: 26px; height: 26px; border-radius: 7px; background: var(--accent); display: grid; place-items: center; }
 .logo i .ico { width: 13px; height: 13px; fill: var(--accent-ink); }
+.logo i:has(img) { background: none; overflow: hidden; }
+.logo i img { width: 100%; height: 100%; display: block; }
 .tabs { display: flex; flex-direction: column; gap: 2px; }
 .tabs button { background: transparent; color: var(--dim); justify-content: flex-start; padding: 9px 10px; font-weight: 500; }
 .tabs button .ti .ico { width: 16px; height: 16px; }

@@ -532,7 +532,7 @@ for (const b of $("tabs").children) {
 }
 $("open-settings").querySelector(".ti").append(icon("cog"));
 $("open-settings").addEventListener("click", () => showTab("settings"));
-$("logo-mark").append(icon("play"));
+$("logo-mark").append(h("img", { src: "../img/icon-64.png", alt: "" }));
 
 function renderCounts() {
   $("count-matches").textContent = state.matches.length || "";
