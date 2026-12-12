@@ -60,7 +60,7 @@ shows performance, gold, deaths, players and builds where the match data is avai
   With at least ten tracked games it compares the latest 5–10 games with the same number before them.
   Select a pattern and choose Review examples to check up to 20 recent matching games for footage.
 
-- **Moments** shows the game clock when available. Hover for game and recording times.
+- **Moments** shows recording time, matching the player and timeline. Hover for the game clock too.
   A jump starts up to five seconds early, within the available footage. The timeline uses recording time.
 - **Multikills** appear as a single fight. Expand the arrow to jump to a specific kill.
   With a full recording, use the scissors on the fight or an individual kill to start a clip.
@@ -123,6 +123,10 @@ it saves `<input>.detect.png` with the matched icons boxed.
 When a champ select starts, Riftclips opens its library window on the **Champ select** page (turn this off in Settings). The page shows:
 
 - **Your pick** with links to its **op.gg build** for your role and its **onetricks.gg** page.
+- **Your champion,** once you lock in: your recorded games on it (win rate, KDA, CS per minute,
+  lane gold at 10), your record against the lane opponent once they pick, how you most often die
+  on it, its five latest games (each opens in Review), and **Review by pattern** for its deaths.
+  Practice Tool games are left out. The sidebar entry then follows the game: Game loading, Live game.
 - **Both teams:** champion (dimmed while only hovered), role, Riot ID linked to op.gg, and solo rank. **Your team on op.gg** / **Enemy team on op.gg** open a multisearch.
 - **Enemy picks** each get an **op.gg matchup** link (counters page for your champion against theirs) and an **onetricks matchup** link (your champion's build against theirs, in your role, e.g. `onetricks.gg/champions/builds/Viktor?matchup=Jinx&role=bot`). The enemy in your lane is marked **Lane opponent**.
 - **Hidden names:** when Riot hides players' names (usually allies and enemies in ranked solo/duo), Riftclips shows "Hidden by Riot" and never tries to look them up. Picks still appear.

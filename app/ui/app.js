@@ -1205,9 +1205,9 @@ function reviewQueue(games) {
     content.replaceChildren(h("div", {},
       h("b", {}, total + (total === 1 ? " death in " : " deaths in ") + hits.length + " of " + n + (n === 1 ? " game" : " games") + " with timelines"),
       h("p", {}, pattern.prompt), hint),
-      trend && h("div", { class: "pattern-trend num" },
+      trend ? h("div", { class: "pattern-trend num" },
         h("span", {}, "Previous " + trend.size + " games", h("b", {}, trend.prior)),
-        h("span", {}, "Last " + trend.size + " games", h("b", { class: sideClass(trend.prior - trend.recent) }, trend.recent))),
+        h("span", {}, "Last " + trend.size + " games", h("b", { class: sideClass(trend.prior - trend.recent) }, trend.recent))) : "",
       action);
   };
   for (const row of stats) options.append(h("button", { type: "button", onclick: () => choose(row) },
@@ -1222,7 +1222,8 @@ async function findExamples(recent, pattern, button, label) {
   button.disabled = true;
   const items = [];
   let errors = 0;
-  const active = () => button.isConnected && state.tab === "insights";
+  const from = state.tab;
+  const active = () => button.isConnected && state.tab === from;
   for (const [i, { id }] of recent.entries()) {
     if (!active()) break;
     if (id === state.status.match_id) continue;
@@ -2354,10 +2355,10 @@ function reviewOverview() {
   const plays = h("section", { class: "card review-plays" });
   const draw = report => {
     const rows = reviewPlays(d, report);
-    plays.replaceChildren(h("h3", {}, "Plays to review", h("span", { class: "r" }, "Game time")),
+    plays.replaceChildren(h("h3", {}, "Plays to review", h("span", { class: "r" }, "Recording time")),
       ...rows.map(({ event, title, note, lead, available }) => {
         const canPlay = !!video && available;
-        const stamp = event.game_time == null ? "R " + clock(event.rec_time) : clock(event.game_time);
+        const stamp = clock(event.rec_time);
         return h("button", { type: "button", class: "review-play", disabled: !canPlay,
           title: momentTitle(event, canPlay), onclick: () => watchReview(event.rec_time, lead) },
           h("span", { class: "num" }, stamp), eventBadge(event),
@@ -2585,7 +2586,7 @@ function renderMoments(side) {
     h("div", { class: "moment-heading" },
       h("h3", {}, "Moments", h("span", { id: "moment-count", class: "num" })),
       h("span", { class: "clock-key", title: "Hover a moment to compare game and recording times" },
-        state.details.events.some((e) => e.game_time != null) ? "Game time" : "Recording time")),
+        "Recording time")),
     momentFilters(), h("div", { id: "moment-list" })));
   fillMoments(side);
   $("moment-list").scrollTop = top;
@@ -2598,12 +2599,11 @@ function fillMoments(side) {
   const open = side.openFights ||= new Set();
   side.momentRows = [];
   $("moment-count").textContent = String(entries.length);
-  const gameClock = state.details.events.some((e) => e.game_time != null);
   const row = ({ event, kills }, toggle) => {
     const target = kills.length ? fightTarget(kills) : event;
     const available = playable(target.rec_time);
     const first = kills[0] || event, last = kills.at(-1) || event;
-    const time = clock(target.game_time ?? target.rec_time);
+    const time = clock(target.rec_time);
     const label = event.detail || CATEGORY_NAMES[category(event)];
     const desc = kills.length ? [label, ...kills.map((e) => momentTitle(e, playable(e.rec_time)))].join("\n") : momentTitle(event, available);
     const play = h("button", { class: "moment-seek", title: desc, disabled: !available,
@@ -2611,7 +2611,7 @@ function fillMoments(side) {
         seekToEvent(target);
         $("view-matches").scrollTo({ top: 0, behavior: "instant" });
       } },
-      h("span", { class: "moment-time num" }, (gameClock && target.game_time == null ? "R " : "") + time),
+      h("span", { class: "moment-time num" }, time),
       eventBadge(event), h("span", { class: "moment-copy" }, h("span", {}, label),
         !available && h("small", {}, "Footage unavailable")));
     const makeClip = video && !state.clipFile && h("button", { class: "ghost moment-cut", title: kills.length ? "Clip this fight" : "Clip this moment",
@@ -3362,10 +3362,117 @@ function renderChampSelect() {
   box.replaceChildren(
     h("div", { class: "page-head" }, h("h1", {}, "Champ select"), h("span", { class: "pill" }, phase)),
     mine,
+    championPanel(cs),
     h("div", { class: "row2 cs-teams" },
       team("Your team", cs.allies, false, cs.allies_opgg),
       team("Enemy team", cs.enemies, true, cs.enemies_opgg)),
     anyHidden ? h("p", { class: "dim cs-note" }, "Riot hides some players' names in this champ select, so their profiles can't be shown. Enemy picks still appear as they're made, with matchup links.") : "");
+}
+
+// ---------------------------------------------------------------- your champion
+
+/** Your games on the champion you locked in, loaded once per champion. */
+let champGames = { champion: "", games: null, loading: false };
+
+function myLockedChampion(cs) {
+  const me = cs.allies.find((s) => s.is_me);
+  return me && me.locked && me.champion ? me.champion : "";
+}
+
+function loadChampGames(champion) {
+  if (champGames.champion === champion && (champGames.games || champGames.loading)) return;
+  champGames = { champion, games: null, loading: true };
+  invoke("insight_matches").then((all) => {
+    if (champGames.champion !== champion) return;
+    champGames = { champion, games: all.filter((m) => m.c === champion && m.gm !== "PRACTICETOOL" && !/practice/i.test(m.q || "")), loading: false };
+    if (state.tab === "champselect") renderChampSelect();
+  }).catch(() => { if (champGames.champion === champion) champGames = { champion, games: [], loading: false }; });
+}
+
+/** Once you lock in: your record on the champion, against this lane
+ *  opponent, how you tend to die on it, and its recent games to review. */
+let champPanel = { key: "", el: null };
+function championPanel(cs) {
+  const champion = myLockedChampion(cs);
+  if (!champion) return null;
+  loadChampGames(champion);
+  const games = champGames.champion === champion ? champGames.games : null;
+  // Champ select redraws as others pick: keep the same panel (and a search
+  // for examples running in it) until something it shows changes.
+  const opp = cs.enemies.find((s) => s.lane_opponent && s.champion)?.champion || "";
+  const key = [champion, opp, games ? games.length : "loading"].join("|");
+  if (champPanel.key === key && champPanel.el) return champPanel.el;
+  const el = buildChampionPanel(champion, opp, games);
+  champPanel = { key, el };
+  return el;
+}
+
+function buildChampionPanel(champion, opp, games) {
+  wantIcons([champion, opp, ...(games || []).map((m) => m.f?.opp)].filter(Boolean));
+  const head = (sub) => h("div", { class: "cp-head" }, champIcon(champion, "md"), h("div", {}, h("h3", {}, "Your " + champion), h("div", { class: "dim" }, sub)));
+  if (!games) return h("section", { class: "card champ-panel" }, head("Looking through your games …"));
+  if (!games.length) return h("section", { class: "card champ-panel" }, head("Your first recorded game on " + champion + ". Good luck."));
+
+  const record = (list) => {
+    const w = list.filter((m) => m.r === "win").length, l = list.filter((m) => m.r === "loss").length;
+    return { w, l, n: list.length, wr: w + l ? Math.round((100 * w) / (w + l)) : null };
+  };
+  const all = record(games);
+  const k = games.reduce((n, m) => n + m.k, 0), d = games.reduce((n, m) => n + m.d, 0), a = games.reduce((n, m) => n + m.a, 0);
+  const withCs = games.filter((m) => m.f?.cs && m.dur);
+  const csm = withCs.length ? withCs.reduce((n, m) => n + m.f.cs, 0) / withCs.reduce((n, m) => n + m.dur / 60, 0) : null;
+  const leads = games.map((m) => m.f?.l10).filter((v) => v !== null && v !== undefined);
+  const lead10 = leads.length ? leads.reduce((x, y) => x + y, 0) / leads.length : null;
+  const wrText = (r) => (r.wr === null ? r.n + (r.n === 1 ? " game" : " games") : `${r.wr}% · ${r.w}W ${r.l}L`);
+  const tile = (label, value, cls) => h("div", { class: "cp-tile" }, h("span", { class: "dim" }, label), h("b", { class: "num " + (cls || "") }, value));
+
+  // Against the lane opponent, once they have picked; else your most played matchups.
+  const vs = (c) => record(games.filter((m) => m.f?.opp === c));
+  let matchup;
+  if (opp) {
+    const r = vs(opp);
+    matchup = h("div", { class: "cp-matchup" }, champIcon(opp, "sm"),
+      h("span", {}, "Against ", h("b", {}, opp), ": ", r.n ? wrText(r) : "no games yet"));
+  } else {
+    const opps = [...new Set(games.map((m) => m.f?.opp).filter(Boolean))].map((c) => [c, vs(c)]).filter(([, r]) => r.n >= 2).sort((x, y) => y[1].n - x[1].n).slice(0, 3);
+    matchup = opps.length ? h("div", { class: "cp-matchup" }, h("span", { class: "dim" }, "Most played against:"),
+      ...opps.map(([c, r]) => h("span", { class: "cp-opp" }, champIcon(c, "sm"), c, h("span", { class: "dim num" }, " " + wrText(r))))) : null;
+  }
+
+  // How you tend to die on it (games whose timeline was read).
+  const kinds = [["gank", "ganked"], ["roam", "roamed on"], ["lane", "in lane fights"], ["collapse", "collapsed on"], ["pick", "picked off"], ["executed", "executed"]];
+  const tl = games.filter((m) => m.f?.dk);
+  let habit = null;
+  if (tl.length >= 2) {
+    const totals = kinds.map((_, i) => tl.reduce((n, m) => n + m.f.dk[i], 0));
+    const deaths = totals.reduce((x, y) => x + y, 0);
+    const top = totals.indexOf(Math.max(...totals));
+    if (deaths) habit = h("p", { class: "cp-habit" }, `Most of your deaths on ${champion} are `, h("b", {}, kinds[top][1]),
+      ` (${totals[top]} of ${deaths} in ${tl.length} games with a timeline).`);
+  }
+
+  const recent = games.slice(0, 5).map((m) => {
+    const res = m.r === "win" ? ["W", "up"] : m.r === "loss" ? ["L", "down"] : ["–", "dim"];
+    return h("button", { class: "cp-game", type: "button", title: "Review this game", onclick: () => openMatch(m.id, { mode: "review" }) },
+      h("b", { class: res[1] }, res[0]),
+      h("span", { class: "num" }, `${m.k}/${m.d}/${m.a}`),
+      h("span", { class: "dim" }, m.f?.opp ? "vs " + m.f.opp : m.q || ""),
+      h("span", { class: "dim num" }, shortDate(m.started_at)),
+      icon("chevr"));
+  });
+
+  return h("div", { class: "champ-block" }, h("section", { class: "card champ-panel" },
+    head(`${all.n} game${all.n === 1 ? "" : "s"} recorded · ${wrText(all)}`),
+    h("div", { class: "cp-body" },
+      h("div", { class: "cp-left" },
+        h("div", { class: "cp-tiles" },
+          tile("Win rate", all.wr === null ? "—" : all.wr + "%", all.wr === null ? "" : all.wr >= 50 ? "up" : "down"),
+          tile("KDA", ((k + a) / Math.max(1, d)).toFixed(2)),
+          tile("CS / min", csm === null ? "—" : csm.toFixed(1)),
+          lead10 === null ? null : tile("Lane gold at 10", signed(lead10), sideClass(lead10))),
+        matchup, habit),
+      h("div", { class: "cp-recent" }, h("h4", {}, "Recent games to review"), ...recent))),
+    reviewQueue(games));
 }
 
 // ================================================================ settings
