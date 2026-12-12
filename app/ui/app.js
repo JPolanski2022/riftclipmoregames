@@ -3361,8 +3361,8 @@ function renderChampSelect() {
   const anyHidden = [...cs.allies, ...cs.enemies].some((s) => s.hidden);
   box.replaceChildren(
     h("div", { class: "page-head" }, h("h1", {}, "Champ select"), h("span", { class: "pill" }, phase)),
-    mine,
-    championPanel(cs),
+    // Once you lock in, the panel about your champion takes the banner's place.
+    championPanel(cs) || mine,
     h("div", { class: "row2 cs-teams" },
       team("Your team", cs.allies, false, cs.allies_opgg),
       team("Enemy team", cs.enemies, true, cs.enemies_opgg)),
@@ -3400,16 +3400,19 @@ function championPanel(cs) {
   // Champ select redraws as others pick: keep the same panel (and a search
   // for examples running in it) until something it shows changes.
   const opp = cs.enemies.find((s) => s.lane_opponent && s.champion)?.champion || "";
-  const key = [champion, opp, games ? games.length : "loading"].join("|");
+  const extra = { role: POSITION_NAMES[cs.my_position] || "", build: cs.my_build, onetricks: cs.my_onetricks };
+  const key = [champion, opp, games ? games.length : "loading", extra.role, extra.build, extra.onetricks].join("|");
   if (champPanel.key === key && champPanel.el) return champPanel.el;
-  const el = buildChampionPanel(champion, opp, games);
+  const el = buildChampionPanel(champion, opp, games, extra);
   champPanel = { key, el };
   return el;
 }
 
-function buildChampionPanel(champion, opp, games) {
+function buildChampionPanel(champion, opp, games, extra) {
   wantIcons([champion, opp, ...(games || []).map((m) => m.f?.opp)].filter(Boolean));
-  const head = (sub) => h("div", { class: "cp-head" }, champIcon(champion, "md"), h("div", {}, h("h3", {}, "Your " + champion), h("div", { class: "dim" }, sub)));
+  const head = (sub) => h("div", { class: "cp-head" }, champIcon(champion, "md"),
+    h("div", { class: "cp-title" }, h("h3", {}, "Your " + champion), h("div", { class: "dim" }, [extra.role, sub].filter(Boolean).join(" · "))),
+    h("div", { class: "links" }, linkButton(extra.build, "Build on op.gg", "primary"), linkButton(extra.onetricks, "onetricks.gg")));
   if (!games) return h("section", { class: "card champ-panel" }, head("Looking through your games …"));
   if (!games.length) return h("section", { class: "card champ-panel" }, head("Your first recorded game on " + champion + ". Good luck."));
 

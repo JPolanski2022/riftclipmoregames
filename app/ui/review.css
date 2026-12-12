@@ -59,10 +59,12 @@
 /* Champ select: your locked-in champion's record and games to review. */
 .champ-block { display: grid; gap: 12px; margin-bottom: 16px; }
 .champ-block .card { margin: 0; }
-.champ-panel .champ.md { width: 44px; height: 44px; font-size: 17px; background-size: 112%; border-radius: 10px; flex: none; }
+.champ-panel .champ.md { width: 52px; height: 52px; font-size: 19px; background-size: 112%; border-radius: 10px; flex: none; }
 .champ-panel .champ.sm { width: 22px; height: 22px; font-size: 11px; background-size: 112%; border-radius: 6px; flex: none; }
 .cp-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
-.cp-head h3 { margin: 0 0 2px; font-size: 17px; }
+.cp-head h3 { margin: 0 0 2px; font-size: 20px; }
+.cp-title { flex: 1; min-width: 0; }
+.cp-head .links { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .cp-head .dim { font-size: 13px; }
 .cp-body { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 22px; }
 @media (max-width: 1100px) { .cp-body { grid-template-columns: 1fr; } }
