@@ -12,22 +12,26 @@ pub const INK: Color32 = Color32::from_rgb(238, 243, 247);
 /// The one accent: marks you.
 pub const FROST: Color32 = Color32::from_rgb(158, 223, 251);
 
-/// "+1.2k", "-350", "0".
 /// "M7 · 245k" for a champion mastery; empty when unknown.
 pub fn mastery(level: i64, points: i64) -> String {
     if level <= 0 && points <= 0 {
         return String::new();
     }
-    let pts = if points >= 1_000_000 {
+    let pts = mastery_points(points);
+    format!("M{level} · {pts}")
+}
+
+pub fn mastery_points(points: i64) -> String {
+    if points >= 1_000_000 {
         format!("{:.1}M", points as f64 / 1e6)
     } else if points >= 1000 {
         format!("{}k", points / 1000)
     } else {
         points.to_string()
-    };
-    format!("M{level} · {pts}")
+    }
 }
 
+/// "+1.2k", "-350", "0".
 pub fn gold_diff(diff: i64) -> String {
     let sign = match diff {
         d if d > 0 => "+",
@@ -52,8 +56,8 @@ pub fn diff_color(diff: i64) -> Color32 {
 
 pub fn tier_color(tier: &str) -> Color32 {
     match tier {
-        "IRON" => Color32::from_rgb(130, 120, 118),
-        "BRONZE" => Color32::from_rgb(176, 124, 92),
+        "IRON" => Color32::from_rgb(179, 165, 160),
+        "BRONZE" => Color32::from_rgb(213, 154, 116),
         "SILVER" => Color32::from_rgb(170, 182, 192),
         "GOLD" => Color32::from_rgb(226, 184, 92),
         "PLATINUM" => Color32::from_rgb(92, 196, 190),

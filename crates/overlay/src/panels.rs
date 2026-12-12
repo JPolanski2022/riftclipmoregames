@@ -2,7 +2,7 @@
 
 use crate::format::*;
 use crate::State;
-use eframe::egui::{self, Color32, FontFamily, RichText};
+use eframe::egui::{self, pos2, vec2, Color32, FontFamily, Rect};
 use proto::{Gold, GoldLane, Message, RankRow};
 
 /// Inter, regular (the default) and semibold.
@@ -25,155 +25,193 @@ pub(crate) fn semibold() -> FontFamily {
     FontFamily::Name("semibold".into())
 }
 
-/// Text in Inter SemiBold.
-pub(crate) fn strong(text: impl Into<String>) -> RichText {
-    RichText::new(text).family(semibold())
-}
-
-/// A Frost Glass panel: dark glass, a hairline edge, soft depth.
+/// Shared surface for both views. No full-screen scrim over the game.
 pub(crate) fn panel_frame() -> egui::Frame {
     egui::Frame::new()
-        .fill(Color32::from_rgba_unmultiplied(18, 26, 34, 232))
-        .stroke(egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 22)))
-        .corner_radius(18.0)
-        .inner_margin(egui::Margin::symmetric(18, 14))
-        .shadow(egui::Shadow { offset: [0, 14], blur: 36, spread: 0, color: Color32::from_black_alpha(110) })
+        .fill(Color32::from_rgba_unmultiplied(16, 22, 31, 248))
+        .stroke(egui::Stroke::new(1.0, EDGE))
+        .corner_radius(13.0)
+        .inner_margin(egui::Margin::symmetric(10, 8))
 }
 
 pub type Emblems = std::collections::HashMap<String, egui::TextureHandle>;
+pub const EDGE: Color32 = Color32::from_rgb(50, 62, 76);
+pub const MINE: Color32 = Color32::from_rgb(28, 54, 71);
+pub const ROW: Color32 = Color32::from_rgb(25, 33, 44);
 
-/// Size of the slot rank emblems and mastery crests are drawn in. Every row
-/// gets the slot, image or not, so the columns line up.
-const EMBLEM_SLOT: egui::Vec2 = egui::vec2(32.0, 22.0);
-const CREST_SLOT: egui::Vec2 = egui::vec2(28.0, 22.0);
-const ROW_H: f32 = 26.0;
+/// Paint one bounded line and return only its visible extent for link hit testing.
+pub fn line(ui: &egui::Ui, bounds: Rect, text: impl Into<String>, size: f32, color: Color32, bold: bool) -> Rect {
+    if bounds.width() <= 0.0 {
+        return Rect::NOTHING;
+    }
+    let family = if bold { semibold() } else { FontFamily::Proportional };
+    let mut job = egui::text::LayoutJob::simple_singleline(text.into(), egui::FontId::new(size, family), color);
+    job.wrap.max_width = bounds.width();
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    let galley = ui.painter().layout_job(job);
+    let pos = pos2(bounds.left(), bounds.center().y - galley.size().y / 2.0);
+    let rect = Rect::from_min_size(pos, galley.size()).intersect(bounds);
+    ui.painter().with_clip_rect(bounds).galley(pos, galley, color);
+    rect
+}
 
-/// An image (a rank emblem or mastery crest) fitted inside a fixed slot, or
-/// the empty slot.
-pub(crate) fn emblem(ui: &mut egui::Ui, emblems: &Emblems, key: &str, slot: egui::Vec2) {
-    let (rect, _) = ui.allocate_exact_size(slot, egui::Sense::hover());
+pub fn slot(x: f32, y: f32, width: f32) -> Rect {
+    Rect::from_min_size(pos2(x, y - 12.0), vec2(width, 24.0))
+}
+
+pub fn emblem(ui: &egui::Ui, emblems: &Emblems, key: &str, rect: Rect) {
     if let Some(tex) = emblems.get(key) {
         let [w, h] = tex.size();
-        let scale = (slot.x / w.max(1) as f32).min(slot.y / h.max(1) as f32);
-        let size = egui::vec2(w as f32 * scale, h as f32 * scale);
-        egui::Image::new((tex.id(), size)).paint_at(ui, egui::Rect::from_center_size(rect.center(), size));
+        let scale = (rect.width() / w.max(1) as f32).min(rect.height() / h.max(1) as f32);
+        let size = vec2(w as f32 * scale, h as f32 * scale);
+        egui::Image::new((tex.id(), size)).paint_at(ui, Rect::from_center_size(rect.center(), size));
     }
 }
 
-/// A grid cell with its contents centred vertically in a full-height row.
-fn cell(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    ui.allocate_ui_with_layout(egui::vec2(0.0, ROW_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-        ui.set_min_height(ROW_H);
-        add(ui);
-    });
+pub fn portrait(ui: &egui::Ui, emblems: &Emblems, champion: &str, rect: Rect) {
+    let radius = (rect.width() * 0.21) as u8;
+    if let Some(tex) = emblems.get(&format!("CHAMP:{champion}")) {
+        egui::Image::new((tex.id(), rect.size())).corner_radius(radius).paint_at(ui, rect);
+    } else {
+        ui.painter().rect_filled(rect, radius, EDGE);
+        let letter = champion.chars().next().unwrap_or('?').to_uppercase().to_string();
+        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, letter, egui::FontId::new(rect.width() * 0.43, semibold()), NEUTRAL);
+    }
 }
 
-/// One player's cells: name, emblem, rank, wins, crest, mastery.
-fn rank_cells(ui: &mut egui::Ui, row: Option<&RankRow>, emblems: &Emblems) {
-    let Some(row) = row else {
-        for _ in 0..6 {
-            cell(ui, |_| {});
-        }
-        return;
-    };
-    let who = match (row.champion.is_empty(), row.name.is_empty()) {
-        (false, false) => format!("{}  ·  {}", row.champion, row.name),
-        (false, true) => row.champion.clone(),
-        (true, false) => row.name.clone(),
-        (true, true) => "Hidden".to_string(),
-    };
-    // You are the one thing in frost.
-    let who_text = if row.is_me { strong(who).size(14.0).color(FROST) } else { RichText::new(who).size(14.0).color(INK) };
-    cell(ui, |ui| {
-        ui.label(who_text);
-    });
-    cell(ui, |ui| emblem(ui, emblems, &row.tier, EMBLEM_SLOT));
-    let rank = if row.rank.is_empty() { "—" } else { row.rank.as_str() };
-    cell(ui, |ui| {
-        ui.label(RichText::new(rank).size(14.0).color(tier_color(&row.tier)));
-    });
-    cell(ui, |ui| {
-        ui.label(RichText::new(win_rate(row.win_rate, row.games, row.wins)).size(13.0).color(win_rate_color(row.win_rate)));
-    });
-    let crest = format!("MASTERY{}", row.mastery_level.clamp(0, 10));
-    cell(ui, |ui| emblem(ui, emblems, &crest, CREST_SLOT));
-    cell(ui, |ui| {
-        let color = if row.mastery_level >= 7 { NEUTRAL } else { DIM };
-        let text = mastery(row.mastery_level, row.mastery_points);
-        ui.label(RichText::new(if text.is_empty() { "—".into() } else { text }).size(13.0).color(color));
-    });
+/// The rank and record share a column, so wins never shift the next player.
+pub fn rank(ui: &egui::Ui, r: Option<&RankRow>, emblems: &Emblems, rect: Rect) {
+    let tier = r.map_or("", |r| r.tier.as_str());
+    let name = r.map(|r| r.rank.as_str()).filter(|s| !s.is_empty()).unwrap_or("—");
+    let record = r.map(|r| win_rate(r.win_rate, r.games, r.wins)).unwrap_or_default();
+    let mut x = rect.left();
+    let y = rect.center().y;
+    if rect.width() >= 171.0 {
+        emblem(ui, emblems, tier, Rect::from_center_size(pos2(x + 16.0, y), vec2(32.0, 32.0)));
+        x += 36.0;
+    }
+    let w = rect.right() - x;
+    let size = if w < 127.0 { 12.0 } else { 13.0 };
+    line(ui, slot(x, y - 8.0, w), name, size, tier_color(tier), true);
+    line(
+        ui,
+        slot(x, y + 9.0, w),
+        if record.is_empty() { "—".to_string() } else { record },
+        12.0,
+        win_rate_color(r.and_then(|r| r.win_rate)),
+        false,
+    );
 }
 
-/// Both teams in one table, allies on the left, enemies on the right, so
-/// every column and row lines up.
-fn ranks_panel(ui: &mut egui::Ui, rows: &[RankRow], emblems: &Emblems) {
-    let allies: Vec<&RankRow> = rows.iter().filter(|r| r.ally).collect();
-    let enemies: Vec<&RankRow> = rows.iter().filter(|r| !r.ally).collect();
-    let n = allies.len().max(enemies.len());
-    let both = !enemies.is_empty();
-    egui::Grid::new("ranks").num_columns(if both { 13 } else { 6 }).spacing([14.0, 0.0]).show(ui, |ui| {
-        let head = |ui: &mut egui::Ui, title: &str| {
-            cell(ui, |ui| {
-                ui.label(strong(title).size(13.0).color(DIM));
-            });
-            for _ in 0..5 {
-                cell(ui, |_| {});
-            }
-        };
-        head(ui, "Your team");
-        if both {
-            cell(ui, |ui| ui.add_space(18.0)); // gap between the teams
-            head(ui, "Enemy team");
+fn ranks_panel(ui: &mut egui::Ui, rows: &[RankRow], emblems: &Emblems, width: f32) {
+    let both = rows.iter().any(|r| r.ally) && rows.iter().any(|r| !r.ally);
+    let col = if both { (width - 14.0) * 0.5 } else { width };
+    let mut origin = ui.cursor().min;
+    let count = rows.iter().filter(|r| r.ally).count();
+    let height = 27.0 + 42.0 * count.max(rows.len() - count) as f32;
+    ui.allocate_space(vec2(width, height));
+    for ally in [true, false] {
+        if !rows.iter().any(|r| r.ally == ally) {
+            continue;
         }
-        ui.end_row();
-        for i in 0..n {
-            rank_cells(ui, allies.get(i).copied(), emblems);
-            if both {
-                cell(ui, |ui| ui.add_space(18.0));
-                rank_cells(ui, enemies.get(i).copied(), emblems);
+        let x = origin.x + 8.0;
+        let rank_x = origin.x + col * 0.405;
+        let mastery_x = origin.x + col * 0.765;
+        let y = origin.y + 11.0;
+        line(ui, slot(x, y, rank_x - x), if ally { "Your team" } else { "Enemy team" }, 13.0, INK, true);
+        line(ui, slot(rank_x, y, 110.0), "Rank / record", 12.0, DIM, false);
+        line(ui, slot(mastery_x, y, col * 0.235), "Mastery", 12.0, DIM, false);
+        for (i, r) in rows.iter().filter(|r| r.ally == ally).enumerate() {
+            let y = origin.y + 47.0 + 42.0 * i as f32;
+            let row = Rect::from_min_size(pos2(origin.x, y - 20.0), vec2(col, 40.0));
+            ui.painter().rect_filled(row, 6.0, if r.is_me { MINE } else { ROW });
+            let who = if r.champion.is_empty() { "Unknown" } else { &r.champion };
+            let name = if r.name.is_empty() { "Hidden" } else { &r.name };
+            let mut left = x;
+            if col >= 345.0 {
+                portrait(ui, emblems, &r.champion, Rect::from_center_size(pos2(x + 14.0, y), vec2(28.0, 28.0)));
+                left += 36.0;
             }
-            ui.end_row();
+            line(ui, slot(left, y - 8.0, rank_x - left - 6.0), who, 13.0, if r.is_me { FROST } else { INK }, true);
+            line(ui, slot(left, y + 9.0, rank_x - left - 6.0), name, 12.0, DIM, false);
+            rank(ui, Some(r), emblems, Rect::from_x_y_ranges(rank_x..=mastery_x - 6.0, row.y_range()));
+            mastery_cell(ui, r, emblems, Rect::from_x_y_ranges(mastery_x..=row.right() - 3.0, row.y_range()));
         }
-    });
+        origin.x += col + 14.0;
+    }
+}
+
+pub fn mastery_cell(ui: &egui::Ui, r: &RankRow, emblems: &Emblems, rect: Rect) {
+    let crest = format!("MASTERY{}", r.mastery_level.clamp(0, 10));
+    let mut x = rect.left();
+    let y = rect.center().y;
+    if rect.width() >= 85.0 {
+        emblem(ui, emblems, &crest, Rect::from_center_size(pos2(x + 13.0, y), vec2(26.0, 28.0)));
+        x += 30.0;
+    }
+    let known = r.mastery_level > 0 || r.mastery_points > 0;
+    let level = if known { format!("M{}", r.mastery_level) } else { "—".into() };
+    let pts = if known { mastery_points(r.mastery_points) } else { String::new() };
+    line(ui, slot(x, y - 8.0, rect.right() - x), level, 13.0, NEUTRAL, true);
+    line(ui, slot(x, y + 9.0, rect.right() - x), pts, 12.0, DIM, false);
 }
 
 /// One small number centred at `at`.
 fn gold_tag(ctx: &egui::Context, id: &str, at: egui::Pos2, label: Option<&str>, diff: i64) {
-    gold_tag_par(ctx, id, at, label, diff, None);
+    gold_tag_par(ctx, id, at, label, diff, None, 0.0);
 }
 
 /// A gold number, with my lane's par and win chance under it when given.
-fn gold_tag_par(ctx: &egui::Context, id: &str, at: egui::Pos2, label: Option<&str>, diff: i64, par: Option<&proto::LanePar>) {
-    egui::Area::new(egui::Id::unique(id)).fixed_pos(at).pivot(egui::Align2::CENTER_CENTER).interactable(false).show(ctx, |ui| {
-        // Never wrap: the box keeps last frame's width, and a number that
-        // grew (0 -> +1,250) would otherwise wrap into a vertical column.
-        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-        egui::Frame::new()
-            .fill(Color32::from_rgba_unmultiplied(11, 18, 24, 236))
-            .stroke(egui::Stroke::new(1.0, diff_color(diff).gamma_multiply(0.45)))
-            .corner_radius(if par.is_some() { 12.0 } else { 14.0 })
-            .inner_margin(egui::Margin::symmetric(10, 3))
-            .show(ui, |ui| {
-                ui.vertical_centered(|ui| {
-                    let number = strong(gold_diff(diff)).size(14.0).color(diff_color(diff));
-                    match label {
-                        Some(l) => {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(l).size(12.0).color(DIM));
-                                ui.label(number);
-                            });
-                        }
-                        None => {
-                            ui.label(number);
-                        }
-                    }
-                    if let Some(p) = par {
-                        // Above par is a better than even lane.
-                        let color = if p.win_pct >= 50.0 { diff_color(1) } else { diff_color(-1) };
-                        ui.label(RichText::new(format!("par {} · {:.0}%", gold_diff(p.par), p.win_pct)).size(11.5).color(color));
-                    }
-                });
-            });
+fn gold_tag_par(
+    ctx: &egui::Context,
+    id: &str,
+    at: egui::Pos2,
+    label: Option<&str>,
+    diff: i64,
+    par: Option<&proto::LanePar>,
+    row_height: f32,
+) {
+    // Pin the number to the configured scoreboard row, even when par arrives.
+    let inline = par.is_some() && row_height < 45.0;
+    let size = if inline {
+        vec2(196.0, 24.0)
+    } else if par.is_some() {
+        vec2(144.0, 42.0)
+    } else if label.is_some() {
+        vec2(108.0, 26.0)
+    } else {
+        vec2(68.0, 24.0)
+    };
+    let top = if label.is_some() { 13.0 } else { 12.0 };
+    egui::Area::new(egui::Id::unique(id)).fixed_pos(at - vec2(size.x / 2.0, top)).default_size(size).interactable(false).show(ctx, |ui| {
+        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+        let painter = ui.painter();
+        painter.rect_filled(rect, 6.0, Color32::from_rgba_unmultiplied(12, 18, 26, 246));
+        painter.rect_stroke(rect, 6.0, egui::Stroke::new(1.0, EDGE), egui::StrokeKind::Inside);
+        let center = rect.center_top() + vec2(0.0, top);
+        let mut number = center;
+        if let Some(label) = label {
+            painter.text(center - vec2(29.0, 0.0), egui::Align2::CENTER_CENTER, label, egui::FontId::proportional(12.0), NEUTRAL);
+            number.x += 18.0;
+        }
+        painter.text(number, egui::Align2::CENTER_CENTER, gold_diff(diff), egui::FontId::new(14.0, semibold()), diff_color(diff));
+        if let Some(p) = par {
+            let font = egui::FontId::proportional(11.5);
+            if inline {
+                painter.text(
+                    center - vec2(32.0, 0.0),
+                    egui::Align2::RIGHT_CENTER,
+                    format!("Par {}", gold_diff(p.par)),
+                    font.clone(),
+                    NEUTRAL,
+                );
+                painter.text(center + vec2(32.0, 0.0), egui::Align2::LEFT_CENTER, format!("{:.0}% win", p.win_pct), font, NEUTRAL);
+            } else {
+                let detail = format!("Par {}  ·  {:.0}% win", gold_diff(p.par), p.win_pct);
+                painter.text(center + vec2(0.0, 17.0), egui::Align2::CENTER_CENTER, detail, font, NEUTRAL);
+            }
+        }
     });
 }
 
@@ -185,7 +223,7 @@ fn gold_on_scoreboard(ctx: &egui::Context, state: &State, screen: egui::Rect) {
     for lane in &state.gold.lanes {
         let id = format!("gold-row-{}", lane.row);
         let par = state.gold.par.as_ref().filter(|p| p.row == lane.row);
-        gold_tag_par(ctx, &id, point(sb.first_row + sb.row_step * lane.row as f32), None, lane.diff, par);
+        gold_tag_par(ctx, &id, point(sb.first_row + sb.row_step * lane.row as f32), None, lane.diff, par, sb.row_step * screen.height());
     }
     gold_tag(ctx, "gold-team", point(sb.total_y), Some("Team"), state.gold.team_diff);
 }
@@ -195,9 +233,13 @@ pub fn draw(ctx: &egui::Context, state: &State, emblems: &Emblems) {
     let at = |frac: (f32, f32)| egui::pos2(screen.width() * frac.0.clamp(0.0, 0.95), screen.height() * frac.1.clamp(0.0, 0.95));
 
     if state.show_ranks && !state.rows.is_empty() {
-        egui::Area::new(egui::Id::unique("ranks")).fixed_pos(at(state.ranks_pos)).interactable(false).show(ctx, |ui| {
+        let both = state.rows.iter().any(|r| r.ally) && state.rows.iter().any(|r| !r.ally);
+        let width = (screen.width() - 18.0).clamp(1.0, if both { 1020.0 } else { 510.0 });
+        let mut pos = at(state.ranks_pos);
+        pos.x = pos.x.min(screen.right() - width - 9.0);
+        egui::Area::new(egui::Id::unique("ranks")).fixed_pos(pos).interactable(false).show(ctx, |ui| {
             panel_frame().show(ui, |ui| {
-                ranks_panel(ui, &state.rows, emblems);
+                ranks_panel(ui, &state.rows, emblems, width - 22.0);
             });
         });
     }
@@ -245,9 +287,15 @@ pub fn demo_messages() -> Vec<Message> {
             ],
         },
         Message::Gold(Gold {
-            par: Some(proto::LanePar { row: 2, par: 1450, win_pct: 46.0 }),
-            lanes: vec![lane("TOP", 0, 333), lane("JUNGLE", 1, -350), lane("MIDDLE", 2, 1250), lane("BOTTOM", 3, -450), lane("UTILITY", 4, 0)],
-            team_diff: 783,
+            par: Some(proto::LanePar { row: 2, par: 1450, win_pct: 56.0 }),
+            lanes: vec![
+                lane("TOP", 0, -200),
+                lane("JUNGLE", 1, 500),
+                lane("MIDDLE", 2, 1900),
+                lane("BOTTOM", 3, 1100),
+                lane("UTILITY", 4, 300),
+            ],
+            team_diff: 3600,
         }),
         Message::Show { ranks: true, gold: true },
     ]
@@ -261,10 +309,13 @@ mod tag_tests {
     fn tag_box(par: Option<proto::LanePar>) -> egui::Rect {
         let ctx = egui::Context::default();
         install_fonts(&ctx);
-        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(2560.0, 1440.0))), ..Default::default() };
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(2560.0, 1440.0))),
+            ..Default::default()
+        };
         let mut out = ctx.run_ui(input, |ui| {
             let ctx = ui.ctx().clone();
-            gold_tag_par(&ctx, "t", egui::pos2(1280.0, 500.0), None, 1250, par.as_ref());
+            gold_tag_par(&ctx, "t", egui::pos2(1280.0, 500.0), None, 1250, par.as_ref(), 64.0);
         });
         out.textures_delta.clear(); // no renderer here
         ctx.memory(|m| m.area_rect(egui::Id::unique("t"))).expect("the tag was drawn")
@@ -279,10 +330,13 @@ mod tag_tests {
         frames
             .iter()
             .map(|(diff, par)| {
-                let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(2560.0, 1440.0))), ..Default::default() };
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(2560.0, 1440.0))),
+                    ..Default::default()
+                };
                 let mut out = ctx.run_ui(input, |ui| {
                     let ctx = ui.ctx().clone();
-                    gold_tag_par(&ctx, "t", egui::pos2(900.0, 500.0), None, *diff, par.as_ref());
+                    gold_tag_par(&ctx, "t", egui::pos2(900.0, 500.0), None, *diff, par.as_ref(), 64.0);
                 });
                 out.textures_delta.clear();
                 ctx.memory(|m| m.area_rect(egui::Id::unique("t"))).expect("drawn")
@@ -291,12 +345,43 @@ mod tag_tests {
     }
 
     #[test]
+    fn par_and_scoreboard_rows_fit_at_extra_large_scale() {
+        let mut state = State::new();
+        for m in demo_messages() {
+            state.apply(m);
+        }
+        state.show_ranks = false;
+        state.demo = true;
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(853.0, 480.0));
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        for _ in 0..2 {
+            let mut out = ctx.run_ui(input.clone(), |ui| draw(ui.ctx(), &state, &Default::default()));
+            out.textures_delta.clear();
+        }
+        let mut last = ctx.memory(|m| m.area_rect(egui::Id::unique("gold-team"))).unwrap();
+        for i in 0..5 {
+            let row = ctx.memory(|m| m.area_rect(egui::Id::unique(format!("gold-row-{i}")))).unwrap();
+            assert!(last.bottom() <= row.top(), "{last:?} overlaps {row:?}");
+            assert!((row.center().x - screen.center().x).abs() <= 1.0);
+            last = row;
+        }
+    }
+
+    #[test]
     fn gold_numbers_stay_flat_as_they_change() {
         let par = Some(proto::LanePar { row: 2, par: 1450, win_pct: 46.0 });
         let frames = [(0, None), (0, None), (40, None), (1250, None), (1250, par.clone()), (-12_400, par.clone()), (5, None)];
         for zoom in [1.0, 1.25, 1.5] {
             for (i, r) in tag_boxes(&frames, zoom).iter().enumerate() {
-                assert!(r.width() > r.height() && r.height() < 60.0 * zoom, "zoom {zoom}, frame {i} ({:?}): {:.0} wide, {:.0} tall", frames[i].0, r.width(), r.height());
+                assert!(
+                    r.width() > r.height() && r.height() < 60.0 * zoom,
+                    "zoom {zoom}, frame {i} ({:?}): {:.0} wide, {:.0} tall",
+                    frames[i].0,
+                    r.width(),
+                    r.height()
+                );
             }
         }
     }
