@@ -394,6 +394,17 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                 }
                 set_status(&if recording { format!("Recording — {champion}") } else { format!("In game (not recording) — {champion}") });
                 log(&base_dir, &format!("match started as {champion}, recording: {recording}"));
+                if recording {
+                    // What the recording's main sound was asked to be (its mix).
+                    let a = current_settings(&app.state::<AppState>()).audio;
+                    log(&base_dir, &format!(
+                        "sound: clips default \"{}\"; recording game{}{}{}",
+                        a.clip_default,
+                        if a.discord { " + Discord" } else { "" },
+                        if a.mic { " + mic" } else { "" },
+                        if a.whole_computer { " + whole computer" } else { "" }
+                    ));
+                }
                 let _ = register_hotkeys(&app, &app.state::<AppState>());
             }
             Update::RecordingFailed(e) => log(&base_dir, &format!("recording could not start: {e}")),
