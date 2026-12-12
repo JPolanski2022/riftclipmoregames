@@ -17,6 +17,7 @@ const Nav = (() => {
     find: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6",
     update: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
     panel: "M3 4h18v16H3z M9 4v16",
+    live: "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18 M10 8.5l5 3.5-5 3.5z",
   };
   function symbol(name) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -35,7 +36,10 @@ const Nav = (() => {
   }
 
   function sync() {
-    const active = destination(state.tab, state.matchFrom, state.clipFilter);
+    // The match being played lights its own entry (the champ select one,
+    // which follows the game), wherever it was opened from.
+    const watchingLive = state.tab === "matches" && state.status.match_id != null && state.selectedId === state.status.match_id;
+    const active = watchingLive ? "champselect" : destination(state.tab, state.matchFrom, state.clipFilter);
     for (const b of document.querySelectorAll("#rail [data-tab]")) {
       const on = b.dataset.tab === active;
       b.classList.toggle("active", on);
@@ -68,6 +72,8 @@ const Nav = (() => {
   }
 
   function visit(page) {
+    // During a game the champ select entry leads to the match being played.
+    if (page === "champselect" && state.status.match_id != null) return openMatch(state.status.match_id);
     if (page === "clips" && state.clipFilter === "fav") {
       state.clipFilter = "all";
       state.gridDirty = true;
@@ -77,7 +83,9 @@ const Nav = (() => {
 
   function search(term, games, live) {
     const q = term.toLowerCase().trim();
-    const pages = Object.entries(labels).filter(([id, label]) =>
+    // The live entry is named for where the game is (Champ select, Live game).
+    const named = Object.entries(labels).map(([id, label]) => [id, id === "champselect" ? $("live-label")?.textContent || label : label]);
+    const pages = named.filter(([id, label]) =>
       (id !== "champselect" || live) && label.toLowerCase().includes(q));
     const words = q.split(/\s+/);
     const matches = [];
@@ -118,7 +126,7 @@ const Nav = (() => {
   }
 
   function draw() {
-    options = search($("find-input").value, state.matches, !!champSelect);
+    options = search($("find-input").value, state.matches, !!livePhase);
     const games = options.filter((o) => o.match);
     wantIcons(games.map((o) => o.match.champion));
     $("find-list").replaceChildren(...options.map((option, i) => {
@@ -149,10 +157,23 @@ const Nav = (() => {
     button.setAttribute("aria-expanded", String(!value));
   }
 
+  // Closing and opening: the width slides while every icon keeps its place
+  // and the labels fade, cut off by the closing edge (navigation.css).
+  const SLIDE = 260;
+  let run = 0;
+  function animateTo(value) {
+    const root = document.documentElement;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return compact(value);
+    const mine = ++run;
+    root.classList.add("rail-moving");
+    compact(value);
+    setTimeout(() => { if (mine === run) root.classList.remove("rail-moving"); }, SLIDE + 20);
+  }
+
   function toggle() {
     const value = !document.documentElement.classList.contains("compact-rail");
     savePref("compactRail", value);
-    compact(value);
+    animateTo(value);
   }
 
   function init() {
@@ -184,5 +205,5 @@ const Nav = (() => {
       if (e.key === "Enter") { e.preventDefault(); choose(options[selected]); }
     });
   }
-  return { init, sync, recent, open, toggle, search };
+  return { init, sync, recent, open, toggle, search, symbol };
 })();
