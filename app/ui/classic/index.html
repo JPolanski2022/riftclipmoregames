@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Riftclip</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="nightrelay.css">
+<script>
+  // The theme before anything is drawn (Settings > Appearance > Theme; app.js
+  // keeps this copy in step with the saved setting).
+  (function () {
+    var t = "nightrelay";
+    try { t = localStorage.getItem("riftclip.classicTheme") || t; } catch (e) {}
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
 </head>
 <body>
 <aside class="nav">

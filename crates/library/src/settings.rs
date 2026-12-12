@@ -295,6 +295,9 @@ pub struct AppSettings {
     /// Theme of the "linen" look's window: "linen"
     /// (Linen & Ink), "frost" (Frost Glass) or "original".
     pub home_theme: String,
+    /// Colors of the classic look: "nightrelay" (Night Relay) or "classic"
+    /// (its own palette, or the colors set in Settings > Appearance).
+    pub classic_theme: String,
     /// Where player links in Match history open: "opgg" or "ugg".
     pub stats_site: String,
     /// Discord's upload limit in MB: clips copied for Discord are made
@@ -353,6 +356,7 @@ impl Default for AppSettings {
             heading_font: "inter".into(),
             look: "classic".into(),
             home_theme: "linen".into(),
+            classic_theme: "nightrelay".into(),
             stats_site: "opgg".into(),
             discord_limit_mb: 10,
             riot_api_key: String::new(),

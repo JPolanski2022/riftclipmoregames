@@ -475,7 +475,7 @@ function showTab(tab) {
   if (tab === "champselect") renderChampSelect();
   // A font picked in Settings but not saved is only a preview.
   // Leaving Settings without saving puts the saved font and colors back.
-  if (tab !== "settings" && state.settings) { applyHeadingFont(state.settings.heading_font); applyTheme(state.settings.theme); }
+  if (tab !== "settings" && state.settings) { skinPreview = null; applyHeadingFont(state.settings.heading_font); applyTheme(state.settings.theme); }
   if (tab !== "clips") { state.selecting = false; if (state.picked) state.picked.clear(); }
   $("open-settings").classList.toggle("active", tab === "settings");
   if (tab !== "matches" && video) video.pause();
@@ -3024,7 +3024,24 @@ const validHex = (s) => /^#[0-9a-fA-F]{6}$/.test(s || "");
 
 /** Color the window: panels, lines and text are made from the background
  * (light backgrounds get dark text), buttons and highlights from the accent. */
+/** The classic look's theme: "nightrelay" (Night Relay, nightrelay.css) or
+ *  "classic" (its own palette, or the colors set below). Kept in
+ *  localStorage too so index.html can set it before the first paint. */
+let skinPreview = null; // chosen in Settings, not saved yet
+const classicSkin = () => skinPreview || (state.settings && state.settings.classic_theme) || "nightrelay";
+function applySkin(skin) {
+  document.documentElement.dataset.theme = skin;
+  try { localStorage.setItem("riftclip.classicTheme", skin); } catch (_) { /* no storage */ }
+}
+
 function applyTheme(theme) {
+  applySkin(classicSkin());
+  // Night Relay has its own colors: the picked ones wait until it is off.
+  if (classicSkin() === "nightrelay") {
+    for (const k of ["--bg", "--nav", "--s1", "--s2", "--s3", "--line", "--line2", "--text", "--dim", "--faint", "--mark", "--accent", "--accent-hi", "--accent-ink", "--accent-soft"]) document.documentElement.style.removeProperty(k);
+    document.documentElement.dataset.light = "";
+    return;
+  }
   const t = theme && validHex(theme.background) && validHex(theme.accent) ? theme : DEFAULT_THEME;
   const bg = t.background.toLowerCase(), accent = t.accent.toLowerCase();
   const light = luminance(bg) > 0.4;
@@ -3102,6 +3119,7 @@ function applyHeadingFont(id) {
 async function loadSettings() {
   const [settings, info] = await Promise.all([invoke("get_settings"), invoke("app_info")]);
   state.settings = settings;
+  skinPreview = null;
   applyHeadingFont(settings.heading_font);
   applyTheme(settings.theme);
   state.padBefore = settings.auto_clips.pad_before;
@@ -3131,10 +3149,14 @@ function renderSettings(info) {
       field("Look", "Classic is the only look for now.",
         h("select", { id: "s-look", onchange: (e) => invoke("set_look", { look: e.target.value }).catch(fail) },
           h("option", { value: "classic", selected: true }, "Classic"))),
+      field("Theme", "Night Relay: pure black, hairline borders, white text, colour only for results. Classic: the original palette, or your own colors below. Shown right away; Save keeps it.",
+        h("select", { id: "s-classic-theme", onchange: (e) => { skinPreview = e.target.value; applyTheme(state.theme || s.theme); const box = $("classic-colors"); if (box) box.hidden = skinPreview === "nightrelay"; } },
+          h("option", { value: "nightrelay", selected: classicSkin() === "nightrelay" }, "Night Relay"),
+          h("option", { value: "classic", selected: classicSkin() === "classic" }, "Classic colors"))),
       field("Heading font", "Used for the champion name, page titles and section headings. Shown right away; Save keeps it.",
         h("select", { id: "s-font", onchange: (e) => applyHeadingFont(e.target.value) },
           ...HEADING_FONTS.map(([v, l]) => h("option", { value: v, selected: (s.heading_font || "inter") === v }, l)))),
-      ...colorFields(field)),
+      h("div", { id: "classic-colors", hidden: classicSkin() === "nightrelay" }, ...colorFields(field))),
     insightsCard(card, field, check),
     otherGamesCard(card, field, check),
     card("Discord",
@@ -3240,6 +3262,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   s.discord_limit_mb = Number($("s-discord").value) || 10;
   s.riot_api_key = $("s-riot-key").value.trim();
   s.heading_font = $("s-font").value;
+  if ($("s-classic-theme")) s.classic_theme = $("s-classic-theme").value;
   s.theme = { ...state.theme };
   s.archive_dir = $("s-archive").value.trim().replace(/^"|"$/g, "") || null;
   s.fps = n("s-fps");
@@ -3529,6 +3552,7 @@ window.addEventListener("focus", () => {
 (async () => {
   try {
     const settings = await invoke("get_settings");
+    state.settings = state.settings || settings;
     applyHeadingFont(settings.heading_font);
     applyTheme(settings.theme);
     state.padBefore = settings.auto_clips.pad_before;

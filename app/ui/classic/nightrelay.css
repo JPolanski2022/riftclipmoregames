@@ -1,0 +1,69 @@
+/* Night Relay for the classic look (Settings > Appearance > Theme): pure
+   black ground split by hairlines, white text, one white primary button,
+   and colour only for status (green wins, red losses, amber gold and
+   objectives, blue assists and links). The Night Relay design system's dark
+   tokens, as in ../nightrelay.css, mapped onto the classic look's names.
+   Everything here applies only while <html data-theme="nightrelay">. */
+
+@font-face { font-family: "Geist Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("../fonts/geist/geist-mono-400-latin.woff2") format("woff2"); }
+
+html[data-theme="nightrelay"] {
+  --nr-surface: rgba(216, 244, 246, .035);
+  --nr-surface-hover: rgba(221, 234, 248, .078);
+  --nr-surface-strong: rgba(211, 237, 248, .114);
+  --nr-border: rgba(217, 237, 254, .145);
+  --nr-border-strong: rgba(214, 235, 253, .19);
+  --nr-blue-soft: rgba(0, 119, 255, .227);
+
+  --bg: #000000; --nav: #000000;
+  --s1: #08090a; --s2: #111314; --s3: #181b1d;
+  --line: var(--nr-border); --line2: var(--nr-border-strong);
+  --text: #edeef0; --dim: rgba(241, 247, 254, .71); --faint: rgba(229, 237, 253, .482);
+  --up: rgba(70, 254, 165, .83); --down: #ff9592; --gold: #ffca16; --blue: #70b8ff; --mark: #edeef0;
+  --accent: #ffffff; --accent-hi: #ffffff; --accent-ink: #000000; --accent-soft: var(--nr-surface-hover);
+  --up-soft: rgba(34, 255, 153, .118); --down-soft: rgba(255, 23, 63, .176);
+  --mono: "Geist Mono", "JetBrains Mono", ui-monospace, monospace;
+  color-scheme: dark;
+}
+
+html[data-theme="nightrelay"] body { background: #000; font-feature-settings: "cv11", "tnum"; }
+html[data-theme="nightrelay"] ::selection { background: var(--nr-blue-soft); color: var(--text); }
+html[data-theme="nightrelay"] :focus-visible { outline: 2px solid #70b8ff; outline-offset: 2px; }
+html[data-theme="nightrelay"] input[type=checkbox], html[data-theme="nightrelay"] input[type=radio], html[data-theme="nightrelay"] input[type=range] { accent-color: var(--text); }
+
+/* surfaces: black, split by hairlines rather than by fills */
+html[data-theme="nightrelay"] .nav { background: #000; border-right: 1px solid var(--nr-border); }
+html[data-theme="nightrelay"] .card { background: var(--nr-surface); box-shadow: none; border: 1px solid var(--nr-border); border-radius: 16px; padding: 16px 20px; }
+html[data-theme="nightrelay"] .card > h3 { color: var(--faint); font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .08em; }
+html[data-theme="nightrelay"] .site-menu, html[data-theme="nightrelay"] .modal-box, html[data-theme="nightrelay"] .toast, html[data-theme="nightrelay"] .clip-pill {
+  background: #08090a; box-shadow: 0 16px 40px rgba(0, 0, 0, .7), 0 0 0 1px var(--nr-border-strong); }
+html[data-theme="nightrelay"] .site-menu button:hover:not(:disabled) { background: var(--nr-surface-hover); }
+html[data-theme="nightrelay"] .status { background: transparent; border: 1px solid var(--nr-border); }
+html[data-theme="nightrelay"] .status .dot { box-shadow: none; background: var(--up); }
+html[data-theme="nightrelay"] .logo i { background: #fff; }
+
+/* buttons: quiet hairline buttons, one white primary */
+html[data-theme="nightrelay"] button { background: var(--nr-surface); box-shadow: inset 0 0 0 1px var(--nr-border); color: var(--text); font-weight: 500; }
+html[data-theme="nightrelay"] button:hover:not(:disabled) { background: var(--nr-surface-hover); }
+html[data-theme="nightrelay"] button.primary { background: #fff; color: #000; box-shadow: none; font-weight: 600; }
+html[data-theme="nightrelay"] button.primary:hover:not(:disabled) { background: #e8e8e8; }
+html[data-theme="nightrelay"] button.danger { color: var(--down); }
+html[data-theme="nightrelay"] .tabs button, html[data-theme="nightrelay"] .seg button { box-shadow: none; background: transparent; }
+html[data-theme="nightrelay"] .tabs button:hover { background: var(--nr-surface); }
+html[data-theme="nightrelay"] .tabs button.active { background: var(--nr-surface-hover); color: var(--text); }
+html[data-theme="nightrelay"] .seg { background: transparent; box-shadow: inset 0 0 0 1px var(--nr-border); }
+html[data-theme="nightrelay"] .seg button.active { background: var(--nr-surface-strong); }
+html[data-theme="nightrelay"] .chip { background: transparent; box-shadow: inset 0 0 0 1px var(--nr-border); }
+html[data-theme="nightrelay"] input[type=text], html[data-theme="nightrelay"] input[type=number], html[data-theme="nightrelay"] select {
+  background: #000; border: 1px solid var(--nr-border-strong); }
+
+/* lists: selection is a wash of the ink, framed by a hairline */
+html[data-theme="nightrelay"] .wl:hover { background: var(--nr-surface); }
+html[data-theme="nightrelay"] .wl.selected { background: var(--nr-surface-hover); box-shadow: inset 0 0 0 1px var(--nr-border-strong); }
+
+/* over the video: dark glass buttons stay readable */
+html[data-theme="nightrelay"] .hero-acts button { background: rgba(0, 0, 0, .66); box-shadow: inset 0 0 0 1px var(--nr-border); color: #edeef0; }
+html[data-theme="nightrelay"] .hero-acts .sound-btn.solo { box-shadow: inset 0 0 0 1px var(--gold); color: var(--gold); }
+
+/* numbers: light mono figures */
+html[data-theme="nightrelay"] .num, html[data-theme="nightrelay"] .mono { font-family: var(--mono); }

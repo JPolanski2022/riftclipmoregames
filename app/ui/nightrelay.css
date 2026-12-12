@@ -1,0 +1,233 @@
+/* Night Relay: a dark, near-monochrome skin for the library window.
+   Pure black ground (the rail included, split off by a hairline), borders
+   of tinted transparency, white text, one white primary button, and colour
+   only for status: green wins and kills, red losses and deaths, amber
+   objectives and gold, blue assists and links. Large light numbers carry
+   the stats; small upper-case labels sit above them. It feels like a
+   well-made terminal that grew a sidebar.
+   Loaded after style.css and layout.css, in place of the other looks.
+   Tokens: the Night Relay design system (tokens.json, dark theme), mapped
+   onto the window's own names. */
+
+@font-face { font-family: "Geist Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/geist/geist-mono-400-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
+/* ---------- tokens (dark, the system's primary theme) */
+:root {
+  --nr-bg: #000000;
+  --nr-surface: rgba(216, 244, 246, .035);
+  --nr-surface-hover: rgba(221, 234, 248, .078);
+  --nr-surface-strong: rgba(211, 237, 248, .114);
+  /* The surfaces laid on black, for places that must be opaque (menus,
+     dialogs, things drawn over video). */
+  --nr-solid: #08090a; --nr-solid-hover: #111314; --nr-solid-strong: #181b1d;
+  --nr-border: rgba(217, 237, 254, .145);
+  --nr-border-strong: rgba(214, 235, 253, .19);
+  --nr-ink: #edeef0;
+  --nr-ink-muted: rgba(241, 247, 254, .71);
+  --nr-ink-subtle: rgba(229, 237, 253, .482);
+  --nr-primary: #ffffff; --nr-on-primary: #000000;
+  --nr-green: rgba(70, 254, 165, .83); --nr-green-soft: rgba(34, 255, 153, .118);
+  --nr-red: #ff9592; --nr-red-soft: rgba(255, 23, 63, .176);
+  --nr-amber: #ffca16; --nr-amber-soft: rgba(250, 130, 0, .133);
+  --nr-blue: #70b8ff; --nr-blue-soft: rgba(0, 119, 255, .227);
+  --nr-violet: #baa7ff; --nr-violet-soft: rgba(131, 84, 254, .21);
+  --nr-neutral: #8b8d98;
+  --nr-focus: #70b8ff;
+  --nr-ring: 0 0 0 1px rgba(24, 25, 28, .88);
+  --nr-button: inset 0 1px 1px rgba(255, 255, 255, 1);
+  --nr-mono: "Geist Mono", "Commit Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: dark;
+}
+
+/* ---------- the window's own names, mapped onto the tokens */
+:root {
+  --bg: var(--nr-bg); --nav: var(--nr-bg); --night: var(--nr-bg);
+  --s1: var(--nr-solid); --s2: var(--nr-solid-hover); --s3: var(--nr-solid-strong); --track: var(--nr-solid-strong);
+  --glass: var(--nr-solid); --glass-hi: var(--nr-solid);
+  --line: var(--nr-border); --line2: var(--nr-border-strong);
+  --text: var(--nr-ink); --dim: var(--nr-ink-muted); --faint: var(--nr-ink-subtle);
+  /* The primary action is white; selection is a wash of the ink colour. */
+  --accent: var(--nr-primary); --accent-hi: var(--nr-primary); --on-accent: var(--nr-on-primary); --accent-soft: var(--nr-surface-hover);
+  --accent-text: var(--nr-blue); --frost-strong: var(--nr-ink);
+  --up: var(--nr-green); --down: var(--nr-red); --gold: var(--nr-amber); --assist: var(--nr-blue); --mark: var(--nr-ink); --enemy: var(--nr-neutral);
+  --up-soft: var(--nr-green-soft); --down-soft: var(--nr-red-soft);
+  --r-sm: 6px; --r: 8px; --r-lg: 16px; --radius: 16px;
+  --display: Inter, "Segoe UI", system-ui, sans-serif;
+  --shadow: none; --shadow-pop: 0 16px 40px rgba(0, 0, 0, .7), 0 0 0 1px var(--nr-border);
+  --window: var(--nr-solid); --hover: var(--nr-surface-hover); --link: var(--nr-blue);
+}
+
+input[type=checkbox], input[type=radio], input[type=range] { accent-color: var(--nr-ink); }
+body { background: var(--nr-bg); font-family: Inter, "Segoe UI", system-ui, sans-serif; font-size: 14px; font-feature-settings: "cv11", "tnum"; }
+::selection { background: var(--nr-blue-soft); color: var(--nr-ink); }
+#ground { display: none; }
+:focus-visible, input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible, .wl:focus-visible { outline: 2px solid var(--nr-focus); outline-offset: 2px; }
+code, kbd, .mono { font-family: var(--nr-mono); }
+
+/* ---------- surfaces: black, split by hairlines, never by a different fill */
+.nav { margin: 0; border-radius: 0; height: calc(100vh - var(--tb)); background: var(--nr-bg); border: 0; border-right: 1px solid var(--nr-border); box-shadow: none; }
+body { grid-template-columns: 240px 1fr; }
+.card, .mhead, .cal, .scrub-panel, .clipbar, .hrow { background: var(--nr-surface); border: 1px solid var(--nr-border); box-shadow: none; border-radius: 16px; }
+.card { padding: 20px 24px; }
+.card > h3 { font-size: 15px; font-weight: 600; }
+.card:hover, .mhead:hover { border-color: var(--nr-border); }
+.menu, .modal-box, .toast, .clip-pill { background: var(--nr-solid); border: 1px solid var(--nr-border-strong); box-shadow: var(--shadow-pop); border-radius: 12px; }
+.menu button:hover:not(:disabled) { background: var(--nr-surface-hover); }
+.modal { background: rgba(0, 0, 0, .7); }
+.save-bar { border-radius: 0; padding-left: 16px; padding-right: 16px; background: var(--nr-bg); border: 0; border-top: 1px solid var(--nr-border); box-shadow: none; }
+
+/* ---------- type: titles 600, everything else 400/500; labels are overlines */
+h1, h2, .page-head h1, .sec h2, .mhead h1, .cs-mine h2 { font-weight: 600; letter-spacing: -.01em; }
+.page-head h1 { font-size: 24px; line-height: 32px; }
+.sec h2 { font-size: 18px; }
+.logo { font-weight: 500; font-size: 14px; }
+.logo i { background: var(--nr-surface-strong); border-radius: 6px; box-shadow: inset 0 0 0 1px var(--nr-border); }
+.logo i .ico { fill: var(--nr-ink); }
+
+/* ---------- controls: outline by default, one white primary */
+button { border-radius: 8px; background: transparent; color: var(--nr-ink); border: 1px solid var(--nr-border-strong); padding: 6px 12px; font-weight: 500; transition: background-color .12s, border-color .12s, color .12s; }
+button:hover:not(:disabled) { background: var(--nr-surface-hover); }
+button.primary { background: var(--nr-primary); color: var(--nr-on-primary); border-color: transparent; box-shadow: var(--nr-button); }
+button.primary:hover:not(:disabled) { background: #e6e7e9; }
+button.ghost { background: transparent; border-color: transparent; color: var(--nr-ink-muted); }
+button.ghost:hover:not(:disabled) { background: var(--nr-surface-hover); color: var(--nr-ink); }
+button.danger:hover:not(:disabled) { color: var(--nr-red); }
+input[type=text], input[type=email], input[type=password], input[type=search], input[type=number], select { background: var(--nr-bg); border: 1px solid var(--nr-border-strong); border-radius: 6px; color: var(--nr-ink); }
+input::placeholder { color: var(--nr-ink-subtle); }
+input:hover, select:hover { border-color: rgba(214, 235, 253, .3); }
+
+/* ---------- rail */
+.tabs button { border-radius: 8px; padding: 7px 12px; background: transparent; border-color: transparent; color: var(--nr-ink-muted); }
+.tabs button:hover:not(:disabled) { background: var(--nr-surface-hover); color: var(--nr-ink); }
+.tabs button.active { background: var(--nr-surface-hover); color: var(--nr-ink); }
+.tabs button .ti { color: var(--nr-ink-muted); }
+.tabs button.active .ti { color: var(--nr-ink); }
+.wl { border-radius: 8px; }
+.wl:hover { background: var(--nr-surface-hover); }
+.wl.selected { background: var(--nr-surface-hover); box-shadow: none; }
+.av .live { border-color: var(--nr-bg); }
+.seg { background: transparent; border: 1px solid var(--nr-border); border-radius: 8px; }
+.seg button { border-radius: 6px; background: transparent; border-color: transparent; color: var(--nr-ink-muted); }
+.seg button.active { background: var(--nr-surface-strong); color: var(--nr-ink); }
+.status { border-top-color: var(--nr-border); }
+.update-pill { border-radius: 999px; background: var(--nr-blue-soft); color: var(--nr-blue); border-color: transparent; }
+.update-pill:hover:not(:disabled) { background: rgba(0, 119, 255, .32); }
+.cd { border-radius: 999px; }
+
+/* ---------- match header */
+.match { padding-top: 12px; }
+.mhead { padding: 16px 20px; }
+.mhead .portrait { border-radius: 12px; }
+.mhead h1 { font-size: 22px; }
+.result { border-radius: 6px; padding: 0 8px; font-weight: 500; font-size: 12px; }
+.hstats > div { border-left-color: var(--nr-border); padding: 0 16px; }
+.hstats .v { font-weight: 400; font-size: 24px; letter-spacing: -.01em; }
+.hstats small { font-size: 12px; font-weight: 400; color: var(--nr-ink-muted); text-transform: uppercase; letter-spacing: .02em; }
+.mhead .meta { flex-wrap: nowrap; overflow: hidden; color: var(--nr-ink-muted); }
+.mhead .meta .mi:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- player */
+.hero { border-radius: 16px; border: 1px solid var(--nr-border); box-shadow: none; }
+body.large .hero { border-radius: 0; border: 0; }
+.player .notice { background: rgba(0, 0, 0, .78); color: var(--nr-ink); }
+
+/* ---------- timeline */
+.tl-track { background: var(--nr-surface-strong); height: 6px; border-radius: 999px; }
+.tl-progress { background: var(--nr-ink); border-radius: 999px; opacity: .5; }
+.tl-handle { background: var(--nr-ink); border-radius: 999px; box-shadow: 0 0 0 2px var(--nr-bg); }
+.tl-sel { border-radius: 999px; }
+.tl-clip { background: var(--nr-border-strong); }
+.tl-track.gaps { background: repeating-linear-gradient(135deg, var(--nr-border) 0 4px, transparent 4px 8px); box-shadow: inset 0 0 0 1px var(--nr-border); }
+.tl-track.gaps .tl-clip { background: var(--nr-ink-subtle); }
+.tl-playhead { background: var(--nr-ink); box-shadow: 0 0 0 1px var(--nr-bg); }
+.tl-marker { box-shadow: 0 0 0 2px var(--nr-bg); }
+.tl-marker .mk-n { background: var(--nr-ink); color: var(--nr-bg); box-shadow: 0 0 0 2px var(--nr-bg); }
+.badge-ev { border-radius: 999px; }
+.badge-ev .ico { fill: #000; }
+.k-kill { background: var(--nr-green); } .k-death { background: var(--nr-red); } .k-assist { background: var(--nr-blue); }
+.k-obj { background: var(--nr-amber); } .k-mark { background: var(--nr-ink); }
+.k-enemy, .k-other { background: var(--nr-neutral); }
+.chip { border: 1px solid var(--nr-border); background: transparent; color: var(--nr-ink-muted); border-radius: 999px; }
+.chip:hover:not(:disabled) { background: var(--nr-surface-hover); color: var(--nr-ink); }
+.chip.on { background: var(--nr-surface-strong); color: var(--nr-ink); border-color: transparent; }
+.chip.on .n { color: var(--nr-ink-muted); opacity: 1; }
+.clipbar { background: var(--nr-solid); border-color: var(--nr-border-strong); }
+.clipbar .sel { color: var(--nr-ink); }
+
+/* ---------- numbers: large and light, an overline above */
+.kpi { border-left-color: var(--nr-border); }
+.kpi .l, .par-pt .l { font-size: 12px; font-weight: 400; color: var(--nr-ink-muted); text-transform: uppercase; letter-spacing: .02em; }
+.kpi .v { font-weight: 400; font-size: 28px; letter-spacing: -.01em; }
+.par-pt .v { font-weight: 400; font-size: 24px; }
+.par-pt { border-left-color: var(--nr-border); }
+.axis { font-size: 11px; color: var(--nr-ink-subtle); }
+
+/* ---------- lists and tables: hairline rows, a rounded header strip */
+.tx { border-top-color: var(--nr-border); }
+.tx.click:hover { background: var(--nr-surface-hover); border-radius: 8px; }
+.pill { border-radius: 6px; background: var(--nr-surface-strong); color: var(--nr-ink-muted); }
+table.players th { background: var(--nr-surface-strong); color: var(--nr-ink-muted); font-weight: 500; }
+table.players th:first-child { border-radius: 8px 0 0 8px; }
+table.players th:last-child { border-radius: 0 8px 8px 0; }
+table.players td { border-top-color: var(--nr-border); }
+table.players tr.me-row td { background: var(--nr-surface-hover); }
+.field { border-top-color: var(--nr-border); }
+details.more { border-top-color: var(--nr-border); }
+.progress { background: var(--nr-surface-strong); border-radius: 999px; }
+.progress-fill { background: var(--nr-ink); }
+a.opgg { color: var(--nr-ink); }
+a.opgg:hover { color: var(--nr-blue); border-bottom-color: var(--nr-blue); }
+
+/* ---------- clip cards: pictures keep dark labels */
+.cc .th { border-radius: 12px; box-shadow: inset 0 0 0 1px var(--nr-border); }
+.cc:hover .th { box-shadow: inset 0 0 0 1px var(--nr-border-strong); }
+.cc.on .th { box-shadow: 0 0 0 2px var(--nr-ink); }
+.cc .th .len, .cc .th .auto { border-radius: 6px; background: rgba(0, 0, 0, .78); color: var(--nr-ink); }
+.star { background: rgba(0, 0, 0, .66); }
+.cc .acts > button { background: rgba(0, 0, 0, .82); color: var(--nr-ink); border-color: var(--nr-border); }
+.cc .th.empty { background: var(--nr-solid-strong); }
+
+/* ---------- champ select */
+.seat { border-top-color: var(--nr-border); }
+.seat.me { border-radius: 8px; background: var(--nr-surface-hover); }
+.champ.xl { border-radius: 12px; }
+
+/* ---------- settings */
+.set-nav { margin-top: 12px; padding: 12px; border-radius: 16px; background: var(--nr-surface); border: 1px solid var(--nr-border); box-shadow: none; top: 0; }
+.set-nav nav button { border-radius: 8px; background: transparent; border-color: transparent; color: var(--nr-ink-muted); }
+.set-nav nav button:hover:not(:disabled) { background: var(--nr-surface-hover); color: var(--nr-ink); }
+.set-nav nav button.active { background: var(--nr-surface-hover); color: var(--nr-ink); }
+.set-back { margin: 0 0 12px; }
+
+/* ---------- Watch / Review: plain tabs, the active one a wash */
+.mode-tabs { background: transparent; border: 1px solid var(--nr-border); border-radius: 10px; padding: 3px; }
+.mode-tabs button { border-color: transparent; border-radius: 7px; }
+.mode-tabs button:hover:not(:disabled) { color: var(--nr-ink); }
+.mode-tabs button.active { background: var(--nr-surface-strong); color: var(--nr-ink); }
+
+/* ---------- sub tabs, search */
+.subtabs { gap: 4px; padding: 0; background: transparent; border: 0; border-radius: 0; align-self: flex-start; }
+.subtabs button { border-radius: 8px; padding: 6px 12px; box-shadow: none; background: transparent; border-color: transparent; color: var(--nr-ink-muted); }
+.subtabs button:hover:not(:disabled) { background: var(--nr-surface-hover); color: var(--nr-ink); }
+.subtabs button.active { background: var(--nr-surface-hover); color: var(--nr-ink); box-shadow: none; }
+.subtabs button.active .n { color: var(--nr-ink-muted); }
+#clip-search { border-radius: 8px; }
+
+/* ---------- match history: hairline tiles, result told by a thin status edge of tint */
+.hrow { border-radius: 12px; }
+.hrow.win { background: linear-gradient(90deg, var(--nr-green-soft), transparent 40%), var(--nr-surface); }
+.hrow.loss { background: linear-gradient(90deg, var(--nr-red-soft), transparent 40%), var(--nr-surface); }
+.hrow:hover { border-color: var(--nr-border-strong); }
+.hs-v, .hr-k { font-weight: 400; }
+.hr-k { font-size: 18px; }
+.ring-track { stroke: var(--nr-surface-strong); }
+.crumb { border-radius: 8px; }
+.toast.error { color: var(--nr-red); border-color: var(--nr-border-strong); }
+.tip { background: var(--nr-solid-strong); color: var(--nr-ink); border: 1px solid var(--nr-border-strong); border-radius: 8px; }
+
+/* the deaths review and insights cards follow the same hairline rules */
+.dm-hb b { font-weight: 400; }
+
+body.large { background: #000; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

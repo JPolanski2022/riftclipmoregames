@@ -1116,6 +1116,8 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.61", items: ["New theme, Night Relay (from the original Riftclip's design): pure black, hairline borders, white text, one white main button, and colour only for results. It's on by default; Settings › Appearance › Theme switches back to Classic colors (and your own colors).",
+    "From the original Riftclip: Night Relay is also the website's default theme (Linen & Ink stays on the Me tab)."] },
   { v: "0.2.60", items: ["From the original Riftclip: each game's items, runes and timeline are read right after the match (and again while the client hasn't listed it yet, and every 15 minutes), not only with the online upload. Games whose timeline wasn't ready are asked for again for six hours. Until it's read, the Deaths card says where it stands (reading, waiting for the client, open the client, or not available), has Check now, and fills in by itself."] },
   { v: "0.2.59", items: ["From the original Riftclip: wards placed come from the game's record (the client's timeline has no ward events, so every player showed 0); the ward stat is hidden when it isn't known."] },
   { v: "0.2.58", items: ["A tidier player: the buttons along its bottom are now Sound ▾, Audio sync and ⋯. Sound has what you're listening to (one track, or Discord + my voice) and the clip's sound (or the sound new clips get), with the current ones ticked; it shows in gold while you listen to a single track. ⋯ has Fix drift, Show file and Delete. The clip banner keeps Replay and Back to full match, with its other actions in its own ⋯."] },

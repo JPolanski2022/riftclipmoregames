@@ -752,3 +752,87 @@ html[data-stealth="1"] .ev-badge, html[data-stealth="1"] .tl-marker { filter: gr
 html[data-stealth="1"] .sb-rank-b { grid-template-columns: 1fr auto; }
 .st-bar.over i { background: var(--down); }
 .st-warn { margin: 0 0 10px; font-size: 13px; color: var(--down); }
+
+/* ================================================================ Night Relay
+   The colour theme chosen on the Me tab (the default): pure black, hairline
+   borders of tinted transparency, white text, one white primary button,
+   colour only for results. Works over either look (classic or scoreboard),
+   always dark. Tokens: the Night Relay design system, as the library
+   window's nightrelay.css. */
+@font-face { font-family: "Geist Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/geist/geist-mono-400-latin.woff2") format("woff2"); }
+html[data-theme=night], html[data-theme=night][data-look=scoreboard] {
+  --ll-bg: #000000; --ll-surface: #08090a; --ll-surface-2: #111314; --ll-surface-3: #181b1d; --ll-window: #0c0d0e;
+  --ll-ink: #edeef0; --ll-ink-muted: rgba(241, 247, 254, .71); --ll-ink-subtle: rgba(229, 237, 253, .482); --ll-ink-faint: rgba(229, 237, 253, .3);
+  --ll-line: rgba(217, 237, 254, .145); --ll-line-strong: rgba(214, 235, 253, .19); --ll-on-ink: #000000;
+  --ll-accent: #70b8ff; --ll-success: rgba(70, 254, 165, .83); --ll-danger: #ff9592; --ll-info: #70b8ff;
+  --ll-bar: rgba(0, 0, 0, .86);
+  --nr-hover: rgba(221, 234, 248, .078); --nr-strong: rgba(211, 237, 248, .114);
+  --nr-green-soft: rgba(34, 255, 153, .118); --nr-red-soft: rgba(255, 23, 63, .176);
+  --up-soft: var(--nr-green-soft); --down-soft: var(--nr-red-soft);
+  --sb-win: rgba(70, 254, 165, .83); --sb-win-bg: rgba(34, 255, 153, .09); --sb-win-hi: rgba(34, 255, 153, .16); --sb-win-ink: rgba(70, 254, 165, .83);
+  --sb-loss: #ff9592; --sb-loss-bg: rgba(255, 23, 63, .12); --sb-loss-hi: rgba(255, 23, 63, .2); --sb-loss-ink: #ff9592;
+  --sb-remake: #8b8d98; --sb-remake-bg: #111314;
+  --sb-font: Inter, "Segoe UI", system-ui, sans-serif;
+  --gold: #ffca16;
+  color-scheme: dark;
+}
+html[data-theme=night] body { font-family: Inter, "Segoe UI", system-ui, sans-serif; letter-spacing: 0; font-feature-settings: "cv11", "tnum"; }
+html[data-theme=night] ::selection { background: rgba(0, 119, 255, .227); color: var(--ll-ink); }
+html[data-theme=night] :focus-visible, html[data-theme=night] input:focus, html[data-theme=night] select:focus { outline-color: #70b8ff; }
+html[data-theme=night] input[type=checkbox] { accent-color: var(--ll-ink); }
+html[data-theme=night] code, html[data-theme=night] .mono { font-family: "Geist Mono", ui-monospace, monospace; }
+
+/* surfaces: black, split by hairlines */
+html[data-theme=night] .screen:not(:only-child) { box-shadow: -1px 0 0 var(--ll-line); }
+html[data-theme=night] .card, html[data-theme=night] .mrow, html[data-theme=night] .crow,
+html[data-theme=night] .sb-id, html[data-theme=night] .sb-rank, html[data-theme=night] .sb-sum, html[data-theme=night] .sb-team { background: var(--ll-surface); border: 1px solid var(--ll-line); border-radius: 16px; }
+html[data-theme=night] .mrow { border-radius: 12px; }
+html[data-theme=night] .mrow.win { background-image: linear-gradient(90deg, var(--up-soft), transparent 45%); }
+html[data-theme=night] .mrow.loss { background-image: linear-gradient(90deg, var(--down-soft), transparent 45%); }
+html[data-theme=night] .rows, html[data-theme=night] .clist { gap: 6px; }
+html[data-theme=night] .tile { background: transparent; border: 1px solid var(--ll-line); border-radius: 12px; }
+html[data-theme=night] h1.large { font-weight: 600; font-size: 26px; letter-spacing: -.01em; }
+html[data-theme=night] .card > h3 { font-weight: 600; font-size: 15px; }
+html[data-theme=night] .mhead h1 { font-weight: 600; }
+html[data-theme=night] .day { font-size: 12px; font-weight: 400; text-transform: uppercase; letter-spacing: .02em; color: var(--ll-ink-muted); }
+html[data-theme=night] .tile .l, html[data-theme=night] .tile small { text-transform: uppercase; letter-spacing: .02em; font-size: 11.5px; }
+
+/* bars */
+html[data-theme=night] .top.titled, html[data-theme=night] .tabbar, html[data-theme=night] .sticky-chips { background: var(--ll-bar); border-color: var(--ll-line); }
+html[data-theme=night] .ptr { background: var(--ll-surface-2); box-shadow: 0 0 0 1px var(--ll-line-strong); }
+
+/* controls: outlined, one white primary */
+html[data-theme=night] button { border-radius: 8px; background: transparent; border: 1px solid var(--ll-line-strong); color: var(--ll-ink); font-weight: 500; }
+html[data-theme=night] button.primary { background: #fff; color: #000; border-color: transparent; box-shadow: inset 0 1px 1px #fff; }
+html[data-theme=night] button.ghost { border-color: transparent; color: var(--ll-ink-muted); }
+html[data-theme=night] button.danger { color: var(--ll-danger); }
+@media (hover: hover) {
+  html[data-theme=night] button:hover:not(:disabled) { background: var(--nr-hover); }
+  html[data-theme=night] button.primary:hover:not(:disabled) { background: #e6e7e9; }
+  html[data-theme=night] .tabbar button:hover:not(:disabled) { background: transparent; color: var(--ll-ink); }
+}
+html[data-theme=night] input, html[data-theme=night] select { background: #000; border: 1px solid var(--ll-line-strong); border-radius: 6px; }
+html[data-theme=night] .chips, html[data-theme=night] .ins-seg { background: transparent; border: 1px solid var(--ll-line); border-radius: 10px; padding: 3px; }
+html[data-theme=night] .chips button, html[data-theme=night] .ins-seg button { border-radius: 7px; border-color: transparent; color: var(--ll-ink-muted); }
+html[data-theme=night] .chips button.on, html[data-theme=night] .ins-seg button.on { background: var(--nr-strong); color: var(--ll-ink); }
+html[data-theme=night] .links a { border-radius: 8px; border-color: var(--ll-line-strong); }
+html[data-theme=night] .tabbar button { background: transparent; border: 0; }
+html[data-theme=night] .tabbar button.on { color: var(--ll-ink); }
+
+/* lists */
+html[data-theme=night] .prow.me { background: var(--nr-hover); }
+html[data-theme=night] .avatar { background: var(--nr-strong); }
+html[data-theme=night] .ins-bar i { background: var(--ll-ink); opacity: .5; }
+html[data-theme=night] .ins-chart polyline { stroke: rgba(70, 254, 165, .83); }
+html[data-theme=night] .cl-th { border-radius: 12px; box-shadow: inset 0 0 0 1px var(--ll-line); }
+html[data-theme=night] .cl-len { border-radius: 6px; background: rgba(0, 0, 0, .78); color: var(--ll-ink); }
+html[data-theme=night] .cl-star { background: rgba(0, 0, 0, .66); color: #ffca16; }
+html[data-theme=night] .cl-info .cl-fav { color: #ffca16; }
+html[data-theme=night] .cl-info h2 { font-weight: 600; }
+
+/* the scoreboard look under Night Relay */
+html[data-theme=night][data-look=scoreboard] .card, html[data-theme=night][data-look=scoreboard] .crow { border-radius: 12px; }
+html[data-theme=night][data-look=scoreboard] button { border-radius: 8px; }
+html[data-theme=night][data-look=scoreboard] h1.large { font-weight: 600; }
+html[data-theme=night] .sb-tr + .sb-tr { border-top-color: var(--ll-line); }
+html[data-theme=night] .sb-lvl { box-shadow: 0 0 0 2px #000; }
