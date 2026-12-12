@@ -51,6 +51,12 @@ pub fn match_details(state: State<AppState>, id: i64) -> Result<MatchDetails, St
     })
 }
 
+/// Every clip, newest first (the Classic look lists them all).
+#[tauri::command(async)]
+pub fn list_clips(state: State<AppState>) -> Result<Vec<ClipRow>, String> {
+    lib(&state)?.clips(None).map_err(|e| e.to_string())
+}
+
 #[tauri::command(async)]
 pub fn clip_counts(state: State<AppState>) -> Result<(i64, i64), String> {
     lib(&state)?.clip_counts().map_err(|e| e.to_string())
