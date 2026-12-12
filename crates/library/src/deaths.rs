@@ -245,6 +245,7 @@ mod tests {
             ],
             wards_placed: vec![7, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             wards_killed: vec![2, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            ..Default::default()
         };
         // Participant ids 1-6 are players 0-5.
         (players, MatchTimeline { timeline, players: vec![0, 1, 2, 3, 4, 5, -1, -1, -1, -1] })

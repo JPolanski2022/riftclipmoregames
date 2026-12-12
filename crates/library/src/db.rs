@@ -336,6 +336,10 @@ impl Library {
                 match_id INTEGER PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
                 data TEXT NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS build_logs (
+                match_id INTEGER PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
+                data TEXT NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS match_teams (
                 match_id INTEGER PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
                 data TEXT NOT NULL
@@ -454,6 +458,18 @@ impl Library {
     pub fn match_teams(&self, match_id: i64) -> Result<Vec<league::lcu::TeamStats>> {
         let text: Option<String> = self.conn.query_row("SELECT data FROM match_teams WHERE match_id = ?1", [match_id], |r| r.get(0)).optional()?;
         Ok(text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default())
+    }
+
+    /// My items and skills as bought and levelled during the game.
+    pub fn set_build_log(&self, match_id: i64, log: &crate::buildlog::BuildLog) -> Result<()> {
+        let text = serde_json::to_string(log)?;
+        self.conn.execute("INSERT OR REPLACE INTO build_logs (match_id, data) VALUES (?1, ?2)", params![match_id, text])?;
+        Ok(())
+    }
+
+    pub fn build_log(&self, match_id: i64) -> Result<Option<crate::buildlog::BuildLog>> {
+        let text: Option<String> = self.conn.query_row("SELECT data FROM build_logs WHERE match_id = ?1", [match_id], |r| r.get(0)).optional()?;
+        Ok(text.and_then(|t| serde_json::from_str(&t).ok()))
     }
 
     /// Ids of the matches whose teams' record has been read.
@@ -687,6 +703,7 @@ impl Library {
     pub fn delete_match(&self, id: i64) -> Result<()> {
         self.conn.execute("DELETE FROM timelines WHERE match_id = ?1", [id])?;
         self.conn.execute("DELETE FROM match_teams WHERE match_id = ?1", [id])?;
+        self.conn.execute("DELETE FROM build_logs WHERE match_id = ?1", [id])?;
         self.changed(self.conn.execute("DELETE FROM matches WHERE id = ?1", [id])?)
     }
 

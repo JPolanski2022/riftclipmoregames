@@ -42,6 +42,27 @@ pub struct Timeline {
     /// Wards placed and destroyed, by participant id - 1.
     pub wards_placed: Vec<i32>,
     pub wards_killed: Vec<i32>,
+    /// Items bought and skill points spent, when the timeline has them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub buys: Vec<Buy>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<SkillUp>,
+}
+
+/// An item bought. `t` is seconds into the game; `pid` the participant (1-10).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct Buy {
+    pub t: f64,
+    pub pid: i32,
+    pub item: i64,
+}
+
+/// A skill point spent: `slot` 1-4 is Q, W, E, R.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct SkillUp {
+    pub t: f64,
+    pub pid: i32,
+    pub slot: i32,
 }
 
 impl Timeline {
@@ -102,6 +123,20 @@ pub fn parse_timeline(v: &Value) -> Timeline {
                         tl.wards_killed[i] += 1;
                     }
                 }
+                "ITEM_PURCHASED" => tl.buys.push(Buy { t: int(e, "/timestamp") as f64 / 1000.0, pid: int(e, "/participantId") as i32, item: int(e, "/itemId") }),
+                // An undone purchase takes the last matching buy back.
+                "ITEM_UNDO" => {
+                    let (pid, item) = (int(e, "/participantId") as i32, int(e, "/beforeId"));
+                    if let Some(i) = tl.buys.iter().rposition(|b| b.pid == pid && b.item == item) {
+                        tl.buys.remove(i);
+                    }
+                }
+                "SKILL_LEVEL_UP" => {
+                    let slot = int(e, "/skillSlot") as i32;
+                    if (1..=4).contains(&slot) {
+                        tl.skills.push(SkillUp { t: int(e, "/timestamp") as f64 / 1000.0, pid: int(e, "/participantId") as i32, slot });
+                    }
+                }
                 _ => {}
             }
         }
@@ -123,7 +158,11 @@ mod tests {
                  "events": [
                     {"type": "WARD_PLACED", "creatorId": 1, "timestamp": 70000},
                     {"type": "CHAMPION_KILL", "timestamp": 95000, "position": {"x": 2100, "y": 12100}, "killerId": 6, "victimId": 1, "assistingParticipantIds": [7]},
-                    {"type": "WARD_KILL", "killerId": 6, "timestamp": 96000}
+                    {"type": "WARD_KILL", "killerId": 6, "timestamp": 96000},
+                    {"type": "ITEM_PURCHASED", "participantId": 1, "itemId": 1001, "timestamp": 97000},
+                    {"type": "ITEM_PURCHASED", "participantId": 1, "itemId": 2003, "timestamp": 98000},
+                    {"type": "ITEM_UNDO", "participantId": 1, "beforeId": 2003, "afterId": 0, "timestamp": 99000},
+                    {"type": "SKILL_LEVEL_UP", "participantId": 1, "skillSlot": 3, "levelUpType": "NORMAL", "timestamp": 100000}
                  ]}
             ]
         });
@@ -133,5 +172,7 @@ mod tests {
         assert_eq!(tl.at(1, 70.0).unwrap(), Snapshot { x: 2000, y: 12000, gold: 900, xp: 300, cs: 7, level: 2 });
         assert_eq!(tl.kills, vec![Kill { t: 95.0, x: 2100, y: 12100, killer: 6, victim: 1, assisters: vec![7] }]);
         assert_eq!((tl.wards_placed[0], tl.wards_killed[5]), (1, 1));
+        assert_eq!(tl.buys, vec![Buy { t: 97.0, pid: 1, item: 1001 }], "the undone potion is gone");
+        assert_eq!(tl.skills, vec![SkillUp { t: 100.0, pid: 1, slot: 3 }]);
     }
 }

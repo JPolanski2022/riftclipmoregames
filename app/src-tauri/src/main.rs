@@ -522,6 +522,7 @@ fn main() {
             commands::list_microphones,
             commands::match_deaths,
             commands::match_goldline,
+            commands::match_build_path,
             commands::fetch_details,
             storage::preview_upload,
             storage::storage_overview,

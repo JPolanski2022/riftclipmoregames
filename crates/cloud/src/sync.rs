@@ -80,6 +80,9 @@ pub fn payload(lib: &Library, user_id: &str, summary: &MatchSummary, players: &[
     if let Some(d) = deaths {
         details["details"]["deaths"] = serde_json::to_value(d).map_err(|x| Error::Other(x.to_string()))?;
     }
+    if let Some(bp) = library::buildlog::for_match(lib, id).map_err(e)? {
+        details["details"]["build_path"] = serde_json::to_value(bp).map_err(|x| Error::Other(x.to_string()))?;
+    }
     let teams = lib.match_teams(id).map_err(e)?;
     if !teams.is_empty() {
         details["details"]["teams"] = serde_json::to_value(teams).map_err(|x| Error::Other(x.to_string()))?;

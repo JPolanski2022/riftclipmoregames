@@ -1407,16 +1407,18 @@ function renderMatchList() {
 let detailVersion = 0;
 async function loadDetails(id) {
   const ticket = ++detailVersion;
-  const [details, stats, links, par, goldline] = await Promise.all([
+  const [details, stats, links, par, goldline, buildPath] = await Promise.all([
     invoke("match_details", { id }),
     invoke("match_stats", { matchId: id }).catch(() => null),
     invoke("opgg_links", { matchId: id }).catch(() => null),
     invoke("match_par", { matchId: id }).catch(() => null),
     invoke("match_goldline", { matchId: id }).catch(() => null),
+    invoke("match_build_path", { matchId: id }).catch(() => null),
   ]);
   if (id !== state.selectedId || ticket !== detailVersion) return false;
   state.details = details;
   state.goldline = goldline;
+  state.buildPath = buildPath;
   state.stats = stats;
   state.links = links;
   state.par = par;
@@ -2250,7 +2252,7 @@ function renderBelow() {
   }
   if (state.matchMode === "review") {
     const review = reviewOverview();
-    box.replaceChildren(...[review.top, performanceRow(), deathsReview(review.draw), gameNumbersCard(), parCard(), playersCard(), teamCompareCard(), objectivesCard(), buildCard()].filter(Boolean));
+    box.replaceChildren(...[review.top, performanceRow(), deathsReview(review.draw), gameNumbersCard(), parCard(), playersCard(), teamCompareCard(), objectivesCard(), buildCard(), buildPathCard()].filter(Boolean));
   } else {
     box.replaceChildren(h("div", { class: "sec-title" }, h("h2", {}, "Clips"), h("span", { class: "dim" }, d.clips.length ? `${d.clips.length} from this game` : "")), highlights());
   }
@@ -2983,6 +2985,40 @@ function objectivesCard() {
       h("div", { class: "ob-firsts" }, ...firsts(t).map((f) => h("span", { class: "pill" }, f))),
       h("div", { class: "ob-bans" }, h("span", { class: "dim" }, "Bans"),
         ...(t.ban_names && t.ban_names.length ? t.ban_names.map((c) => champIcon(c, "ban")) : [h("span", { class: "dim" }, "none")])))));
+}
+
+/** My build path: items grouped into trips to the shop, in order, and the
+ *  order I levelled my skills, with when. */
+function buildPathCard() {
+  const bp = state.buildPath;
+  if (!bp || (!bp.items.length && !bp.skills.length)) return null;
+  const rec = (t) => Footage.recordingTime(state.details.events, t);
+  // Purchases less than 45 s apart are one trip to the shop.
+  const trips = [];
+  for (const b of bp.items) {
+    const last = trips[trips.length - 1];
+    if (last && b.t - last.end <= 45) { last.items.push(b.item); last.end = b.t; } else trips.push({ t: b.t, end: b.t, items: [b.item] });
+  }
+  const tripsEl = trips.length ? h("div", { class: "bp-trips" }, ...trips.map((tr, i) => h("div", { class: "bp-trip" },
+    h("span", { class: "num dim", title: "Recording time" }, i === 0 && tr.t < 60 ? "Start" : clock(rec(tr.t))),
+    h("div", { class: "bp-items" }, ...tr.items.map((id) => gi("item", id)))))) : null;
+
+  // Skill order: a column per skill point; which ability got it.
+  const keys = ["Q", "W", "E", "R"];
+  const pts = bp.skills.slice(0, 18);
+  const maxAt = [1, 2, 3].map((slot) => {
+    let n = 0;
+    for (const [i, s] of pts.entries()) if (s.slot === slot && ++n === 5) return [slot, i];
+    return [slot, Infinity];
+  }).sort((a, b) => a[1] - b[1]);
+  const order = maxAt.filter(([, i]) => Number.isFinite(i)).map(([slot]) => keys[slot - 1]);
+  const grid = pts.length ? h("div", { class: "bp-skills", style: `--n:${pts.length}` },
+    ...keys.flatMap((k, r) => [h("b", { class: "bp-key" }, k),
+      ...pts.map((s, c) => h("span", { class: "bp-cell" + (s.slot === r + 1 ? " on" : ""), title: s.slot === r + 1 ? `${k} at level ${c + 1} · ${clock(rec(s.t))}` : "" }, s.slot === r + 1 ? String(c + 1) : ""))])) : null;
+  return h("section", { class: "card build-path" },
+    h("h3", {}, "Build path", h("span", { class: "r dim" }, bp.source === "timeline" ? "From the game's timeline" : "Logged during the game")),
+    tripsEl ? h("div", {}, h("h4", {}, "Items, in order bought"), tripsEl) : null,
+    grid ? h("div", {}, h("h4", {}, "Skill order", order.length ? h("span", { class: "dim" }, " · maxed " + order.join(" › ")) : null), grid) : null);
 }
 
 let compareStat = loadPref("compareStat", "damage");

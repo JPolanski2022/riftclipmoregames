@@ -865,3 +865,14 @@ html[data-theme=night] .sb-lvl { box-shadow: 0 0 0 2px #000; }
 .ob-bans { display: flex; align-items: center; gap: 4px; font-size: 12px; }
 .ob-bans .dim:first-child { margin-right: 4px; }
 .champ.ban { width: 26px; height: 26px; font-size: 11px; border-radius: 6px; filter: grayscale(.6); }
+
+/* build path */
+.build-path h4 { margin: 10px 0 6px; font-size: 12px; font-weight: 550; color: var(--dim); }
+.bp-trips { display: flex; flex-wrap: wrap; gap: 8px 6px; }
+.bp-trip { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
+.bp-trip > span { font-size: 11.5px; }
+.bp-items { display: flex; gap: 3px; }
+.bp-items .gi { width: 26px; height: 26px; }
+.bp-order { display: flex; flex-wrap: wrap; gap: 3px; }
+.bp-k { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 5px; font-size: 11.5px; font-weight: 600; background: var(--s3); color: var(--dim); }
+.bp-k.k4 { background: var(--text); color: var(--ll-bg); }

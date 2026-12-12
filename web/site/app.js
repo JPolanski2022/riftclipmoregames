@@ -1119,14 +1119,14 @@ async function buildMatch(scr, id, selectedClip) {
         h("button", { type: "button", role: "tab", class: key === tab ? "on" : "", "aria-selected": String(key === tab), onclick: () => { tab = key; setPref("matchTab", key); drawTab(); } }, label)));
       put(tabsBox, seg,
         tab === "overview" ? sbScoreboard(players, opgg.players || [], m)
-          : tab === "analysis" ? [deathsOnline(d), sbAnalysis(players, m, s), goldCard(s, m, d), numbersCard(d, m), objectivesCard(d)]
+          : tab === "analysis" ? [deathsOnline(d), sbAnalysis(players, m, s), goldCard(s, m, d), numbersCard(d, m), objectivesCard(d), buildPathCard(d)]
             : sbBuild(me));
     };
     drawTab();
     put(scr.body, sbMatchHead(m, s, me, players, opgg), timelineCard(d.events || [], clipsHere, m, selectedClip), tabsBox);
     return;
   }
-  put(scr.body, head, timelineCard(d.events || [], clipsHere, m, selectedClip), deathsOnline(d), h("div", { class: "mw-below" }, teamsCard(players, opgg.players || []), goldCard(s, m, d), numbersCard(d, m), objectivesCard(d)));
+  put(scr.body, head, timelineCard(d.events || [], clipsHere, m, selectedClip), deathsOnline(d), h("div", { class: "mw-below" }, teamsCard(players, opgg.players || []), goldCard(s, m, d), numbersCard(d, m), objectivesCard(d), buildPathCard(d)));
 }
 
 /** How each death happened, when Riftclips has read the game's timeline. */
@@ -1585,6 +1585,29 @@ function objectivesCard(d) {
       firsts(t).length ? h("div", { class: "ob-firsts" }, ...firsts(t).map((f) => h("span", { class: "pill" }, f))) : "",
       h("div", { class: "ob-bans" }, h("span", { class: "dim" }, "Bans"),
         ...((t.ban_names || []).length ? t.ban_names.map((c) => champ(c, "ban")) : [h("span", { class: "dim" }, "none")])))));
+}
+
+/** My items by trip to the shop, and my skill order (from the game's
+ *  timeline, or as logged during the game). */
+function buildPathCard(d) {
+  const bp = d.build_path;
+  if (!bp || (!(bp.items || []).length && !(bp.skills || []).length)) return "";
+  const events = d.events || [];
+  const trips = [];
+  for (const b of bp.items) {
+    const last = trips[trips.length - 1];
+    if (last && b.t - last.end <= 45) { last.items.push(b.item); last.end = b.t; } else trips.push({ t: b.t, end: b.t, items: [b.item] });
+  }
+  const keys = ["Q", "W", "E", "R"];
+  const pts = bp.skills.slice(0, 18);
+  const maxed = [1, 2, 3].map((slot) => { let n = 0; for (const [i, s] of pts.entries()) if (s.slot === slot && ++n === 5) return [slot, i]; return [slot, Infinity]; })
+    .sort((a, b) => a[1] - b[1]).filter(([, i]) => Number.isFinite(i)).map(([slot]) => keys[slot - 1]);
+  return h("div", { class: "card build-path" }, h("h3", {}, "Build path"),
+    trips.length ? h("div", { class: "bp-trips" }, ...trips.map((tr, i) => h("div", { class: "bp-trip" },
+      h("span", { class: "num dim" }, i === 0 && tr.t < 60 ? "Start" : clock(recTime(events, tr.t))),
+      h("div", { class: "bp-items" }, ...tr.items.map((id) => gi("item", id)))))) : "",
+    pts.length ? h("div", {}, h("h4", {}, "Skill order", maxed.length ? " · maxed " + maxed.join(" › ") : ""),
+      h("div", { class: "bp-order num" }, ...pts.map((s) => h("span", { class: "bp-k k" + s.slot }, keys[s.slot - 1])))) : "");
 }
 
 const GOLD_VIEWS = [["team", "Team"], ["gold", "Gold"], ["xp", "XP"], ["cs", "CS"]];

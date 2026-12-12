@@ -70,6 +70,35 @@ pub struct ActivePlayer {
     pub current_gold: f64,
     #[serde(deserialize_with = "lenient::u32")]
     pub level: u32,
+    /// My abilities' levels (Q, W, E, R).
+    #[serde(deserialize_with = "lenient::any")]
+    pub abilities: Abilities,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Abilities {
+    #[serde(rename = "Q", deserialize_with = "lenient::any")]
+    pub q: AbilityLevel,
+    #[serde(rename = "W", deserialize_with = "lenient::any")]
+    pub w: AbilityLevel,
+    #[serde(rename = "E", deserialize_with = "lenient::any")]
+    pub e: AbilityLevel,
+    #[serde(rename = "R", deserialize_with = "lenient::any")]
+    pub r: AbilityLevel,
+}
+
+impl Abilities {
+    pub fn levels(&self) -> [u32; 4] {
+        [self.q.ability_level, self.w.ability_level, self.e.ability_level, self.r.ability_level]
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AbilityLevel {
+    #[serde(deserialize_with = "lenient::u32")]
+    pub ability_level: u32,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

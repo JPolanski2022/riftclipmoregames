@@ -117,6 +117,13 @@ pub fn match_goldline(state: State<AppState>, match_id: i64) -> Result<Option<li
     library::goldline::for_match(&lib(&state)?, match_id).map_err(|e| e.to_string())
 }
 
+/// My items in the order bought and skills in the order levelled, with when:
+/// from the game's timeline when it has them, else as logged during the game.
+#[tauri::command(async)]
+pub fn match_build_path(state: State<AppState>, match_id: i64) -> Result<Option<library::buildlog::BuildPath>, String> {
+    library::buildlog::for_match(&lib(&state)?, match_id).map_err(|e| e.to_string())
+}
+
 /// Look in the League client for game details now.
 #[tauri::command]
 pub fn fetch_details(state: State<AppState>) {
