@@ -1885,6 +1885,34 @@ function busyBox(title, text) {
   return { close() { clearInterval(tick); modalLocked = false; closeModal(); } };
 }
 
+/** Give every clip of the open match (Riftclips' own) the sound `pick`,
+ *  one after another. */
+async function changeAllClipsSound(pick) {
+  if (soundBusy) { toast("Still changing a clip's sound: one moment"); return; }
+  const list = state.details.clips.filter((x) => !x.source && x.file_offset == null && x.audio_tracks && x.audio_tracks.length > 1
+    && (defaultPreset(x.audio_tracks) || x.audio) !== pick);
+  if (!list.length) return;
+  if (!(await confirmBox(`Give ${list.length} clip${list.length === 1 ? "" : "s"} "${audioLabel(pick)}"?`,
+    "Each clip's sound is made again from its tracks. Nothing else about the clips changes.", "Change all"))) return;
+  if (state.clipFile && video) { video.pause(); video.removeAttribute("src"); video.load(); }
+  soundBusy = { clipId: null, preset: pick };
+  renderSoundControl();
+  const busy = busyBox("Changing the clips' sound", `0 of ${list.length} …`);
+  const line = $("modal").querySelector(".sub");
+  let done = 0;
+  const failed = [];
+  for (const x of list) {
+    if (line) line.textContent = `${done + 1} of ${list.length}: ${x.title || "Clip"} → "${audioLabel(pick)}"`;
+    try { await invoke("set_clip_audio", { clipId: x.id, audio: pick }); fileVersions.set(x.path, Date.now()); done++; } catch (e) { failed.push(`${x.title || "Clip"}: ${e}`); }
+  }
+  busy.close();
+  soundBusy = null;
+  toast(failed.length ? `${done} changed; ${failed.length} failed: ${failed[0]}` : `${done} clip${done === 1 ? "" : "s"}: ${audioLabel(pick)}`, failed.length > 0);
+  await refreshAfterClipChange();
+  if (state.clipFile && state.activeClip && video) loadClipFile(state.activeClip, state.activeClip.start, false);
+  renderSoundControl();
+}
+
 /** The clip sound change under way ({ clipId, preset }); one at a time. */
 let soundBusy = null;
 
@@ -1986,12 +2014,18 @@ function renderSoundControl() {
     } catch (e) { fail(e); }
   };
   const solo = !c && listening.value !== "0" && current;
+  // This match's clips Riftclips made (an Insights clip's file isn't ours to change)
+  // that don't have sound `k` yet.
+  const others = (k) => (state.details ? state.details.clips : []).filter((x) => !x.source && x.file_offset == null
+    && x.audio_tracks && x.audio_tracks.length > 1 && (!c || x.id !== c.id) && (defaultPreset(x.audio_tracks) || x.audio) !== k);
   const open = (e) => actionMenu(e, null, [
     { header: c ? "This clip's sound" : "Sound (also for new clips)" },
     // Single sounds first, then two together, then three.
     ...presets.filter((k) => k !== "game_discord" || k === current)
       .map((k, i) => [k, i, presetSources(k, trackSources(tracks)).length]).sort((a, b) => a[2] - b[2] || a[1] - b[1]).map(([k]) => k).map((k) => ({ label: audioLabel(k), checked: k === current,
       title: c ? "Makes the clip's sound again from its tracks" : "Plays this sound now, and new clips get it", run: () => choose(k) })),
+    ...(current && others(current).length ? [{ header: "Every clip of this match" },
+      { label: `Give ${others(current).length === 1 ? "the" : "all " + others(current).length}${c ? " other" : ""} clip${others(current).length === 1 ? "" : "s"} "${audioLabel(current)}"`, run: () => changeAllClipsSound(current) }] : []),
   ]);
   const working = soundBusy && c && soundBusy.clipId === c.id;
   box.replaceChildren(h("button", { class: "sound-btn" + (solo ? " solo" : ""), disabled: !!soundBusy, "aria-haspopup": "menu",
