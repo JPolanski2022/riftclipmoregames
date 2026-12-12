@@ -2,7 +2,7 @@
 //! (imported from Outplayed) from the League client's match history.
 
 use league::ddragon::ChampionNames;
-use league::lcu::{parse_game, queue_name, GamePlayer, HistoryGame, PlayerBuild};
+use league::lcu::{parse_game, parse_teams, queue_name, GamePlayer, HistoryGame, PlayerBuild};
 use library::{Library, PlayerRow};
 
 /// A history game counts as the same game when it was created within this
@@ -142,6 +142,9 @@ pub fn fill_builds(
     now: i64,
 ) -> library::Result<usize> {
     let have_timeline = lib.timeline_ids()?;
+    // Matches whose record was read before it kept the teams and the fuller
+    // end-of-game numbers are read again (while the client still has them).
+    let have_teams = lib.match_teams_ids()?;
     // Games the client has no timeline for: not asked for one again.
     let mut tries = timeline_tries(lib)?;
     let mut skip: Vec<i64> = lib.value(NO_BUILD_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
@@ -153,7 +156,8 @@ pub fn fill_builds(
         }
         let players = lib.players(m.id)?;
         let needs_timeline = !have_timeline.contains(&m.id) && !gave_up_on_timeline(&tries, m.id, now);
-        if players.len() >= 2 && (players.iter().all(|p| p.build.is_none()) || needs_timeline) {
+        let needs_record = players.iter().all(|p| p.build.is_none()) || !have_teams.contains(&m.id);
+        if players.len() >= 2 && (needs_record || needs_timeline) {
             wanted.push((m, players));
         }
         if wanted.len() >= BUILD_BATCH {
@@ -173,9 +177,14 @@ pub fn fill_builds(
                 let slots = assign_players(&players, &record, champs);
                 if slots.iter().any(Option::is_some) {
                     let mut changed = false;
-                    if players.iter().all(|p| p.build.is_none()) {
+                    if players.iter().all(|p| p.build.is_none()) || !have_teams.contains(&m.id) {
                         let builds: Vec<_> = slots.iter().map(|j| j.map(|j| record[j].build.clone())).collect();
                         lib.set_player_builds(m.id, &builds)?;
+                        let mut teams = parse_teams(&v);
+                        for t in &mut teams {
+                            t.ban_names = t.bans.iter().filter_map(|&id| champs.get(id).map(str::to_string)).collect();
+                        }
+                        lib.set_match_teams(m.id, &teams)?;
                         changed = true;
                     }
                     let t = timeline(g.game_id);

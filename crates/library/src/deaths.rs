@@ -131,7 +131,13 @@ pub fn report(players: &[PlayerRow], t: &MatchTimeline) -> Option<Report> {
             ..Default::default()
         }
     } else {
-        Habits { wards_placed: me.build.as_ref().map(|b| b.wards as i32), ..Default::default() }
+        let build = me.build.as_ref();
+        Habits {
+            wards_placed: build.map(|b| b.wards as i32),
+            // Only in records read with the fuller end-of-game numbers.
+            wards_killed: build.filter(|b| b.stats_v >= 2).map(|b| b.wards_killed as i32),
+            ..Default::default()
+        }
     };
     let opp_pid = (1..=10).find(|&pid| enemy(pid) && player(pid).is_some_and(|p| !me.position.is_empty() && p.position == me.position));
     let at = |pid: i32, min: f64| if tl.frames.len() as f64 > min * 60.0 / tl.step.max(1.0) { tl.at(pid, min * 60.0) } else { None };

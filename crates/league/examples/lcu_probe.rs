@@ -127,6 +127,11 @@ fn main() {
                 Ok(v) => {
                     let players = league::lcu::parse_game(&v);
                     println!("  game {id}: {} players; participant ids {:?}", players.len(), players.iter().map(|p| p.participant_id).collect::<Vec<_>>());
+                    // Which end-of-game numbers and team fields the record has.
+                    let keys = |x: Option<&serde_json::Value>| -> Vec<String> { x.and_then(|x| x.as_object()).map(|o| o.keys().cloned().collect()).unwrap_or_default() };
+                    println!("  player stats keys: {:?}", keys(v.pointer("/participants/0/stats")));
+                    println!("  team keys: {:?}", keys(v.pointer("/teams/0")));
+                    println!("  teams: {:?}", league::lcu::parse_teams(&v));
                 }
                 Err(e) => println!("  game {id}: FAILED {e}"),
             }

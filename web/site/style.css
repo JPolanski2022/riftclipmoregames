@@ -849,3 +849,19 @@ html[data-theme=night] .sb-lvl { box-shadow: 0 0 0 2px #000; }
 .eg-card { min-width: 0; }
 .eg-card .eg-views { max-width: 100%; }
 @media (min-width: 900px) { .mw-below { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+
+/* your game in numbers; objectives and bans */
+.gn-group h4 { margin: 12px 0 4px; font-size: 12px; font-weight: 550; color: var(--dim); }
+.gn-group:first-of-type h4 { margin-top: 2px; }
+.gn-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 64px; gap: 10px; align-items: baseline; padding: 4px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+.gn-row > .dim { text-align: right; }
+.ob-team { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
+.ob-team:first-of-type { border-top: 0; padding-top: 2px; }
+.ob-name { display: flex; justify-content: space-between; font-size: 14px; }
+.ob-stats { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--dim); }
+.ob-stat b { color: var(--text); }
+.ob-firsts { display: flex; flex-wrap: wrap; gap: 4px; }
+.ob-firsts .pill { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; background: var(--s3); color: var(--dim); }
+.ob-bans { display: flex; align-items: center; gap: 4px; font-size: 12px; }
+.ob-bans .dim:first-child { margin-right: 4px; }
+.champ.ban { width: 26px; height: 26px; font-size: 11px; border-radius: 6px; filter: grayscale(.6); }

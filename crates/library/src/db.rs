@@ -335,6 +335,10 @@ impl Library {
             "CREATE TABLE IF NOT EXISTS timelines (
                 match_id INTEGER PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
                 data TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS match_teams (
+                match_id INTEGER PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
+                data TEXT NOT NULL
              );",
         )?;
         add_column(&conn, "players", "riot_id", "TEXT NOT NULL DEFAULT ''")?;
@@ -438,6 +442,25 @@ impl Library {
     pub fn timeline(&self, match_id: i64) -> Result<Option<MatchTimeline>> {
         let text: Option<String> = self.conn.query_row("SELECT data FROM timelines WHERE match_id = ?1", [match_id], |r| r.get(0)).optional()?;
         Ok(text.and_then(|t| serde_json::from_str(&t).ok()))
+    }
+
+    /// Both teams' objectives and bans, from the game's record.
+    pub fn set_match_teams(&self, match_id: i64, teams: &[league::lcu::TeamStats]) -> Result<()> {
+        let text = serde_json::to_string(teams)?;
+        self.conn.execute("INSERT OR REPLACE INTO match_teams (match_id, data) VALUES (?1, ?2)", params![match_id, text])?;
+        Ok(())
+    }
+
+    pub fn match_teams(&self, match_id: i64) -> Result<Vec<league::lcu::TeamStats>> {
+        let text: Option<String> = self.conn.query_row("SELECT data FROM match_teams WHERE match_id = ?1", [match_id], |r| r.get(0)).optional()?;
+        Ok(text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default())
+    }
+
+    /// Ids of the matches whose teams' record has been read.
+    pub fn match_teams_ids(&self) -> Result<std::collections::HashSet<i64>> {
+        let mut stmt = self.conn.prepare("SELECT match_id FROM match_teams")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Ids of the matches that have a timeline.
@@ -663,6 +686,7 @@ impl Library {
     /// Delete a match with its players and events. Its clips are kept.
     pub fn delete_match(&self, id: i64) -> Result<()> {
         self.conn.execute("DELETE FROM timelines WHERE match_id = ?1", [id])?;
+        self.conn.execute("DELETE FROM match_teams WHERE match_id = ?1", [id])?;
         self.changed(self.conn.execute("DELETE FROM matches WHERE id = ?1", [id])?)
     }
 

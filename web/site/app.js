@@ -1119,14 +1119,14 @@ async function buildMatch(scr, id, selectedClip) {
         h("button", { type: "button", role: "tab", class: key === tab ? "on" : "", "aria-selected": String(key === tab), onclick: () => { tab = key; setPref("matchTab", key); drawTab(); } }, label)));
       put(tabsBox, seg,
         tab === "overview" ? sbScoreboard(players, opgg.players || [], m)
-          : tab === "analysis" ? [deathsOnline(d), sbAnalysis(players, m, s), goldCard(s, m, d)]
+          : tab === "analysis" ? [deathsOnline(d), sbAnalysis(players, m, s), goldCard(s, m, d), numbersCard(d, m), objectivesCard(d)]
             : sbBuild(me));
     };
     drawTab();
     put(scr.body, sbMatchHead(m, s, me, players, opgg), timelineCard(d.events || [], clipsHere, m, selectedClip), tabsBox);
     return;
   }
-  put(scr.body, head, timelineCard(d.events || [], clipsHere, m, selectedClip), deathsOnline(d), h("div", { class: "mw-below" }, teamsCard(players, opgg.players || []), goldCard(s, m, d)));
+  put(scr.body, head, timelineCard(d.events || [], clipsHere, m, selectedClip), deathsOnline(d), h("div", { class: "mw-below" }, teamsCard(players, opgg.players || []), goldCard(s, m, d), numbersCard(d, m), objectivesCard(d)));
 }
 
 /** How each death happened, when Riftclips has read the game's timeline. */
@@ -1540,6 +1540,51 @@ function teamsCard(players, links) {
     h("div", { class: "teams-grid" }, ...sides.map((t, i) => h("div", { class: "team" },
       h("h4", {}, (me ? (i === 0 ? "Your team" : "Enemy team") : `Team ${i + 1}`), h("span", { class: "num" }, `${teamKills(t)} kills`)),
       ...players.filter((p) => p.team === t).map(row)))));
+}
+
+/** My end-of-game numbers against my lane opponent (records read with the
+ *  fuller numbers only). */
+function numbersCard(d, m) {
+  const players = d.players || [];
+  const me = players.find((p) => p.is_me);
+  if (!me || !me.build || !(me.build.stats_v >= 2)) return "";
+  const opp = players.find((p) => p.team !== me.team && me.position && p.position === me.position && p.build);
+  const b = me.build, o = opp ? opp.build : null;
+  const mins = Math.max(1, (m.duration || 0) / 60);
+  const n = (v) => (v || 0).toLocaleString("en-US");
+  const row = (label, mine, theirs, better = "high") => {
+    const cmp = theirs === undefined || theirs === null || mine === theirs ? "" : (mine > theirs) === (better === "high") ? "up" : "down";
+    return h("div", { class: "gn-row" }, h("span", {}, label), h("b", { class: "num " + cmp }, n(mine)), o ? h("span", { class: "num dim" }, n(theirs)) : "");
+  };
+  const group = (title, ...rows) => h("div", { class: "gn-group" }, h("h4", {}, title), ...rows);
+  return h("div", { class: "card numbers-card" },
+    h("h3", {}, "Your game in numbers", h("span", { class: "r dim" }, o ? `You · ${opp.champion}` : "")),
+    group("Damage", row("To champions", b.damage, o?.damage), row("Per minute", Math.round(b.damage / mins), o ? Math.round(o.damage / mins) : null),
+      row("To objectives", b.objectives, o?.objectives), row("To towers", b.towers, o?.towers)),
+    group("Surviving", row("Damage taken", b.taken, o?.taken, "low"), row("Damage blocked", b.mitigated, o?.mitigated),
+      row("Healing", b.healing, o?.healing), row("Crowd control (s)", b.cc, o?.cc)),
+    group("Vision", row("Vision score", b.vision, o?.vision), row("Wards placed", b.wards, o?.wards), row("Wards killed", b.wards_killed, o?.wards_killed),
+      row("Control wards bought", b.control_wards, o?.control_wards)),
+    group("Economy", row("Gold per minute", Math.round(b.gold / mins), o ? Math.round(o.gold / mins) : null),
+      row("Gold unspent", b.gold - b.gold_spent, o ? o.gold - o.gold_spent : null, "low"), row("Taken from their jungle", b.enemy_jungle_cs, o?.enemy_jungle_cs)));
+}
+
+/** Both teams' objectives, firsts and bans, from the game's record. */
+function objectivesCard(d) {
+  const teams = d.teams || [];
+  if (teams.length !== 2) return "";
+  const me = (d.players || []).find((p) => p.is_me);
+  const ordered = me ? [...teams].sort((x, y) => (y.team === me.team) - (x.team === me.team)) : teams;
+  const firsts = (t) => [t.first_blood && "First blood", t.first_tower && "First tower", t.first_dragon && "First dragon", t.first_baron && "First Baron"].filter(Boolean);
+  const stat = (v, label) => h("span", { class: "ob-stat" }, h("b", { class: "num" }, String(v || 0)), " " + label);
+  return h("div", { class: "card objectives-card" }, h("h3", {}, "Objectives and bans"),
+    ...ordered.map((t, i) => h("div", { class: "ob-team" },
+      h("div", { class: "ob-name" }, h("b", {}, me ? (i === 0 ? "Your team" : "Enemy team") : t.team === "ORDER" ? "Blue team" : "Red team"),
+        h("span", { class: t.win ? "up" : "down" }, t.win ? "Victory" : "Defeat")),
+      h("div", { class: "ob-stats" }, stat(t.towers, "towers"), stat(t.dragons, "dragons"), stat(t.barons, "Barons"), stat(t.heralds, "Heralds"), stat(t.inhibitors, "inhibitors")),
+      firsts(t).length ? h("div", { class: "ob-firsts" }, ...firsts(t).map((f) => h("span", { class: "pill" }, f))) : "",
+      h("div", { class: "ob-bans" }, h("span", { class: "dim" }, "Bans"),
+        ...((t.ban_names || []).length ? t.ban_names.map((c) => champ(c, "ban")) : [h("span", { class: "dim" }, "none")])))));
 }
 
 const GOLD_VIEWS = [["team", "Team"], ["gold", "Gold"], ["xp", "XP"], ["cs", "CS"]];
