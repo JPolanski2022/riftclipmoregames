@@ -1887,12 +1887,12 @@ function busyBox(title, text) {
 
 /** Give every clip of the open match (Riftclips' own) the sound `pick`,
  *  one after another. */
-async function changeAllClipsSound(pick) {
+async function changeAllClipsSound(pick, confirmed) {
   if (soundBusy) { toast("Still changing a clip's sound: one moment"); return; }
   const list = state.details.clips.filter((x) => !x.source && x.file_offset == null && x.audio_tracks && x.audio_tracks.length > 1
     && (defaultPreset(x.audio_tracks) || x.audio) !== pick);
-  if (!list.length) return;
-  if (!(await confirmBox(`Give ${list.length} clip${list.length === 1 ? "" : "s"} "${audioLabel(pick)}"?`,
+  if (!list.length) { toast(`Every clip already has "${audioLabel(pick)}"`); return; }
+  if (!confirmed && !(await confirmBox(`Give ${list.length} clip${list.length === 1 ? "" : "s"} "${audioLabel(pick)}"?`,
     "Each clip's sound is made again from its tracks. Nothing else about the clips changes.", "Change all"))) return;
   if (state.clipFile && video) { video.pause(); video.removeAttribute("src"); video.load(); }
   soundBusy = { clipId: null, preset: pick };

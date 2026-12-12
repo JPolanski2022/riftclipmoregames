@@ -110,13 +110,40 @@ async function matchActions(e, m) {
     own ? { label: "Re-cut its clips in sync", title: "Cut this match's clips again from the full recording, so their sound is in step with the picture",
       run: () => recutOne({ matchId: m.id }, async () => { state.allClips = await invoke("list_clips"); await selectMatch(m.id); }),
       disabled: live || !row.recording_path || !d.clips.some((c) => !c.source), why: live ? "Still being recorded." : !row.recording_path ? "The full recording is gone." : "No clips Riftclips made." } : null,
+    typeof changeAllClipsSound === "function" ? { label: "Clips' sound …", title: "Give every clip of this match the same sound",
+      run: () => clipsSoundDialog(), disabled: live || !clipsWithTracks(d).length, why: live ? "Still being recorded." : "No clips with separate sound tracks." } : null,
+    league ? { label: "Read the game's details again", title: "Ask the League client for this game's deaths, build path and gold now",
+      run: () => { invoke("fetch_details").catch(fail); toast("Checking the League client for game details …"); }, disabled: live, why: "Still being played." } : null,
     "-",
     { label: "Set the mode …", run: () => setModeDialog([m]), disabled: live, why: "Still being played." },
     { label: "Set whether you won …", run: () => setResultDialog([m]), disabled: live, why: "Still being played." },
     league ? { label: "Champion and K/D/A …", run: () => statsDialog(m), disabled: live, why: "Still being played." } : null,
     "-",
+    typeof runDelete === "function" && own ? { label: "Delete just the full recording …", title: "Frees space; the clips and timeline stay",
+      run: async () => { if (await confirmBox("Delete the full recording?", "The match, its timeline and its clips stay. Only the full recording is deleted.", "Delete recording")) await runDelete("recording").catch(fail); },
+      disabled: live || !row.recording_path, why: live ? "Still being recorded." : "The full recording is already gone." } : null,
     { label: "Delete …", run: () => deleteDialog(), disabled: live, why: "Still being recorded." },
   ]);
+}
+
+/** The open match's clips whose sound can be made again (Riftclips' own,
+ *  with separate tracks). */
+function clipsWithTracks(d) {
+  return d.clips.filter((x) => !x.source && x.file_offset == null && x.audio_tracks && x.audio_tracks.length > 1);
+}
+
+/** Pick one sound for every clip of the open match. */
+function clipsSoundDialog() {
+  const d = state.details;
+  const clips = clipsWithTracks(d);
+  const tracks = d.match.audio_tracks && d.match.audio_tracks.length > 1 ? d.match.audio_tracks : clips[0].audio_tracks;
+  const keys = audioPresets(tracks).filter((k) => k !== "game_discord")
+    .map((k, i) => [k, i, presetSources(k, trackSources(tracks)).length]).sort((a, b) => a[2] - b[2] || a[1] - b[1]).map(([k]) => k);
+  openModal(false, h("h3", {}, "Clips' sound"),
+    h("div", { class: "sub" }, `Give all ${clips.length} clip${clips.length === 1 ? "" : "s"} of this match one sound. Each is made again from its tracks.`),
+    h("div", { class: "btns", style: "flex-direction:column;align-items:stretch" },
+      ...keys.map((k) => h("button", { onclick: () => { closeModal(); changeAllClipsSound(k, true).catch(fail); } }, audioLabel(k))),
+      h("button", { class: "ghost", onclick: closeModal }, "Cancel")));
 }
 
 /** Re-cut clips: every clip that can be cut again, searchable, each with a
@@ -1132,7 +1159,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
-  { v: "0.2.71", items: ["Sound menu: give every clip of a match the same sound at once (\"Every clip of this match\")."] },
+  { v: "0.2.71", items: ["Sound menu: give every clip of a match the same sound at once (\"Every clip of this match\").", "Right-click a game in the sidebar: Clips' sound (one sound for all its clips), Read the game's details again, and Delete just the full recording."] },
   { v: "0.2.70", items: ["Riftclip is now called Riftclips (window title, sidebar and messages). Your recordings folder and data stay where they are.", "Fixed: a clip whose sound you changed (say to Whole computer + my voice) played with the full recording's sound when watched inside the match. It now plays its own sound."] },
   { v: "0.2.69", items: ["Riftclip's own icon (the .exe, so desktop and Start menu shortcuts) is now the new logo too."] },
   { v: "0.2.68", items: ["Fixed: clips didn't load after 0.2.67 (\"Command list_clips not found\").", "The Classic sidebar shows the new logo."] },
