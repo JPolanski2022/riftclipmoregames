@@ -1132,6 +1132,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.69", items: ["Riftclip's own icon (the .exe, so desktop and Start menu shortcuts) is now the new logo too."] },
   { v: "0.2.68", items: ["Fixed: clips didn't load after 0.2.67 (\"Command list_clips not found\").", "The Classic sidebar shows the new logo."] },
   { v: "0.2.67", items: ["Match review: gold actually earned over the game (team or lane gold, XP and CS, with the biggest swing and when the game turned), your game in numbers against your lane opponent, objectives and bans for both teams, and your build path (items by trip to the shop, skill order).", "From the main RiftClip: protection for unfinished recordings, faster clip lists, overlay ranks panel sized for both teams, and fixes."] },
   { v: "0.2.66", items: ["Each new clip starts with the timeline zoomed out again."] },
