@@ -618,6 +618,11 @@ fn main() {
             if std::env::args().any(|a| a == "--quit") {
                 std::process::exit(0);
             }
+            // Started by an update (`--open`): bring the library window up
+            // rather than only the tray icon.
+            if std::env::args().any(|a| a == "--open") {
+                open_library(&handle);
+            }
             // Start with Windows (or not), pointing at this copy of the program.
             let start_with_windows = Library::open(&db_path(&base_dir)).and_then(|l| l.settings()).map(|s| s.start_with_windows).unwrap_or(true);
             if let Err(e) = autostart::apply(start_with_windows) {

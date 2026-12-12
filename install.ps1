@@ -104,7 +104,8 @@ $link.WorkingDirectory = $dest
 $link.Description = "Records League of Legends matches"
 $link.Save()
 
-Start-Process (Join-Path $dest "riftclip-app.exe")
+# --open: the library window comes up too, not only the tray icon.
+Start-Process (Join-Path $dest "riftclip-app.exe") -ArgumentList "--open"
 Write-Host "Riftclips is installed and running (tray icon). Start menu: Riftclips." -ForegroundColor Green
 if ($FromApp) {
     # Long enough to see it worked; then this window closes.
