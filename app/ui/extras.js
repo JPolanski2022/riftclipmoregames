@@ -1132,7 +1132,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
-  { v: "0.2.70", items: ["Riftclip is now called Riftclips (window title, sidebar and messages). Your recordings folder and data stay where they are."] },
+  { v: "0.2.70", items: ["Riftclip is now called Riftclips (window title, sidebar and messages). Your recordings folder and data stay where they are.", "Fixed: a clip whose sound you changed (say to Whole computer + my voice) played with the full recording's sound when watched inside the match. It now plays its own sound."] },
   { v: "0.2.69", items: ["Riftclip's own icon (the .exe, so desktop and Start menu shortcuts) is now the new logo too."] },
   { v: "0.2.68", items: ["Fixed: clips didn't load after 0.2.67 (\"Command list_clips not found\").", "The Classic sidebar shows the new logo."] },
   { v: "0.2.67", items: ["Match review: gold actually earned over the game (team or lane gold, XP and CS, with the biggest swing and when the game turned), your game in numbers against your lane opponent, objectives and bans for both teams, and your build path (items by trip to the shop, skill order).", "From the main RiftClip: protection for unfinished recordings, faster clip lists, overlay ranks panel sized for both teams, and fixes."] },

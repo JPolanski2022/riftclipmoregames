@@ -2000,7 +2000,32 @@ function renderSoundControl() {
       : [icon("sound"), solo ? audioLabel(current) : "Sound", h("span", { class: "caret", "aria-hidden": "true" }, "▾")])));
 }
 
+/** A clip played inside the full recording: the recording's main sound
+ *  isn't the clip's when the clip's sound was changed (say to Whole
+ *  computer + my voice). Play the clip's sound from the recording's tracks
+ *  while the clip is on; back to the recording's own sound after. */
+let clipSoundAuto = false;
+function syncClipSound() {
+  const c = state.activeClip, m = state.details && state.details.match;
+  const tracks = m && m.audio_tracks;
+  const want = c && !state.clipFile && m && m.recording_path && tracks && tracks.length > 1 && c.audio_tracks && c.audio_tracks[0];
+  let value = null;
+  if (want && want !== tracks[0] && want.startsWith("mix:")) {
+    const idx = want.slice(4).split(",").map((n) => tracks.indexOf(n));
+    if (idx.length && idx.every((i) => i >= 1)) value = idx.join(",");
+  }
+  if (value) {
+    if (listening.path === m.recording_path && listening.value === value) return;
+    clipSoundAuto = true;
+    listenTo(m.recording_path, value, () => video, renderSoundControl).catch(fail);
+  } else if (clipSoundAuto) {
+    clipSoundAuto = false;
+    if (video) listenTo(listening.path, "0", () => video, renderSoundControl).catch(fail);
+  }
+}
+
 function renderClipBanner() {
+  syncClipSound();
   renderSoundControl();
   const box = $("clip-banner");
   if (!box) return;
