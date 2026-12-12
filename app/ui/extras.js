@@ -1132,6 +1132,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.64", items: ["The Sound menu lists single sounds first (Game, Discord only, My voice only), then two together, then three."] },
   { v: "0.2.63", items: ["The Sound menu is one list: Game, Game + Discord + my voice, Whole computer + my voice, Discord + my voice, Discord only, My voice only (when those were recorded). On the full recording, picking one plays that sound right away and makes it the sound for new clips; on a clip, it changes the clip's sound.",
     "Discord sound is also recorded from Vesktop (and Discord PTB and Canary, as before)."] },
   { v: "0.2.62", items: ["The Sound menu's Listen to has \"Whole computer + my voice\" (and \"Discord + my voice\") whenever both tracks are there and the recording's mix isn't already that. The sound called Everything is now named for what it is: Whole computer + my voice.",

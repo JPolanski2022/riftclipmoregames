@@ -1921,7 +1921,9 @@ function renderSoundControl() {
   const solo = !c && listening.value !== "0" && current;
   const open = (e) => actionMenu(e, null, [
     { header: c ? "This clip's sound" : "Sound (also for new clips)" },
-    ...presets.filter((k) => k !== "game_discord" || k === current).map((k) => ({ label: audioLabel(k), checked: k === current,
+    // Single sounds first, then two together, then three.
+    ...presets.filter((k) => k !== "game_discord" || k === current)
+      .map((k, i) => [k, i, presetSources(k, trackSources(tracks)).length]).sort((a, b) => a[2] - b[2] || a[1] - b[1]).map(([k]) => k).map((k) => ({ label: audioLabel(k), checked: k === current,
       title: c ? "Makes the clip's sound again from its tracks" : "Plays this sound now, and new clips get it", run: () => choose(k) })),
   ]);
   const working = soundBusy && c && soundBusy.clipId === c.id;
