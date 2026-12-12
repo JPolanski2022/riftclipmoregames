@@ -40,7 +40,19 @@ pub struct AudioAligner {
     pub unstamped: u64,
     /// Samples removed because the run had got ahead of when packets arrived.
     pub pulled_back: i64,
+    /// How far ahead of arrival this source stamps its packets (100 ns),
+    /// taken off every stamp. A device read back from an output (the whole
+    /// computer) stamps packets with when they will be heard, which can be
+    /// 150 ms after they arrive; placed as stamped, every packet looked
+    /// impossible and was cut, then the cut filled with silence: crackle.
+    pub ahead: i64,
+    /// The smallest lead seen in the current window, and packets in it.
+    window_min: i64,
+    window_len: u32,
 }
+
+/// Packets in a window over which a source's lead is measured (about 1 s).
+const AHEAD_WINDOW: u32 = 100;
 
 /// What to do with one packet: `silence` samples go first, then the packet
 /// from sample `skip` on.
@@ -54,7 +66,21 @@ impl AudioAligner {
     /// `base`: recording time (100 ns) the run starts at.
     pub fn new(rate: u32, base: i64) -> Self {
         let rate = rate as i64;
-        AudioAligner { rate, base, written: 0, tolerance: rate / 50, filled: 0, trimmed: 0, corrections: 0, stamped: 0, unstamped: 0, pulled_back: 0 }
+        AudioAligner {
+            rate,
+            base,
+            written: 0,
+            tolerance: rate / 50,
+            filled: 0,
+            trimmed: 0,
+            corrections: 0,
+            stamped: 0,
+            unstamped: 0,
+            pulled_back: 0,
+            ahead: 0,
+            window_min: i64::MAX,
+            window_len: 0,
+        }
     }
 
     /// Recording time (100 ns) of the next sample written.
@@ -81,6 +107,19 @@ impl AudioAligner {
             }
             Some(at) => {
                 self.stamped += 1;
+                // The lead: how much later than possible the packet is stamped
+                // (a packet captured on time is stamped up to its own length
+                // before it arrives). Its smallest value over the last window
+                // is taken off, so read jitter does not move it about.
+                let lead = at - (arrived - frames * TICKS / self.rate);
+                self.window_min = self.window_min.min(lead);
+                self.window_len += 1;
+                if self.stamped == 1 || self.window_len >= AHEAD_WINDOW {
+                    self.ahead = self.window_min.max(0);
+                    self.window_min = i64::MAX;
+                    self.window_len = 0;
+                }
+                let at = at - self.ahead;
                 let drift = (at - self.next_time()) * self.rate / TICKS; // + : packet is later than the run
                 if drift > self.tolerance {
                     self.filled += drift;
@@ -226,6 +265,34 @@ mod tests {
         let lag_ms = (a.next_time() - 2_002 * MS) / MS;
         assert!(lag_ms <= 50, "the run ends no more than 50 ms after real time: {lag_ms} ms");
         assert!(a.pulled_back > 0);
+    }
+
+    #[test]
+    fn packets_stamped_for_when_they_will_be_heard_are_not_cut() {
+        // The whole computer, read back from the output: a packet is made
+        // every 10 ms and stamped 155 ms later (when it will be heard); the
+        // audio thread reads it 0-25 ms after it was made.
+        let mut a = AudioAligner::new(48_000, 0);
+        for i in 0..10_000i64 {
+            let made = 100 * MS + i * 10 * MS;
+            let read = made + ((i * 37) % 26) * MS;
+            let p = a.place(Some(made + 155 * MS), 480, read);
+            a.advance(p.silence + 480 - p.skip);
+        }
+        assert!(a.corrections <= 3, "settles, instead of two corrections a packet: {}", a.corrections);
+        assert_eq!((a.trimmed, a.pulled_back), (0, 0), "no sound cut");
+        assert!(a.ahead > 100 * MS && a.ahead < 160 * MS, "the lead is learned: {} ms", a.ahead / MS);
+    }
+
+    #[test]
+    fn sources_stamped_on_time_are_not_shifted() {
+        let mut a = AudioAligner::new(48_000, 0);
+        for i in 0..1_000i64 {
+            let made = i * 10 * MS;
+            a.place(Some(made), 480, made + 10 * MS + ((i * 7) % 15) * MS);
+            a.advance(480);
+        }
+        assert_eq!(a.ahead, 0);
     }
 
     #[test]
