@@ -1317,7 +1317,6 @@ function renderCounts() {
   const [clips, favs] = state.clipCounts;
   $("count-clips").textContent = clips ? clips.toLocaleString() : "";
   $("count-favorites").textContent = favs ? favs.toLocaleString() : "";
-  $("rail-favorites").textContent = favs.toLocaleString();
   Nav.sync();
 }
 

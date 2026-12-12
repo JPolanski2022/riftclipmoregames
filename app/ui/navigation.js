@@ -3,7 +3,7 @@
 // Shared desktop navigation. Match search uses the summaries already in memory.
 // Clip titles stay in SQLite and are searched only after the Clips action.
 const Nav = (() => {
-  const labels = { home: "Home", history: "Matches", clips: "Clips", favorites: "Favorites",
+  const labels = { home: "Home", history: "Matches", clips: "Clips",
     insights: "Insights", champselect: "Champ select", storage: "Storage", settings: "Settings" };
   const shapes = {
     home: "M3 10 12 3l9 7v10H15v-6H9v6H3Z",
@@ -32,7 +32,7 @@ const Nav = (() => {
 
   function destination(tab, from, filter) {
     const page = tab === "matches" ? from || "history" : tab;
-    return page === "clips" && filter === "fav" ? "favorites" : page;
+    return page;
   }
 
   function sync() {

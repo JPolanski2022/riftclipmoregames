@@ -83,7 +83,7 @@ shows performance, gold, deaths, players and builds where the match data is avai
 - **Watching clips:** clicking a clip plays it on the full match timeline, with its range highlighted; it stops at the
   clip end. For older matches whose full recording was deleted, the clip plays in the same viewer on its own.
 - **Quick find** (Ctrl+K) jumps to a page, finds recent matches by champion, queue, result or account, and offers to search all clips. Use the arrow keys to move, Enter to open, or Esc to close.
-- **Sidebar** shows up to three recent games and direct links to Favorites, Storage and Settings. Use the panel button or Ctrl+\\ to collapse or expand it. Riftclips remembers your choice. Alt+Left goes back from a match or Settings.
+- **Sidebar** shows up to three recent games and direct links to Storage and Settings; Favorites is a filter on the Clips page. Use the panel button or Ctrl+\\ to collapse or expand it. Riftclips remembers your choice. Alt+Left goes back from a match or Settings.
 - **Clips** opens a searchable grid. Filter by champion, match date, involvement or Favorites. Ctrl+F focuses clip search. Open a clip in its match to see it in Watch, then use the Clips or Favorites breadcrumb to return.
 - **Online history** can sync match data and copies of clips with their first audio track. Full recordings stay local. Preview upload selection and size in Settings before signing in. Favorites, recent clips and individual Always overrides can each qualify.
 - **Cutting a clip** uses **Make a clip**, **Set start** / **Set end** (keys **I** / **O**), and **Save clip**. Drag the handles to adjust the selection.
