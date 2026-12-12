@@ -1681,6 +1681,7 @@ function updatePlayhead() {
 function startEditing() {
   if (!video || state.clipFile) return;
   clearClipIfFull();
+  if (!state.editing) state.zoom = null;
   state.editing = true;
   if (!state.sel) {
     const t = now();
@@ -1744,6 +1745,7 @@ function setSel(edge) {
     if (state.sel.start > t - 1) state.sel.start = Math.max(0, t - 10);
   }
   const wasOpen = state.editing;
+  if (!wasOpen) state.zoom = null;
   state.editing = true;
   if (!wasOpen) renderClipBar();
   renderSelection();
@@ -1775,6 +1777,7 @@ function selectAround(e) {
   clearClipIfFull();
   const total = duration();
   state.sel = { start: Math.max(0, e.rec_time - state.padBefore), end: Math.min(total || Infinity, e.rec_time + state.padAfter) };
+  if (!state.editing) state.zoom = null;
   state.editing = true;
   renderClipBar();
   const title = $("clip-title");
@@ -1796,6 +1799,7 @@ async function saveClip() {
     toast(`Saved clip "${title}"`);
     state.sel = null;
     state.editing = false;
+    state.zoom = null;
     $("clip-title").value = "";
     await refreshAfterClipChange();
     renderClipBar();

@@ -1132,6 +1132,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.66", items: ["Each new clip starts with the timeline zoomed out again."] },
   { v: "0.2.65", items: ["Insights: a highlight is no longer listed twice (once as its game, once on its own). The extra entry is taken out of the list; the video file is not touched.",
     "Making a clip: zoom into the timeline to place the start and end exactly. Use the Zoom in button, or scroll the mouse wheel on the timeline (Shift + scroll moves along)."] },
   { v: "0.2.64", items: ["The Sound menu lists single sounds first (Game, Discord only, My voice only), then two together, then three."] },
