@@ -109,7 +109,7 @@ async function matchActions(e, m) {
     { label: "Show file in Explorer", run: () => invoke("show_in_folder", { path: row.recording_path || d.clips[0].path }), disabled: !hasVideo, why: noVideo },
     own ? { label: "Re-cut its clips in sync", title: "Cut this match's clips again from the full recording, so their sound is in step with the picture",
       run: () => recutOne({ matchId: m.id }, async () => { state.allClips = await invoke("list_clips"); await selectMatch(m.id); }),
-      disabled: live || !row.recording_path || !d.clips.some((c) => !c.source), why: live ? "Still being recorded." : !row.recording_path ? "The full recording is gone." : "No clips Riftclip made." } : null,
+      disabled: live || !row.recording_path || !d.clips.some((c) => !c.source), why: live ? "Still being recorded." : !row.recording_path ? "The full recording is gone." : "No clips Riftclips made." } : null,
     "-",
     { label: "Set the mode …", run: () => setModeDialog([m]), disabled: live, why: "Still being played." },
     { label: "Set whether you won …", run: () => setResultDialog([m]), disabled: live, why: "Still being played." },
@@ -125,7 +125,7 @@ async function matchActions(e, m) {
 async function recutDialog(onlyMatch) {
   const [clips, matches] = await Promise.all([invoke("list_clips"), invoke("list_matches")]);
   const byId = new Map(matches.map((m) => [m.id, m]));
-  // Clips Riftclip made, whose match still has its full recording.
+  // Clips Riftclips made, whose match still has its full recording.
   const can = clips.filter((c) => !c.source && !c.file_offset && c.match_id !== null && byId.get(c.match_id) && byId.get(c.match_id).recording_path)
     .sort((a, b) => b.created_at - a.created_at);
   const left = clips.filter((c) => !c.source && !c.file_offset).length - can.length;
@@ -220,7 +220,7 @@ async function statsDialog(m) {
 /** "Audio sync" for one clip: move its own sound (its file only), then
  *  `after()` (to load it fresh). */
 async function clipSyncDialog(c, after) {
-  if (c.source || c.file_offset) return toast("Only clips Riftclip made have their own Audio sync; for this one use Audio sync on its match.");
+  if (c.source || c.file_offset) return toast("Only clips Riftclips made have their own Audio sync; for this one use Audio sync on its match.");
   const current = await invoke("clip_audio_sync", { clipId: c.id });
   const input = h("input", { type: "number", value: Math.round(current), step: 10, min: -5000, max: 5000, style: "width:110px" });
   const nudge = (ms) => { input.value = String(Math.max(-5000, Math.min(5000, (Number(input.value) || 0) + ms))); };
@@ -619,7 +619,7 @@ function onlineStorageCard(o, rerender) {
   const toSettings = (e) => { e.preventDefault(); showTab("settings"); };
   if (!o.signed_in) {
     return h("div", { class: "card st-card" }, h("h3", {}, "Online"),
-      h("p", { class: "dim st-rule" }, "Nothing is online: Riftclip isn't signed in to an online history. ", h("a", { href: "#", onclick: toSettings }, "Set it up in Settings › Online history")));
+      h("p", { class: "dim st-rule" }, "Nothing is online: Riftclips isn't signed in to an online history. ", h("a", { href: "#", onclick: toSettings }, "Set it up in Settings › Online history")));
   }
   const pct = Math.min(100, (100 * o.clips_bytes) / o.quota_bytes);
   const reason = (c) => (c.web === 1 ? "Kept online by you" : c.favorite && o.favorites ? "Favorite" : "Recent");
@@ -1052,7 +1052,7 @@ const audioSettings = () => ({ output_device: "", mic_device: "", ...(state.sett
 function insightsCard(card, field, check) {
   const i = state.settings.insights || {};
   return card("Insights Capture",
-    h("p", { class: "dim card-note" }, "Use Riftclip as the library for Insights Capture: Insights records your games and finds the kills and deaths, and Riftclip shows its recordings, highlights and clips with those moments. Videos stay where Insights saves them; Riftclip never deletes them. While this is on, Riftclip records only League (turn League recording off in Insights)."),
+    h("p", { class: "dim card-note" }, "Use Riftclips as the library for Insights Capture: Insights records your games and finds the kills and deaths, and Riftclips shows its recordings, highlights and clips with those moments. Videos stay where Insights saves them; Riftclips never deletes them. While this is on, Riftclips records only League (turn League recording off in Insights)."),
     field("Show Insights Capture's videos", "New ones appear within a minute of Insights saving them.", check("s-ins-on", !!i.enabled)),
     field("Your Valorant names", "Your main and alt accounts, one per line (e.g. Justin#NA1), so your kills and deaths in the kill feed are found on all of them. Changing this updates matches already in the library.",
       h("textarea", { id: "s-ins-val", rows: 3, style: "width:220px", value: (i.valorant_names || []).join("\n") })),
@@ -1065,8 +1065,8 @@ function insightsCard(card, field, check) {
 function otherGamesCard(card, field, check) {
   state.customGames = structuredClone(state.settings.custom_games || []);
   return card("Other games",
-    state.settings.insights && state.settings.insights.enabled && h("p", { class: "card-note" }, "Insights Capture is on, so Riftclip does not record these games (Insights does). The settings below apply when it is off."),
-    h("p", { class: "dim card-note" }, "Add a game for Riftclip to record when Insights Capture is not doing it: it is recorded from when its window opens until the game closes, as one recording. Use the mark hotkey for moments you want to find again."),
+    state.settings.insights && state.settings.insights.enabled && h("p", { class: "card-note" }, "Insights Capture is on, so Riftclips does not record these games (Insights does). The settings below apply when it is off."),
+    h("p", { class: "dim card-note" }, "Add a game for Riftclips to record when Insights Capture is not doing it: it is recorded from when its window opens until the game closes, as one recording. Use the mark hotkey for moments you want to find again."),
     h("div", { id: "cg-list" }),
     h("div", { class: "cg-add" },
       h("select", { id: "cg-pick", onchange: (e) => pickWindow(e.target.value) }, h("option", { value: "" }, "Pick an open game window …")),
@@ -1132,6 +1132,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.70", items: ["Riftclip is now called Riftclips (window title, sidebar and messages). Your recordings folder and data stay where they are."] },
   { v: "0.2.69", items: ["Riftclip's own icon (the .exe, so desktop and Start menu shortcuts) is now the new logo too."] },
   { v: "0.2.68", items: ["Fixed: clips didn't load after 0.2.67 (\"Command list_clips not found\").", "The Classic sidebar shows the new logo."] },
   { v: "0.2.67", items: ["Match review: gold actually earned over the game (team or lane gold, XP and CS, with the biggest swing and when the game turned), your game in numbers against your lane opponent, objectives and bans for both teams, and your build path (items by trip to the shop, skill order).", "From the main RiftClip: protection for unfinished recordings, faster clip lists, overlay ranks panel sized for both teams, and fixes."] },
@@ -1281,7 +1282,7 @@ const kdaOf = (k, d, a) => ((k + a) / Math.max(1, d)).toFixed(2);
 const winPct = (w, l) => (w + l ? Math.round(100 * w / (w + l)) : null);
 
 /** Insights > Champions: win rate, KDA, CS per minute and latest games per
- *  champion, over the games the Insights filters chose (Riftclip's match list
+ *  champion, over the games the Insights filters chose (Riftclips' match list
  *  rows, `list`). Sorting redraws only this card. */
 function championsCard(list) {
   const body = h("div", { class: "ch-table" });
@@ -1350,7 +1351,7 @@ const tierName = (r) => r.tier ? `${r.tier[0]}${r.tier.slice(1).toLowerCase()} $
 const lpText = (r) => `${tierName(r)} · ${r.lp} LP`;
 const queueOfMatch = (m) => (/flex/i.test(queueKey(m)) ? "RANKED_FLEX_SR" : /ranked/i.test(queueKey(m)) && !/5s|arena|tft/i.test(queueKey(m)) ? "RANKED_SOLO_5x5" : "");
 
-/** Ranks kept by Riftclip, loaded once (then on each visit to Match history). */
+/** Ranks kept by Riftclips, loaded once (then on each visit to Match history). */
 async function loadRanks() {
   try { state.ranks = await invoke("rank_history"); } catch (_) { state.ranks = state.ranks || []; }
   return state.ranks;
@@ -1420,7 +1421,7 @@ function sessionRecap(list) {
 
 // ---- the Insights page
 
-/** What the desktop adds to the shared Insights page: the ranks Riftclip
+/** What the desktop adds to the shared Insights page: the ranks Riftclips
  *  kept, the last session, the Champions table, and names that look players up. */
 async function insightsOptions() {
   await Promise.all([loadMatches(), loadRanks()]);

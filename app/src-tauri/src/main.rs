@@ -182,7 +182,7 @@ fn open_library(app: &AppHandle) {
     let look = enabled_look(&current_settings(&app.state::<AppState>()).look).to_string();
     let classic = look == "classic";
     let built = WebviewWindowBuilder::new(app, "library", WebviewUrl::App(look_page(&look).trim_start_matches('/').into()))
-        .title("Riftclip")
+        .title("Riftclips")
         .inner_size(1280.0, 800.0)
         .min_inner_size(900.0, 600.0)
         // The new look draws its own title bar to match the theme (the
@@ -760,7 +760,7 @@ fn main() {
                                 log(&app.state::<AppState>().base_dir, &e);
                             } else if !has_update && app.state::<AppState>().status.lock().unwrap().update.is_none() {
                                 if let Some(tray) = app.tray_by_id("main") {
-                                    let _ = tray.set_tooltip(Some("Riftclip is up to date"));
+                                    let _ = tray.set_tooltip(Some("Riftclips is up to date"));
                                 }
                             }
                         });

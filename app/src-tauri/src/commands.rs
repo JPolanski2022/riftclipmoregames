@@ -293,7 +293,7 @@ pub fn set_clip_audio_sync(state: State<AppState>, clip_id: i64, total_ms: f64) 
     let lib = lib(&state)?;
     let clip = lib.get_clip(clip_id).map_err(|e| e.to_string())?;
     if !clip.source.is_empty() || clip.file_offset.is_some() {
-        return Err("Only clips Riftclip made have their own Audio sync; move the sound of the whole match instead.".into());
+        return Err("Only clips Riftclips made have their own Audio sync; move the sound of the whole match instead.".into());
     }
     if !Path::new(&clip.path).is_file() {
         return Err("The clip's file is gone.".into());
@@ -361,7 +361,7 @@ pub fn fix_drift(state: State<AppState>, match_id: i64, apply: bool) -> Result<D
 fn drift_of_match(lib: &Library, ffmpeg: &Ffmpeg, base_dir: &Path, match_id: i64, apply: bool) -> Result<DriftReport, String> {
     let m = lib.get_match(match_id).map_err(|e| e.to_string())?;
     if !m.source.is_empty() {
-        return Err("This recording is from Insights Capture or another app; only Riftclip's own recordings can be fixed here.".into());
+        return Err("This recording is from Insights Capture or another app; only Riftclips' own recordings can be fixed here.".into());
     }
     let file = m.recording_path.clone().filter(|p| Path::new(p).is_file()).ok_or("The full recording of this match is gone, so the drift cannot be measured.")?;
     // A sound move from before (an edit list) would count as drift: take it out first.
