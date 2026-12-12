@@ -791,7 +791,7 @@ function showTab(tab) {
   }
   state.tab = tab;
   Nav.sync();
-  $("tab-champselect").hidden = !champSelect && tab !== "champselect";
+  $("tab-champselect").hidden = !livePhase && tab !== "champselect";
   const shown = tab;
   for (const t of ["home", "history", "matches", "champselect", "clips", "insights", "storage", "settings"]) $("view-" + t).hidden = t !== shown;
   if (tab === "champselect") renderChampSelect();
@@ -1278,6 +1278,7 @@ async function pollStatus() {
     const before = state.status;
     state.status = await invoke("get_status");
     renderStatus();
+    updateLiveEntry();
     if (before.match_id !== state.status.match_id || before.text !== state.status.text) {
       if (state.tab === "matches") await loadMatches();
       else if (state.tab === "history") { await loadMatches(); renderHistory(); }
@@ -1555,7 +1556,7 @@ function renderMatchView() {
 
   const player = h("div", { class: "player", id: "player" });
   const hero = h("div", { class: "hero", id: "hero" }, player, h("div", { id: "clip-banner" }));
-  const origins = { clips: state.clipFilter === "fav" ? "Favorites" : "Clips", home: "Home", insights: "Insights", storage: "Storage", champselect: "Champ select" };
+  const origins = { clips: state.clipFilter === "fav" ? "Favorites" : "Clips", home: "Home", insights: "Insights", storage: "Storage" };
   const from = origins[state.matchFrom] ? [state.matchFrom, origins[state.matchFrom]] : ["history", "Matches"];
   const at = state.matches.findIndex((x) => x.id === m.id);
   const older = state.matches[at + 1], newer = at > 0 ? state.matches[at - 1] : null;
@@ -2982,14 +2983,47 @@ function openClipPlayer(c) {
 
 const POSITION_NAMES = { top: "Top", jungle: "Jungle", middle: "Mid", bottom: "Bot", utility: "Support" };
 var champSelect = null; // var: showTab reads it before this line runs
+// The last champ select seen: kept on its page through the loading screen.
+var lastChampSelect = null;
+var livePhase = null;
+
+/** Where the game is: "cs" (champ select), "loading", "game" or null. */
+function gamePhase() {
+  if (champSelect) return "cs";
+  if (state.status.match_id != null) return "game";
+  if (/^Game loading/.test(state.status.text || "")) return "loading";
+  return null;
+}
+
+/** The sidebar's live entry follows the game: Champ select, then Game
+ *  loading, then Live game (which opens the match being played). Someone
+ *  watching champ select is taken to the match when it starts. */
+function updateLiveEntry() {
+  const phase = gamePhase();
+  const before = livePhase;
+  livePhase = phase;
+  const label = { cs: "Champ select", loading: "Game loading", game: "Live game" }[phase] || "Champ select";
+  const button = $("tab-champselect");
+  if ($("live-label").textContent !== label) {
+    $("live-label").textContent = label;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    $("live-icon").replaceChildren(Nav.symbol(phase === "game" ? "live" : "champselect"));
+  }
+  $("cs-live").hidden = !phase;
+  button.hidden = !phase && state.tab !== "champselect";
+  if (phase === "game" && before !== "game" && state.tab === "champselect") openMatch(state.status.match_id);
+  else if (phase !== before && state.tab === "champselect") renderChampSelect();
+  Nav.sync();
+}
 
 async function pollChampSelect() {
   try {
     const next = await invoke("get_champ_select");
     const changed = JSON.stringify(next) !== JSON.stringify(champSelect);
+    if (next) lastChampSelect = next;
     champSelect = next;
-    $("cs-live").hidden = !champSelect;
-    $("tab-champselect").hidden = !champSelect && state.tab !== "champselect";
+    updateLiveEntry();
     if (changed && state.tab === "champselect") renderChampSelect();
   } catch (_) { /* shutting down */ }
 }
@@ -3023,7 +3057,9 @@ function seatRow(seat, enemy) {
 
 function renderChampSelect() {
   const box = $("champselect");
-  const cs = champSelect;
+  // Through the loading screen the final picks stay up.
+  const loading = !champSelect && gamePhase() === "loading";
+  const cs = champSelect || (loading ? lastChampSelect : null);
   if (!cs) {
     box.replaceChildren(
       h("div", { class: "page-head" }, h("h1", {}, "Champ select")),
@@ -3035,7 +3071,7 @@ function renderChampSelect() {
   }
   wantIcons([...cs.allies, ...cs.enemies].map((s) => s.champion));
   wantRanks([...cs.allies, ...cs.enemies].map((s) => s.tier));
-  const phase = { PLANNING: "Declaring picks", BAN_PICK: "Bans and picks", FINALIZATION: "Final moments" }[cs.phase] || cs.phase;
+  const phase = loading ? "Game loading" : { PLANNING: "Declaring picks", BAN_PICK: "Bans and picks", FINALIZATION: "Final moments" }[cs.phase] || cs.phase;
   const mine = h("div", { class: "card cs-mine" },
     champIcon(cs.my_champion, "xl"),
     h("div", { class: "who" },
@@ -3054,7 +3090,7 @@ function renderChampSelect() {
     h("div", { class: "row2 cs-teams" },
       team("Your team", cs.allies, false, cs.allies_opgg),
       team("Enemy team", cs.enemies, true, cs.enemies_opgg)),
-    anyHidden ? h("p", { class: "dim cs-note" }, "Riot hides some players' names in this champ select, so their profiles can't be shown. Enemy picks still appear as they're made, with matchup links.") : null);
+    anyHidden ? h("p", { class: "dim cs-note" }, "Riot hides some players' names in this champ select, so their profiles can't be shown. Enemy picks still appear as they're made, with matchup links.") : "");
 }
 
 // ================================================================ settings
