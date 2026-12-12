@@ -53,6 +53,11 @@ shows performance, gold, deaths, players and builds where the match data is avai
 
 - **Plays to review** picks up to three distinct fights or objectives. Playback includes the
   setup when available. The death breakdown uses the League client's postgame timeline.
+- **Gold lead** uses the gold each player actually earned (kills, CS, plates, objectives, passive
+  income) once the game's timeline has been read from the League client: the team's lead, or your
+  lead over your lane opponent in gold, XP or CS, a point a minute. It marks your kills, deaths and
+  objectives, says when the game turned for good, and plays the biggest one-minute gain and drop
+  with what happened in it. Games without a timeline (older than the client's ~21) keep:
 - **Team item gold lead** shows the difference in inventory value. The biggest gain and drop
   compare one-minute windows in recording time, skipping gaps longer than 12 seconds.
   Purchases and sales can change the lead even without a fight.

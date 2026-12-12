@@ -106,6 +106,14 @@ pub fn match_deaths(state: State<AppState>, match_id: i64) -> Result<DeathsInfo,
     Ok(DeathsInfo { report, state: st, next_try: s.next_try, error: s.last_error })
 }
 
+/// Gold, XP and CS over the game from its timeline (gold actually earned,
+/// not item value), for the team and against my lane opponent. `None`
+/// until the timeline has been read.
+#[tauri::command(async)]
+pub fn match_goldline(state: State<AppState>, match_id: i64) -> Result<Option<library::goldline::GoldLine>, String> {
+    library::goldline::for_match(&lib(&state)?, match_id).map_err(|e| e.to_string())
+}
+
 /// Look in the League client for game details now.
 #[tauri::command]
 pub fn fetch_details(state: State<AppState>) {

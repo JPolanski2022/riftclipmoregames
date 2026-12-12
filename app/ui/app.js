@@ -1407,14 +1407,16 @@ function renderMatchList() {
 let detailVersion = 0;
 async function loadDetails(id) {
   const ticket = ++detailVersion;
-  const [details, stats, links, par] = await Promise.all([
+  const [details, stats, links, par, goldline] = await Promise.all([
     invoke("match_details", { id }),
     invoke("match_stats", { matchId: id }).catch(() => null),
     invoke("opgg_links", { matchId: id }).catch(() => null),
     invoke("match_par", { matchId: id }).catch(() => null),
+    invoke("match_goldline", { matchId: id }).catch(() => null),
   ]);
   if (id !== state.selectedId || ticket !== detailVersion) return false;
   state.details = details;
+  state.goldline = goldline;
   state.stats = stats;
   state.links = links;
   state.par = par;
@@ -2368,7 +2370,8 @@ function reviewOverview() {
     if (!rows.length) plays.append(h("p", { class: "dim" }, "No individual fights or major objectives recorded for this match."));
   };
   draw(deathReports.get(d.match.id));
-  const chart = state.stats?.stats.gold?.length > 1 ? goldChart() : null;
+  // Gold earned from the game's timeline when it has been read; item gold otherwise.
+  const chart = state.goldline?.points?.length > 1 ? earnedGoldChart(state.goldline) : state.stats?.stats.gold?.length > 1 ? goldChart() : null;
   return { top: chart ? h("div", { class: "review-top" }, plays, chart) : plays, draw };
 }
 
@@ -2433,6 +2436,111 @@ function performanceRow() {
       kpi("CS / min", s.cs_per_min === null ? "—" : s.cs_per_min.toFixed(1), s.cs_per_min, hist.map((x) => x.cs_per_min), true, (d) => d.toFixed(1)),
       kpi("Kill participation", pct(s.kill_share), s.kill_share, hist.map((x) => x.kill_share), true, (d) => Math.round(d * 100) + " pts"),
       kpi("Deaths", String(s.deaths), s.deaths, hist.map((x) => x.deaths), false, (d) => d.toFixed(1))));
+}
+
+// ---------------------------------------------------------------- earned gold
+
+const GOLD_VIEWS = [["team", "Team gold"], ["gold", "Lane gold"], ["xp", "Lane XP"], ["cs", "Lane CS"]];
+let goldView = loadPref("goldView", "team");
+
+/** What happened between two game times, in a few words: kills by side,
+ *  my deaths and objectives. */
+function swingCauses(t0, t1) {
+  const evs = state.details.events.filter((e) => Number.isFinite(e.game_time) && e.game_time > t0 && e.game_time <= t1);
+  const out = [];
+  const kills = (who) => evs.filter((e) => e.type === "champion_kill" && who.includes(e.involvement)).length;
+  const mine = kills(["killer"]), died = kills(["victim"]), ours = kills(["killer", "assist", "team"]), theirs = kills(["victim", "enemy"]);
+  if (mine) out.push(mine === 1 ? "you got a kill" : `you got ${mine} kills`);
+  if (died) out.push("you died");
+  if (ours - mine > 0) out.push(`${ours - mine} more kill${ours - mine === 1 ? "" : "s"} for your team`);
+  if (theirs - died > 0) out.push(`${theirs - died} kill${theirs - died === 1 ? "" : "s"} for them`);
+  const names = { dragon: "dragon", baron: "Baron", herald: "Herald", voidgrubs: "grubs", atakhan: "Atakhan", turret: "tower", inhibitor: "inhibitor" };
+  for (const e of evs.filter((x) => names[x.type])) out.push(`${names[e.type]} ${e.involvement === "enemy" ? "for them" : "for you"}`);
+  return out.length ? out.slice(0, 4).join(", ") : "no fights: farm, plates or passive gold";
+}
+
+/** Gold actually earned (and XP and CS) over the game, from the League
+ *  client's timeline: the team's lead, or mine over my lane opponent. */
+function earnedGoldChart(gl) {
+  const lane = !!gl.opponent;
+  if (!lane || !GOLD_VIEWS.some(([k]) => k === goldView)) goldView = "team";
+  const view = lane ? goldView : "team";
+  const pts = gl.points.filter((p) => p[view] !== undefined && p[view] !== null);
+  const val = (p) => p[view];
+  const unit = { team: "gold", gold: "gold", xp: "XP", cs: "CS" }[view];
+  const fmt = (n) => (view === "cs" ? signed(n) : signedShort(n));
+  const rec = (t) => Footage.recordingTime(state.details.events, t);
+  const W = 400, H = 112;
+  const len = Math.max(pts.at(-1).t, 1);
+  const lo = Math.min(0, ...pts.map(val)), hi = Math.max(0, ...pts.map(val));
+  const pad = (hi - lo) * 0.12 || (view === "cs" ? 5 : 500);
+  const Y = (v) => H - ((v - (lo - pad)) / ((hi + pad) - (lo - pad))) * H;
+  const X = (t) => (t / len) * W;
+  const zero = Y(0);
+  const line = pts.map((p) => `${X(p.t).toFixed(1)},${Y(val(p)).toFixed(1)}`).join(" ");
+  const area = `${X(pts[0].t).toFixed(1)},${zero.toFixed(1)} ${line} ${X(pts.at(-1).t).toFixed(1)},${zero.toFixed(1)}`;
+  const box = h("div", { class: "chartbox", title: "Select a point to watch" });
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="chart">
+    <defs><clipPath id="eab"><rect x="0" y="0" width="${W}" height="${zero}"/></clipPath><clipPath id="ebe"><rect x="0" y="${zero}" width="${W}" height="${H}"/></clipPath>
+    <linearGradient id="egp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--up)" stop-opacity=".45"/><stop offset="1" style="stop-color:var(--up)" stop-opacity="0"/></linearGradient>
+    <linearGradient id="egn" x1="0" y1="1" x2="0" y2="0"><stop offset="0" style="stop-color:var(--down)" stop-opacity=".45"/><stop offset="1" style="stop-color:var(--down)" stop-opacity="0"/></linearGradient></defs>
+    <line x1="0" x2="${W}" y1="${zero}" y2="${zero}" style="stroke:var(--line2)" vector-effect="non-scaling-stroke"/>
+    <polygon points="${area}" fill="url(#egp)" clip-path="url(#eab)"/><polygon points="${area}" fill="url(#egn)" clip-path="url(#ebe)"/>
+    <polyline points="${line}" fill="none" style="stroke:var(--up)" stroke-width="2" clip-path="url(#eab)" vector-effect="non-scaling-stroke"/>
+    <polyline points="${line}" fill="none" style="stroke:var(--down)" stroke-width="2" clip-path="url(#ebe)" vector-effect="non-scaling-stroke"/></svg>`;
+  // My kills and deaths, and objectives, along the bottom.
+  const marks = h("div", { class: "eg-marks" });
+  for (const e of state.details.events) {
+    if (!Number.isFinite(e.game_time) || e.game_time > len) continue;
+    const kind = e.type === "champion_kill" ? { killer: "kill", victim: "death" }[e.involvement] : OBJECTIVES.includes(e.type) && e.type !== "turret" ? (e.involvement === "enemy" ? "obj-theirs" : "obj-ours") : null;
+    if (!kind) continue;
+    const m = h("i", { class: "eg-mark " + kind, title: `${clock(rec(e.game_time))} · ${e.detail}` });
+    m.style.left = (100 * e.game_time / len) + "%";
+    marks.append(m);
+  }
+  const at = (t) => pts.reduce((best, p) => (Math.abs(p.t - t) < Math.abs(best.t - t) ? p : best), pts[0]);
+  box.addEventListener("click", (e) => {
+    const r = box.getBoundingClientRect();
+    watchReview(rec(clamp((e.clientX - r.left) / r.width, 0, 1) * len));
+  });
+  box.addEventListener("mousemove", (e) => {
+    const r = box.getBoundingClientRect();
+    const p = at(clamp((e.clientX - r.left) / r.width, 0, 1) * len);
+    const laneText = p.gold !== undefined ? `\nvs ${gl.opponent}: ${signed(p.gold)} gold · ${signed(p.xp)} XP · ${signed(p.cs)} CS` : "";
+    showTip(`${clock(rec(p.t))} · team ${signed(p.team)} gold${laneText}`, e.clientX, r.top);
+  });
+  box.addEventListener("mouseleave", hideTip);
+
+  // The biggest one-minute gain and drop, with what happened in that minute.
+  const steps = pts.slice(1).map((p, i) => ({ t0: pts[i].t, t1: p.t, delta: val(p) - val(pts[i]) }));
+  const best = steps.reduce((a, b) => (b.delta > (a?.delta ?? 0) ? b : a), null);
+  const worst = steps.reduce((a, b) => (b.delta < (a?.delta ?? 0) ? b : a), null);
+  const swing = (sw, label) => sw && h("button", { class: "swing eg-swing", type: "button", title: "Watch this minute",
+    onclick: () => watchReview(rec(sw.t0)) },
+    h("span", {}, label, h("small", { class: "num" }, `${clock(rec(sw.t0))} – ${clock(rec(sw.t1))} · ${swingCauses(sw.t0, sw.t1)}`)),
+    h("b", { class: "num " + sideClass(sw.delta) }, fmt(sw.delta) + " " + unit), icon("play"));
+
+  // Where the lead last changed hands, when it ended clearly one way.
+  const end = val(pts.at(-1));
+  let turned = null;
+  if (Math.abs(end) >= (view === "cs" ? 10 : view === "xp" ? 500 : 1000)) {
+    for (let i = pts.length - 1; i > 0; i--) if (Math.sign(val(pts[i - 1])) !== Math.sign(end) && val(pts[i - 1]) !== 0) { turned = pts[i]; break; }
+  }
+  const lead = (min) => { const p = gl.points.find((x) => x.t >= min * 60); return p && p.gold !== undefined ? p : null; };
+  const atMin = [10, 15].map((min) => [min, lead(min)]).filter(([, p]) => p);
+
+  const tabs = lane ? h("div", { class: "seg eg-views" }, ...GOLD_VIEWS.map(([k, label]) => h("button", { type: "button", class: k === view ? "active" : "",
+    onclick: () => { goldView = k; savePref("goldView", k); const old = box.closest(".review-gold"); old.replaceWith(earnedGoldChart(gl)); } }, label))) : null;
+  return h("section", { class: "card review-gold earned" },
+    h("h3", {}, view === "team" ? "Team gold lead" : `${GOLD_VIEWS.find(([k]) => k === view)[1]} vs ${gl.opponent}`,
+      h("span", { class: "r num " + sideClass(end) }, "End " + fmt(end) + " " + unit)),
+    tabs, box, marks,
+    h("div", { class: "axis num" }, h("span", {}, clock(rec(0))), h("span", {}, clock(rec(len / 3))), h("span", {}, clock(rec(len * 2 / 3))), h("span", {}, clock(rec(len)))),
+    turned ? h("p", { class: "eg-turn" }, `The ${view === "team" ? "game" : "lane"} turned ${end > 0 ? "your way" : "against you"} for good at `, h("b", { class: "num" }, clock(rec(turned.t))), ".") : null,
+    h("div", { class: "swing-options" }, swing(best, "Biggest gain"), swing(worst, "Biggest drop")),
+    lane && atMin.length ? h("div", { class: "eg-at" }, ...atMin.map(([min, p]) => h("span", {}, h("b", {}, `At ${min} min`),
+      h("span", { class: "num " + sideClass(p.gold) }, signed(p.gold) + " gold"), h("span", { class: "num " + sideClass(p.xp) }, signed(p.xp) + " XP"), h("span", { class: "num " + sideClass(p.cs) }, signed(p.cs) + " CS")))) : null,
+    h("small", {}, "Gold earned (kills, CS, plates, objectives, passive income) from the League client's timeline, a point a minute. Recording time."));
 }
 
 function goldChart() {
@@ -2787,6 +2895,10 @@ function deathsReview(onReport) {
     if (info && info.report) {
       deathReports.set(id, info.report);
       holder._reload = null;
+      // The timeline just arrived: the gold chart can switch to gold earned.
+      if (!state.goldline) invoke("match_goldline", { matchId: id }).then((g) => {
+        if (g && state.details?.match.id === id && !state.goldline) { state.goldline = g; renderBelow(); }
+      }).catch(() => {});
       if (holder.isConnected) { draw(info.report); onReport(info.report); }
     }
     else drawPending(info || { state: "waiting" });

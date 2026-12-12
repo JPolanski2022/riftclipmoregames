@@ -521,6 +521,7 @@ fn main() {
             commands::set_clip_audio,
             commands::list_microphones,
             commands::match_deaths,
+            commands::match_goldline,
             commands::fetch_details,
             storage::preview_upload,
             storage::storage_overview,

@@ -82,3 +82,19 @@
 .cp-game:hover:not(:disabled) { background: var(--hover); }
 .cp-game > span:nth-child(3) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-game .ico { width: 14px; height: 14px; color: var(--dim); }
+
+/* Review: gold earned from the timeline (earnedGoldChart). */
+.review-gold.earned .eg-views { display: inline-flex; margin: 0 0 10px; }
+.review-gold.earned .eg-views button { font-size: 12.5px; padding: 3px 10px; }
+.eg-marks { position: relative; height: 10px; margin: 4px 0 2px; }
+.eg-mark { position: absolute; top: 1px; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; }
+.eg-mark.kill { background: var(--up); }
+.eg-mark.death { background: var(--down); }
+.eg-mark.obj-ours, .eg-mark.obj-theirs { border-radius: 2px; transform: rotate(45deg); background: var(--gold); }
+.eg-mark.obj-theirs { background: transparent; box-shadow: inset 0 0 0 1.5px var(--gold); }
+.eg-turn { margin: 10px 0 0; font-size: 13.5px; color: var(--dim); }
+.eg-turn b { color: var(--text); }
+.eg-swing small { white-space: normal; }
+.eg-at { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-top: 10px; font-size: 13px; }
+.eg-at > span { display: inline-flex; gap: 10px; align-items: baseline; }
+.eg-at b { font-weight: 600; }
