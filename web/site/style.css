@@ -836,3 +836,16 @@ html[data-theme=night][data-look=scoreboard] button { border-radius: 8px; }
 html[data-theme=night][data-look=scoreboard] h1.large { font-weight: 600; }
 html[data-theme=night] .sb-tr + .sb-tr { border-top-color: var(--ll-line); }
 html[data-theme=night] .sb-lvl { box-shadow: 0 0 0 2px #000; }
+
+/* the gold lead from the game's timeline (earnedGoldCard) */
+.eg-card .eg-views { margin: 0 0 10px; }
+.eg-turn { margin: 10px 0 0; font-size: 13.5px; }
+.eg-swings { display: grid; gap: 6px; margin-top: 10px; }
+.eg-swing { display: flex; justify-content: space-between; gap: 10px; font-size: 13.5px; }
+.eg-at { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: 13px; }
+.eg-at > span { display: inline-flex; gap: 8px; align-items: baseline; }
+.eg-card .note { margin-top: 10px; font-size: 12px; }
+.mw-below { grid-template-columns: minmax(0, 1fr); }
+.eg-card { min-width: 0; }
+.eg-card .eg-views { max-width: 100%; }
+@media (min-width: 900px) { .mw-below { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }

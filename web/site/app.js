@@ -1119,14 +1119,14 @@ async function buildMatch(scr, id, selectedClip) {
         h("button", { type: "button", role: "tab", class: key === tab ? "on" : "", "aria-selected": String(key === tab), onclick: () => { tab = key; setPref("matchTab", key); drawTab(); } }, label)));
       put(tabsBox, seg,
         tab === "overview" ? sbScoreboard(players, opgg.players || [], m)
-          : tab === "analysis" ? [deathsOnline(d), sbAnalysis(players, m, s), goldCard(s, m)]
+          : tab === "analysis" ? [deathsOnline(d), sbAnalysis(players, m, s), goldCard(s, m, d)]
             : sbBuild(me));
     };
     drawTab();
     put(scr.body, sbMatchHead(m, s, me, players, opgg), timelineCard(d.events || [], clipsHere, m, selectedClip), tabsBox);
     return;
   }
-  put(scr.body, head, timelineCard(d.events || [], clipsHere, m, selectedClip), deathsOnline(d), h("div", { class: "mw-below" }, teamsCard(players, opgg.players || []), goldCard(s, m)));
+  put(scr.body, head, timelineCard(d.events || [], clipsHere, m, selectedClip), deathsOnline(d), h("div", { class: "mw-below" }, teamsCard(players, opgg.players || []), goldCard(s, m, d)));
 }
 
 /** How each death happened, when Riftclips has read the game's timeline. */
@@ -1542,11 +1542,18 @@ function teamsCard(players, links) {
       ...players.filter((p) => p.team === t).map(row)))));
 }
 
-function goldCard(s, m) {
+const GOLD_VIEWS = [["team", "Team"], ["gold", "Gold"], ["xp", "XP"], ["cs", "CS"]];
+
+/** The gold lead over the game. With the game's timeline (read by Riftclips
+ *  on the PC after the game): gold actually earned, for the team or against
+ *  the lane opponent (gold, XP, CS). Otherwise the value of items. */
+function goldCard(s, m, d) {
+  const gl = d && d.goldline;
+  if (gl && gl.points && gl.points.length > 1) return earnedGoldCard(gl, m, d.events || []);
   const g = s.gold || [];
   const readout = h("span", { class: "r num " + side(s.gold_final) });
   const rest = () => { readout.className = "r num " + side(s.gold_final); readout.textContent = `peak ${signedShort(s.gold_peak)} · end ${signedShort(s.gold_final)}`; };
-  const head = h("h3", {}, "Gold lead", g.length > 1 ? readout : null);
+  const head = h("h3", {}, "Item gold lead", g.length > 1 ? readout : null);
   if (g.length < 2) return h("div", { class: "card" }, head, h("div", { class: "dim" }, "Not recorded for this match."));
   rest();
   const W = 400, H = 112;
@@ -1587,6 +1594,87 @@ function goldCard(s, m) {
   box.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") end(); });
   const q = (f) => clock(len * f);
   return h("div", { class: "card" }, head, box, h("div", { class: "axis num" }, h("span", {}, "00:00"), h("span", {}, q(1 / 3)), h("span", {}, q(2 / 3)), h("span", {}, clock(len))));
+}
+
+/** Game time to recording time, from the nearest event that has both. */
+function recTime(events, t) {
+  let best = null;
+  for (const e of events) if (Number.isFinite(e.game_time) && (!best || Math.abs(e.game_time - t) < Math.abs(best.game_time - t))) best = e;
+  return best ? t + (best.rec_time - best.game_time) : t;
+}
+
+let goldView = pref("goldView", "team");
+function earnedGoldCard(gl, m, events) {
+  const lane = !!gl.opponent;
+  const view = lane && GOLD_VIEWS.some(([k]) => k === goldView) ? goldView : "team";
+  const unit = { team: "gold", gold: "gold", xp: "XP", cs: "CS" }[view];
+  const fmt = (n) => (view === "cs" ? signed(n) : signedShort(n));
+  const g = gl.points.filter((p) => p[view] !== undefined && p[view] !== null).map((p) => ({ t: recTime(events, p.t), diff: p[view], p }));
+  const end = g[g.length - 1].diff;
+  const readout = h("span", { class: "r num " + side(end) });
+  const rest = () => { readout.className = "r num " + side(end); readout.textContent = `end ${fmt(end)} ${unit}`; };
+  rest();
+  const W = 400, H = 112;
+  const t0 = Math.min(0, g[0].t), len = Math.max(g[g.length - 1].t, m.duration || 0, 1);
+  const lo = Math.min(0, ...g.map((p) => p.diff)), hi = Math.max(0, ...g.map((p) => p.diff));
+  const pad = (hi - lo) * 0.12 || (view === "cs" ? 5 : 500);
+  const Y = (v) => H - ((v - (lo - pad)) / ((hi + pad) - (lo - pad))) * H;
+  const X = (t) => clamp((t - t0) / (len - t0), 0, 1) * W;
+  const zero = Y(0);
+  const line = g.map((p) => `${X(p.t).toFixed(1)},${Y(p.diff).toFixed(1)}`).join(" ");
+  const area = `${X(g[0].t).toFixed(1)},${zero.toFixed(1)} ${line} ${X(g[g.length - 1].t).toFixed(1)},${zero.toFixed(1)}`;
+  const box = h("div", { class: "chartbox", role: "img", "aria-label": `${unit} lead over the game: end ${signed(end)}` });
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="chart" aria-hidden="true">
+    <defs><clipPath id="eab"><rect x="0" y="0" width="${W}" height="${zero}"/></clipPath><clipPath id="ebe"><rect x="0" y="${zero}" width="${W}" height="${H}"/></clipPath>
+    <linearGradient id="egp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--up)" stop-opacity=".4"/><stop offset="1" style="stop-color:var(--up)" stop-opacity="0"/></linearGradient>
+    <linearGradient id="egn" x1="0" y1="1" x2="0" y2="0"><stop offset="0" style="stop-color:var(--down)" stop-opacity=".4"/><stop offset="1" style="stop-color:var(--down)" stop-opacity="0"/></linearGradient></defs>
+    <line x1="0" x2="${W}" y1="${zero}" y2="${zero}" stroke="rgba(127,127,127,.35)" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>
+    <polygon points="${area}" fill="url(#egp)" clip-path="url(#eab)"/><polygon points="${area}" fill="url(#egn)" clip-path="url(#ebe)"/>
+    <polyline points="${line}" fill="none" style="stroke:var(--up)" stroke-width="2" clip-path="url(#eab)" vector-effect="non-scaling-stroke"/>
+    <polyline points="${line}" fill="none" style="stroke:var(--down)" stroke-width="2" clip-path="url(#ebe)" vector-effect="non-scaling-stroke"/>
+    <line class="cursor" x1="0" x2="0" y1="0" y2="${H}" vector-effect="non-scaling-stroke" visibility="hidden"/></svg>`;
+  const cursor = box.querySelector(".cursor");
+  const at = (e) => {
+    const r = box.getBoundingClientRect();
+    const t = t0 + clamp((e.clientX - r.left) / r.width, 0, 1) * (len - t0);
+    let best = g[0];
+    for (const p of g) if (Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
+    cursor.setAttribute("x1", X(best.t)); cursor.setAttribute("x2", X(best.t)); cursor.setAttribute("visibility", "visible");
+    readout.className = "r num " + side(best.diff);
+    readout.textContent = `${clock(best.t)} · ${fmt(best.diff)} ${unit}`;
+  };
+  const stop = () => { cursor.setAttribute("visibility", "hidden"); rest(); };
+  box.addEventListener("pointerdown", (e) => { box.setPointerCapture(e.pointerId); at(e); });
+  box.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" || box.hasPointerCapture(e.pointerId)) at(e); });
+  box.addEventListener("pointerup", stop);
+  box.addEventListener("pointercancel", stop);
+  box.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") stop(); });
+
+  // When the lead last changed hands, and the biggest one-minute swings.
+  let turned = null;
+  if (Math.abs(end) >= (view === "cs" ? 10 : view === "xp" ? 500 : 1000)) {
+    for (let i = g.length - 1; i > 0; i--) if (Math.sign(g[i - 1].diff) !== Math.sign(end) && g[i - 1].diff !== 0) { turned = g[i]; break; }
+  }
+  const steps = g.slice(1).map((p, i) => ({ from: g[i].t, to: p.t, delta: p.diff - g[i].diff }));
+  const best = steps.reduce((a, b) => (b.delta > (a ? a.delta : 0) ? b : a), null);
+  const worst = steps.reduce((a, b) => (b.delta < (a ? a.delta : 0) ? b : a), null);
+  const swing = (sw, label) => sw && h("div", { class: "eg-swing" }, h("span", {}, label, h("small", { class: "dim num" }, ` ${clock(sw.from)} – ${clock(sw.to)}`)), h("b", { class: "num " + side(sw.delta) }, `${fmt(sw.delta)} ${unit}`));
+  const atMin = [10, 15].map((min) => [min, gl.points.find((p) => p.t >= min * 60)]).filter(([, p]) => p && p.gold !== undefined);
+
+  const card = h("div", { class: "card eg-card" });
+  const tabs = lane ? h("div", { class: "chips eg-views", role: "tablist", "aria-label": "Lead in" }, ...GOLD_VIEWS.map(([k, label]) =>
+    h("button", { type: "button", role: "tab", class: k === view ? "on" : "", "aria-selected": String(k === view),
+      onclick: () => { goldView = k; setPref("goldView", k); card.replaceWith(earnedGoldCard(gl, m, events)); } }, label))) : null;
+  card.append(
+    h("h3", {}, view === "team" ? "Team gold lead" : `Lane ${unit} vs ${gl.opponent}`, readout),
+    tabs || "", box,
+    h("div", { class: "axis num" }, h("span", {}, clock(t0)), h("span", {}, clock(t0 + (len - t0) / 3)), h("span", {}, clock(t0 + (len - t0) * 2 / 3)), h("span", {}, clock(len))),
+    turned ? h("p", { class: "eg-turn dim" }, `The ${view === "team" ? "game" : "lane"} turned ${end > 0 ? "your way" : "against you"} for good at `, h("b", { class: "num" }, clock(turned.t)), ".") : "",
+    h("div", { class: "eg-swings" }, swing(best, "Biggest gain") || "", swing(worst, "Biggest drop") || ""),
+    lane && atMin.length ? h("div", { class: "eg-at" }, ...atMin.map(([min, p]) => h("span", {}, h("b", {}, `At ${min} min`),
+      h("span", { class: "num " + side(p.gold) }, signed(p.gold) + " gold"), h("span", { class: "num " + side(p.xp) }, signed(p.xp) + " XP"), h("span", { class: "num " + side(p.cs) }, signed(p.cs) + " CS")))) : "",
+    h("p", { class: "dim note" }, "Gold earned (kills, CS, plates, objectives, passive income), from the game's timeline, a point a minute."));
+  return card;
 }
 
 const OBJECTIVES = new Set(["dragon", "baron", "herald", "voidgrubs", "atakhan", "turret", "inhibitor"]);

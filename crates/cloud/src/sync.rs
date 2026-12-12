@@ -80,6 +80,9 @@ pub fn payload(lib: &Library, user_id: &str, summary: &MatchSummary, players: &[
     if let Some(d) = deaths {
         details["details"]["deaths"] = serde_json::to_value(d).map_err(|x| Error::Other(x.to_string()))?;
     }
+    if let Some(g) = library::goldline::for_match(lib, id).map_err(e)? {
+        details["details"]["goldline"] = serde_json::to_value(g).map_err(|x| Error::Other(x.to_string()))?;
+    }
     Ok((row, details))
 }
 
