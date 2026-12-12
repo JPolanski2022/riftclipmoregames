@@ -1268,7 +1268,7 @@ function reviewControls() {
 /** The analytics page: the same script as the website, fed from the local library. */
 async function loadInsights() {
   const root = $("insights-root");
-  const matches = await invoke("insight_matches");
+  const matches = (await invoke("insight_matches")).filter((m) => !(state.settings?.ignore_practice_tool && isPractice({ game_mode: m.gm, queue: m.q })));
   if (!matches.length) {
     root.replaceChildren(h("div", { class: "empty" }, "No matches yet. Play a game and its stats show up here."));
     return;
@@ -1352,7 +1352,9 @@ setInterval(renderStatus, 1000);
 async function loadLibrary() {
   const [matches, counts] = await Promise.all([invoke("list_matches"), invoke("clip_counts")]);
   if (counts.some((n, i) => n !== state.clipCounts[i])) state.gridDirty = true;
-  state.matches = matches;
+  // Practice Tool games, when the setting says to ignore them, are left out
+  // of every list that works from these.
+  state.matches = state.settings?.ignore_practice_tool ? matches.filter((m) => !isPractice(m)) : matches;
   state.clipCounts = counts;
   Nav.recent();
   renderMatchList();
@@ -3830,6 +3832,7 @@ function renderSettings(info) {
     card("Recording",
       field("Start Riftclips when I sign in to Windows", "It waits in the tray, so games are recorded without opening it.", check("s-autostart", s.start_with_windows)),
       field("Record matches automatically", "Starts when the game has loaded and stops when it ends.", check("s-record", s.record_enabled)),
+      field("Ignore Practice Tool games", "Not recorded or kept at all, and earlier ones are left out of Home, Matches, Insights and the online history. Their clips stay in Clips.", check("s-ignore-practice", !!s.ignore_practice_tool)),
       field("Frame rate", null, fps),
       field("Video quality (Mbps)", "Higher looks better and uses more disk. 20 Mbps is about 9 GB per hour.", num("s-bitrate", s.bitrate_kbps / 1000, 1, 100, 1))),
     audioCard(s, field, check, card),
@@ -3967,6 +3970,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   const s = structuredClone(state.settings); // keeps fields this screen does not show
   const n = (id) => Number($(id).value);
   s.record_enabled = $("s-record").checked;
+  s.ignore_practice_tool = $("s-ignore-practice").checked;
   s.start_with_windows = $("s-autostart").checked;
   s.open_on_champ_select = $("s-cs-open").checked;
   s.heading_font = $("s-font").value;
@@ -3995,6 +3999,7 @@ $("settings-form").addEventListener("submit", async (e) => {
     const warning = await invoke("save_settings", { settings: s });
     if (warning) toast(warning, true); else toast("Settings saved");
     await loadSettings();
+    await loadLibrary().catch(() => {});
   } catch (err) { fail(err); }
 });
 

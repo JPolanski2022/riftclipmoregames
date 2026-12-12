@@ -209,6 +209,10 @@ pub struct AppSettings {
     /// clips folder in the data folder.
     pub archive_dir: Option<PathBuf>,
     pub record_enabled: bool,
+    /// Leave Practice Tool games out entirely: not recorded or tracked, and
+    /// earlier ones kept out of the library's lists, Insights and the
+    /// online history.
+    pub ignore_practice_tool: bool,
     /// Open the library on the champ select view when champ select starts.
     pub open_on_champ_select: bool,
     /// Start Riftclip (in the tray) when the user signs in to Windows.
@@ -246,6 +250,7 @@ impl Default for AppSettings {
             ffmpeg_path: None,
             archive_dir: None,
             record_enabled: true,
+            ignore_practice_tool: false,
             open_on_champ_select: true,
             start_with_windows: true,
             heading_font: "inter".into(),

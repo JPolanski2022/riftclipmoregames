@@ -64,7 +64,7 @@ const Nav = (() => {
       const kda = [m.kills, m.deaths, m.assists];
       const caption = [matchName(m), queueKey(m), dateText(m.started_at), result,
         kda.every(Number.isFinite) ? kda.join("/") : ""].filter(Boolean).join(" · ");
-      return h("button", { title: caption, "aria-label": caption, onclick: () => openMatch(m.id) },
+      return h("button", { class: result === "W" ? "win" : result === "L" ? "loss" : "", title: caption, "aria-label": caption, onclick: () => openMatch(m.id) },
         champIcon(m.champion), h("span", { class: "recent-name" }, matchName(m),
           h("small", {}, [shortDate(m.started_at), queueKey(m)].filter(Boolean).join(" · "))),
         result && h("span", { class: result === "W" ? "up" : "down" }, result));

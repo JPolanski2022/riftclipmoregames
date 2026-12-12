@@ -225,7 +225,10 @@ impl Engine {
 
         if self.session.is_none() {
             if let (true, false, Some(data)) = (game_running, self.await_exit, live) {
-                if data.me().is_some() {
+                if self.settings.ignore_practice_tool && data.game_data.game_mode == "PRACTICETOOL" {
+                    // Not tracked at all; looked at again once this game closes.
+                    self.await_exit = true;
+                } else if data.me().is_some() {
                     if let Err(e) = self.begin(data, now_unix, &mut notices) {
                         notices.push(Notice::Error(format!("could not start tracking the match: {e}")));
                     }

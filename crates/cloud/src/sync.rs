@@ -133,7 +133,10 @@ pub fn sync(
     stop: &dyn Fn() -> bool,
 ) -> Result<Report, Error> {
     let e = |e: library::Error| Error::Other(e.to_string());
-    let summaries = lib.list_matches().map_err(e)?;
+    let ignore_practice = lib.settings().map(|s| s.ignore_practice_tool).unwrap_or(false);
+    // Practice Tool games, when they are to be ignored, are not online either
+    // (ones uploaded before are taken down like deleted matches).
+    let summaries: Vec<_> = lib.list_matches().map_err(e)?.into_iter().filter(|s| !(ignore_practice && s.row.game_mode == "PRACTICETOOL")).collect();
     let ids: Vec<i64> = summaries.iter().map(|s| s.row.id).collect();
     let mut players: HashMap<i64, Vec<PlayerRow>> = lib.players_for(&ids).map_err(e)?.into_iter().collect();
     let synced = lib.cloud_synced().map_err(e)?;

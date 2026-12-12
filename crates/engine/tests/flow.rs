@@ -264,6 +264,24 @@ fn recording_can_be_switched_off() {
 }
 
 #[test]
+fn practice_tool_games_can_be_ignored_entirely() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Fake::default();
+    let settings = AppSettings { ignore_practice_tool: true, ..Default::default() };
+    let mut engine = engine_with(&fake, dir.path(), &settings);
+    let mut data = game_at(5.0);
+    data.game_data.game_mode = "PRACTICETOOL".into();
+    assert!(engine.tick(true, Some(&data), NOW).is_empty());
+    assert!(engine.tick(true, Some(&data), NOW + 1).is_empty(), "not looked at again while it runs");
+    assert_eq!((engine.status(), fake.starts.get()), (Status::Idle, 0));
+    assert!(engine.library().list_matches().unwrap().is_empty(), "nothing stored");
+    // The game closed; a normal game afterwards is tracked as usual.
+    engine.tick(false, None, NOW + 2);
+    let notices = engine.tick(true, Some(&game_at(1.0)), NOW + 3);
+    assert!(matches!(notices[0], Notice::MatchStarted { .. }));
+}
+
+#[test]
 fn spectating_without_a_local_player_is_ignored() {
     let dir = tempfile::tempdir().unwrap();
     let mut engine = engine_with(&Fake::default(), dir.path(), &AppSettings::default());
