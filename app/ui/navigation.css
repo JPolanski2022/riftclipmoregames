@@ -74,12 +74,6 @@ body:not(.large):not(.settings-open) .nav {
   .nav .tabs button { min-height: 30px; padding-block: 4px; }
   .rail-head, .nav .quick-button { margin-bottom: 8px; }
 }
-.compact-rail .rail-head { padding: 0; justify-content: center; }
-.compact-rail .rail-head .logo, .compact-rail .rail-recent, .compact-rail .nav button > span:not(.ti),
-.compact-rail .nav kbd, .compact-rail #status-text { display: none; }
-.compact-rail .nav .tabs button, .compact-rail .nav .quick-button, .compact-rail .nav .status {
-  justify-content: center; padding-inline: 0; height: 40px; position: relative;
-}
 .compact-rail #tab-champselect:has(.live-dot:not([hidden]))::after {
   content: ""; position: absolute; width: 6px; height: 6px; background: var(--up); border-radius: 50%; top: 5px; right: 6px;
 }
@@ -155,11 +149,29 @@ body:not(.large):not(.settings-open) .nav { margin-top: calc(-1 * var(--tb)); he
 body:not(.large):not(.settings-open) .rail-head { min-height: calc(var(--tb) - 4px); }
 .rail-head .logo > * { pointer-events: none; }
 
-/* Closing and opening the rail (navigation.js animateTo): contents fade,
-   then the width slides, then the new contents fade in. */
+/* Closing and opening the rail (navigation.js animateTo). The width slides;
+   every icon keeps its place, lined up on the centre of the closed rail
+   (--rail-pad from the rail's padding to an icon), and the labels are cut
+   off by the closing edge as they fade. */
+:root { --rail-pad: 15px; }
+:root[data-theme="frost"] { --rail-pad: 12px; }  /* its rail floats 6 px in, so it is 6 px narrower */
 body:not(.large):not(.settings-open) .nav { overflow-x: hidden; }
-.nav > * { transition: opacity .11s ease; }
-:root.rail-fading .nav > * { opacity: 0; }
-:root.rail-moving body:not(.large):not(.settings-open) { transition: grid-template-columns .23s cubic-bezier(.2, .8, .2, 1); }
-:root.rail-moving body:not(.large):not(.settings-open):not(.full) .titlebar { transition: left .23s cubic-bezier(.2, .8, .2, 1); }
-@media (prefers-reduced-motion: reduce) { .nav > * { transition: none; } }
+.nav .tabs button { padding-left: var(--rail-pad); position: relative; }
+.nav .tabs button, .nav .quick-button, .nav .status, .rail-head, .rail-head .logo { white-space: nowrap; overflow: hidden; }
+.nav .quick-button { padding-left: calc(var(--rail-pad) - 1px); }
+.nav .status { padding-left: calc(var(--rail-pad) + 1px); }
+.rail-head { position: relative; padding-left: calc(var(--rail-pad) - 4px); }
+.rail-head .logo { flex-shrink: 0; }  /* the expand button gives way, never the logo */
+.nav button > span:not(.ti), .nav kbd, #status-text, .rail-head .logo span { flex: none; transition: opacity .18s ease; }
+.rail-recent { transition: opacity .18s ease, visibility .18s; }
+.rail-toggle { transition: opacity .18s ease; }
+.compact-rail .nav button > span:not(.ti), .compact-rail .nav kbd, .compact-rail #status-text, .compact-rail .rail-head .logo span { opacity: 0; }
+.compact-rail .rail-recent { opacity: 0; visibility: hidden; }
+/* Closed, the expand button sits over the logo and shows on hover. */
+.compact-rail .rail-toggle { opacity: 0; }
+:root.compact-rail:not(.rail-moving) .rail-toggle { position: absolute; left: calc(var(--rail-pad) - 6px); top: 50%; transform: translateY(-50%); }
+:root.compact-rail:not(.rail-moving) .rail-head:hover .rail-toggle, .compact-rail .rail-toggle:focus-visible { opacity: 1; }
+:root.compact-rail:not(.rail-moving) .rail-head:hover #logo-mark { opacity: 0; }
+:root.rail-moving body:not(.large):not(.settings-open) { transition: grid-template-columns .26s cubic-bezier(.2, .8, .2, 1); }
+:root.rail-moving body:not(.large):not(.settings-open):not(.full) .titlebar { transition: left .26s cubic-bezier(.2, .8, .2, 1); }
+@media (prefers-reduced-motion: reduce) { .nav button > span, .nav kbd, #status-text, .rail-recent, .rail-toggle, .rail-head .logo span { transition: none; } }

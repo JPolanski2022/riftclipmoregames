@@ -157,25 +157,17 @@ const Nav = (() => {
     button.setAttribute("aria-expanded", String(!value));
   }
 
-  // Closing and opening: the rail's contents fade out, its width slides
-  // (the page beside it follows), then the new contents fade in. Nothing
-  // jumps mid-slide; with reduced motion it switches at once.
-  const FADE = 110, SLIDE = 230;
+  // Closing and opening: the width slides while every icon keeps its place
+  // and the labels fade, cut off by the closing edge (navigation.css).
+  const SLIDE = 260;
   let run = 0;
   function animateTo(value) {
     const root = document.documentElement;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return compact(value);
     const mine = ++run;
-    const later = (ms, f) => setTimeout(() => { if (mine === run) f(); }, ms);
-    root.classList.add("rail-fading");
-    later(FADE, () => {
-      root.classList.add("rail-moving");
-      compact(value);
-      later(SLIDE, () => {
-        root.classList.remove("rail-fading");
-        later(FADE + 20, () => root.classList.remove("rail-moving"));
-      });
-    });
+    root.classList.add("rail-moving");
+    compact(value);
+    setTimeout(() => { if (mine === run) root.classList.remove("rail-moving"); }, SLIDE + 20);
   }
 
   function toggle() {
