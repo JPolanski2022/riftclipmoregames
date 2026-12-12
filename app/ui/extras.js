@@ -689,7 +689,7 @@ function driftCard() {
 // "discord", "mic", "system"). Clips can be cut with any of these presets.
 // Mirrors library::audiomix.
 
-const AUDIO_PRESETS = [["game", "Game"], ["game_discord", "Game + Discord"], ["game_discord_mic", "Game + Discord + my voice"], ["everything", "Everything"]];
+const AUDIO_PRESETS = [["game", "Game"], ["game_discord", "Game + Discord"], ["game_discord_mic", "Game + Discord + my voice"], ["everything", "Whole computer + my voice"]];
 const audioLabel = (k) => (AUDIO_PRESETS.find(([key]) => key === k) || [, ""])[1];
 function presetSources(key, sources) {
   const has = (s) => sources.includes(s);
@@ -721,7 +721,7 @@ function defaultPreset(tracks) {
 /** The tracks a clip's sound can be chosen from: its own, else (while the
  *  full recording is kept) the recording's. */
 const clipTracks = (c, matchTracks, recording) => (audioPresets(c.audio_tracks).length ? c.audio_tracks : recording && audioPresets(matchTracks).length ? matchTracks : null);
-const SOURCE_NAMES = { game: "Game", discord: "Discord", mic: "my voice", system: "everything" };
+const SOURCE_NAMES = { game: "Game", discord: "Discord", mic: "my voice", system: "whole computer" };
 /** A clip's sound, by name. */
 function clipAudioLabel(c, tracks) {
   if (c.audio_tracks && c.audio_tracks.length) {
@@ -841,7 +841,7 @@ function pickIconUrl(game, name) {
 const TRACK_NAMES = { game: "Game only", discord: "Discord only", mic: "My voice only", system: "Whole computer only" };
 /** What a file's audio track plays, from its track list ("mix:game,mic", "game", …). */
 function trackName(t) {
-  if (t.startsWith("mix:")) return "Mix: " + t.slice(4).split(",").map((s) => ({ game: "Game", discord: "Discord", mic: "my voice", system: "everything" }[s] || s)).join(" + ");
+  if (t.startsWith("mix:")) return "Mix: " + t.slice(4).split(",").map((s, i) => ({ game: "Game", discord: "Discord", mic: "my voice", system: i ? "whole computer" : "Whole computer" }[s] || s)).join(" + ");
   return TRACK_NAMES[t] || t;
 }
 let trackPlay = null; // { audio, stop } while one track plays instead of the video's sound
@@ -857,9 +857,19 @@ function stopTrack() {
 function listenOptions(tracks) {
   if (!tracks || tracks.length < 2) return [];
   const options = tracks.map((t, i) => [String(i), trackName(t)]);
-  const di = tracks.indexOf("discord"), mi = tracks.indexOf("mic");
+  const di = tracks.indexOf("discord"), mi = tracks.indexOf("mic"), si = tracks.indexOf("system");
+  const mix = (tracks[0] || "").startsWith("mix:") ? tracks[0].slice(4).split(",").sort().join(",") : "";
+  // Two tracks together, after the last of them, unless that's already the mix.
+  const pair = (a, b, label) => {
+    if (a > 0 && b > 0 && mix !== [tracks[a], tracks[b]].sort().join(",")) {
+      const after = options.findIndex(([v]) => v === String(Math.max(a, b)));
+      options.splice(after + 1, 0, [`${a},${b}`, label]);
+    }
+  };
   // The whole conversation: your friends (Discord) and you (the microphone).
-  if (di > 0 && mi > 0) options.splice(mi + 1, 0, [`${di},${mi}`, "Discord + my voice"]);
+  pair(di, mi, "Discord + my voice");
+  // Everything you heard, and you.
+  pair(si, mi, "Whole computer + my voice");
   return options;
 }
 
@@ -1116,6 +1126,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.62", items: ["The Sound menu's Listen to has \"Whole computer + my voice\" (and \"Discord + my voice\") whenever both tracks are there and the recording's mix isn't already that. The sound called Everything is now named for what it is: Whole computer + my voice."] },
   { v: "0.2.61", items: ["New theme, Night Relay (from the original Riftclip's design): pure black, hairline borders, white text, one white main button, and colour only for results. It's on by default; Settings › Appearance › Theme switches back to Classic colors (and your own colors).",
     "From the original Riftclip: Night Relay is also the website's default theme (Linen & Ink stays on the Me tab)."] },
   { v: "0.2.60", items: ["From the original Riftclip: each game's items, runes and timeline are read right after the match (and again while the client hasn't listed it yet, and every 15 minutes), not only with the online upload. Games whose timeline wasn't ready are asked for again for six hours. Until it's read, the Deaths card says where it stands (reading, waiting for the client, open the client, or not available), has Check now, and fills in by itself."] },

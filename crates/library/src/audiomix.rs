@@ -12,7 +12,7 @@ pub const PRESETS: [(&str, &str); 4] = [
     ("game", "Game"),
     ("game_discord", "Game + Discord"),
     ("game_discord_mic", "Game + Discord + my voice"),
-    ("everything", "Everything"),
+    ("everything", "Whole computer + my voice"),
 ];
 
 /// The sources a preset is made of, with the sources a match has.
