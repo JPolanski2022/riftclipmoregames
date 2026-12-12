@@ -214,7 +214,7 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                 let _ = tray.set_tooltip(Some(format!("Riftclips — {text}")));
             }
         };
-        let runner = match Runner::new(base_dir.clone(), Box::new(GameRecorder)) {
+        let mut runner = match Runner::new(base_dir.clone(), Box::new(GameRecorder)) {
             Ok(r) => r,
             Err(e) => {
                 log(&base_dir, &format!("startup failed: {e}"));
@@ -236,7 +236,7 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
         let mut overlay_stale = false;
         let mut in_match = false;
         let mut finishing = 0u32;
-        runner.run(rx, &mut |update| match update {
+        let mut on_update = |update: Update| match update {
             Update::Phase(phase) => {
                 match phase {
                     Phase::Idle => {
@@ -380,7 +380,26 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
             }
             Update::Info(s) => log(&base_dir, &s),
             Update::Error(e) => log(&base_dir, &format!("error: {e}")),
-        });
+        };
+        // The runner watches for games: if it ever crashes, it is started again
+        // (the crash is in riftclip.log) rather than leaving every later game
+        // unrecorded until Riftclips restarts.
+        loop {
+            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runner.run(&rx, &mut on_update)));
+            if done.is_ok() {
+                break;
+            }
+            log(&base_dir, "the game watcher crashed (see the line above); starting it again");
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            runner = match Runner::new(base_dir.clone(), Box::new(GameRecorder)) {
+                Ok(r) => r,
+                Err(e) => {
+                    log(&base_dir, &format!("could not start the game watcher again: {e}"));
+                    set_status("Stopped after an error: restart Riftclips (see riftclip.log)");
+                    return;
+                }
+            };
+        }
         drop(overlay);
         app.exit(0);
     });
@@ -482,6 +501,16 @@ fn key_down(_vk: u16) -> bool {
 
 fn main() {
     let base_dir = default_dir();
+    // Any crash, in any thread, is written to riftclip.log with where it was.
+    {
+        let dir = base_dir.clone();
+        let default_hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let thread = std::thread::current();
+            log(&dir, &format!("crash in thread '{}': {info}", thread.name().unwrap_or("unnamed")));
+            default_hook(info);
+        }));
+    }
     let _ = std::fs::create_dir_all(&base_dir);
     let (tx, rx) = channel::<Command>();
     let state = AppState {

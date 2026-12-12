@@ -232,7 +232,7 @@ impl Runner {
     }
 
     /// Run until `Quit` arrives or the command channel closes.
-    pub fn run(mut self, commands: Receiver<Command>, on_update: &mut dyn FnMut(Update)) {
+    pub fn run(mut self, commands: &Receiver<Command>, on_update: &mut dyn FnMut(Update)) {
         let (tx, internal) = channel::<Internal>();
         let started = Instant::now();
         let now = || started.elapsed().as_secs_f64();
