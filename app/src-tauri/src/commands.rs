@@ -34,6 +34,8 @@ pub struct MatchDetails {
     players: Vec<PlayerRow>,
     events: Vec<EventRow>,
     clips: Vec<ClipRow>,
+    /// Both teams' objectives and bans, once the game's record has been read.
+    teams: Vec<league::lcu::TeamStats>,
 }
 
 #[tauri::command]
@@ -45,12 +47,18 @@ pub fn match_details(state: State<AppState>, id: i64) -> Result<MatchDetails, St
         players: lib.players(id).map_err(e)?,
         events: lib.events(id).map_err(e)?,
         clips: lib.clips(Some(id)).map_err(e)?,
+        teams: lib.match_teams(id).map_err(e)?,
     })
 }
 
-#[tauri::command]
-pub fn list_clips(state: State<AppState>) -> Result<Vec<ClipRow>, String> {
-    lib(&state)?.clips(None).map_err(|e| e.to_string())
+#[tauri::command(async)]
+pub fn clip_counts(state: State<AppState>) -> Result<(i64, i64), String> {
+    lib(&state)?.clip_counts().map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+pub fn clip_page(state: State<AppState>, query: library::db::ClipQuery) -> Result<Vec<ClipRow>, String> {
+    lib(&state)?.clip_page(&query).map_err(|e| e.to_string())
 }
 
 /// Cut a clip out of a match's recording. Runs ffmpeg, so it is async to keep
@@ -138,6 +146,21 @@ pub fn match_deaths(state: State<AppState>, match_id: i64) -> Result<DeathsInfo,
         "waiting"
     };
     Ok(DeathsInfo { report, state: st, next_try: s.next_try, error: s.last_error })
+}
+
+/// Gold, XP and CS over the game from its timeline (gold actually earned,
+/// not item value), for the team and against my lane opponent. `None`
+/// until the timeline has been read.
+#[tauri::command(async)]
+pub fn match_goldline(state: State<AppState>, match_id: i64) -> Result<Option<library::goldline::GoldLine>, String> {
+    library::goldline::for_match(&lib(&state)?, match_id).map_err(|e| e.to_string())
+}
+
+/// My items in the order bought and skills in the order levelled, with when:
+/// from the game's timeline when it has them, else as logged during the game.
+#[tauri::command(async)]
+pub fn match_build_path(state: State<AppState>, match_id: i64) -> Result<Option<library::buildlog::BuildPath>, String> {
+    library::buildlog::for_match(&lib(&state)?, match_id).map_err(|e| e.to_string())
 }
 
 /// Look in the League client for game details now.
@@ -654,7 +677,7 @@ fn trash_days(lib: &Library) -> u32 {
 }
 
 #[tauri::command]
-pub fn delete_recording(state: State<AppState>, match_id: i64) -> Result<(), String> {
+pub fn delete_recording(state: State<AppState>, match_id: i64, force: Option<bool>) -> Result<(), String> {
     if state.status.lock().unwrap().match_id == Some(match_id) {
         return Err("This match is still being recorded.".into());
     }

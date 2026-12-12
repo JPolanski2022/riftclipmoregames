@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS clips (
     created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS clips_match ON clips(match_id);
+CREATE INDEX IF NOT EXISTS clips_recent ON clips(created_at DESC, id DESC);
 CREATE TABLE IF NOT EXISTS gold_samples (
     match_id  INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
     rec_time  REAL    NOT NULL,   -- seconds into the recording
@@ -413,6 +414,18 @@ fn clip_row(r: &Row) -> rusqlite::Result<ClipRow> {
     })
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct ClipQuery {
+    pub filter: String,
+    pub search: String,
+    pub champion: String,
+    pub involvement: String,
+    pub since: i64,
+    pub until: i64,
+    pub offset: u32,
+}
+
 const CLIP_COLS: &str = "id, match_id, start_time, end_time, path, thumbnail_path, title, auto, created_at, favorite, source, file_offset, audio, web, audio_tracks";
 
 impl Library {
@@ -446,6 +459,14 @@ impl Library {
         add_column(&conn, "clips", "audio_tracks", "TEXT NOT NULL DEFAULT ''")?;
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS timelines (
+                match_id INTEGER PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
+                data TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS build_logs (
+                match_id INTEGER PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
+                data TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS match_teams (
                 match_id INTEGER PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
                 data TEXT NOT NULL
              );",
@@ -618,6 +639,37 @@ impl Library {
     pub fn timeline(&self, match_id: i64) -> Result<Option<MatchTimeline>> {
         let text: Option<String> = self.conn.query_row("SELECT data FROM timelines WHERE match_id = ?1", [match_id], |r| r.get(0)).optional()?;
         Ok(text.and_then(|t| serde_json::from_str(&t).ok()))
+    }
+
+    /// Both teams' objectives and bans, from the game's record.
+    pub fn set_match_teams(&self, match_id: i64, teams: &[league::lcu::TeamStats]) -> Result<()> {
+        let text = serde_json::to_string(teams)?;
+        self.conn.execute("INSERT OR REPLACE INTO match_teams (match_id, data) VALUES (?1, ?2)", params![match_id, text])?;
+        Ok(())
+    }
+
+    pub fn match_teams(&self, match_id: i64) -> Result<Vec<league::lcu::TeamStats>> {
+        let text: Option<String> = self.conn.query_row("SELECT data FROM match_teams WHERE match_id = ?1", [match_id], |r| r.get(0)).optional()?;
+        Ok(text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default())
+    }
+
+    /// My items and skills as bought and levelled during the game.
+    pub fn set_build_log(&self, match_id: i64, log: &crate::buildlog::BuildLog) -> Result<()> {
+        let text = serde_json::to_string(log)?;
+        self.conn.execute("INSERT OR REPLACE INTO build_logs (match_id, data) VALUES (?1, ?2)", params![match_id, text])?;
+        Ok(())
+    }
+
+    pub fn build_log(&self, match_id: i64) -> Result<Option<crate::buildlog::BuildLog>> {
+        let text: Option<String> = self.conn.query_row("SELECT data FROM build_logs WHERE match_id = ?1", [match_id], |r| r.get(0)).optional()?;
+        Ok(text.and_then(|t| serde_json::from_str(&t).ok()))
+    }
+
+    /// Ids of the matches whose teams' record has been read.
+    pub fn match_teams_ids(&self) -> Result<std::collections::HashSet<i64>> {
+        let mut stmt = self.conn.prepare("SELECT match_id FROM match_teams")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Ids of the matches that have a timeline.
@@ -1022,6 +1074,8 @@ impl Library {
     /// Delete a match with its players and events. Its clips are kept.
     pub fn delete_match(&self, id: i64) -> Result<()> {
         self.conn.execute("DELETE FROM timelines WHERE match_id = ?1", [id])?;
+        self.conn.execute("DELETE FROM match_teams WHERE match_id = ?1", [id])?;
+        self.conn.execute("DELETE FROM build_logs WHERE match_id = ?1", [id])?;
         self.changed(self.conn.execute("DELETE FROM matches WHERE id = ?1", [id])?)
     }
 
@@ -1273,6 +1327,31 @@ impl Library {
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map([arg], clip_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn clip_counts(&self) -> Result<(i64, i64)> {
+        Ok(self.conn.query_row("SELECT count(*), coalesce(sum(favorite), 0) FROM clips", [],
+            |r| Ok((r.get(0)?, r.get(1)?)))?)
+    }
+
+    /// The last row is a lookahead for the next page. Use the match date when
+    /// available, falling back to creation time for clips kept after deletion.
+    pub fn clip_page(&self, q: &ClipQuery) -> Result<Vec<ClipRow>> {
+        let sql = format!("SELECT {CLIP_COLS} FROM clips WHERE
+            CASE ?1 WHEN 'fav' THEN favorite = 1 WHEN 'manual' THEN auto = 0
+                WHEN 'auto' THEN auto = 1 ELSE 1 END
+            AND (?2 = '' OR instr(lower(title), lower(?2)) > 0 OR match_id IN
+                (SELECT id FROM matches WHERE instr(lower(champion), lower(?2)) > 0))
+            AND (?3 = '' OR match_id IN (SELECT id FROM matches WHERE champion = ?3))
+            AND (?4 = '' OR EXISTS (SELECT 1 FROM events e WHERE e.match_id = clips.match_id
+                AND e.rec_time BETWEEN clips.start_time - 0.5 AND clips.end_time AND e.involvement = ?4))
+            AND (?5 = 0 OR coalesce((SELECT started_at FROM matches WHERE id = clips.match_id), created_at) >= ?5)
+            AND (?6 = 0 OR coalesce((SELECT started_at FROM matches WHERE id = clips.match_id), created_at) < ?6)
+            ORDER BY created_at DESC, id DESC LIMIT 121 OFFSET ?7");
+        let mut st = self.conn.prepare(&sql)?;
+        let rows = st.query_map(params![q.filter, q.search.trim(), q.champion, q.involvement,
+            q.since, q.until, q.offset], clip_row)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     pub fn set_favorite(&self, id: i64, favorite: bool) -> Result<()> {

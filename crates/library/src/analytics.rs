@@ -76,14 +76,27 @@ pub fn facts(lib: &Library, summary: &MatchSummary, players: &[PlayerRow]) -> Re
             }
         }
     }
-    let lane = lib.lane_samples(id)?;
-    let team: Vec<(f64, i64)> = lib.gold_samples(id)?.into_iter().map(|(_, game_time, diff)| (game_time, diff)).collect();
-    f.l10 = at_minute(&lane, 10.0);
-    f.l15 = at_minute(&lane, 15.0);
-    f.g10 = at_minute(&team, 10.0);
-    f.g15 = at_minute(&team, 15.0);
-    f.ge = team.last().map(|(_, v)| *v);
-    if let Some(r) = lib.timeline(id)?.and_then(|t| crate::deaths::report(players, &t)) {
+    let timeline = lib.timeline(id)?;
+    // Gold leads: gold actually earned, from the game's timeline when it has
+    // been read; else the value of items, sampled during the game.
+    if let Some(g) = timeline.as_ref().and_then(|t| crate::goldline::build(players, t)) {
+        let lane: Vec<(f64, i64)> = g.points.iter().filter_map(|p| p.gold.map(|v| (p.t, v as i64))).collect();
+        let team: Vec<(f64, i64)> = g.points.iter().map(|p| (p.t, p.team as i64)).collect();
+        f.l10 = at_minute(&lane, 10.0);
+        f.l15 = at_minute(&lane, 15.0);
+        f.g10 = at_minute(&team, 10.0);
+        f.g15 = at_minute(&team, 15.0);
+        f.ge = team.last().map(|(_, v)| *v);
+    } else {
+        let lane = lib.lane_samples(id)?;
+        let team: Vec<(f64, i64)> = lib.gold_samples(id)?.into_iter().map(|(_, game_time, diff)| (game_time, diff)).collect();
+        f.l10 = at_minute(&lane, 10.0);
+        f.l15 = at_minute(&lane, 15.0);
+        f.g10 = at_minute(&team, 10.0);
+        f.g15 = at_minute(&team, 15.0);
+        f.ge = team.last().map(|(_, v)| *v);
+    }
+    if let Some(r) = timeline.and_then(|t| crate::deaths::report(players, &t)) {
         let mut dk = [0; 6];
         for d in &r.deaths {
             if let Some(i) = crate::deaths::KINDS.iter().position(|k| *k == d.kind) {

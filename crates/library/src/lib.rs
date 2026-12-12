@@ -5,6 +5,8 @@ pub mod autoclip;
 pub mod db;
 pub mod audiomix;
 pub mod deaths;
+pub mod goldline;
+pub mod buildlog;
 pub mod ffmpeg;
 pub mod analytics;
 pub mod insights;

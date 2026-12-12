@@ -1,0 +1,427 @@
+// Run with node --test tools/interface.test.cjs. No live media, Tauri or server.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const Footage = require("../app/ui/footage.js");
+const read = (file) => fs.readFileSync(path.resolve(__dirname, "..", file), "utf8");
+const desktop = read("app/ui/navigation.js") + "\n" + read("app/ui/app.js");
+const mobile = read("web/site/app.js");
+const clips = [{ id: 5, match_id: 1, start: 120, end: 140 }, { id: 6, match_id: 1, start: 300, end: 325 }];
+const details = { match: { id: 1 }, clips };
+
+function element() {
+  return {
+    children: [], dataset: {}, style: { setProperty() {} }, classList: { add() {}, remove() {}, toggle() {} },
+    append(...nodes) { this.children.push(...nodes); },
+    replaceChildren(...nodes) { this.children = nodes; },
+    querySelector: element, querySelectorAll: () => [], addEventListener() {}, setAttribute() {},
+  };
+}
+function desktopApp(context) {
+  const document = { body: element(), documentElement: element(), getElementById: element,
+    createElementNS: element, createElement: element, createTextNode: String, addEventListener() {}, querySelectorAll: () => [] };
+  const window = { __TAURI__: { core: {} }, addEventListener() {} };
+  const run = vm.createContext({ window, document, Footage, setInterval() {}, ...context });
+  vm.runInContext(desktop.slice(0, desktop.lastIndexOf("(async () => {")), run);
+  return (code) => vm.runInContext(code, run);
+}
+
+test("Quick find searches match summaries, caps results and only offers live champ select", () => {
+  const games = Array.from({ length: 9 }, (_, id) => ({
+    id, champion: id ? "Gwen" : "Senna", queue: "Ranked Solo", result: "win", account: "Player#NA",
+  }));
+  const run = desktopApp({ games });
+  assert.equal(run('Nav.search("", games, false).filter(x => x.match).length'), 3);
+  assert.equal(run('Nav.search("GWEN ranked  player", games, false).filter(x => x.match).length'), 6);
+  assert.equal(run('Nav.search("champ select", games, false)[0].page'), undefined);
+  assert.equal(run('Nav.search("champ select", games, true)[0].page'), "champselect");
+  assert.equal(run('Nav.search("  first blood  ", games, false)[0].term'), "first blood");
+});
+
+function navigationApp() {
+  const ids = new Map();
+  function control() {
+    const handlers = {}, classes = new Set();
+    return Object.assign(element(), {
+      id: "", value: "", attrs: {}, nodeType: 1, hidden: true,
+      addEventListener(k, fn) { handlers[k] = fn; },
+      emit(k, key) { handlers[k]({ key, preventDefault() {} }); },
+      setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; },
+      classList: {
+        contains: (k) => classes.has(k),
+        toggle(k, on) { if (on) classes.add(k); else classes.delete(k); },
+      },
+      showModal() { this.open = true; }, close() { this.open = false; },
+      focus() { this.focused = true; }, scrollIntoView() {},
+    });
+  }
+  const html = read("app/ui/index.html");
+  for (const [, id] of html.matchAll(/\bid="([^"]+)"/g)) ids.set(id, control());
+  const buttons = {};
+  for (const [, tab] of html.matchAll(/data-tab="(\w+)"/g)) {
+    buttons[tab] = control();
+    buttons[tab].dataset.tab = tab;
+  }
+  const prefs = new Map();
+  const run = desktopApp({ ids, buttons, control, clearTimeout, localStorage: {
+    getItem: k => prefs.get(k) ?? null, setItem: (k, v) => prefs.set(k, v),
+  } });
+  run(`
+    document.getElementById = id => ids.get(id);
+    document.createElement = control;
+    document.documentElement = control();
+    document.querySelectorAll = sel => sel === "#rail [data-tab]" ? Object.values(buttons) : [];
+    window.matchMedia = () => ({ matches: true, addEventListener() {} });
+    wantIcons = () => {};
+    loadClips = async () => {};
+    Nav.init();
+  `);
+  return { run, buttons, get: id => ids.get(id), prefs };
+}
+
+test("the compact sidebar remembers expansion and Favorites stays selected through match navigation", () => {
+  const { run, buttons, get, prefs } = navigationApp();
+  assert.equal(get("rail-toggle").attrs["aria-expanded"], "false");
+  get("rail-toggle").emit("click");
+  assert.equal(prefs.get("riftclip.compactRail"), "false");
+  run("state.clipCounts = [102, 7]; renderCounts()");
+  buttons.favorites.emit("click");
+  assert.equal(get("clips-total").textContent, "7 total");
+  run('state.matchFrom = "clips"; showTab("matches")');
+  assert.equal(buttons.favorites.attrs["aria-current"], "page");
+  run("showTab(state.matchFrom)");
+  assert.equal(get("clips-title").textContent, "Favorites");
+  buttons.clips.emit("click");
+  assert.equal(run("state.clipFilter"), "all");
+  assert.equal(buttons.favorites.attrs["aria-current"], undefined);
+  assert.equal(buttons.clips.attrs["aria-current"], "page");
+});
+
+test("Quick find supports keyboard selection, dismissal and a fresh clip search", () => {
+  const { run, get } = navigationApp();
+  const input = get("find-input");
+  run('state.matches = [{id: 42, champion: "Gwen", started_at: 1000}]; openMatch = id => state.selectedId = id; Nav.recent()');
+  get("recent-games").children[0].emit("click");
+  assert.equal(run("state.selectedId"), 42);
+  get("quick-open").emit("click");
+  input.emit("keydown", "Escape");
+  assert.equal(get("quick-find").open, false);
+  run('state.clipFilter = "fav"; $("clip-event").value = "victim"; Nav.open()');
+  input.value = "Gwen";
+  input.emit("input");
+  input.emit("keydown", "ArrowDown");
+  assert.equal(input.attrs["aria-activedescendant"], "result-1");
+  input.emit("keydown", "Enter");
+  assert.equal(get("quick-find").open, false);
+  assert.equal(get("clip-search").value, "Gwen");
+  assert.equal(get("clip-event").value, "");
+  assert.equal(run("state.tab"), "clips");
+  assert.equal(run("state.clipFilter"), "all");
+});
+
+test("returning to Matches restores a date jump and loaded pages", async () => {
+  const { run, get } = navigationApp();
+  run(`
+    state.tab = "history";
+    state.matches = Array.from({length: 128}, (_, id) => ({ id, started_at: 1000 }));
+    renderHistoryFilters = fillPlayers = () => {};
+    historySummary = () => null;
+    historyRow = m => m;
+    const make = document.createElement;
+    document.createElement = () => Object.assign(make(), { before() {} });
+    loadMatches = async () => {};
+    renderHistory(43, 103);
+    const focusedRow = control();
+    focusedRow.dataset.match = "64";
+    document.activeElement = { closest: () => focusedRow };
+    document.querySelector = selector => selector === '#hist-list [data-match="64"]' ? focusedRow : null;
+    $("view-history").scrollTop = 1200;
+    showTab("matches");
+    $("view-history").scrollTop = 0;
+    showTab("history");
+  `);
+  await new Promise(setImmediate);
+  assert.equal(run("focusedRow.focused"), true);
+  assert.equal(run("hist.start"), 43);
+  assert.equal(run("hist.shown"), 103);
+  assert.equal(get("view-history").scrollTop, 1200);
+});
+
+const fight = [
+  { type: "champion_kill", rec_time: 104, game_time: 80, involvement: "killer", detail: "Gwen killed Vi" },
+  { type: "champion_kill", rec_time: 108, game_time: 84, involvement: "killer", detail: "Gwen killed Lulu" },
+  { type: "multikill", rec_time: 108, game_time: 84, involvement: "killer", detail: "Double kill by Gwen" },
+  { type: "champion_kill", rec_time: 115, game_time: 91, involvement: "killer", detail: "Gwen killed Jinx" },
+  { type: "multikill", rec_time: 115, game_time: 91, involvement: "killer", detail: "Triple kill by Gwen" },
+];
+
+test("Watch groups a growing fight once and preserves unrelated events in order", () => {
+  const run = desktopApp({ fight });
+  run(`
+    const objective = { type: "dragon", rec_time: 106, involvement: "team", detail: "Dragon" };
+    const entries = momentEntries(visibleEvents([...fight, objective]));
+  `);
+  assert.equal(run("entries.length"), 2);
+  assert.equal(run("entries[0].event.detail"), "Triple kill by Gwen");
+  assert.deepEqual(Array.from(run("entries[0].kills.map(k => k.rec_time)")), [104,108,115]);
+  assert.equal(run("entries[1].event"), run("objective"));
+  assert.equal(run('state.filters.delete("kills"); momentEntries(visibleEvents([...fight, objective])).length'), 1);
+});
+
+test("a fight with missing footage seeks the first available kill and clips span the entire fight", () => {
+  const run = desktopApp({ fight });
+  run(`
+    const kills = momentEntries(fight)[0].kills;
+    video = { duration: 180 };
+    state.details = { match: {}, clips: [{start: 107, end: 110}] };
+  `);
+  assert.equal(run("fightTarget(kills).rec_time"), 108);
+  assert.equal(run("momentTitle(kills[1], true)"), "Game 01:24 · Recording 01:48 · Gwen killed Lulu");
+  assert.equal(run("state.details.clips = []; playable(fightTarget(kills).rec_time)"), false);
+  run(`
+    state.details.match.recording_path = "demo.mp4";
+    renderClipBar = renderSelection = seek = () => {};
+    document.getElementById = () => null;
+    selectAround(kills[0], kills.at(-1), fight.at(-1).detail);
+  `);
+  assert.equal(run("state.sel.start"), 92);
+  assert.equal(run("state.sel.end"), 121);
+});
+
+test("filtering updates the list and timeline without resetting playback or collapsing open fights", () => {
+  const { run, get } = navigationApp();
+  run(`
+    ids.set("side", control());
+    ids.set("moment-list", control());
+    ids.set("moment-count", control());
+    document.createElement = () => Object.assign(control(), { hidden: false });
+    state.details = { match: {recording_path: "match.mp4"}, events: ${JSON.stringify(fight)}, clips: [] };
+    video = { currentTime: 30, playbackRate: 1.5, volume: 0.35 };
+    let redraws = 0;
+    renderTimeline = () => redraws++;
+    const side = $("side");
+    fillMoments(side);
+    const filters = momentFilters();
+    const group = $("moment-list").children[0];
+    const toggle = group.children[0].children.at(-1);
+    toggle.emit("click");
+  `);
+  assert.equal(get("moment-count").textContent,"1");
+  assert.equal(run("group.children[1].hidden"), false);
+  assert.equal(run("group.children[1].children.length"), 3);
+  run('filters.children[0].emit("click")');
+  assert.equal(get("moment-count").textContent,"0");
+  run('filters.children[0].emit("click")');
+  assert.equal(run('$("moment-list").children[0].children[1].hidden'), false);
+  assert.equal(run("redraws"), 2);
+  assert.equal(run("video.currentTime"), 30);
+  assert.equal(run("video.playbackRate"), 1.5);
+  assert.equal(run("video.volume"), 0.35);
+});
+
+test("Home requests summaries and counts without opening a player", async () => {
+  const calls = [];
+  const run = desktopApp({ invokeTest: async (cmd) => {
+    calls.push(cmd);
+    return cmd === "list_matches" ? [{ id: 1 }] : [55743, 2];
+  } });
+  await run('tauri.core.invoke = invokeTest; wantIcons = () => {}; state.tab = "home"; loadMatches()');
+  assert.deepEqual(calls.sort(), ["clip_counts", "list_matches"]);
+  assert.equal(run("state.selectedId"), null);
+});
+
+test("opening a clip from Review shows Watch and restores the Clips origin", async () => {
+  const played = [];
+  const run = desktopApp({ details, played });
+  await run(`
+    state.tab = "clips";
+    state.matchMode = "review";
+    loadPref = () => "review";
+    showTab = (tab) => { state.tab = tab; };
+    selectMatch = async () => { state.details = details; video = { readyState: 1 }; };
+    playClip = (c) => played.push(c.id);
+    openInMatch(details.clips[1]);
+  `);
+  assert.equal(run("state.matchMode"), "watch");
+  assert.equal(run("state.matchFrom"), "clips");
+  assert.deepEqual(played, [6]);
+});
+
+test("a gap never jumps forward, and lead-in stays within a clip", () => {
+  const played = [];
+  const run = desktopApp({ details, played });
+  run(`
+    state.details = details;
+    video = {};
+    state.clipFile = true;
+    toast = () => played.push("unavailable");
+    playClip = (c, opts) => played.push(c.id, opts.at);
+    goTo(200, 6);
+    goTo(302, 6);
+  `);
+  assert.deepEqual(played, ["unavailable", 6, 300]);
+  assert.equal(Footage.available(details, 200), false);
+  assert.equal(Footage.available({ match: { recording_path: "full.mp4" }, clips }, 200), true);
+});
+
+test("clock mapping uses a nearby event after a reconnect", () => {
+  const events = [{ game_time: 275, rec_time: 350 }, { game_time: 510, rec_time: 540 }];
+  assert.equal(Footage.recordingTime(events, 275), 350);
+  assert.equal(Footage.recordingTime(events, 512), 542);
+});
+
+test("mobile parent navigation carries the selected clip", () => {
+  const parse = vm.runInNewContext(mobile.slice(mobile.indexOf("function parse(hash)"), mobile.indexOf("const curScreen")) + ";parse");
+  assert.equal(parse("#/m/42?clip=37").clip, 37);
+  assert.equal(parse("#/m/42").id, 42);
+});
+
+test("mobile thumbnails wait for the viewport before requesting more", async () => {
+  const requests = [];
+  let intersect;
+  const scr = { el: element(), body: element() };
+  const context = {
+    scr, clipFilter: "all", data: { index: [] }, loadIndex: async () => [],
+    h: (tag, props) => Object.assign(element(), props), largeTitle: element, put() {},
+    clipCard: element, dayLabel: () => "Today",
+    loadClips: async () => Array.from({ length: 121 }, (_, id) => ({ id, thumb: String(id) })),
+    fileUrls: async (paths) => { requests.push(paths.length); return new Map(); },
+    IntersectionObserver: class { constructor(fn) { intersect = fn; } disconnect() {} observe() {} },
+  };
+  await vm.runInNewContext(mobile.slice(mobile.indexOf("async function buildClips("), mobile.indexOf("async function buildClip(")) + ";buildClips(scr)", context);
+  await new Promise(setImmediate);
+  assert.deepEqual(requests, [40]);
+  for (let i = 0; i < 3; i++) { intersect([{ isIntersecting: true }]); await new Promise(setImmediate); }
+  assert.deepEqual(requests, [40, 40, 40, 1]);
+});
+
+test("a delayed media load cannot play over another match", () => {
+  const run = desktopApp({});
+  const n = run(`
+    let completions = 0, ready;
+    video = { src: "first", addEventListener: (_, callback) => { ready = callback; } };
+    whenReady(() => completions++);
+    video.src = "second";
+    ready();
+    whenReady(() => completions++);
+    video = { src: "third" };
+    ready();
+    completions;
+  `);
+  assert.equal(n, 0);
+});
+
+test("gold swings compare one minute, interpolate odd intervals and skip recording gaps", () => {
+  const run = desktopApp({});
+  run(`
+    const points = Array.from({ length: 12 }, (_, i) => ({ t: i * 6, diff: i * 60 }));
+    points[10].t = 61;
+    points[10].diff = 650;
+    const later = Array.from({ length: 11 }, (_, i) => ({ t: 125 + i * 6, diff: -2000 - i * 30 }));
+    const swings = goldSwings(points.concat(later));
+  `);
+  assert.equal(run("swings[0].start"), 1);
+  assert.equal(run("swings[0].before"), 10);
+  assert.equal(run("swings[0].delta"), 640);
+  assert.equal(run("swings[1].delta"), -300);
+  assert.equal(run("goldSwings(points.slice(0, 9)).length"), 0);
+  assert.equal(run("goldSwings([{t:0,diff:0}, {t:60,diff:4000}]).length"), 0);
+});
+
+test("postgame picks merge nearby deaths, retain a multikill and use the playable kill", () => {
+  const run = desktopApp({ details });
+  run(`
+    const events = [
+      { type: "champion_kill", involvement: "killer", detail: "Gwen killed Vi", rec_time: 117, game_time: 62 },
+      { type: "champion_kill", involvement: "killer", detail: "Gwen killed Jhin", rec_time: 123, game_time: 68 },
+      { type: "multikill", involvement: "killer", detail: "Double kill by Gwen", rec_time: 123, game_time: 68 },
+      { type: "champion_kill", involvement: "victim", detail: "Vi killed Gwen", rec_time: 311, game_time: 256 }
+    ];
+    const report = { deaths: [{ t: 256, kind: "lane", overstayed: true }, { t: 270, kind: "lane" }] };
+    const plays = reviewPlays({ ...details, events }, report);
+  `);
+  assert.equal(run("plays.length"), 2);
+  assert.equal(run("plays[0].title"), "Double kill");
+  assert.equal(run("plays[0].event.rec_time"), 123);
+  assert.equal(run("plays[1].event.rec_time"), 311);
+  assert.equal(run("plays[1].lead"), 24);
+  assert.equal(run("reviewPlays({ ...details, events }, null)[1].title"), "Vi killed Gwen");
+  assert.equal(run("reviewPlays({ ...details, events: [], clips: [] }, report)[0].available"), false);
+});
+
+test("pattern counts use only known timelines and count overlapping deaths separately", () => {
+  const run = desktopApp({});
+  run(`const groups = patternStats([
+    { id: 3, f: {} },
+    { id: 1, f: { dk: [1, 1, 0, 0, 0, 0], ov: 1 }, started_at: 10 },
+    { id: 2, f: { dk: [0, 1, 0, 0, 0, 0], ov: 0 }, started_at: 20 },
+    { id: 4, f: { dk: [0, 0, 0, 0, 0, 0], ov: 0 } }
+  ]);`);
+  assert.equal(run("groups.length"), 2);
+  assert.equal(run("groups[0].n"), 3);
+  assert.equal(run("groups[0].hits.length"), 1);
+  assert.equal(run("groups[1].total"), 3);
+  assert.equal(run("groups[1].hits[0].id"), 2);
+  assert.equal(run("reviewQueue([{f:{}}])"), null);
+});
+
+test("pattern trends compare equal recent windows, including games without a death", () => {
+  const run = desktopApp({});
+  run(`const games = Array.from({ length: 24 }, (_, i) => ({
+    started_at: i, f: { dk: [0, 0, 0, 0, 0, 0], ov: i < 14 ? 1 : 0 }
+  }));`);
+  assert.equal(run("patternStats(games.slice(0,9))[0].trend"), null);
+  assert.equal(run("patternStats(games.slice(0,11))[0].trend.size"), 5);
+  assert.equal(run("patternStats(games)[0].trend.prior"), 10);
+  assert.equal(run("patternStats(games)[0].trend.recent"), 0);
+});
+
+test("an example search stops if filters change during a match lookup", async () => {
+  const run = desktopApp({ details });
+  await run(`
+    state.tab = "insights";
+    const action = { isConnected: true };
+    let checked = 0;
+    tauri.core.invoke = async cmd => {
+      if (cmd === "match_details") {
+        action.isConnected = false;
+        checked++;
+        return { ...details, events: [] };
+      }
+      return { report: { deaths: [{ t: 310, kind: "collapse" }] } };
+    };
+    openMatch = () => { throw Error("stale scan opened a match"); };
+    findExamples([{id: 1}, {id: 2}], reviewPatterns[3], action, {});
+  `);
+  assert.equal(run("checked"), 1);
+});
+
+test("review examples skip gaps and use the selected games", async () => {
+  const opened = [];
+  const run = desktopApp({ details, opened, element });
+  await run(`
+    state.tab = "insights";
+    tauri.core.invoke = async (cmd) => cmd === "match_details" ? { ...details, events: [] } :
+      { report: { deaths: [{ t: 200, overstayed: true }, { t: 310, overstayed: true }, { t: 312, overstayed: false }] } };
+    openMatch = (id, opts) => opened.push(id, opts.event.rec_time);
+    findExamples([{ id: 1 }], reviewPatterns[0], { isConnected: true }, {});
+  `);
+  assert.deepEqual(opened, [1, 310]);
+});
+
+test("example playback uses the setup before a saved clip and respects clip-only boundaries", () => {
+  const run = desktopApp({ details });
+  run(`
+    state.details = { ...details, match: { recording_path: "full" } };
+    state.matchMode = "watch";
+    video = {};
+    let destination;
+    leaveClipTo = t => destination = t;
+    playClip = (c, opts) => destination = opts.at;
+    watchReview(125, 24);
+  `);
+  assert.equal(run("destination"), 101);
+  assert.equal(run("state.details = details; watchReview(125, 24); destination"), 120);
+});

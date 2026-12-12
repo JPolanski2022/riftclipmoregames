@@ -1,7 +1,7 @@
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! Riftclip tray app: runs the match runner in the background, shows status
+//! Riftclips tray app: runs the match runner in the background, shows status
 //! in the tray, owns the hotkeys and the overlay process, and opens the
 //! library window on demand. No window (and no webview) exists until asked for.
 
@@ -241,7 +241,7 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
             app.state::<AppState>().status.lock().unwrap().text = text.to_string();
             let _ = status.set_text(text);
             if let Some(tray) = app.tray_by_id("main") {
-                let _ = tray.set_tooltip(Some(format!("Riftclip — {text}")));
+                let _ = tray.set_tooltip(Some(format!("Riftclips — {text}")));
             }
         };
         let runner = match Runner::new(base_dir.clone(), Box::new(GameRecorder)) {
@@ -618,12 +618,16 @@ fn main() {
             commands::list_matches,
             commands::match_players,
             commands::match_details,
-            commands::list_clips,
+            commands::clip_counts,
+            commands::clip_page,
             commands::create_clip,
             commands::set_clip_audio,
             commands::list_microphones,
             commands::match_deaths,
+            commands::match_goldline,
+            commands::match_build_path,
             commands::fetch_details,
+            storage::preview_upload,
             storage::storage_overview,
             storage::delete_recordings,
             storage::clear_web_cache,
@@ -732,7 +736,7 @@ fn main() {
             *app.state::<AppState>().update_item.lock().unwrap() = Some(update.clone());
             let menu = Menu::with_items(app, &[&status, &PredefinedMenuItem::separator(app)?, &open, &opgg, &folder, &update, &quit])?;
 
-            let mut tray = TrayIconBuilder::with_id("main").tooltip("Riftclip").menu(&menu).show_menu_on_left_click(true);
+            let mut tray = TrayIconBuilder::with_id("main").tooltip("Riftclips").menu(&menu).show_menu_on_left_click(true);
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }
@@ -816,7 +820,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while starting Riftclip");
+        .expect("error while starting Riftclips");
 
     app.run(|_app, event| {
         // Closing the library window must not quit the tray app; only an

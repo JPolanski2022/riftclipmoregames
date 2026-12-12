@@ -96,6 +96,9 @@ struct Session {
     resumed_at_game_time: Option<f64>,
     /// Added to the game's event ids in a rejoined part (they may start over).
     id_shift: i64,
+    /// My items and skills as I buy and level them (kept in the library).
+    build: library::buildlog::BuildLog,
+    build_tracker: library::buildlog::BuildTracker,
 }
 
 impl Session {
@@ -372,6 +375,9 @@ impl Engine {
             offset,
             resumed_at_game_time: rejoined.is_some().then_some(data.game_data.game_time),
             id_shift,
+            // A rejoined match carries on with what was logged before.
+            build: self.lib.build_log(match_id)?.unwrap_or_default(),
+            build_tracker: Default::default(),
         });
         Ok(())
     }
@@ -379,6 +385,16 @@ impl Engine {
     fn ingest(lib: &Library, s: &mut Session, data: &AllGameData, notices: &mut Vec<Notice>) -> library::Result<()> {
         let now = s.now();
         s.timemap.observe(now, data.game_data.game_time);
+        if let Some(me) = data.me() {
+            let held: Vec<library::buildlog::Held> = me
+                .items
+                .iter()
+                .map(|i| library::buildlog::Held { item: i.item_id as i64, count: i.count, consumable: i.consumable })
+                .collect();
+            if s.build_tracker.observe(&mut s.build, data.game_data.game_time, &held, data.active_player.abilities.levels()) {
+                lib.set_build_log(s.match_id, &s.build)?;
+            }
+        }
         let roster = Roster::from_game(data);
         for raw in s.tracker.take_new(&data.events.events) {
             let Some(event) = classify(raw, &roster) else { continue };

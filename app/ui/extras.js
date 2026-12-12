@@ -556,7 +556,7 @@ function largestRecordingsCard(st, rerender) {
   const delSelected = h("button", { class: "danger", disabled: !fxStorageSel.size, onclick: async () => {
     const ids = [...fxStorageSel];
     if (!(await confirmBox(`Delete ${ids.length} full recording${ids.length === 1 ? "" : "s"}?`, `Frees ${bytesText(selBytes)}. The matches, their timelines and their clips stay; you can no longer cut new clips from them or watch them in full. This skips the Trash.`, "Delete recordings"))) return;
-    try { const n = await invoke("delete_recordings", { ids }); fxStorageSel.clear(); toast(`Deleted ${n} recording${n === 1 ? "" : "s"}`); await loadMatches(); rerender(); } catch (e) { fail(e); }
+    try { const r = await invoke("delete_recordings", { ids }); const n = typeof r === "number" ? r : r.count; fxStorageSel.clear(); toast(`Deleted ${n} recording${n === 1 ? "" : "s"}` + (r.failed && r.failed.length ? ` · ${r.failed.join("; ")}` : ""), !!(r.failed && r.failed.length)); await loadMatches(); rerender(); } catch (e) { fail(e); }
   } }, fxStorageSel.size ? `Delete ${fxStorageSel.size} (${bytesText(selBytes)})` : "Delete selected");
   const allBox = h("input", { type: "checkbox", title: "Select all shown", checked: shown.length > 0 && shown.every((r) => r.live || fxStorageSel.has(r.match_id)),
     onchange: (e) => { for (const r of shown) if (!r.live) (e.target.checked ? fxStorageSel.add(r.match_id) : fxStorageSel.delete(r.match_id)); rerender(); } });
@@ -1132,6 +1132,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.67", items: ["Match review: gold actually earned over the game (team or lane gold, XP and CS, with the biggest swing and when the game turned), your game in numbers against your lane opponent, objectives and bans for both teams, and your build path (items by trip to the shop, skill order).", "From the main RiftClip: protection for unfinished recordings, faster clip lists, overlay ranks panel sized for both teams, and fixes."] },
   { v: "0.2.66", items: ["Each new clip starts with the timeline zoomed out again."] },
   { v: "0.2.65", items: ["Insights: a highlight is no longer listed twice (once as its game, once on its own). The extra entry is taken out of the list; the video file is not touched.",
     "Making a clip: zoom into the timeline to place the start and end exactly. Use the Zoom in button, or scroll the mouse wheel on the timeline (Shift + scroll moves along)."] },

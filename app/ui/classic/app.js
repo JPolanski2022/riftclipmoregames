@@ -1105,6 +1105,18 @@ async function loadDetails(id) {
   state.stats = stats;
   state.links = links;
   state.par = par;
+  // The game's timeline (gold earned, build path): fills in when it's read.
+  state.goldline = null;
+  state.buildPath = null;
+  Promise.all([
+    invoke("match_goldline", { matchId: id }).catch(() => null),
+    invoke("match_build_path", { matchId: id }).catch(() => null),
+  ]).then(([gl, bp]) => {
+    if (state.details?.match.id !== id || (!gl && !bp)) return;
+    state.goldline = gl;
+    state.buildPath = bp;
+    renderBelow();
+  });
 }
 
 async function selectMatch(id) {
@@ -2045,7 +2057,7 @@ function leadAt(t) {
 function renderBelow() {
   const box = $("below");
   if (!box || !state.details) return;
-  box.replaceChildren(...[performanceRow(), parCard(), playersCard(), deathsReview(), highlights(), moments()].filter(Boolean));
+  box.replaceChildren(...[performanceRow(), parCard(), playersCard(), deathsReview(), gameNumbersCard(), objectivesCard(), buildPathCard(), highlights(), moments()].filter(Boolean));
 }
 
 /** How each of my deaths happened (from the game's timeline, read from the
@@ -2153,7 +2165,8 @@ function performanceRow() {
       kpi("CS / min", s.cs_per_min === null ? "—" : s.cs_per_min.toFixed(1), s.cs_per_min, hist.map((x) => x.cs_per_min), true, (d) => d.toFixed(1)),
       kpi("Kill share", pct(s.kill_share), s.kill_share, hist.map((x) => x.kill_share), true, (d) => Math.round(d * 100) + " pts"),
       kpi("Deaths", String(s.deaths), s.deaths, hist.map((x) => x.deaths), false, (d) => d.toFixed(1))));
-  return h("div", { class: "row2" }, perf, goldChart());
+  // Gold earned from the game's timeline when it has been read; item gold otherwise.
+  return h("div", { class: "row2" }, perf, state.goldline?.points?.length > 1 ? earnedGoldChart(state.goldline) : goldChart());
 }
 
 function goldChart() {
@@ -3678,3 +3691,264 @@ window.addEventListener("focus", () => {
   } catch (_) { /* fine */ }
   if (tauri.event) tauri.event.listen("show-tab", (e) => showTab(e.payload)).catch(() => {});
 })();
+
+// ================================================================ postgame review
+// Ported from the Home look: gold actually earned (from the League client's
+// timeline), the end-of-game numbers, objectives and bans, and the build path.
+
+const gameData = { v: null, items: new Map(), spells: new Map(), runes: new Map() };
+const DD = "https://ddragon.leagueoflegends.com";
+async function loadGameData() {
+  try {
+    const v = (await (await fetch(`${DD}/api/versions.json`)).json())[0];
+    let d = null;
+    try { const c = JSON.parse(localStorage.getItem("riftclip.gamedata") || "null"); if (c && c.v === v) d = c; } catch (_) { /* none */ }
+    if (!d) {
+      const base = `${DD}/cdn/${v}/data/en_US`;
+      const [items, spells, runes] = await Promise.all(["item.json", "summoner.json", "runesReforged.json"].map((f) => fetch(`${base}/${f}`).then((r) => r.json())));
+      d = {
+        v,
+        items: Object.entries(items.data).map(([id, it]) => [Number(id), it.name]),
+        spells: Object.values(spells.data).map((sp) => [Number(sp.key), sp.id, sp.name]),
+        runes: runes.flatMap((st) => [[st.id, st.icon, st.name], ...st.slots.flatMap((sl) => sl.runes.map((r) => [r.id, r.icon, r.name]))]),
+      };
+      try { localStorage.setItem("riftclip.gamedata", JSON.stringify(d)); } catch (_) { /* full */ }
+    }
+    gameData.v = v;
+    for (const [id, name] of d.items) gameData.items.set(id, name);
+    for (const [id, key, name] of d.spells) gameData.spells.set(id, { key, name });
+    for (const [id, icon, name] of d.runes) gameData.runes.set(id, { icon, name });
+    for (const el of document.querySelectorAll("span.gi[data-id]")) paintGI(el);
+    for (const el of document.querySelectorAll("[data-gname]")) el.textContent = giName(el.dataset.k, Number(el.dataset.gname)) || el.textContent;
+  } catch (_) { /* offline: empty squares */ }
+}
+function giName(kind, id) {
+  if (kind === "item") return gameData.items.get(id) || "";
+  if (kind === "spell") return (gameData.spells.get(id) || {}).name || "";
+  return (gameData.runes.get(id) || {}).name || "";
+}
+function paintGI(el) {
+  const id = Number(el.dataset.id), kind = el.dataset.k, v = gameData.v;
+  if (!id || !v) return;
+  let url = null;
+  if (kind === "item") url = `${DD}/cdn/${v}/img/item/${id}.png`;
+  else if (kind === "spell") { const sp = gameData.spells.get(id); if (sp) url = `${DD}/cdn/${v}/img/spell/${sp.key}.png`; }
+  else { const r = gameData.runes.get(id); if (r) url = `${DD}/cdn/img/${r.icon}`; }
+  if (url) el.style.backgroundImage = `url("${url}")`;
+  const name = giName(kind, id);
+  if (name) { el.title = name; el.setAttribute("aria-label", name); el.setAttribute("role", "img"); }
+}
+/** An item, summoner spell or rune; an empty square for an empty slot. */
+function gi(kind, id, cls) {
+  const el = h("span", { class: `gi ${kind}${cls ? " " + cls : ""}${id ? "" : " gi-empty"}`, "data-k": kind, "data-id": String(id || 0) });
+  paintGI(el);
+  return el;
+}
+
+const GOLD_VIEWS = [["team", "Team gold"], ["gold", "Lane gold"], ["xp", "Lane XP"], ["cs", "Lane CS"]];
+let goldView = loadPref("goldView", "team");
+/** Play from a moment of the review. */
+function watchReview(t, lead = 0) { hideTip(); goTo(t, lead); }
+
+/** What happened between two game times, in a few words: kills by side,
+ *  my deaths and objectives. */
+function swingCauses(t0, t1) {
+  const evs = state.details.events.filter((e) => Number.isFinite(e.game_time) && e.game_time > t0 && e.game_time <= t1);
+  const out = [];
+  const kills = (who) => evs.filter((e) => e.type === "champion_kill" && who.includes(e.involvement)).length;
+  const mine = kills(["killer"]), died = kills(["victim"]), ours = kills(["killer", "assist", "team"]), theirs = kills(["victim", "enemy"]);
+  if (mine) out.push(mine === 1 ? "you got a kill" : `you got ${mine} kills`);
+  if (died) out.push("you died");
+  if (ours - mine > 0) out.push(`${ours - mine} more kill${ours - mine === 1 ? "" : "s"} for your team`);
+  if (theirs - died > 0) out.push(`${theirs - died} kill${theirs - died === 1 ? "" : "s"} for them`);
+  const names = { dragon: "dragon", baron: "Baron", herald: "Herald", voidgrubs: "grubs", atakhan: "Atakhan", turret: "tower", inhibitor: "inhibitor" };
+  for (const e of evs.filter((x) => names[x.type])) out.push(`${names[e.type]} ${e.involvement === "enemy" ? "for them" : "for you"}`);
+  return out.length ? out.slice(0, 4).join(", ") : "no fights: farm, plates or passive gold";
+}
+
+/** Gold actually earned (and XP and CS) over the game, from the League
+ *  client's timeline: the team's lead, or mine over my lane opponent. */
+function earnedGoldChart(gl) {
+  const lane = !!gl.opponent;
+  if (!lane || !GOLD_VIEWS.some(([k]) => k === goldView)) goldView = "team";
+  const view = lane ? goldView : "team";
+  const pts = gl.points.filter((p) => p[view] !== undefined && p[view] !== null);
+  const val = (p) => p[view];
+  const unit = { team: "gold", gold: "gold", xp: "XP", cs: "CS" }[view];
+  const fmt = (n) => (view === "cs" ? signed(n) : signedShort(n));
+  const rec = (t) => Footage.recordingTime(state.details.events, t);
+  const W = 400, H = 112;
+  const len = Math.max(pts.at(-1).t, 1);
+  const lo = Math.min(0, ...pts.map(val)), hi = Math.max(0, ...pts.map(val));
+  const pad = (hi - lo) * 0.12 || (view === "cs" ? 5 : 500);
+  const Y = (v) => H - ((v - (lo - pad)) / ((hi + pad) - (lo - pad))) * H;
+  const X = (t) => (t / len) * W;
+  const zero = Y(0);
+  const line = pts.map((p) => `${X(p.t).toFixed(1)},${Y(val(p)).toFixed(1)}`).join(" ");
+  const area = `${X(pts[0].t).toFixed(1)},${zero.toFixed(1)} ${line} ${X(pts.at(-1).t).toFixed(1)},${zero.toFixed(1)}`;
+  const box = h("div", { class: "chartbox", title: "Select a point to watch" });
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="chart">
+    <defs><clipPath id="eab"><rect x="0" y="0" width="${W}" height="${zero}"/></clipPath><clipPath id="ebe"><rect x="0" y="${zero}" width="${W}" height="${H}"/></clipPath>
+    <linearGradient id="egp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--up)" stop-opacity=".45"/><stop offset="1" style="stop-color:var(--up)" stop-opacity="0"/></linearGradient>
+    <linearGradient id="egn" x1="0" y1="1" x2="0" y2="0"><stop offset="0" style="stop-color:var(--down)" stop-opacity=".45"/><stop offset="1" style="stop-color:var(--down)" stop-opacity="0"/></linearGradient></defs>
+    <line x1="0" x2="${W}" y1="${zero}" y2="${zero}" style="stroke:var(--line2)" vector-effect="non-scaling-stroke"/>
+    <polygon points="${area}" fill="url(#egp)" clip-path="url(#eab)"/><polygon points="${area}" fill="url(#egn)" clip-path="url(#ebe)"/>
+    <polyline points="${line}" fill="none" style="stroke:var(--up)" stroke-width="2" clip-path="url(#eab)" vector-effect="non-scaling-stroke"/>
+    <polyline points="${line}" fill="none" style="stroke:var(--down)" stroke-width="2" clip-path="url(#ebe)" vector-effect="non-scaling-stroke"/></svg>`;
+  // My kills and deaths, and objectives, along the bottom.
+  const marks = h("div", { class: "eg-marks" });
+  for (const e of state.details.events) {
+    if (!Number.isFinite(e.game_time) || e.game_time > len) continue;
+    const kind = e.type === "champion_kill" ? { killer: "kill", victim: "death" }[e.involvement] : OBJECTIVES.includes(e.type) && e.type !== "turret" ? (e.involvement === "enemy" ? "obj-theirs" : "obj-ours") : null;
+    if (!kind) continue;
+    const m = h("i", { class: "eg-mark " + kind, title: `${clock(rec(e.game_time))} · ${e.detail}` });
+    m.style.left = (100 * e.game_time / len) + "%";
+    marks.append(m);
+  }
+  const at = (t) => pts.reduce((best, p) => (Math.abs(p.t - t) < Math.abs(best.t - t) ? p : best), pts[0]);
+  box.addEventListener("click", (e) => {
+    const r = box.getBoundingClientRect();
+    watchReview(rec(clamp((e.clientX - r.left) / r.width, 0, 1) * len));
+  });
+  box.addEventListener("mousemove", (e) => {
+    const r = box.getBoundingClientRect();
+    const p = at(clamp((e.clientX - r.left) / r.width, 0, 1) * len);
+    const laneText = p.gold !== undefined ? `\nvs ${gl.opponent}: ${signed(p.gold)} gold · ${signed(p.xp)} XP · ${signed(p.cs)} CS` : "";
+    showTip(`${clock(rec(p.t))} · team ${signed(p.team)} gold${laneText}`, e.clientX, r.top);
+  });
+  box.addEventListener("mouseleave", hideTip);
+
+  // The biggest one-minute gain and drop, with what happened in that minute.
+  const steps = pts.slice(1).map((p, i) => ({ t0: pts[i].t, t1: p.t, delta: val(p) - val(pts[i]) }));
+  const best = steps.reduce((a, b) => (b.delta > (a?.delta ?? 0) ? b : a), null);
+  const worst = steps.reduce((a, b) => (b.delta < (a?.delta ?? 0) ? b : a), null);
+  const swing = (sw, label) => sw && h("button", { class: "swing eg-swing", type: "button", title: "Watch this minute",
+    onclick: () => watchReview(rec(sw.t0)) },
+    h("span", {}, label, h("small", { class: "num" }, `${clock(rec(sw.t0))} – ${clock(rec(sw.t1))} · ${swingCauses(sw.t0, sw.t1)}`)),
+    h("b", { class: "num " + sideClass(sw.delta) }, fmt(sw.delta) + " " + unit), icon("play"));
+
+  // Where the lead last changed hands, when it ended clearly one way.
+  const end = val(pts.at(-1));
+  let turned = null;
+  if (Math.abs(end) >= (view === "cs" ? 10 : view === "xp" ? 500 : 1000)) {
+    for (let i = pts.length - 1; i > 0; i--) if (Math.sign(val(pts[i - 1])) !== Math.sign(end) && val(pts[i - 1]) !== 0) { turned = pts[i]; break; }
+  }
+  const lead = (min) => { const p = gl.points.find((x) => x.t >= min * 60); return p && p.gold !== undefined ? p : null; };
+  const atMin = [10, 15].map((min) => [min, lead(min)]).filter(([, p]) => p);
+
+  const tabs = lane ? h("div", { class: "seg eg-views" }, ...GOLD_VIEWS.map(([k, label]) => h("button", { type: "button", class: k === view ? "active" : "",
+    onclick: () => { goldView = k; savePref("goldView", k); const old = box.closest(".review-gold"); old.replaceWith(earnedGoldChart(gl)); } }, label))) : null;
+  return h("section", { class: "card review-gold earned" },
+    h("h3", {}, view === "team" ? "Team gold lead" : `${GOLD_VIEWS.find(([k]) => k === view)[1]} vs ${gl.opponent}`,
+      h("span", { class: "r num " + sideClass(end) }, "End " + fmt(end) + " " + unit)),
+    tabs, box, marks,
+    h("div", { class: "axis num" }, h("span", {}, clock(rec(0))), h("span", {}, clock(rec(len / 3))), h("span", {}, clock(rec(len * 2 / 3))), h("span", {}, clock(rec(len)))),
+    turned ? h("p", { class: "eg-turn" }, `The ${view === "team" ? "game" : "lane"} turned ${end > 0 ? "your way" : "against you"} for good at `, h("b", { class: "num" }, clock(rec(turned.t))), ".") : null,
+    h("div", { class: "swing-options" }, swing(best, "Biggest gain"), swing(worst, "Biggest drop")),
+    lane && atMin.length ? h("div", { class: "eg-at" }, ...atMin.map(([min, p]) => h("span", {}, h("b", {}, `At ${min} min`),
+      h("span", { class: "num " + sideClass(p.gold) }, signed(p.gold) + " gold"), h("span", { class: "num " + sideClass(p.xp) }, signed(p.xp) + " XP"), h("span", { class: "num " + sideClass(p.cs) }, signed(p.cs) + " CS")))) : null,
+    h("small", {}, "Gold earned (kills, CS, plates, objectives, passive income) from the League client's timeline, a point a minute. Recording time."));
+}
+
+/** The game's end-of-game numbers for me, against my lane opponent: damage
+ *  by kind and to objectives, what I survived, vision, economy. */
+function gameNumbersCard() {
+  const d = state.details;
+  const me = d.players.find((p) => p.is_me);
+  if (!me || !me.build || !(me.build.stats_v >= 2)) return null;
+  const opp = d.players.find((p) => p.team !== me.team && me.position && p.position === me.position && p.build);
+  const b = me.build, o = opp ? opp.build : null;
+  const mins = Math.max(1, (d.match.duration || 0) / 60);
+  const n = (v) => (v || 0).toLocaleString("en-US");
+  const row = (label, mine, theirs, better = "high", fmt = n) => {
+    const cmp = theirs === undefined || theirs === null || mine === theirs ? "" : (mine > theirs) === (better === "high") ? "up" : "down";
+    return h("div", { class: "gn-row" }, h("span", {}, label), h("b", { class: "num " + cmp }, fmt(mine)), o ? h("span", { class: "num dim" }, fmt(theirs)) : null);
+  };
+  const split = b.damage ? h("div", { class: "gn-split", title: `Physical ${n(b.physical)} · Magic ${n(b.magic)} · True ${n(b.true_damage)}` },
+    ...[["phys", b.physical], ["magic", b.magic], ["true", b.true_damage]].map(([k, v]) => { const i = h("i", { class: k }); i.style.width = (100 * (v || 0) / b.damage) + "%"; return i; })) : null;
+  const group = (title, ...rows) => h("div", { class: "gn-group" }, h("h4", {}, title), ...rows);
+  return h("section", { class: "card game-numbers" },
+    h("h3", {}, "Your game in numbers", h("span", { class: "r dim" }, o ? `You · ${opp.champion}` : "")),
+    h("div", { class: "gn-grid" },
+      group("Damage",
+        row("To champions", b.damage, o?.damage), split,
+        h("div", { class: "gn-legend dim" }, h("span", {}, h("i", { class: "phys" }), "Physical"), h("span", {}, h("i", { class: "magic" }), "Magic"), h("span", {}, h("i", { class: "true" }), "True")),
+        row("Per minute", Math.round(b.damage / mins), o ? Math.round(o.damage / mins) : null),
+        row("To objectives", b.objectives, o?.objectives),
+        row("To towers", b.towers, o?.towers),
+        row("Largest crit", b.largest_crit, o?.largest_crit)),
+      group("Surviving",
+        row("Damage taken", b.taken, o?.taken, "low"),
+        row("Damage blocked", b.mitigated, o?.mitigated),
+        row("Healing", b.healing, o?.healing),
+        row("Shields on allies", b.shielding, o?.shielding),
+        row("Crowd control (s)", b.cc, o?.cc)),
+      group("Vision",
+        row("Vision score", b.vision, o?.vision),
+        row("Wards placed", b.wards, o?.wards),
+        row("Wards killed", b.wards_killed, o?.wards_killed),
+        row("Control wards bought", b.control_wards, o?.control_wards)),
+      group("Economy",
+        row("Gold earned", b.gold, o?.gold),
+        row("Gold per minute", Math.round(b.gold / mins), o ? Math.round(o.gold / mins) : null),
+        row("Gold unspent", b.gold - b.gold_spent, o ? o.gold - o.gold_spent : null, "low"),
+        row("Jungle monsters", b.jungle_cs, o?.jungle_cs),
+        row("Taken from their jungle", b.enemy_jungle_cs, o?.enemy_jungle_cs),
+        row("Largest killing spree", b.largest_spree, o?.largest_spree))));
+}
+
+/** Both teams' objectives, firsts and bans, from the game's record. */
+function objectivesCard() {
+  const d = state.details;
+  const teams = d.teams || [];
+  if (teams.length !== 2) return null;
+  const me = d.players.find((p) => p.is_me);
+  const ordered = me ? [...teams].sort((x, y) => (y.team === me.team) - (x.team === me.team)) : teams;
+  wantIcons(teams.flatMap((t) => t.ban_names || []));
+  const firsts = (t) => [t.first_blood && "First blood", t.first_tower && "First tower", t.first_dragon && "First dragon", t.first_baron && "First Baron"].filter(Boolean);
+  const stat = (v, label) => h("span", { class: "ob-stat" }, h("b", { class: "num" }, String(v || 0)), label);
+  return h("section", { class: "card objectives-card" },
+    h("h3", {}, "Objectives and bans"),
+    ...ordered.map((t, i) => h("div", { class: "ob-team" },
+      h("div", { class: "ob-name" }, h("b", {}, me ? (i === 0 ? "Your team" : "Enemy team") : t.team === "ORDER" ? "Blue team" : "Red team"),
+        h("span", { class: t.win ? "up" : "down" }, t.win ? "Victory" : "Defeat")),
+      h("div", { class: "ob-stats" }, stat(t.towers, "towers"), stat(t.dragons, "dragons"), stat(t.barons, "Barons"), stat(t.heralds, "Heralds"), stat(t.inhibitors, "inhibitors")),
+      h("div", { class: "ob-firsts" }, ...firsts(t).map((f) => h("span", { class: "pill" }, f))),
+      h("div", { class: "ob-bans" }, h("span", { class: "dim" }, "Bans"),
+        ...(t.ban_names && t.ban_names.length ? t.ban_names.map((c) => champIcon(c, "ban")) : [h("span", { class: "dim" }, "none")])))));
+}
+
+/** My build path: items grouped into trips to the shop, in order, and the
+ *  order I levelled my skills, with when. */
+function buildPathCard() {
+  const bp = state.buildPath;
+  if (!bp || (!bp.items.length && !bp.skills.length)) return null;
+  const rec = (t) => Footage.recordingTime(state.details.events, t);
+  // Purchases less than 45 s apart are one trip to the shop.
+  const trips = [];
+  for (const b of bp.items) {
+    const last = trips[trips.length - 1];
+    if (last && b.t - last.end <= 45) { last.items.push(b.item); last.end = b.t; } else trips.push({ t: b.t, end: b.t, items: [b.item] });
+  }
+  const tripsEl = trips.length ? h("div", { class: "bp-trips" }, ...trips.map((tr, i) => h("div", { class: "bp-trip" },
+    h("span", { class: "num dim", title: "Recording time" }, i === 0 && tr.t < 60 ? "Start" : clock(rec(tr.t))),
+    h("div", { class: "bp-items" }, ...tr.items.map((id) => gi("item", id)))))) : null;
+
+  // Skill order: a column per skill point; which ability got it.
+  const keys = ["Q", "W", "E", "R"];
+  const pts = bp.skills.slice(0, 18);
+  const maxAt = [1, 2, 3].map((slot) => {
+    let n = 0;
+    for (const [i, s] of pts.entries()) if (s.slot === slot && ++n === 5) return [slot, i];
+    return [slot, Infinity];
+  }).sort((a, b) => a[1] - b[1]);
+  const order = maxAt.filter(([, i]) => Number.isFinite(i)).map(([slot]) => keys[slot - 1]);
+  const grid = pts.length ? h("div", { class: "bp-skills", style: `--n:${pts.length}` },
+    ...keys.flatMap((k, r) => [h("b", { class: "bp-key" }, k),
+      ...pts.map((s, c) => h("span", { class: "bp-cell" + (s.slot === r + 1 ? " on" : ""), title: s.slot === r + 1 ? `${k} at level ${c + 1} · ${clock(rec(s.t))}` : "" }, s.slot === r + 1 ? String(c + 1) : ""))])) : null;
+  return h("section", { class: "card build-path" },
+    h("h3", {}, "Build path", h("span", { class: "r dim" }, bp.source === "timeline" ? "From the game's timeline" : "Logged during the game")),
+    tripsEl ? h("div", {}, h("h4", {}, "Items, in order bought"), tripsEl) : null,
+    grid ? h("div", {}, h("h4", {}, "Skill order", order.length ? h("span", { class: "dim" }, " · maxed " + order.join(" › ")) : null), grid) : null);
+}
+loadGameData();

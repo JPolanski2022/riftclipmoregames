@@ -408,6 +408,127 @@ pub struct PlayerBuild {
     pub level: i64,
     /// Largest multikill (2 = double ... 5 = penta).
     pub multikill: i64,
+    /// Which of the fuller end-of-game numbers below were read (0: none yet,
+    /// from a version that kept only the ones above).
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub stats_v: i64,
+    /// Damage to champions by kind, to objectives (dragons, barons, towers ...)
+    /// and to towers alone; damage blocked by resistances and shields.
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub physical: i64,
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub magic: i64,
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub true_damage: i64,
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub objectives: i64,
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub towers: i64,
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub mitigated: i64,
+    /// Healing done, and shields on teammates (when the record has it).
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub healing: i64,
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub shielding: i64,
+    /// Seconds of crowd control applied to enemies (weighted by the game).
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub cc: i64,
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub wards_killed: i64,
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub control_wards: i64,
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub gold_spent: i64,
+    /// Jungle monsters: in my team's jungle and stolen from the enemy's.
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub jungle_cs: i64,
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub enemy_jungle_cs: i64,
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub tower_kills: i64,
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub largest_crit: i64,
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub largest_spree: i64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub first_blood: bool,
+}
+
+fn is_zero_i(n: &i64) -> bool {
+    *n == 0
+}
+
+/// The version of the end-of-game numbers [`parse_game`] reads now.
+pub const STATS_V: i64 = 2;
+
+/// One team's end-of-game record: objectives and bans.
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct TeamStats {
+    /// "ORDER" (blue) or "CHAOS" (red).
+    pub team: String,
+    pub win: bool,
+    pub first_blood: bool,
+    pub first_tower: bool,
+    pub first_dragon: bool,
+    pub first_baron: bool,
+    pub towers: i64,
+    pub inhibitors: i64,
+    pub dragons: i64,
+    pub barons: i64,
+    pub heralds: i64,
+    /// Banned champions (by Data Dragon key), in pick order.
+    pub bans: Vec<i64>,
+    /// Their names, filled in where champion names are known.
+    pub ban_names: Vec<String>,
+}
+
+fn team_name(id: i64) -> String {
+    match id {
+        100 => "ORDER".into(),
+        200 => "CHAOS".into(),
+        _ => String::new(),
+    }
+}
+
+/// Parse the teams of `/lol-match-history/v1/games/{gameId}`.
+pub fn parse_teams(v: &Value) -> Vec<TeamStats> {
+    let int = |v: &Value, p: &str| v.pointer(p).and_then(|x| x.as_i64().or_else(|| x.as_f64().map(|f| f as i64))).unwrap_or(0);
+    let flag = |v: &Value, k: &str| v.get(k).and_then(Value::as_bool).unwrap_or(false);
+    v.get("teams")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|t| {
+            let mut bans: Vec<(i64, i64)> = t
+                .get("bans")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(|b| (int(b, "/pickTurn"), int(b, "/championId")))
+                .filter(|(_, c)| *c > 0)
+                .collect();
+            bans.sort();
+            TeamStats {
+                team: team_name(int(t, "/teamId")),
+                win: t.get("win").and_then(Value::as_str).is_some_and(|w| w.eq_ignore_ascii_case("win")),
+                first_blood: flag(t, "firstBlood"),
+                first_tower: flag(t, "firstTower"),
+                // The record spells it "firstDargon"; accept both.
+                first_dragon: flag(t, "firstDargon") || flag(t, "firstDragon"),
+                first_baron: flag(t, "firstBaron"),
+                towers: int(t, "/towerKills"),
+                inhibitors: int(t, "/inhibitorKills"),
+                dragons: int(t, "/dragonKills"),
+                barons: int(t, "/baronKills"),
+                heralds: int(t, "/riftHeraldKills"),
+                bans: bans.into_iter().map(|(_, c)| c).collect(),
+                ban_names: Vec::new(),
+            }
+        })
+        .filter(|t| !t.team.is_empty())
+        .collect()
 }
 
 /// One player of a game in the client's record.
@@ -444,11 +565,7 @@ pub fn parse_game(v: &Value) -> Vec<GamePlayer> {
                 riot_id: if name.is_empty() || tag.is_empty() { String::new() } else { format!("{name}#{tag}") },
                 puuid,
                 champion_id: int(p, "/championId"),
-                team: match int(p, "/teamId") {
-                    100 => "ORDER".into(),
-                    200 => "CHAOS".into(),
-                    _ => String::new(),
-                },
+                team: team_name(int(p, "/teamId")),
                 build: PlayerBuild {
                     items: (0..7).map(|i| s(&format!("item{i}"))).collect(),
                     spells: vec![int(p, "/spell1Id"), int(p, "/spell2Id")],
@@ -463,6 +580,25 @@ pub fn parse_game(v: &Value) -> Vec<GamePlayer> {
                     wards: s("wardsPlaced"),
                     level: s("champLevel"),
                     multikill: s("largestMultiKill"),
+                    stats_v: STATS_V,
+                    physical: s("physicalDamageDealtToChampions"),
+                    magic: s("magicDamageDealtToChampions"),
+                    true_damage: s("trueDamageDealtToChampions"),
+                    objectives: s("damageDealtToObjectives"),
+                    towers: s("damageDealtToTurrets"),
+                    mitigated: s("damageSelfMitigated"),
+                    healing: s("totalHeal"),
+                    shielding: s("totalDamageShieldedOnTeammates"),
+                    cc: s("timeCCingOthers"),
+                    wards_killed: s("wardsKilled"),
+                    control_wards: s("visionWardsBoughtInGame"),
+                    gold_spent: s("goldSpent"),
+                    jungle_cs: s("neutralMinionsKilledTeamJungle"),
+                    enemy_jungle_cs: s("neutralMinionsKilledEnemyJungle"),
+                    tower_kills: s("turretKills"),
+                    largest_crit: s("largestCriticalStrike"),
+                    largest_spree: s("largestKillingSpree"),
+                    first_blood: p.pointer("/stats/firstBloodKill").and_then(Value::as_bool).unwrap_or(false),
                 },
             }
         })
@@ -697,7 +833,9 @@ mod game_tests {
                  "stats": {"item0": 3089, "item1": 3020, "item2": 0, "item3": 0, "item4": 0, "item5": 0, "item6": 3340,
                            "perk0": 8112, "perk1": 8139, "perk2": 8138, "perk3": 8135, "perk4": 8226, "perk5": 8210,
                            "perkPrimaryStyle": 8100, "perkSubStyle": 8200, "totalDamageDealtToChampions": 21450,
-                           "totalDamageTaken": 15000, "goldEarned": 11800, "visionScore": 21, "wardsPlaced": 9, "champLevel": 15, "largestMultiKill": 3}},
+                           "totalDamageTaken": 15000, "goldEarned": 11800, "visionScore": 21, "wardsPlaced": 9, "champLevel": 15, "largestMultiKill": 3,
+                           "magicDamageDealtToChampions": 18000, "damageDealtToObjectives": 7400, "wardsKilled": 4,
+                           "visionWardsBoughtInGame": 2, "neutralMinionsKilledEnemyJungle": 6, "firstBloodKill": true}},
                 {"participantId": 2, "teamId": 200, "championId": 238, "spell1Id": 4, "spell2Id": 12, "stats": {}}
             ]
         });
@@ -709,5 +847,22 @@ mod game_tests {
         assert_eq!((g[0].build.keystone, g[0].build.primary, g[0].build.secondary), (8112, 8100, 8200));
         assert_eq!((g[0].build.damage, g[0].build.level, g[0].build.multikill), (21450, 15, 3));
         assert_eq!((g[1].team.as_str(), g[1].build.damage, g[1].build.items.len()), ("CHAOS", 0, 7));
+        let b = &g[0].build;
+        assert_eq!((b.stats_v, b.magic, b.objectives, b.wards_killed, b.control_wards, b.enemy_jungle_cs, b.first_blood), (STATS_V, 18000, 7400, 4, 2, 6, true));
+    }
+
+    #[test]
+    fn teams_with_objectives_and_bans() {
+        let v = serde_json::json!({"teams": [
+            {"teamId": 100, "win": "Win", "firstBlood": true, "firstTower": false, "firstDargon": true, "firstBaron": true,
+             "towerKills": 9, "inhibitorKills": 2, "dragonKills": 3, "baronKills": 1, "riftHeraldKills": 1,
+             "bans": [{"championId": 238, "pickTurn": 3}, {"championId": 122, "pickTurn": 1}, {"championId": -1, "pickTurn": 5}]},
+            {"teamId": 200, "win": "Fail", "towerKills": 2, "bans": []}
+        ]});
+        let t = parse_teams(&v);
+        assert_eq!(t.len(), 2);
+        assert_eq!((t[0].team.as_str(), t[0].win, t[0].first_blood, t[0].first_dragon, t[0].dragons, t[0].towers), ("ORDER", true, true, true, 3, 9));
+        assert_eq!(t[0].bans, vec![122, 238], "in pick order, no empty bans");
+        assert_eq!((t[1].team.as_str(), t[1].win, t[1].towers), ("CHAOS", false, 2));
     }
 }

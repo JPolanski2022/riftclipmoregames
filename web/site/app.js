@@ -1,4 +1,4 @@
-// Riftclip online: match history uploaded by the Riftclip app, read from the
+// Riftclips online: match history uploaded by the Riftclips app, read from the
 // user's own Supabase project. Row level security keeps every row to the
 // signed-in user; this page only reads.
 "use strict";
@@ -262,7 +262,7 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** What a hash shows: a tab root, a champion or a match. */
 function parse(hash) {
   let m;
-  if ((m = hash.match(/^#\/m\/(\d+)$/))) return { kind: "match", id: Number(m[1]) };
+  if ((m = hash.match(/^#\/m\/(\d+)(?:\?clip=(\d+))?$/))) return { kind: "match", id: Number(m[1]), clip: m[2] ? Number(m[2]) : null };
   if ((m = hash.match(/^#\/c\/(.+)$/))) return { kind: "champion", name: decodeURIComponent(m[1]) };
   if ((m = hash.match(/^#\/clip\/(\d+)$/))) return { kind: "clip", id: Number(m[1]) };
   const tab = (hash.match(/^#\/(matches|clips|champions|insights|me)$/) || [])[1];
@@ -289,7 +289,7 @@ function makeScreen(hash) {
     scr.build = (s) => buildChampion(s, r.name);
   } else {
     scr.title = "Match";
-    scr.build = (s) => buildMatch(s, r.id);
+    scr.build = (s) => buildMatch(s, r.id, r.clip);
   }
   return scr;
 }
@@ -330,7 +330,7 @@ function drawTop() {
       : null),
     h("div", { class: "tb-title" }, scr.title),
     h("div", { class: "tb-r" }));
-  document.title = stealth ? plainTitle : stack.length > 1 ? `${scr.title} · Riftclip` : "Riftclip";
+  document.title = stealth ? plainTitle : stack.length > 1 ? `${scr.title} · Riftclips` : "Riftclips";
   for (const b of shell.tabbar.querySelectorAll("button")) {
     const on = b.dataset.tab === curTab;
     b.classList.toggle("on", on);
@@ -553,7 +553,7 @@ function showSignIn(message) {
   const askEmail = () => {
     const input = h("input", { type: "email", required: true, value: email, placeholder: "you@example.com", autocomplete: "email", "aria-label": "Email" });
     const send = h("button", { class: "primary", type: "submit" }, "Email me a sign-in link");
-    box.replaceChildren(h("h1", {}, "Your match history"), h("p", {}, "Sign in with the email you use in Riftclip."),
+    box.replaceChildren(h("h1", {}, "Your match history"), h("p", {}, "Sign in with the email you use in Riftclips."),
       h("form", { onsubmit: async (e) => {
         e.preventDefault();
         send.disabled = true; send.textContent = "Sending …"; err.hidden = true;
@@ -590,7 +590,7 @@ function showSignIn(message) {
   };
   // browser and signs in there, not here. So the app asks for the password.
   if (standalone) askPassword(); else askEmail();
-  shell.views.replaceChildren(h("section", { class: "screen signin-screen" }, h("div", { class: "screen-body" }, h("div", { class: "brand" }, h("img", { src: "icon.svg", alt: "", width: 56, height: 56 }), h("span", {}, "Riftclip")), box)));
+  shell.views.replaceChildren(h("section", { class: "screen signin-screen" }, h("div", { class: "screen-body" }, h("div", { class: "brand" }, h("img", { src: "icon-256.png", alt: "", width: 56, height: 56 }), h("span", {}, "Riftclips")), box)));
 }
 
 async function signOut() {
@@ -707,7 +707,7 @@ async function buildMatches(scr) {
   const index = await loadIndex();
   if (!index.length) {
     put(scr.body, title, h("div", { class: "card empty" }, h("h2", {}, "No matches online yet"),
-      h("p", {}, "In Riftclip on your PC, open Settings › Online history and sign in with this email. Your library uploads by itself, then every new game shows up here.")));
+      h("p", {}, "In Riftclips on your PC, open Settings › Online history and sign in with this email. Your library uploads by itself, then every new game shows up here.")));
     return;
   }
   const count = index.reduce((n, m) => n.set(queueKey(m), (n.get(queueKey(m)) || 0) + 1), new Map());
@@ -799,7 +799,7 @@ async function buildChampion(scr, name) {
 
 // ================================================================ clips
 //
-// Web copies (720p60) of favorite and recent clips, uploaded by Riftclip on
+// Web copies (720p60) of favorite and recent clips, uploaded by Riftclips on
 // the PC to the private "clips" bucket. Files are reached through links that
 // expire after an hour.
 
@@ -808,7 +808,7 @@ async function loadClips() {
   if (data.clips) return data.clips;
   const all = [];
   for (let from = 0; ; from += 1000) {
-    const { data: rows, error } = await sb.from("clips").select("id,match_id,created_at,info").order("created_at", { ascending: false }).range(from, from + 999);
+    const { data: rows, error } = await sb.from("clips").select("id,match_id,created_at,info").order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, from + 999);
     if (error) {
       // No clips table yet (web/supabase/clips.sql not run): no clips.
       if (/clips|relation|schema cache/i.test(error.message || "")) { data.clips = []; return []; }
@@ -834,7 +834,7 @@ async function fileUrls(paths) {
   return new Map(paths.map((p) => [p, signedUrls.get(p)?.url || null]));
 }
 
-const clipLength = (c) => `${Math.max(1, Math.round((c.end || 0) - (c.start || 0)))} s`;
+const clipLength = (c) => clock(Math.max(1, Math.round((c.end || 0) - (c.start || 0))));
 function clipChampion(c) {
   const m = data.index && data.index.find((x) => x.id === c.match_id);
   return m ? m.c : "";
@@ -847,7 +847,7 @@ function clipCard(c, thumbs) {
   setPicture(th, url);
   const champ = clipChampion(c);
   return h("a", { class: "cl-card", href: `#/clip/${c.id}`, onclick: (e) => { e.preventDefault(); go(`#/clip/${c.id}`); } },
-    th, h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, [champ, dayLabel(c.created_at)].filter(Boolean).join(" · ")));
+    th, h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, [champ, "Rec " + clock(c.start), dayLabel(c.created_at)].filter(Boolean).join(" · ")));
 }
 
 /** The clips of one match, on its page. */
@@ -867,22 +867,53 @@ async function buildClips(scr) {
   const [all] = await Promise.all([loadClips(), loadIndex().catch(() => [])]);
   if (!all.length) {
     put(scr.body, title, h("div", { class: "card empty" }, h("h2", {}, "No clips online yet"),
-      h("p", {}, "Riftclip on your PC puts your favorite clips, and every clip from the last few days, online after each upload. Settings › Online history chooses which.")));
+      h("p", {}, "Riftclips on your PC puts your favorite clips, and every clip from the last few days, online after each upload. Settings › Online history chooses which.")));
     return;
   }
-  const list = all.filter((c) => clipFilter === "all" || c.favorite);
+  const champions = new Map((data.index || []).map((m) => [m.id, m.c]));
+  const search = h("input", { type: "search", value: scr.search || "", placeholder: "Champion or clip title", "aria-label": "Search clips",
+    style: "width:100%;min-height:42px;font-size:16px;margin:6px 0 10px" });
   const chips = h("div", { class: "chips", role: "tablist", "aria-label": "Which clips" }, ...[["all", "All"], ["fav", "Favorites"]].map(([k, label]) =>
     h("button", { type: "button", role: "tab", class: k === clipFilter ? "on" : "", "aria-selected": String(k === clipFilter), onclick: () => { clipFilter = k; setPref("clipFilter", k); buildClips(scr); } }, label)));
   const grid = h("div", { class: "cl-grid" });
-  put(scr.body, title, h("div", { class: "sticky-chips" }, chips),
-    list.length ? grid : h("div", { class: "empty" }, "No favorites online. Star a clip in Riftclip to put it here."));
-  // Thumbnails in batches as the grid is drawn.
-  const BATCHC = 40;
-  for (let i = 0; i < list.length; i += BATCHC) {
-    const part = list.slice(i, i + BATCHC);
-    const thumbs = await fileUrls(part.map((c) => c.thumb)).catch(() => new Map());
-    grid.append(...part.map((c) => clipCard(c, thumbs)));
+  const more = h("button", { type: "button", style: "width:100%;margin:12px 0" }, "Show more clips");
+  put(scr.body, title, h("div", { class: "sticky-chips" }, chips, search), grid, more);
+  function draw() {
+    scr.clipObserver?.disconnect();
+    const version = scr.clipVersion = (scr.clipVersion || 0) + 1;
+    const q = (scr.search = search.value).trim().toLowerCase();
+    const list = all.filter((c) => (clipFilter === "all" || c.favorite) &&
+      (!q || ((c.title || "") + " " + (champions.get(c.match_id) || "")).toLowerCase().includes(q)));
+    grid.replaceChildren();
+    more.hidden = !list.length;
+    if (!list.length) { grid.append(h("p", { class: "empty" }, "No clips match these filters.")); return; }
+    let offset = 0, lastDay;
+    const add = async () => {
+      if (version !== scr.clipVersion || offset >= list.length) return;
+      scr.clipObserver?.disconnect();
+      more.disabled = true;
+      const part = list.slice(offset, offset + 40);
+      offset += part.length;
+      const thumbs = await fileUrls(part.map((c) => c.thumb)).catch(() => new Map());
+      if (version !== scr.clipVersion) return;
+      for (const c of part) {
+        const day = dayLabel(c.created_at);
+        if (day !== lastDay) grid.append(h("h3", { style: "grid-column:1/-1" }, day));
+        lastDay = day;
+        grid.append(clipCard(c, thumbs));
+      }
+      more.disabled = false;
+      more.hidden = offset >= list.length;
+      if (!more.hidden) scr.clipObserver?.observe(more);
+    };
+    more.onclick = add;
+    if (typeof IntersectionObserver !== "undefined") scr.clipObserver = new IntersectionObserver((entries) => {
+      if (!more.disabled && entries.some((e) => e.isIntersecting)) add();
+    }, { root: scr.el, rootMargin: "480px 0px" });
+    add();
   }
+  search.addEventListener("input", draw);
+  draw();
 }
 
 async function buildClip(scr, id) {
@@ -890,7 +921,7 @@ async function buildClip(scr, id) {
   await loadIndex().catch(() => []);
   const c = all.find((x) => x.id === id);
   if (!c) {
-    put(scr.body, h("div", { class: "card empty" }, h("h2", {}, "Clip not online"), h("p", {}, "It may have been un-starred, or be older than the days Riftclip keeps online.")));
+    put(scr.body, h("div", { class: "card empty" }, h("h2", {}, "Clip not online"), h("p", {}, "It may have been un-starred, or be older than the days Riftclips keeps online.")));
     return;
   }
   scr.title = c.title || "Clip";
@@ -903,7 +934,7 @@ async function buildClip(scr, id) {
     h("div", { class: "card cl-info" },
       h("h2", {}, c.title || "Clip", c.favorite ? h("span", { class: "cl-fav" }, icon("star")) : null),
       h("p", { class: "dim num" }, [clipChampion(c), dateText(c.created_at), clipLength(c)].filter(Boolean).join(" · ")),
-      m ? h("button", { type: "button", onclick: () => go(`#/m/${m.id}`) }, `Open the match: ${m.c || "match"}, ${m.r === "win" ? "Victory" : m.r === "loss" ? "Defeat" : "no result"}`) : null));
+      m ? h("button", { type: "button", onclick: () => go(`#/m/${m.id}?clip=${c.id}`) }, `Open the match: ${m.c || "match"}, ${m.r === "win" ? "Victory" : m.r === "loss" ? "Defeat" : "no result"}`) : null));
   // Starts at once when the browser allows it (it usually does after a tap).
   video.play().catch(() => {});
 }
@@ -929,13 +960,13 @@ async function buildInsights(scr) {
   if (!data.facts) put(scr.body, title, h("div", { class: "card sk-card" }), h("div", { class: "card sk-card tall" }));
   const [index, facts] = await Promise.all([loadIndex(), loadFacts()]);
   if (!index.length) {
-    put(scr.body, title, h("div", { class: "card empty" }, h("h2", {}, "No matches online yet"), h("p", {}, "Insights appear once Riftclip on your PC has uploaded your library.")));
+    put(scr.body, title, h("div", { class: "card empty" }, h("h2", {}, "No matches online yet"), h("p", {}, "Insights appear once Riftclips on your PC has uploaded your library.")));
     return;
   }
   const matches = index.map((m) => ({ ...m, f: facts.get(m.id) || null }));
   const box = h("div", { class: "ins-host" });
   put(scr.body, title, box,
-    matches.some((m) => !m.f) ? h("p", { class: "dim note" }, "Some matches have no matchup or teammate details yet. Riftclip on your PC adds them with its next upload.") : null);
+    matches.some((m) => !m.f) ? h("p", { class: "dim note" }, "Some matches have no matchup or teammate details yet. Riftclips on your PC adds them with its next upload.") : null);
   RiftInsights.render(box, matches, { champIcon: champ });
 }
 
@@ -990,7 +1021,7 @@ async function buildMe(scr) {
     storageCard(index),
     passwordCard(),
     h("div", { class: "card" }, h("h3", {}, "Online history"),
-      h("p", { class: "dim note" }, `${plural(index.length, "match", "matches")} online. Newest: ${newest ? `${newest.c || "a match"}, ${/^(today|yesterday)$/i.test(dayLabel(newest.started_at)) ? dayLabel(newest.started_at).toLowerCase() : dayLabel(newest.started_at)} at ${timeOfDay(newest.started_at)}` : "none"}. Riftclip on your PC uploads after each game; pull down on any page to refresh.`),
+      h("p", { class: "dim note" }, `${plural(index.length, "match", "matches")} online. Newest: ${newest ? `${newest.c || "a match"}, ${/^(today|yesterday)$/i.test(dayLabel(newest.started_at)) ? dayLabel(newest.started_at).toLowerCase() : dayLabel(newest.started_at)} at ${timeOfDay(newest.started_at)}` : "none"}. Riftclips on your PC uploads after each game; pull down on any page to refresh.`),
       h("div", { class: "actions" },
         h("button", { type: "button", onclick: () => refreshAll() }, icon("refresh"), "Refresh now"),
         h("button", { type: "button", class: "danger", onclick: signOut }, "Sign out"))));
@@ -1009,24 +1040,24 @@ function storageCard(index) {
     put(card,
       h("h3", {}, "Storage", h("span", { class: "r dim num" }, `${size(used)} of 1 GB`)),
       h("div", { class: "st-bar" + (used > QUOTA ? " over" : ""), role: "img", "aria-label": `${size(used)} of 1 GB used` }, fill),
-      used > QUOTA ? h("p", { class: "st-warn" }, `Over the free 1 GB by ${size(used - QUOTA)}. Riftclip on your PC brings it back within its space limit (Settings › Online history) at the next upload.`) : null,
+      used > QUOTA ? h("p", { class: "st-warn" }, `Over the free 1 GB by ${size(used - QUOTA)}. Riftclips on your PC brings it back within its space limit (Settings › Online history) at the next upload.`) : null,
       h("div", { class: "qlist" },
         h("div", {}, h("span", {}, "Matches"), h("span", { class: "num dim" }, index.length.toLocaleString())),
         h("div", {}, h("span", {}, "Clips"), h("span", { class: "num dim" }, `${clips.length} · ${size(used)}`)),
         ...big.map((c) => h("div", {}, h("span", { class: "st-name" }, c.title || "Clip"), h("span", { class: "num dim" }, size(c.bytes || 0))))),
-      h("p", { class: "dim note" }, "Matches take almost no space; the clips' 720p copies use the free 1 GB. To remove clips or everything online, use Storage in Riftclip on your PC."));
+      h("p", { class: "dim note" }, "Matches take almost no space; the clips' 720p copies use the free 1 GB. To remove clips or everything online, use Storage in Riftclips on your PC."));
   }).catch(() => put(card, h("h3", {}, "Storage"), h("div", { class: "dim" }, "Couldn't load your clips.")));
   return card;
 }
 
-/** Riftclip on the PC signs in with email and password; this is where the password is set. */
+/** Riftclips on the PC signs in with email and password; this is where the password is set. */
 function passwordCard() {
   const msg = h("p", { class: "note", role: "status" });
   const pw = h("input", { type: "password", autocomplete: "new-password", placeholder: "New password", "aria-label": "New password", minLength: 8 });
   const again = h("input", { type: "password", autocomplete: "new-password", placeholder: "Same again", "aria-label": "Repeat the new password" });
   const save = h("button", { type: "submit", class: "primary" }, "Set password");
   const say = (text, cls) => { msg.className = "note " + (cls || "dim"); msg.textContent = text; };
-  say("Riftclip on your PC and the home-screen app sign in with your email and this password.");
+  say("Riftclips on your PC and the home-screen app sign in with your email and this password.");
   return h("div", { class: "card" }, h("h3", {}, "App password"), msg,
     h("form", { class: "pwform", onsubmit: async (e) => {
       e.preventDefault();
@@ -1037,18 +1068,18 @@ function passwordCard() {
       save.disabled = false; save.textContent = "Set password";
       if (error) return say(error.message, "down");
       pw.value = again.value = "";
-      say(`Password set. In Riftclip on your PC: Settings › Online history, then sign in with ${sessionEmail} and this password.`, "up");
+      say(`Password set. In Riftclips on your PC: Settings › Online history, then sign in with ${sessionEmail} and this password.`, "up");
     } }, h("input", { type: "email", autocomplete: "username", value: sessionEmail, hidden: true, readOnly: true }), pw, again, save));
 }
 
 // ================================================================ one match
 
-async function buildMatch(scr, id) {
+async function buildMatch(scr, id, selectedClip) {
   scr.body.classList.add("wide");
   if (!data.details.has(id)) put(scr.body, h("div", { class: "card sk-card tall", "aria-busy": "true", "aria-label": "Loading match" }));
   const d = await loadDetails(id);
   if (!d) {
-    put(scr.body, h("div", { class: "card empty" }, h("h2", {}, "Match not found"), h("p", {}, "It may have been deleted in Riftclip.")));
+    put(scr.body, h("div", { class: "card empty" }, h("h2", {}, "Match not found"), h("p", {}, "It may have been deleted in Riftclips.")));
     return;
   }
   const m = d.match, s = d.stats || {}, players = d.players || [], opgg = d.opgg || {};
@@ -1088,20 +1119,20 @@ async function buildMatch(scr, id) {
         h("button", { type: "button", role: "tab", class: key === tab ? "on" : "", "aria-selected": String(key === tab), onclick: () => { tab = key; setPref("matchTab", key); drawTab(); } }, label)));
       put(tabsBox, seg,
         tab === "overview" ? sbScoreboard(players, opgg.players || [], m)
-          : tab === "analysis" ? [deathsOnline(d), sbAnalysis(players, m, s), goldCard(s, m)]
+          : tab === "analysis" ? [deathsOnline(d), sbAnalysis(players, m, s), goldCard(s, m, d), numbersCard(d, m), objectivesCard(d), buildPathCard(d)]
             : sbBuild(me));
     };
     drawTab();
-    put(scr.body, sbMatchHead(m, s, me, players, opgg), timelineCard(d.events || [], clipsHere, m), tabsBox);
+    put(scr.body, sbMatchHead(m, s, me, players, opgg), timelineCard(d.events || [], clipsHere, m, selectedClip), tabsBox);
     return;
   }
-  put(scr.body, head, timelineCard(d.events || [], clipsHere, m), deathsOnline(d), h("div", { class: "mw-below" }, teamsCard(players, opgg.players || []), goldCard(s, m)));
+  put(scr.body, head, timelineCard(d.events || [], clipsHere, m, selectedClip), deathsOnline(d), h("div", { class: "mw-below" }, teamsCard(players, opgg.players || []), goldCard(s, m, d), numbersCard(d, m), objectivesCard(d), buildPathCard(d)));
 }
 
-/** How each death happened, when Riftclip has read the game's timeline. */
+/** How each death happened, when Riftclips has read the game's timeline. */
 function deathsOnline(d) {
   if (!window.RiftInsights || !RiftInsights.deathsCard) return null;
-  return RiftInsights.deathsCard(d.deaths || null, { pending: "Appears once Riftclip on your PC has read this game's timeline from the League client and uploaded it." });
+  return RiftInsights.deathsCard(d.deaths || null, { pending: "Appears once Riftclips on your PC has read this game's timeline from the League client and uploaded it." });
 }
 
 /** Win rate, average K/D/A and most played champions of the last 20 shown. */
@@ -1455,7 +1486,7 @@ function sbAnalysis(players, m, s) {
       h("b", { class: "num" }, f(p).toLocaleString())));
     put(box,
       h("div", { class: "card" }, h("h3", {}, "Team comparison", h("span", { class: "r dim sb-legend" }, h("i", { class: "us" }), label(sides[0]), h("i", { class: "them" }), label(sides[1]))), ...rows,
-        hasBuild ? null : h("p", { class: "dim note" }, "Gold, damage and wards appear once Riftclip has read this game from the League client's match history.")),
+        hasBuild ? null : h("p", { class: "dim note" }, "Gold, damage and wards appear once Riftclips has read this game from the League client's match history.")),
       h("div", { class: "card" }, h("h3", {}, pick[1], h("span", { class: "r dim" }, "per player")), h("div", { class: "sb-pbs" }, ...list)));
   };
   draw();
@@ -1465,7 +1496,7 @@ function sbAnalysis(players, m, s) {
 /** Build: my rune page, summoner spells and final items, with names. */
 function sbBuild(me) {
   const b = me?.build;
-  if (!b) return h("div", { class: "card dim" }, "Items and runes appear once Riftclip has read this game from the League client's match history (it does so by itself when the client is open).");
+  if (!b) return h("div", { class: "card dim" }, "Items and runes appear once Riftclips has read this game from the League client's match history (it does so by itself when the client is open).");
   const perks = b.perks || [];
   const rune = (id, cls) => h("div", { class: "sb-rune " + (cls || "") }, gi("rune", id), giText("rune", id));
   const it = b.items || [];
@@ -1511,11 +1542,86 @@ function teamsCard(players, links) {
       ...players.filter((p) => p.team === t).map(row)))));
 }
 
-function goldCard(s, m) {
+/** My end-of-game numbers against my lane opponent (records read with the
+ *  fuller numbers only). */
+function numbersCard(d, m) {
+  const players = d.players || [];
+  const me = players.find((p) => p.is_me);
+  if (!me || !me.build || !(me.build.stats_v >= 2)) return "";
+  const opp = players.find((p) => p.team !== me.team && me.position && p.position === me.position && p.build);
+  const b = me.build, o = opp ? opp.build : null;
+  const mins = Math.max(1, (m.duration || 0) / 60);
+  const n = (v) => (v || 0).toLocaleString("en-US");
+  const row = (label, mine, theirs, better = "high") => {
+    const cmp = theirs === undefined || theirs === null || mine === theirs ? "" : (mine > theirs) === (better === "high") ? "up" : "down";
+    return h("div", { class: "gn-row" }, h("span", {}, label), h("b", { class: "num " + cmp }, n(mine)), o ? h("span", { class: "num dim" }, n(theirs)) : "");
+  };
+  const group = (title, ...rows) => h("div", { class: "gn-group" }, h("h4", {}, title), ...rows);
+  return h("div", { class: "card numbers-card" },
+    h("h3", {}, "Your game in numbers", h("span", { class: "r dim" }, o ? `You · ${opp.champion}` : "")),
+    group("Damage", row("To champions", b.damage, o?.damage), row("Per minute", Math.round(b.damage / mins), o ? Math.round(o.damage / mins) : null),
+      row("To objectives", b.objectives, o?.objectives), row("To towers", b.towers, o?.towers)),
+    group("Surviving", row("Damage taken", b.taken, o?.taken, "low"), row("Damage blocked", b.mitigated, o?.mitigated),
+      row("Healing", b.healing, o?.healing), row("Crowd control (s)", b.cc, o?.cc)),
+    group("Vision", row("Vision score", b.vision, o?.vision), row("Wards placed", b.wards, o?.wards), row("Wards killed", b.wards_killed, o?.wards_killed),
+      row("Control wards bought", b.control_wards, o?.control_wards)),
+    group("Economy", row("Gold per minute", Math.round(b.gold / mins), o ? Math.round(o.gold / mins) : null),
+      row("Gold unspent", b.gold - b.gold_spent, o ? o.gold - o.gold_spent : null, "low"), row("Taken from their jungle", b.enemy_jungle_cs, o?.enemy_jungle_cs)));
+}
+
+/** Both teams' objectives, firsts and bans, from the game's record. */
+function objectivesCard(d) {
+  const teams = d.teams || [];
+  if (teams.length !== 2) return "";
+  const me = (d.players || []).find((p) => p.is_me);
+  const ordered = me ? [...teams].sort((x, y) => (y.team === me.team) - (x.team === me.team)) : teams;
+  const firsts = (t) => [t.first_blood && "First blood", t.first_tower && "First tower", t.first_dragon && "First dragon", t.first_baron && "First Baron"].filter(Boolean);
+  const stat = (v, label) => h("span", { class: "ob-stat" }, h("b", { class: "num" }, String(v || 0)), " " + label);
+  return h("div", { class: "card objectives-card" }, h("h3", {}, "Objectives and bans"),
+    ...ordered.map((t, i) => h("div", { class: "ob-team" },
+      h("div", { class: "ob-name" }, h("b", {}, me ? (i === 0 ? "Your team" : "Enemy team") : t.team === "ORDER" ? "Blue team" : "Red team"),
+        h("span", { class: t.win ? "up" : "down" }, t.win ? "Victory" : "Defeat")),
+      h("div", { class: "ob-stats" }, stat(t.towers, "towers"), stat(t.dragons, "dragons"), stat(t.barons, "Barons"), stat(t.heralds, "Heralds"), stat(t.inhibitors, "inhibitors")),
+      firsts(t).length ? h("div", { class: "ob-firsts" }, ...firsts(t).map((f) => h("span", { class: "pill" }, f))) : "",
+      h("div", { class: "ob-bans" }, h("span", { class: "dim" }, "Bans"),
+        ...((t.ban_names || []).length ? t.ban_names.map((c) => champ(c, "ban")) : [h("span", { class: "dim" }, "none")])))));
+}
+
+/** My items by trip to the shop, and my skill order (from the game's
+ *  timeline, or as logged during the game). */
+function buildPathCard(d) {
+  const bp = d.build_path;
+  if (!bp || (!(bp.items || []).length && !(bp.skills || []).length)) return "";
+  const events = d.events || [];
+  const trips = [];
+  for (const b of bp.items) {
+    const last = trips[trips.length - 1];
+    if (last && b.t - last.end <= 45) { last.items.push(b.item); last.end = b.t; } else trips.push({ t: b.t, end: b.t, items: [b.item] });
+  }
+  const keys = ["Q", "W", "E", "R"];
+  const pts = bp.skills.slice(0, 18);
+  const maxed = [1, 2, 3].map((slot) => { let n = 0; for (const [i, s] of pts.entries()) if (s.slot === slot && ++n === 5) return [slot, i]; return [slot, Infinity]; })
+    .sort((a, b) => a[1] - b[1]).filter(([, i]) => Number.isFinite(i)).map(([slot]) => keys[slot - 1]);
+  return h("div", { class: "card build-path" }, h("h3", {}, "Build path"),
+    trips.length ? h("div", { class: "bp-trips" }, ...trips.map((tr, i) => h("div", { class: "bp-trip" },
+      h("span", { class: "num dim" }, i === 0 && tr.t < 60 ? "Start" : clock(recTime(events, tr.t))),
+      h("div", { class: "bp-items" }, ...tr.items.map((id) => gi("item", id)))))) : "",
+    pts.length ? h("div", {}, h("h4", {}, "Skill order", maxed.length ? " · maxed " + maxed.join(" › ") : ""),
+      h("div", { class: "bp-order num" }, ...pts.map((s) => h("span", { class: "bp-k k" + s.slot }, keys[s.slot - 1])))) : "");
+}
+
+const GOLD_VIEWS = [["team", "Team"], ["gold", "Gold"], ["xp", "XP"], ["cs", "CS"]];
+
+/** The gold lead over the game. With the game's timeline (read by Riftclips
+ *  on the PC after the game): gold actually earned, for the team or against
+ *  the lane opponent (gold, XP, CS). Otherwise the value of items. */
+function goldCard(s, m, d) {
+  const gl = d && d.goldline;
+  if (gl && gl.points && gl.points.length > 1) return earnedGoldCard(gl, m, d.events || []);
   const g = s.gold || [];
   const readout = h("span", { class: "r num " + side(s.gold_final) });
   const rest = () => { readout.className = "r num " + side(s.gold_final); readout.textContent = `peak ${signedShort(s.gold_peak)} · end ${signedShort(s.gold_final)}`; };
-  const head = h("h3", {}, "Gold lead", g.length > 1 ? readout : null);
+  const head = h("h3", {}, "Item gold lead", g.length > 1 ? readout : null);
   if (g.length < 2) return h("div", { class: "card" }, head, h("div", { class: "dim" }, "Not recorded for this match."));
   rest();
   const W = 400, H = 112;
@@ -1556,6 +1662,87 @@ function goldCard(s, m) {
   box.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") end(); });
   const q = (f) => clock(len * f);
   return h("div", { class: "card" }, head, box, h("div", { class: "axis num" }, h("span", {}, "00:00"), h("span", {}, q(1 / 3)), h("span", {}, q(2 / 3)), h("span", {}, clock(len))));
+}
+
+/** Game time to recording time, from the nearest event that has both. */
+function recTime(events, t) {
+  let best = null;
+  for (const e of events) if (Number.isFinite(e.game_time) && (!best || Math.abs(e.game_time - t) < Math.abs(best.game_time - t))) best = e;
+  return best ? t + (best.rec_time - best.game_time) : t;
+}
+
+let goldView = pref("goldView", "team");
+function earnedGoldCard(gl, m, events) {
+  const lane = !!gl.opponent;
+  const view = lane && GOLD_VIEWS.some(([k]) => k === goldView) ? goldView : "team";
+  const unit = { team: "gold", gold: "gold", xp: "XP", cs: "CS" }[view];
+  const fmt = (n) => (view === "cs" ? signed(n) : signedShort(n));
+  const g = gl.points.filter((p) => p[view] !== undefined && p[view] !== null).map((p) => ({ t: recTime(events, p.t), diff: p[view], p }));
+  const end = g[g.length - 1].diff;
+  const readout = h("span", { class: "r num " + side(end) });
+  const rest = () => { readout.className = "r num " + side(end); readout.textContent = `end ${fmt(end)} ${unit}`; };
+  rest();
+  const W = 400, H = 112;
+  const t0 = Math.min(0, g[0].t), len = Math.max(g[g.length - 1].t, m.duration || 0, 1);
+  const lo = Math.min(0, ...g.map((p) => p.diff)), hi = Math.max(0, ...g.map((p) => p.diff));
+  const pad = (hi - lo) * 0.12 || (view === "cs" ? 5 : 500);
+  const Y = (v) => H - ((v - (lo - pad)) / ((hi + pad) - (lo - pad))) * H;
+  const X = (t) => clamp((t - t0) / (len - t0), 0, 1) * W;
+  const zero = Y(0);
+  const line = g.map((p) => `${X(p.t).toFixed(1)},${Y(p.diff).toFixed(1)}`).join(" ");
+  const area = `${X(g[0].t).toFixed(1)},${zero.toFixed(1)} ${line} ${X(g[g.length - 1].t).toFixed(1)},${zero.toFixed(1)}`;
+  const box = h("div", { class: "chartbox", role: "img", "aria-label": `${unit} lead over the game: end ${signed(end)}` });
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="chart" aria-hidden="true">
+    <defs><clipPath id="eab"><rect x="0" y="0" width="${W}" height="${zero}"/></clipPath><clipPath id="ebe"><rect x="0" y="${zero}" width="${W}" height="${H}"/></clipPath>
+    <linearGradient id="egp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--up)" stop-opacity=".4"/><stop offset="1" style="stop-color:var(--up)" stop-opacity="0"/></linearGradient>
+    <linearGradient id="egn" x1="0" y1="1" x2="0" y2="0"><stop offset="0" style="stop-color:var(--down)" stop-opacity=".4"/><stop offset="1" style="stop-color:var(--down)" stop-opacity="0"/></linearGradient></defs>
+    <line x1="0" x2="${W}" y1="${zero}" y2="${zero}" stroke="rgba(127,127,127,.35)" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>
+    <polygon points="${area}" fill="url(#egp)" clip-path="url(#eab)"/><polygon points="${area}" fill="url(#egn)" clip-path="url(#ebe)"/>
+    <polyline points="${line}" fill="none" style="stroke:var(--up)" stroke-width="2" clip-path="url(#eab)" vector-effect="non-scaling-stroke"/>
+    <polyline points="${line}" fill="none" style="stroke:var(--down)" stroke-width="2" clip-path="url(#ebe)" vector-effect="non-scaling-stroke"/>
+    <line class="cursor" x1="0" x2="0" y1="0" y2="${H}" vector-effect="non-scaling-stroke" visibility="hidden"/></svg>`;
+  const cursor = box.querySelector(".cursor");
+  const at = (e) => {
+    const r = box.getBoundingClientRect();
+    const t = t0 + clamp((e.clientX - r.left) / r.width, 0, 1) * (len - t0);
+    let best = g[0];
+    for (const p of g) if (Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
+    cursor.setAttribute("x1", X(best.t)); cursor.setAttribute("x2", X(best.t)); cursor.setAttribute("visibility", "visible");
+    readout.className = "r num " + side(best.diff);
+    readout.textContent = `${clock(best.t)} · ${fmt(best.diff)} ${unit}`;
+  };
+  const stop = () => { cursor.setAttribute("visibility", "hidden"); rest(); };
+  box.addEventListener("pointerdown", (e) => { box.setPointerCapture(e.pointerId); at(e); });
+  box.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" || box.hasPointerCapture(e.pointerId)) at(e); });
+  box.addEventListener("pointerup", stop);
+  box.addEventListener("pointercancel", stop);
+  box.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") stop(); });
+
+  // When the lead last changed hands, and the biggest one-minute swings.
+  let turned = null;
+  if (Math.abs(end) >= (view === "cs" ? 10 : view === "xp" ? 500 : 1000)) {
+    for (let i = g.length - 1; i > 0; i--) if (Math.sign(g[i - 1].diff) !== Math.sign(end) && g[i - 1].diff !== 0) { turned = g[i]; break; }
+  }
+  const steps = g.slice(1).map((p, i) => ({ from: g[i].t, to: p.t, delta: p.diff - g[i].diff }));
+  const best = steps.reduce((a, b) => (b.delta > (a ? a.delta : 0) ? b : a), null);
+  const worst = steps.reduce((a, b) => (b.delta < (a ? a.delta : 0) ? b : a), null);
+  const swing = (sw, label) => sw && h("div", { class: "eg-swing" }, h("span", {}, label, h("small", { class: "dim num" }, ` ${clock(sw.from)} – ${clock(sw.to)}`)), h("b", { class: "num " + side(sw.delta) }, `${fmt(sw.delta)} ${unit}`));
+  const atMin = [10, 15].map((min) => [min, gl.points.find((p) => p.t >= min * 60)]).filter(([, p]) => p && p.gold !== undefined);
+
+  const card = h("div", { class: "card eg-card" });
+  const tabs = lane ? h("div", { class: "chips eg-views", role: "tablist", "aria-label": "Lead in" }, ...GOLD_VIEWS.map(([k, label]) =>
+    h("button", { type: "button", role: "tab", class: k === view ? "on" : "", "aria-selected": String(k === view),
+      onclick: () => { goldView = k; setPref("goldView", k); card.replaceWith(earnedGoldCard(gl, m, events)); } }, label))) : null;
+  card.append(
+    h("h3", {}, view === "team" ? "Team gold lead" : `Lane ${unit} vs ${gl.opponent}`, readout),
+    tabs || "", box,
+    h("div", { class: "axis num" }, h("span", {}, clock(t0)), h("span", {}, clock(t0 + (len - t0) / 3)), h("span", {}, clock(t0 + (len - t0) * 2 / 3)), h("span", {}, clock(len))),
+    turned ? h("p", { class: "eg-turn dim" }, `The ${view === "team" ? "game" : "lane"} turned ${end > 0 ? "your way" : "against you"} for good at `, h("b", { class: "num" }, clock(turned.t)), ".") : "",
+    h("div", { class: "eg-swings" }, swing(best, "Biggest gain") || "", swing(worst, "Biggest drop") || ""),
+    lane && atMin.length ? h("div", { class: "eg-at" }, ...atMin.map(([min, p]) => h("span", {}, h("b", {}, `At ${min} min`),
+      h("span", { class: "num " + side(p.gold) }, signed(p.gold) + " gold"), h("span", { class: "num " + side(p.xp) }, signed(p.xp) + " XP"), h("span", { class: "num " + side(p.cs) }, signed(p.cs) + " CS")))) : "",
+    h("p", { class: "dim note" }, "Gold earned (kills, CS, plates, objectives, passive income), from the game's timeline, a point a minute."));
+  return card;
 }
 
 const OBJECTIVES = new Set(["dragon", "baron", "herald", "voidgrubs", "atakhan", "turret", "inhibitor"]);
@@ -1639,7 +1826,7 @@ function multikillGroups(events) {
  * thumbnail and a play button: the video is fetched only once play is
  * pressed. After that, other moments play straight away.
  */
-function timelineCard(events, clips, m) {
+function timelineCard(events, clips, m, selectedClip) {
   const kind = (e) => {
     if (e.type === "champion_kill") return { killer: "kill", victim: "death", assist: "assist" }[e.involvement] || "other";
     if (OBJECTIVES.has(e.type)) return e.involvement === "enemy" ? "theirs" : "ours";
@@ -1820,7 +2007,7 @@ function timelineCard(events, clips, m) {
   };
   draw();
   if (clips.length) {
-    const first = clips.slice().sort((a, b) => (b.favorite - a.favorite) || (a.start - b.start))[0];
+    const first = clips.find((c) => c.id === selectedClip) || clips.slice().sort((a, b) => (b.favorite - a.favorite) || (a.start - b.start))[0];
     load(first, first.start, first.title || "Clip", gameClock(first.start), false);
   }
   return h("div", { class: "mw" + (player ? " has-player" : "") },

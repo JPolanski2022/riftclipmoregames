@@ -1,4 +1,4 @@
-// Riftclip Insights: analytics over every match, shared by the desktop
+// Riftclips Insights: analytics over every match, shared by the desktop
 // window and the website (web/site/insights.js is a copy; web/build.mjs
 // refreshes it). Works from a list of matches:
 //   { id, started_at, c, q, gm, r, k, d, a, dur, acct,
@@ -131,7 +131,7 @@ window.RiftInsights = (() => {
     const tile = (value, label) => h("div", { class: "tile" }, h("b", { class: "num" }, value), h("span", {}, label));
     return h("div", { class: "ins-tiles" },
       tile(r.games.toLocaleString(), "Games"),
-      h("div", { class: "tile" }, h("b", {}, wrText(r)), h("span", { class: "num" }, `${r.w}W ${r.l}L`)),
+      h("div", { class: "tile" }, h("b", {}, wrText(r)), h("span", { class: "num" }, `${r.w}W ${r.l}L` + (r.n < r.games ? ` · ${r.n} of ${r.games} results known` : ""))),
       tile(r.kda.toFixed(2), "KDA"),
       tile(r.csm === null ? "—" : r.csm.toFixed(1), "CS / min"),
       tile(len === null ? "—" : `${Math.round(len)} min`, "Average game"),
@@ -159,13 +159,13 @@ window.RiftInsights = (() => {
         say(`${Math.round(share * 100)}% of your deaths while laning are ganks or roams${zone && zone[1] ? `, most often ${zone[0]}` : ""}${mid !== null ? `, typically around minute ${mid}` : ""}.`, "down");
       }
       const ov = tlGames.reduce((n, m) => n + (m.f.ov || 0), 0) / tlGames.length;
-      if (ov >= 0.5) say(`You die within 20 seconds of your own kill ${ov.toFixed(1)} times a game: leave sooner after a kill.`, "down");
+      if (ov >= 0.5) say(`You died within 20 seconds of a kill ${ov.toFixed(1)} times per game across ${tlGames.length} games with timelines.`, "down");
     }
     // Tilt: after two losses in a row.
     const after = { loss2: [], other: [] };
     for (const s of sessions) for (let i = 2; i < s.length; i++) (s[i - 1].r === "loss" && s[i - 2].r === "loss" ? after.loss2 : after.other).push(s[i]);
     const t2 = rec(after.loss2), to = rec(after.other);
-    if (t2.n >= 8 && to.n >= 8 && to.wr - t2.wr >= 0.08) say(`After two losses in a row you win ${pct(t2.wr)} (${t2.n} games), against ${pct(to.wr)} otherwise. A break after two losses would likely pay.`, "down");
+    if (t2.n >= 8 && to.n >= 8 && to.wr - t2.wr >= 0.08) say(`After two losses in a row you win ${pct(t2.wr)} (${t2.n} games), compared with ${pct(to.wr)} in ${to.n} other games from the third game of a session onward.`, "down");
     // Session length.
     const late = rec(sessions.flatMap((s) => s.slice(3))), early = rec(sessions.flatMap((s) => s.slice(0, 3)));
     if (late.n >= 10 && early.n >= 10 && Math.abs(early.wr - late.wr) >= 0.08)
@@ -344,7 +344,7 @@ window.RiftInsights = (() => {
         icon: icon(o.champ), label: o.champ, r: o.r,
         sub: o.lane === null ? null : `${signed(o.lane)} gold at 10`,
       }));
-      body.replaceChildren(...[rows.length ? wrRows(rows, { min: 3 }) : h("div", { class: "dim ins-empty" }, "Lane opponents show up for Summoner's Rift games played with Riftclip running (positions come from the game)."),
+      body.replaceChildren(...[rows.length ? wrRows(rows, { min: 3 }) : h("div", { class: "dim ins-empty" }, "Lane opponents show up for Summoner's Rift games played with Riftclips running (positions come from the game)."),
         sorted.length > 10 ? h("button", { class: "ghost ins-more", type: "button", onclick: () => { showAll = !showAll; draw(); } }, showAll ? "Show fewer" : `Show all ${sorted.length}`) : null].filter(Boolean));
     };
     draw();
@@ -471,7 +471,7 @@ window.RiftInsights = (() => {
           select("Period", PERIODS, state.period, (v) => { state.period = v; setPref("period", v); draw(); }),
           select("Champion", [["", "All champions"], ...champs.map(([c, n]) => [c, `${c} (${n})`])], state.champ, (v) => { state.champ = v; draw(); }),
           accts.length > 1 ? select("Account", [["", "All accounts"], ...accts.map(([a]) => [a, name(a)])], state.acct, (v) => { state.acct = v; setPref("acct", v); draw(); }) : null,
-          practiceCount ? select("Practice Tool", [["out", `Left out (${practiceCount})`], ["in", "Included"]], state.practice, (v) => {
+          practiceCount ? select("Practice Tool", [["out", `Practice games excluded (${practiceCount})`], ["in", "Practice games included"]], state.practice, (v) => {
             state.practice = v; setPref("practice", v);
             matches = v === "in" ? allMatches : allMatches.filter((m) => !isPractice(m));
             draw();
@@ -486,8 +486,9 @@ window.RiftInsights = (() => {
       // The desktop adds its own: cards at the top (`opts.top`) and in the
       // grid (`opts.cards`), and the ranks it kept (`opts.ranks`).
       const snaps = (opts.ranks || []).filter((r) => (state.period === "all" || now - r.at < Number(state.period) * 86400) && (!state.acct || r.account === state.acct));
-      body.replaceChildren(
+      body.replaceChildren(...[
         overview(games),
+        opts.reviewQueue?.(games),
         ...(opts.top ? [].concat(opts.top(games, scoped) || []) : []),
         notes.length ? card("What stands out", null, h("ul", { class: "ins-notes" }, ...notes.map((n) => h("li", { class: n.tone ? "tone-" + n.tone : "" }, n.text)))) : null,
         h("div", { class: "ins-grid" },
@@ -498,7 +499,7 @@ window.RiftInsights = (() => {
           matchupCard(games, o),
           teammatesCard(games, o),
           habitsCard(habitGames),
-          deathsInsight(games)));
+          deathsInsight(games))].filter(Boolean));
     };
     draw();
     root.replaceChildren(filters, body);
@@ -538,7 +539,7 @@ window.RiftInsights = (() => {
   /** A match's deaths: the map, each death with who and where, and habits.
    *  `o.onWatch(death)` adds a Watch button; `o.myTeam` "ORDER" or "CHAOS". */
   function deathsCard(report, o = {}) {
-    if (!report) return card("Deaths", null, typeof o.pending === "object" && o.pending ? o.pending : h("p", { class: "dim note" }, o.pending || "Appears once Riftclip has read this game's timeline from the League client (it does so by itself after the game, while the client is open)."));
+    if (!report) return card("Deaths", null, typeof o.pending === "object" && o.pending ? o.pending : h("p", { class: "dim note" }, o.pending || "Appears once Riftclips has read this game's timeline from the League client (it does so by itself after the game, while the client is open)."));
     const deaths = report.deaths || [];
     const hb = report.habits || {};
     const counts = DEATH_KINDS.map(([k, label, color]) => [label, color, deaths.filter((d) => d.kind === k).length]).filter((x) => x[2] > 0);
@@ -554,7 +555,8 @@ window.RiftInsights = (() => {
         h("span", { class: "dm-n num", style: `background:${color}` }, String(i + 1)),
         h("span", { class: "dm-t num" }, clockOf(d.t)),
         h("span", { class: "dm-what" }, h("b", { title: why }, label), d.by.length ? ` by ${d.by.join(" + ")}` : "", h("span", { class: "dim" }, notes.length ? ` · ${notes.join(" · ")}` : "")),
-        o.onWatch ? h("button", { class: "ghost", type: "button", onclick: () => o.onWatch(d) }, "Watch") : null);
+        o.available && !o.available(d) ? h("span", { class: "dim" }, "Footage unavailable") :
+          o.onWatch ? h("button", { class: "ghost", type: "button", onclick: () => o.onWatch(d) }, "Watch") : null);
     }));
     const tile = (label, value, cls) => h("div", { class: "dm-hb" }, h("b", { class: "num " + (cls || "") }, value), h("span", {}, label));
     const signedN = (n) => (n > 0 ? "+" : n < 0 ? "−" : "±") + Math.abs(n).toLocaleString("en-US");
@@ -564,6 +566,7 @@ window.RiftInsights = (() => {
       hb.gold_diff10 != null ? tile("Gold lead at 10", signedN(hb.gold_diff10), hb.gold_diff10 >= 0 ? "up" : "down") : null,
       hb.gold_diff15 != null ? tile("Gold lead at 15", signedN(hb.gold_diff15), hb.gold_diff15 >= 0 ? "up" : "down") : null,
       hb.wards_placed != null ? tile("Wards placed", String(hb.wards_placed)) : null,
+      hb.wards_killed != null ? tile("Wards killed", String(hb.wards_killed)) : null,
       hb.roam_minutes != null ? tile("Minutes roaming (3–14)", String(hb.roam_minutes)) : null);
     return card("Deaths", deaths.length ? `${deaths.length} death${deaths.length === 1 ? "" : "s"}` : "No deaths",
       counts.length ? h("div", { class: "dm-counts" }, ...counts.map(([label, color, n]) => h("span", {}, h("i", { style: `background:${color}` }), `${label} ${n}`))) : null,
@@ -698,9 +701,8 @@ window.RiftInsights = (() => {
 .ins-card { container-type: inline-size; }
 @container (min-width: 520px) { .ins-two { grid-template-columns: 1fr 1fr; } }
 @media (min-width: 640px) {
-  .ins-filters { flex-direction: row; align-items: center; justify-content: space-between; }
-  .ins-selects { flex-wrap: nowrap; }
-  .ins-selects select { flex: 0 1 190px; min-width: 150px; }
+  .ins-filters .ins-seg { flex-wrap: wrap; width: fit-content; }
+  .ins-selects select { flex: 0 1 220px; min-width: 150px; }
 }
 @media (min-width: 1100px) { .ins-grid { grid-template-columns: 1fr 1fr; align-items: start; } }
 `;

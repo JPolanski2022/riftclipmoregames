@@ -1,6 +1,6 @@
 @font-face { font-family: "Inter"; src: url("fonts/inter-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 
-/* Riftclip library window. One neutral dark ground in three surface steps,
+/* Riftclips library window. One neutral dark ground in three surface steps,
    one accent for action and selection, green/red only for results and
    gains, gold only for gold. */
 :root {
@@ -330,26 +330,9 @@ body.resizing-player, body.resizing-player * { cursor: ns-resize !important; use
 .cc:hover .acts, .cc .acts:focus-within { opacity: 1; }
 .cc .acts > button { padding: 1px 8px; font-size: 12px; background: rgba(14, 15, 19, .88); border-color: rgba(255, 255, 255, .12); }
 
-/* moments ledger */
-.ledger-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
-.ledger-head h3 { font-size: 13px; font-weight: 600; }
-.ledger-head .r { margin-left: auto; color: var(--faint); font-size: 12.5px; }
-.tx { display: grid; grid-template-columns: 54px 26px 1fr 120px 96px 54px; align-items: center; gap: 10px; padding: 7px 6px; border-top: 1px solid var(--line); }
-.tx.click { cursor: pointer; }
-.tx.click:hover { background: var(--s2); border-radius: var(--r-sm); border-top-color: transparent; }
-.tx.click:hover + .tx { border-top-color: transparent; }
-.tx.dim { opacity: .45; }
-.tx .t { color: var(--dim); font-size: 13px; }
-.tx .nm { font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tx .sub { color: var(--faint); font-size: 12px; }
-.tx .lead { justify-self: end; font-size: 13px; }
 .pill { justify-self: end; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 5px; background: var(--s2); color: var(--dim); }
 .pill.up { background: var(--up-soft); color: var(--up); }
 .pill.down { background: var(--down-soft); color: var(--down); }
-.tx .acts { justify-self: end; opacity: 0; }
-.tx:hover .acts, .tx .acts:focus-within { opacity: 1; }
-.tx .acts button { padding: 1px 8px; font-size: 12px; }
-
 /* players */
 table.players { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 table.players th { text-align: left; color: var(--dim); font-weight: 500; font-size: 12px; padding: 4px 10px 8px; }
@@ -404,7 +387,6 @@ body.large .view { overflow: hidden; }
   .row2 { grid-template-columns: 1fr; }
   .hstats > div { padding: 0 12px; }
   .hstats .v { font-size: 18px; }
-  .tx { grid-template-columns: 50px 26px 1fr 96px 80px 50px; }
 }
 @media (max-width: 1320px) {
   .mhead { flex-wrap: wrap; row-gap: 12px; }

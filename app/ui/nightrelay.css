@@ -164,8 +164,6 @@ body.large .hero { border-radius: 0; border: 0; }
 .axis { font-size: 11px; color: var(--nr-ink-subtle); }
 
 /* ---------- lists and tables: hairline rows, a rounded header strip */
-.tx { border-top-color: var(--nr-border); }
-.tx.click:hover { background: var(--nr-surface-hover); border-radius: 8px; }
 .pill { border-radius: 6px; background: var(--nr-surface-strong); color: var(--nr-ink-muted); }
 table.players th { background: var(--nr-surface-strong); color: var(--nr-ink-muted); font-weight: 500; }
 table.players th:first-child { border-radius: 8px 0 0 8px; }

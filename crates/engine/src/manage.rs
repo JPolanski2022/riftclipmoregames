@@ -29,8 +29,24 @@ fn replace_file(tmp: &Path, path: &Path) -> Result<(), String> {
 /// race for its file.
 static CLIP_FILES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-fn remove(path: &str) {
-    let _ = std::fs::remove_file(path);
+/// The start of the error for a file whose folder can't be reached. The
+/// library window recognises it and offers to remove the entry anyway.
+pub const FOLDER_GONE: &str = "Its folder can't be reached";
+
+// A missing file in a reachable directory is already gone. A missing
+// directory might be an unplugged archive drive, so keep its database row,
+// unless `force` (the user chose to remove the entry anyway).
+fn remove(path: &str, force: bool) -> Result<(), String> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound
+            && (force || Path::new(path).parent().is_some_and(Path::is_dir)) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let folder = Path::new(path).parent().map(|p| p.display().to_string()).unwrap_or_default();
+            Err(format!("{FOLDER_GONE} ({folder}). If it is on a drive that is unplugged, plug it in and try again."))
+        }
+        Err(e) => Err(format!("Could not delete {path}. Close any player using the file, check the drive and retry. {e}")),
+    }
 }
 
 /// Cut `[start, end]` seconds out of a match's recording and add it to the
@@ -160,15 +176,25 @@ pub fn set_clip_audio(lib: &Library, ffmpeg: &Ffmpeg, clip_id: i64, audio: &str,
 /// Remove a clip from the library and delete its files. A clip from another
 /// app (Insights) only leaves the library: its file is that app's.
 pub fn delete_clip(lib: &Library, clip_id: i64) -> Result<(), String> {
-    let clip = lib.delete_clip(clip_id).map_err(|_| "That clip no longer exists.".to_string())?;
+    delete_clip_with(lib, clip_id, false)
+}
+
+/// [`delete_clip`]; with `force`, also when its folder can't be reached
+/// (the entry goes, whatever file there may be stays).
+pub fn delete_clip_with(lib: &Library, clip_id: i64, force: bool) -> Result<(), String> {
+    let _guard = CLIP_FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let clip = lib.get_clip(clip_id).map_err(|_| "That clip no longer exists.".to_string())?;
     if !clip.source.is_empty() {
+        // Another app's video (Insights): leaves the library only.
+        lib.delete_clip(clip_id).map_err(|e| e.to_string())?;
         let _ = lib.ignore_source(&clip.source);
         return Ok(());
     }
-    remove(&clip.path);
+    remove(&clip.path, force)?;
     if let Some(t) = &clip.thumbnail_path {
-        remove(t);
+        remove(t, force)?;
     }
+    lib.delete_clip(clip_id).map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -215,15 +241,25 @@ pub fn delete_insights_match_files(lib: &Library, match_id: i64) -> Result<(), S
 /// Delete a match's full recording to free space. The match, its timeline and
 /// its clips stay.
 pub fn delete_recording(lib: &Library, match_id: i64) -> Result<(), String> {
+    delete_recording_with(lib, match_id, false)
+}
+
+/// [`delete_recording`]; with `force`, also when its folder can't be reached.
+pub fn delete_recording_with(lib: &Library, match_id: i64, force: bool) -> Result<(), String> {
     let m = lib.get_match(match_id).map_err(|_| "That match no longer exists.".to_string())?;
     if let Some(p) = m.recording_path.as_ref().filter(|_| m.source.is_empty()) {
-        remove(p);
+        remove(p, force)?;
     }
     lib.set_recording(match_id, None, 0).map_err(|e| e.to_string())
 }
 
 /// Delete a match with its recording and timeline. Its clips are kept.
 pub fn delete_match(lib: &Library, match_id: i64) -> Result<(), String> {
+    delete_match_with(lib, match_id, false)
+}
+
+/// [`delete_match`]; with `force`, also when its files' folder can't be reached.
+pub fn delete_match_with(lib: &Library, match_id: i64, force: bool) -> Result<(), String> {
     let m = lib.get_match(match_id).map_err(|_| "That match no longer exists.".to_string())?;
     if !m.source.is_empty() {
         // Another app's video: removed from the library only, and not added again.
@@ -233,10 +269,10 @@ pub fn delete_match(lib: &Library, match_id: i64) -> Result<(), String> {
             let _ = lib.ignore_source(&c.source);
         }
     } else if let Some(p) = &m.recording_path {
-        remove(p);
+        remove(p, force)?;
     }
     if let Some(p) = &m.thumbnail_path {
-        remove(p);
+        remove(p, force)?;
     }
     lib.delete_match(match_id).map_err(|e| e.to_string())
 }
@@ -246,9 +282,12 @@ pub fn delete_match(lib: &Library, match_id: i64) -> Result<(), String> {
 /// is never touched. Returns how many recordings were deleted.
 pub fn apply_retention(lib: &Library, policy: &library::retention::Policy, now_unix: i64, protect: Option<i64>) -> Result<usize, String> {
     let recordings = lib.recordings().map_err(|e| e.to_string())?;
+    // This applies to every entry point, including a settings change during recovery.
+    let pending: std::collections::HashSet<_> = lib.unfinished_matches()
+        .map_err(|e| e.to_string())?.into_iter().collect();
     let mut deleted = 0;
     for id in library::retention::plan(&recordings, now_unix, policy) {
-        if Some(id) == protect {
+        if Some(id) == protect || pending.contains(&id) {
             continue;
         }
         delete_recording(lib, id)?;
