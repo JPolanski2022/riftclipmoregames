@@ -159,8 +159,6 @@ body.large .hero { border-radius: 0; border: 0; }
 .axis { font-size: 11px; color: var(--ll-ink-subtle); }
 
 /* ---------- lists and tables */
-.tx { border-top-color: var(--ll-line); }
-.tx.click:hover { background: var(--ll-hover); border-radius: 8px; }
 .pill { border-radius: 999px; background: var(--ll-surface-3); color: var(--ll-ink-muted); }
 table.players td { border-top-color: var(--ll-line); }
 table.players tr.me-row td { background: var(--ll-surface-3); }

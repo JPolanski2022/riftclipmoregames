@@ -149,6 +149,78 @@ test("returning to Matches restores a date jump and loaded pages", async () => {
   assert.equal(get("view-history").scrollTop, 1200);
 });
 
+const fight = [
+  { type: "champion_kill", rec_time: 104, game_time: 80, involvement: "killer", detail: "Gwen killed Vi" },
+  { type: "champion_kill", rec_time: 108, game_time: 84, involvement: "killer", detail: "Gwen killed Lulu" },
+  { type: "multikill", rec_time: 108, game_time: 84, involvement: "killer", detail: "Double kill by Gwen" },
+  { type: "champion_kill", rec_time: 115, game_time: 91, involvement: "killer", detail: "Gwen killed Jinx" },
+  { type: "multikill", rec_time: 115, game_time: 91, involvement: "killer", detail: "Triple kill by Gwen" },
+];
+
+test("Watch groups a growing fight once and preserves unrelated events in order", () => {
+  const run = desktopApp({ fight });
+  run(`
+    const objective = { type: "dragon", rec_time: 106, involvement: "team", detail: "Dragon" };
+    const entries = momentEntries(visibleEvents([...fight, objective]));
+  `);
+  assert.equal(run("entries.length"), 2);
+  assert.equal(run("entries[0].event.detail"), "Triple kill by Gwen");
+  assert.deepEqual(Array.from(run("entries[0].kills.map(k => k.rec_time)")), [104,108,115]);
+  assert.equal(run("entries[1].event"), run("objective"));
+  assert.equal(run('state.filters.delete("kills"); momentEntries(visibleEvents([...fight, objective])).length'), 1);
+});
+
+test("a fight with missing footage seeks the first available kill and clips span the entire fight", () => {
+  const run = desktopApp({ fight });
+  run(`
+    const kills = momentEntries(fight)[0].kills;
+    video = { duration: 180 };
+    state.details = { match: {}, clips: [{start: 107, end: 110}] };
+  `);
+  assert.equal(run("fightTarget(kills).rec_time"), 108);
+  assert.equal(run("momentTitle(kills[1], true)"), "Game 01:24 · Recording 01:48 · Gwen killed Lulu");
+  assert.equal(run("state.details.clips = []; playable(fightTarget(kills).rec_time)"), false);
+  run(`
+    state.details.match.recording_path = "demo.mp4";
+    renderClipBar = renderSelection = seek = () => {};
+    document.getElementById = () => null;
+    selectAround(kills[0], kills.at(-1), fight.at(-1).detail);
+  `);
+  assert.equal(run("state.sel.start"), 92);
+  assert.equal(run("state.sel.end"), 121);
+});
+
+test("filtering updates the list and timeline without resetting playback or collapsing open fights", () => {
+  const { run, get } = navigationApp();
+  run(`
+    ids.set("side", control());
+    ids.set("moment-list", control());
+    ids.set("moment-count", control());
+    document.createElement = () => Object.assign(control(), { hidden: false });
+    state.details = { match: {recording_path: "match.mp4"}, events: ${JSON.stringify(fight)}, clips: [] };
+    video = { currentTime: 30, playbackRate: 1.5, volume: 0.35 };
+    let redraws = 0;
+    renderTimeline = () => redraws++;
+    const side = $("side");
+    fillMoments(side);
+    const filters = momentFilters();
+    const group = $("moment-list").children[0];
+    const toggle = group.children[0].children.at(-1);
+    toggle.emit("click");
+  `);
+  assert.equal(get("moment-count").textContent,"1");
+  assert.equal(run("group.children[1].hidden"), false);
+  assert.equal(run("group.children[1].children.length"), 3);
+  run('filters.children[0].emit("click")');
+  assert.equal(get("moment-count").textContent,"0");
+  run('filters.children[0].emit("click")');
+  assert.equal(run('$("moment-list").children[0].children[1].hidden'), false);
+  assert.equal(run("redraws"), 2);
+  assert.equal(run("video.currentTime"), 30);
+  assert.equal(run("video.playbackRate"), 1.5);
+  assert.equal(run("video.volume"), 0.35);
+});
+
 test("Home requests summaries and counts without opening a player", async () => {
   const calls = [];
   const run = desktopApp({ invokeTest: async (cmd) => {

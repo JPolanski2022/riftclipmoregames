@@ -48,17 +48,15 @@ says what happened (it is kept under 5 MB; the previous part is `riftclip.old.lo
 
 ## Using the library window
 
-The match page opens on a large player with the result, KDA, CS per minute and gold lead over it
-(they fade while the video plays). Below it: performance tiles compared with your earlier games,
-the gold lead over the game (click it to jump there), the players with ranks and op.gg links,
-Highlights (the match's clips; closed until you click it, and it remembers) and Moments (each with
-the gold lead at that time and how it swung over the next 15 seconds). The gold lead is recorded for
-matches played from this version on, in games with opponents.
+The match page has two views. Watch puts playback and the timeline next to Moments. Review
+shows performance, gold, deaths, players and builds where the match data is available.
 
-
-- **Matches:** pick a match on the left. Click a marker or a timeline row to jump to 5 seconds before that moment.
-- **Timeline filters:** the chips above the moment list (Kills, Deaths, Assists, Objectives, Marks, Others) choose which
-  markers show, each with its own icon. Your choice is remembered.
+- **Moments** shows the game clock when available. Hover for game and recording times.
+  A jump starts up to five seconds early, within the available footage. The timeline uses recording time.
+- **Multikills** appear as a single fight. Expand the arrow to jump to a specific kill.
+  With a full recording, use the scissors on the fight or an individual kill to start a clip.
+- **Filters** above Moments control the list and timeline together. The larger player and full screen
+  keep them in the Filters menu. Riftclips remembers your selection.
 - **Watching clips:** clicking a clip plays it on the full match timeline, with its range highlighted; it stops at the
   clip end. For older matches whose full recording was deleted, the clip plays in the same viewer on its own.
 - **Quick find** (Ctrl+K) jumps to a page, finds recent matches by champion, queue, result or account, and offers to search all clips. Use the arrow keys to move, Enter to open, or Esc to close.

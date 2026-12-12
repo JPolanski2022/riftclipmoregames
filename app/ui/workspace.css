@@ -13,7 +13,7 @@
 .table-scroll { overflow-x: auto; }
 #players-card td, #players-card th { padding-inline: clamp(4px, .5vw, 9px); }
 .cc:focus-within .acts.menu-wrap, .cc:focus-within .star { opacity: 1; }
-.cc:focus-visible, .tx:focus-visible, .table-scroll:focus-visible, button:focus-visible {
+.cc:focus-visible, .table-scroll:focus-visible, button:focus-visible {
   outline: 2px solid var(--accent, currentColor); outline-offset: 2px;
 }
 .home-last .hl-head h2 .dim { display: block; font: 14px/1.45 system-ui, sans-serif; }
@@ -43,5 +43,4 @@
   .match .hbtns, .match .hstats { order: initial; flex-shrink: 0; }
   .match .mhead .meta { flex-wrap: wrap; gap: 3px 6px; font-size: 12px; }
   .match .mhead .portrait { width: 44px; height: 44px; }
-  body:not(.large) .watch { grid-template-columns: minmax(0,1fr) minmax(270px, 28%); }
 }

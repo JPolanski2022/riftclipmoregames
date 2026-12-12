@@ -1561,16 +1561,23 @@ function renderMatchView() {
   const older = state.matches[at + 1], newer = at > 0 ? state.matches[at - 1] : null;
   const step = (target, label, ic, after) => h("button", { class: "ghost crumb", disabled: !target, title: target ? `${matchName(target)} · ${shortDate(target.started_at)}` : "",
     onclick: () => target && openMatch(target.id) }, after ? null : icon(ic), label, after ? icon(ic) : null);
-  const crumbs = h("div", { class: "crumbs" },
-    h("button", { class: "ghost crumb", title: "Back (Alt+Left)", onclick: () => showTab(from[0]) }, icon("chevl"), from[1]),
-    h("span", { class: "grow" }),
-    step(older, "Older", "chevl", false), step(newer, "Newer", "chevr", true));
   const modeTabs = h("div", { class: "mode-tabs", id: "mode-tabs", role: "tablist", "aria-label": "Match view" },
     ...[["watch", "Watch"], ["review", "Review"]].map(([k, label]) => h("button", { role: "tab", "data-mode": k, onclick: () => setMatchMode(k) }, label)));
+  modeTabs.addEventListener("keydown", (e) => {
+    const next = { ArrowLeft: "watch", Home: "watch", ArrowRight: "review", End: "review" }[e.key];
+    if (!next) return;
+    e.preventDefault();
+    setMatchMode(next);
+    modeTabs.querySelector(`[data-mode="${next}"]`).focus();
+  });
+  const crumbs = h("div", { class: "crumbs" },
+    h("button", { class: "ghost crumb", title: "Back (Alt+Left)", onclick: () => showTab(from[0]) }, icon("chevl"), from[1]),
+    modeTabs, h("span", { class: "grow" }),
+    step(older, "Older", "chevl", false), step(newer, "Newer", "chevr", true));
   const watchMain = h("div", { class: "watch-main" }, hero);
   const side = h("aside", { class: "side", id: "side" });
   const watch = h("div", { class: "watch", id: "watch" }, watchMain, side);
-  const parts = [crumbs, reviewControls(), h("header", { class: "mhead hero-info", id: "hero-info" }), modeTabs, watch];
+  const parts = [crumbs, reviewControls(), h("header", { class: "mhead hero-info", id: "hero-info" }), watch];
 
   setGround(m.thumbnail_path);
   const firstClip = !m.recording_path && !live ? d.clips[0] : null;
@@ -1598,20 +1605,22 @@ function renderMatchView() {
       if (!player.querySelector(".notice")) player.append(h("div", { class: "notice" }, "This video could not be loaded. The file may have been moved or deleted."));
     });
     player.append(video);
-    if (firstClip) watchMain.append(h("div", { class: "notice-line" }, "The full recording of this match is no longer kept. Its clips play here in order; the time between them is skipped."));
+    if (firstClip) watchMain.append(h("div", { class: "notice-line" }, "Clips only. Playback skips gaps in the recording."));
     watchMain.append(h("div", { class: "scrub" },
       h("div", { class: "timeline", id: "timeline" }),
       h("div", { class: "transport", id: "transport" }),
       h("div", { class: "clipbar", id: "clipbar", hidden: true })));
   } else {
-    player.append(h("div", { class: "poster" }), h("div", { class: "notice" }, "The full recording of this match is no longer kept. Its moments and players are below."));
+    player.append(h("div", { class: "poster" }), h("div", { class: "notice" }, "No footage available. Open Review for match stats and players."));
   }
   parts.push(h("div", { class: "below", id: "below" }));
   box.replaceChildren(h("div", { class: "match" }, ...parts));
   box.parentElement.scrollTop = 0;
   applyMatchMode();
   // The moments list beside the player is as tall as the player and its controls.
-  state.watchObserver = new ResizeObserver(() => { side.style.maxHeight = watchMain.offsetHeight + "px"; });
+  state.watchObserver = new ResizeObserver(() => {
+    if (watchMain.offsetHeight) side.style.setProperty("--player-height", watchMain.offsetHeight + "px");
+  });
   state.watchObserver.observe(watchMain);
   renderHeroInfo();
   if (video) {
@@ -1709,6 +1718,8 @@ function clearClipIfFull() {
 
 function setView(next) {
   const wasFull = view === "full";
+  const filters = document.querySelector("#transport .wide-filters");
+  if (filters) filters.open = false;
   view = next;
   document.body.classList.toggle("large", next !== "normal");
   document.body.classList.toggle("full", next === "full");
@@ -1733,27 +1744,18 @@ function updatePlaying() {
 function renderTransport() {
   const box = $("transport");
   if (!box || !video) return;
-  const volume = h("input", { type: "range", min: 0, max: 1, step: 0.05, value: video.volume, title: "Volume" });
+  const volume = h("input", { type: "range", min: 0, max: 1, step: 0.05, value: video.volume, title: "Volume", "aria-label": "Volume" });
   volume.addEventListener("input", () => { video.volume = Number(volume.value); video.muted = false; });
-  const speed = h("select", { title: "Playback speed" }, ...[0.25, 0.5, 1, 1.5, 2].map((s) => h("option", { value: s, selected: s === 1 }, s + "x")));
+  const speed = h("select", { title: "Playback speed", "aria-label": "Playback speed" }, ...[0.25, 0.5, 1, 1.5, 2].map((s) => h("option", { value: s, selected: s === video.playbackRate }, s + "×")));
   speed.addEventListener("change", () => { video.playbackRate = Number(speed.value); });
-
-  const counts = {};
-  for (const e of state.details.events) if (!hiddenTypes.includes(e.type)) counts[category(e)] = (counts[category(e)] || 0) + 1;
-  const chips = h("div", { class: "chips" }, ...FILTERS.map(([id, label]) =>
-    h("button", { class: "chip " + (state.filters.has(id) ? "on" : ""), "data-filter": id, onclick: () => {
-      if (state.filters.has(id)) state.filters.delete(id); else state.filters.add(id);
-      saveFilters(); renderTransport(); renderTimeline(); renderBelow();
-    } }, label, h("span", { class: "n" }, String(counts[id] || 0)))));
 
   box.replaceChildren(
     h("button", { id: "play-btn", onclick: togglePlay }, icon("play"), "Play"),
-    h("span", { class: "time num", id: "time-label" }, "00:00 / 00:00"),
-    volume, speed,
-    h("button", { id: "large-btn", class: "ghost", onclick: () => setView(view === "large" ? "normal" : "large"), title: "Larger player (L)" }, icon("larger"), view === "large" ? "Smaller" : "Larger"),
-    h("button", { id: "full-btn", class: "ghost", onclick: () => setView(view === "full" ? "normal" : "full"), title: "Full screen (F, Esc to leave)" }, icon("full"), view === "full" ? "Exit full screen" : "Full screen"),
-    h("span", { class: "gap" }),
-    chips,
+    h("span", { class: "time num", id: "time-label", title: "Recording time" }, "00:00 / 00:00"),
+    volume, speed, h("span", { class: "gap" }),
+    h("details", { class: "wide-filters" }, h("summary", {}, "Filters"), momentFilters()),
+    h("button", { id: "large-btn", "aria-label": "Toggle larger player", class: "ghost", onclick: () => setView(view === "large" ? "normal" : "large"), title: "Larger player (L)" }, icon("larger"), view === "large" ? "Smaller" : "Larger"),
+    h("button", { id: "full-btn", "aria-label": "Toggle full screen", class: "ghost", onclick: () => setView(view === "full" ? "normal" : "full"), title: "Full screen (F, Esc to leave)" }, icon("full"), view === "full" ? "Exit full screen" : "Full screen"),
     h("div", { class: "sound-switch", id: "sound-ctl", role: "group", "aria-label": "Sound" }));
   renderSoundControl();
   updatePlaying();
@@ -1824,11 +1826,11 @@ function renderTimeline() {
   const shown = visibleEvents(state.details.events).filter((e) => e.rec_time >= lo - 0.5 && e.rec_time <= hi + 0.5);
   const { groups, merged } = multikillGroups(shown);
   const multiMarkers = groups.map((g) => {
-    const first = g.kills[0];
+    const first = fightTarget(g.kills);
     const mk = eventBadge(g.multi, "tl-marker multi" + (playable(first.rec_time) ? "" : " off"));
     mk.append(h("b", { class: "mk-n" }, String(g.kills.length)));
     mk.style.left = pct(first.rec_time);
-    const victims = g.kills.map((k) => `${clock(k.rec_time)} ${k.detail}`).join("\n");
+    const victims = g.kills.map((k) => momentTitle(k, playable(k.rec_time))).join("\n");
     mk.addEventListener("mouseenter", () => { const r = mk.getBoundingClientRect(); showTip(`${g.multi.detail}\n${victims}`, r.left + r.width / 2, r.top); });
     mk.addEventListener("mouseleave", hideTip);
     mk.addEventListener("click", (ev) => { ev.stopPropagation(); seekToEvent(first); });
@@ -1837,8 +1839,7 @@ function renderTimeline() {
   const markers = shown.filter((e) => !merged.has(e)).map((e) => {
     const mk = eventBadge(e, "tl-marker" + (playable(e.rec_time) ? "" : " off"));
     mk.style.left = pct(e.rec_time);
-    const note = playable(e.rec_time) ? "" : "  (not in a clip)";
-    mk.addEventListener("mouseenter", () => { const r = mk.getBoundingClientRect(); showTip(`${clock(e.rec_time)}  ${e.detail}${note}`, r.left + r.width / 2, r.top); });
+    mk.addEventListener("mouseenter", () => { const r = mk.getBoundingClientRect(); showTip(momentTitle(e, playable(e.rec_time)), r.left + r.width / 2, r.top); });
     mk.addEventListener("mouseleave", hideTip);
     mk.addEventListener("click", (ev) => { ev.stopPropagation(); seekToEvent(e); });
     return mk;
@@ -1894,6 +1895,7 @@ function updatePlayhead() {
   const total = hi - lo;
   const label = $("time-label");
   if (label) label.replaceChildren(h("b", {}, clock(now())), ` / ${clock(total)}`);
+  updateCurrentMoment(now());
   const cursor = $("chart-cursor");
   if (cursor && state.details) {
     const len = state.details.match.duration || total;
@@ -1937,7 +1939,7 @@ function renderClipBar() {
   bar.hidden = !open || state.clipFile;
   if (bar.hidden) return;
   const previous = bar.querySelector("#clip-title");
-  const titleInput = h("input", { type: "text", id: "clip-title", placeholder: "Clip name", maxLength: 80, value: previous ? previous.value : "" });
+  const titleInput = h("input", { type: "text", id: "clip-title", placeholder: "Clip name", "aria-label": "Clip name", maxLength: 80, value: previous ? previous.value : "" });
   titleInput.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") saveClip(); if (e.key === "Escape") stopEditing(); });
   bar.replaceChildren(
     h("span", { class: "lbl" }, "New clip"),
@@ -1947,7 +1949,7 @@ function renderClipBar() {
     titleInput,
     h("button", { class: "primary", id: "save-clip", onclick: saveClip, disabled: true }, icon("scissors"), "Save clip"),
     h("button", { class: "ghost", id: "clear-sel", onclick: stopEditing }, "Cancel"),
-    h("span", { class: "hint" }, "Drag the green handles on the timeline to adjust."));
+    h("span", { class: "hint" }, "Drag the timeline handles to adjust."));
   renderSelection();
 }
 
@@ -1990,15 +1992,15 @@ function renderSelection() {
   }
 }
 
-function selectAround(e) {
+function selectAround(e, last = e, titleText = e.detail) {
   if (!video || state.clipFile) return;
   clearClipIfFull();
   const total = duration();
-  state.sel = { start: Math.max(0, e.rec_time - state.padBefore), end: Math.min(total || Infinity, e.rec_time + state.padAfter) };
+  state.sel = { start: Math.max(0, e.rec_time - state.padBefore), end: Math.min(total || Infinity, last.rec_time + state.padAfter) };
   state.editing = true;
   renderClipBar();
   const title = $("clip-title");
-  if (title) title.value = e.detail;
+  if (title) { title.value = titleText; title.focus(); }
   renderSelection();
   seek(state.sel.start, true);
 }
@@ -2163,10 +2165,12 @@ function applyMatchMode() {
   const watch = $("watch");
   if (!watch) return;
   watch.hidden = state.matchMode !== "watch";
+  watch.parentElement.classList.toggle("watching", !watch.hidden);
   for (const b of $("mode-tabs").children) {
     const on = b.dataset.mode === state.matchMode;
     b.classList.toggle("active", on);
     b.setAttribute("aria-selected", String(on));
+    b.tabIndex = on ? 0 : -1;
   }
 }
 
@@ -2174,8 +2178,13 @@ function renderBelow() {
   const box = $("below");
   if (!box || !state.details) return;
   const d = state.details;
+  // Switching clips can redraw the highlights. Keep the list, focus and open fights in place.
   const side = $("side");
-  if (side) side.replaceChildren(moments(true));
+  if (side && (side.source !== d || side.clipOnly !== state.clipFile)) {
+    side.source = d;
+    side.clipOnly = state.clipFile;
+    renderMoments(side);
+  }
   if (state.matchMode === "review") {
     box.replaceChildren(...[performanceRow(), parCard(), deathsReview(), playersCard(), teamCompareCard(), buildCard()].filter(Boolean));
   } else {
@@ -2299,7 +2308,7 @@ function highlights() {
         tracks: state.details.match.audio_tracks,
         recording: !!state.details.match.recording_path,
       })))
-    : h("div", { class: "empty", style: "padding:20px" }, video && !state.clipFile ? "No clips yet. Press Make a clip, or Clip on a row in Moments." : "No clips for this match.");
+    : h("div", { class: "empty", style: "padding:20px" }, video && !state.clipFile ? "No clips yet. Choose Make a clip or use the scissors beside a moment." : "No clips for this match.");
   return h("div", { class: "highlights" }, cards);
 }
 
@@ -2353,30 +2362,115 @@ function momentTitle(e, available) {
   return (available ? "" : "Footage unavailable · ") + game + "Recording " + clock(e.rec_time) + " · " + e.detail;
 }
 
-function moments(side) {
-  const d = state.details;
-  const canSeek = !!video;
-  const reachable = (e) => canSeek && playable(e.rec_time);
-  const hasGold = state.stats && state.stats.stats.gold.length > 1;
-  const events = visibleEvents(d.events);
-  const rows = events.map((e) => {
-    const lead = hasGold ? leadAt(e.rec_time) : null;
-    const before = hasGold ? leadAt(e.rec_time - 5) : null, after = hasGold ? leadAt(e.rec_time + 15) : null;
-    const swing = before !== null && after !== null ? after - before : null;
-    return h("div", { class: "tx" + (reachable(e) ? " click" : " dim"), title: momentTitle(e, reachable(e)),
-      tabIndex: reachable(e) ? 0 : -1, role: "button", "aria-disabled": String(!reachable(e)), onkeydown: activateRow, onclick: reachable(e) ? () => { seekToEvent(e); $("match-view").parentElement.scrollTo({ top: 0, behavior: "smooth" }); } : null },
-      h("span", { class: "t num" }, clock(e.rec_time)),
-      eventBadge(e),
-      h("div", { style: "min-width:0" }, h("div", { class: "nm" }, e.detail), h("div", { class: "sub" }, CATEGORY_NAMES[category(e)])),
-      h("span", { class: "lead num " + (lead === null ? "dim" : sideClass(lead)) }, lead === null ? "" : "lead " + signed(lead)),
-      swing === null || Math.abs(swing) < 50
-        ? h("span", { class: "pill" }, CATEGORY_NAMES[category(e)])
-        : h("span", { class: "pill num " + sideClass(swing), title: "Change in the gold lead over the next 15 seconds" }, signed(swing) + " g"),
-      h("span", { class: "acts" }, canSeek && !state.clipFile && h("button", { class: "ghost", title: "Make a clip of this moment", onclick: (ev) => { ev.stopPropagation(); selectAround(e); } }, "Clip")));
+// The side panel shares filters and multikill grouping with the scrubber.
+function fightTarget(kills) {
+  return kills.find((k) => playable(k.rec_time)) || kills[0];
+}
+
+function momentEntries(events) {
+  const { groups, merged } = multikillGroups(events);
+  const entries = events.filter((e) => !merged.has(e)).map((e) => ({ event: e, kills: [] }));
+  for (const { multi, kills } of groups) entries.push({ event: multi, kills });
+  return entries.sort((a, b) => (a.kills[0] || a.event).rec_time - (b.kills[0] || b.event).rec_time);
+}
+
+function momentFilters() {
+  const events = state.details.events.filter((e) => !hiddenTypes.includes(e.type));
+  return h("div", { class: "chips moment-filters", role: "group", "aria-label": "Show events" },
+    ...FILTERS.map(([id, label]) => {
+      const count = momentEntries(events.filter((e) => category(e) === id)).length;
+      const on = state.filters.has(id);
+      return h("button", { class: "chip" + (on ? " on" : ""), "data-event-filter": id, "aria-pressed": String(on),
+        onclick: () => {
+          if (state.filters.has(id)) state.filters.delete(id); else state.filters.add(id);
+          saveFilters();
+          for (const b of document.querySelectorAll("[data-event-filter]")) {
+            const selected = state.filters.has(b.dataset.eventFilter);
+            b.classList.toggle("on", selected);
+            b.setAttribute("aria-pressed", String(selected));
+          }
+          renderTimeline();
+          fillMoments($("side"));
+        } }, label, h("span", { class: "n" }, String(count)));
+    }));
+}
+
+function renderMoments(side) {
+  const top = $("moment-list")?.scrollTop || 0;
+  const wide = document.querySelector("#transport .wide-filters .moment-filters");
+  if (wide) wide.replaceWith(momentFilters());
+  side.replaceChildren(h("div", { class: "card side-moments" },
+    h("div", { class: "moment-heading" },
+      h("h3", {}, "Moments", h("span", { id: "moment-count", class: "num" })),
+      h("span", { class: "clock-key", title: "Hover a moment to compare game and recording times" },
+        state.details.events.some((e) => e.game_time != null) ? "Game time" : "Recording time")),
+    momentFilters(), h("div", { id: "moment-list" })));
+  fillMoments(side);
+  $("moment-list").scrollTop = top;
+}
+
+function fillMoments(side) {
+  const list = $("moment-list");
+  const entries = momentEntries(visibleEvents(state.details.events));
+  list.scrollTop = 0;
+  const open = side.openFights ||= new Set();
+  side.momentRows = [];
+  $("moment-count").textContent = String(entries.length);
+  const gameClock = state.details.events.some((e) => e.game_time != null);
+  const row = ({ event, kills }, toggle) => {
+    const target = kills.length ? fightTarget(kills) : event;
+    const available = playable(target.rec_time);
+    const first = kills[0] || event, last = kills.at(-1) || event;
+    const time = clock(target.game_time ?? target.rec_time);
+    const label = event.detail || CATEGORY_NAMES[category(event)];
+    const desc = kills.length ? [label, ...kills.map((e) => momentTitle(e, playable(e.rec_time)))].join("\n") : momentTitle(event, available);
+    const play = h("button", { class: "moment-seek", title: desc, disabled: !available,
+      onclick: () => {
+        seekToEvent(target);
+        $("view-matches").scrollTo({ top: 0, behavior: "instant" });
+      } },
+      h("span", { class: "moment-time num" }, (gameClock && target.game_time == null ? "R " : "") + time),
+      eventBadge(event), h("span", { class: "moment-copy" }, h("span", {}, label),
+        !available && h("small", {}, "Footage unavailable")));
+    const makeClip = video && !state.clipFile && h("button", { class: "ghost moment-cut", title: kills.length ? "Clip this fight" : "Clip this moment",
+      "aria-label": "Make clip of " + label + " at " + time, onclick: () => selectAround(first, last, label) }, icon("scissors"));
+    const item = h("div", { class: "moment-row" }, play, makeClip, toggle);
+    if (available) side.momentRows.push({ item, start: target.rec_time, end: last.rec_time + 5 });
+    return item;
+  };
+  const rows = entries.map((entry, i) => {
+    if (!entry.kills.length) return row(entry);
+    const key = entry.event.rec_time + "|" + entry.event.detail;
+    const id = "fight-" + i;
+    const toggle = h("button", { class: "ghost fight-toggle", "aria-label": "Individual kills for " + entry.event.detail,
+      "aria-expanded": String(open.has(key)), "aria-controls": id, title: "Individual kills" }, icon("chevr"));
+    const children = h("div", { id, class: "fight-kills", hidden: !open.has(key) });
+    toggle.addEventListener("click", () => {
+      children.hidden = !children.hidden;
+      if (children.hidden) open.delete(key); else open.add(key);
+      toggle.setAttribute("aria-expanded", String(!children.hidden));
+      if (video) updateCurrentMoment(now());
+    });
+    const group = row(entry, toggle);
+    for (const event of entry.kills) children.append(row({ event, kills: [] }));
+    return h("div", { class: "fight" }, group, children);
   });
-  return h("div", { class: "card moments" + (side ? " side-moments" : "") },
-    h("div", { class: "ledger-head" }, h("h3", {}, "Moments", h("span", { class: "n num" }, rows.length || "")), side ? null : h("span", { class: "r" }, hasGold ? "gold lead at each moment · swing over the next 15 s" : "choose what shows with the filters under the timeline")),
-    ...(rows.length ? rows : [h("div", { class: "empty", style: "padding:16px" }, "Nothing to show. Turn on more categories with the filters.")]));
+  list.replaceChildren(...(rows.length ? rows : [h("div", { class: "empty" },
+    state.details.events.some((e) => !hiddenTypes.includes(e.type)) ? "No matching moments. Select another category." : "No events recorded for this game.")]));
+  if (video) updateCurrentMoment(now());
+}
+
+function updateCurrentMoment(time) {
+  const side = $("side");
+  if (!side?.momentRows) return;
+  let current;
+  for (const row of side.momentRows) {
+    if (row.start <= time && time <= row.end && (!current || row.start >= current.start) && !row.item.parentElement.hidden) current = row;
+  }
+  if (current === side.currentMoment) return;
+  side.currentMoment?.item.classList.remove("current");
+  current?.item.classList.add("current");
+  side.currentMoment = current;
 }
 
 // ---------------------------------------------------------------- par

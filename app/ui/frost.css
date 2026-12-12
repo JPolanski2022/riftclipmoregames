@@ -110,8 +110,6 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .page-head h1 { font-weight: 500; }
 
 /* lists and tables */
-.tx { border-top-color: var(--line); }
-.tx.click:hover { background: rgba(255, 255, 255, .05); border-radius: var(--r-sm); }
 .pill { border-radius: 999px; background: var(--s3); }
 table.players td { border-top-color: var(--line); }
 table.players tr.me-row td { background: var(--accent-soft); }
