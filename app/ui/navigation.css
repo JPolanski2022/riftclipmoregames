@@ -170,6 +170,8 @@ body:not(.large):not(.settings-open) .nav { overflow-x: hidden; }
    ringed green or red for a win or a loss; their words fade. */
 #recent-games button { padding-left: calc(var(--rail-pad) - 5px); overflow: hidden; white-space: nowrap; }
 .rail-recent h5, .recent-name, #recent-games button > :is(.up, .down) { transition: opacity .18s ease; }
+/* Kept to one line: wrapping in the narrow rail would push the games down. */
+.rail-recent h5 { white-space: nowrap; overflow: hidden; }
 .compact-rail .rail-recent h5, .compact-rail .recent-name, .compact-rail #recent-games button > :is(.up, .down) { opacity: 0; }
 #recent-games .champ { transition: box-shadow .18s ease; }
 .compact-rail #recent-games button.win .champ { box-shadow: 0 0 0 2px var(--up); }
