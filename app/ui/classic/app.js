@@ -467,6 +467,7 @@ let view = "normal";   // "normal", "large" or "full"
 // ================================================================ tabs & status
 
 function showTab(tab) {
+  if (state.tab === "settings" && tab !== "settings" && settingsDirty) { leaveSettings(tab); return; }
   if (view !== "normal") setView("normal");
   state.tab = tab;
   for (const b of $("tabs").children) b.classList.toggle("active", b.dataset.tab === tab);
@@ -3172,7 +3173,7 @@ function renderSettings(info) {
       field("Put favorite clips online", "As 720p60 copies (about 7 MB for 15 seconds) that play on your phone. Un-starring a clip takes it down again.", check("s-cloud-favs", s.cloud?.clips_favorites !== false)),
       field("Also clips from the last … days", "Every clip made in these days, whether starred or not; older ones come down by themselves. 0 turns this off. Supabase's free plan holds about 1 GB.", num("s-cloud-days", s.cloud?.clips_recent_days ?? 7, 0, 365)),
       field("Space for clips online (MB)", "Supabase's free plan holds 1 GB; going over is billed or blocked. Clips you keep online come first, then favorites, then the newest, until this is full; the rest stay off. 0 means no limit.", num("s-cloud-budget", s.cloud?.clips_budget_mb ?? 900, 0, 100000, 50)),
-      h("div", { id: "cloud-box", class: "cloud-box" })),
+      h("div", { id: "cloud-box", class: "cloud-box", "data-nosave": "" })),
     card("Champ select",
       field("Open Riftclip on the champ select page when champ select starts", "Shows both teams, ranks and op.gg profiles the client reveals, and build and matchup links.", check("s-cs-open", s.open_on_champ_select))),
     card("Automatic clips",
@@ -3240,7 +3241,11 @@ function renderSettings(info) {
       field("Mark a moment while playing", "Adds a marker to the timeline. Examples: F9, Ctrl+F8, Alt+M.", h("input", { type: "text", id: "s-mark", value: s.hotkeys.mark })),
       field("ffmpeg location", info.ffmpeg_found ? "ffmpeg was found. Leave empty to find it automatically." : "ffmpeg was NOT found: recordings cannot be finalized or cut. Install it or enter the path to ffmpeg.exe.",
         h("input", { type: "text", id: "s-ffmpeg", value: s.ffmpeg_path || "", placeholder: "automatic" }))),
-    h("div", { class: "save-bar" }, h("span", { class: "dim" }, "Recording settings apply from the next match."), h("button", { class: "primary", type: "submit" }, "Save settings"))));
+    h("div", { class: "save-bar", id: "save-bar" },
+      h("span", { class: "dim", id: "save-note" }, "Recording settings apply from the next match."),
+      h("button", { type: "button", id: "save-discard", hidden: true, onclick: () => loadSettings().catch(fail) }, "Discard"),
+      h("button", { class: "primary", type: "submit" }, "Save settings"))));
+  setSettingsDirty(false);
   renderCustomGames();
   loadWindows().catch(() => {});
   loadAudioDevices().catch(() => {});
@@ -3251,8 +3256,40 @@ function renderSettings(info) {
 // ================================================================ Audio settings
 
 
-$("settings-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
+// Unsaved changes: the save bar floats in the bottom right corner
+// until they are saved or discarded, and leaving Settings asks first.
+let settingsDirty = false;
+function setSettingsDirty(on) {
+  settingsDirty = on;
+  const bar = $("save-bar");
+  if (!bar) return;
+  bar.classList.toggle("dirty", on);
+  $("save-note").textContent = on ? "You have unsaved changes." : "Recording settings apply from the next match.";
+  $("save-discard").hidden = !on;
+}
+for (const ev of ["input", "change"]) {
+  $("settings-form").addEventListener(ev, (e) => {
+    const t = e.target;
+    if (!t || !t.matches("input, select, textarea") || t.closest("[data-nosave]")) return;
+    setSettingsDirty(true);
+  });
+}
+function leaveSettings(tab) {
+  const done = (v) => { closeModal(); after(v); };
+  const after = async (v) => {
+    if (v === "save") { if (await saveSettingsForm()) showTab(tab); }
+    else if (v === "discard") { setSettingsDirty(false); showTab(tab); loadSettings().catch(fail); }
+  };
+  openModal(false,
+    h("h3", {}, "Save your settings?"), h("div", { class: "sub" }, "You changed settings without saving them."),
+    h("div", { class: "btns" },
+      h("button", { onclick: () => done(null) }, "Stay"),
+      h("button", { onclick: () => done("discard") }, "Don't save"),
+      h("button", { class: "primary", onclick: () => done("save") }, "Save")));
+}
+
+$("settings-form").addEventListener("submit", (e) => { e.preventDefault(); saveSettingsForm(); });
+async function saveSettingsForm() {
   const s = structuredClone(state.settings); // keeps fields this screen does not show
   const n = (id) => Number($(id).value);
   s.record_enabled = $("s-record").checked;
@@ -3290,9 +3327,11 @@ $("settings-form").addEventListener("submit", async (e) => {
   try {
     const warning = await invoke("save_settings", { settings: s });
     if (warning) toast(warning, true); else toast("Settings saved");
+    setSettingsDirty(false);
     await loadSettings();
-  } catch (err) { fail(err); }
-});
+    return true;
+  } catch (err) { fail(err); return false; }
+}
 
 // ================================================================ online history
 

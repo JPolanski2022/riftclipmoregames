@@ -354,6 +354,10 @@ a.opgg:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .field input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--accent); }
 .field.indent { padding-left: 36px; }
 .save-bar { display: flex; gap: 12px; align-items: center; justify-content: flex-end; }
+.save-bar.dirty { position: fixed; right: 24px; bottom: 20px; z-index: 40; padding: 10px 12px 10px 16px; border-radius: 12px;
+  background: var(--s1); box-shadow: inset 0 0 0 1px var(--line2), 0 12px 40px rgba(0,0,0,.55); animation: save-pop .18s ease-out; }
+.save-bar.dirty .dim { color: var(--text, inherit); }
+@keyframes save-pop { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
 
 /* ---------- larger / full screen ---------- */
 body.large { grid-template-columns: 1fr; }
