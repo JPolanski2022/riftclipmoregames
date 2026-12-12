@@ -1157,6 +1157,36 @@ function domain() {
   return [0, len];
 }
 function duration() { const [a, b] = domain(); return b - a; }
+/** The part of the recording the timeline shows: all of it, or while
+ *  making a clip, the zoomed-in stretch around the clip. */
+function tlWindow() {
+  const [lo, hi] = domain();
+  const z = state.zoom;
+  if (!z || state.clipFile || !state.editing) return [lo, hi];
+  return [Math.max(lo, z[0]), Math.min(hi, z[1])];
+}
+/** Zoom the timeline in (factor < 1) or out around time `at`. */
+function zoomTimeline(factor, at) {
+  const [lo, hi] = domain();
+  const [a, b] = tlWindow();
+  const len = clamp((b - a) * factor, 10, hi - lo);
+  if (len >= hi - lo - 0.5) { state.zoom = null; } else {
+    const f = (at - a) / (b - a || 1);
+    let start = clamp(at - f * len, lo, hi - len);
+    state.zoom = [start, start + len];
+  }
+  renderTimeline();
+  renderClipBar();
+}
+function zoomToClip() {
+  if (state.zoom) { state.zoom = null; } else if (state.sel) {
+    const pad = Math.max(5, (state.sel.end - state.sel.start) * 0.4);
+    const [lo, hi] = domain();
+    state.zoom = [Math.max(lo, state.sel.start - pad), Math.min(hi, state.sel.end + pad)];
+  }
+  renderTimeline();
+  renderClipBar();
+}
 
 /** Match time at the start of the clip file now loaded (cuts land on a keyframe a little early). */
 function clipBase() {
@@ -1529,13 +1559,14 @@ function renderTransport() {
 function renderTimeline() {
   const box = $("timeline");
   if (!box || !state.details) return;
-  const total = duration();
+  const [lo, hi] = tlWindow();
+  const total = hi - lo;
   const track = h("div", { class: "tl-track" + (state.clipFile ? " gaps" : "") });
   const progress = h("div", { class: "tl-progress" });
   const sel = h("div", { class: "tl-sel", hidden: true });
   track.append(progress, sel);
+  box.classList.toggle("zoomed", !!state.zoom && state.editing && !state.clipFile);
 
-  const [lo, hi] = domain();
   const pct = (t) => (total > 0 ? clamp((t - lo) / total, 0, 1) * 100 : 0) + "%";
   const stars = [];
   for (const c of state.details.clips) {
@@ -1575,7 +1606,23 @@ function renderTimeline() {
 
   const timeAt = (clientX) => {
     const r = track.getBoundingClientRect();
-    return lo + clamp((clientX - r.left) / r.width, 0, 1) * duration();
+    return lo + clamp((clientX - r.left) / (r.width || 1), 0, 1) * total;
+  };
+  // While making a clip: the mouse wheel zooms in and out where it points.
+  // Shift + wheel (or a sideways scroll) moves along while zoomed in.
+  box.onwheel = (e) => {
+    if (!state.editing || state.clipFile) return;
+    e.preventDefault();
+    const side = e.shiftKey ? e.deltaY : e.deltaX;
+    if (state.zoom && Math.abs(side) > Math.abs(e.shiftKey ? 0 : e.deltaY)) {
+      const [dlo, dhi] = domain();
+      const step = Math.sign(side) * total * 0.15;
+      const start = clamp(lo + step, dlo, dhi - total);
+      state.zoom = [start, start + total];
+      renderTimeline();
+      return;
+    }
+    zoomTimeline(e.deltaY < 0 ? 0.7 : 1 / 0.7, timeAt(e.clientX));
   };
   track.addEventListener("pointerdown", (e) => {
     const t0 = timeAt(e.clientX);
@@ -1611,10 +1658,11 @@ function renderTimeline() {
 
 function updatePlayhead() {
   if (!video) return;
-  const [lo, hi] = domain();
-  const total = hi - lo;
+  const [dlo, dhi] = domain();
   const label = $("time-label");
-  if (label) label.replaceChildren(h("b", {}, clock(now())), ` / ${clock(total)}`);
+  if (label) label.replaceChildren(h("b", {}, clock(now())), ` / ${clock(dhi - dlo)}`);
+  const [lo, hi] = tlWindow();
+  const total = hi - lo;
   const cursor = $("chart-cursor");
   if (cursor && state.details) {
     const len = state.details.match.duration || total;
@@ -1647,6 +1695,7 @@ function startEditing() {
 function stopEditing() {
   state.editing = false;
   state.sel = null;
+  if (state.zoom) { state.zoom = null; renderTimeline(); }
   renderClipBar();
   renderSelection();
 }
@@ -1674,9 +1723,10 @@ function renderClipBar() {
     h("span", { class: "sel num", id: "sel-label" }),
     titleInput,
     audioSel,
+    h("button", { class: "ghost", id: "zoom-clip", onclick: zoomToClip, title: "Zoom the timeline in on the clip to place the handles exactly (or scroll the mouse wheel on the timeline)" }, state.zoom ? "Zoom out" : "Zoom in"),
     h("button", { class: "primary", id: "save-clip", onclick: saveClip, disabled: true }, icon("scissors"), "Save clip"),
     h("button", { class: "ghost", id: "clear-sel", onclick: stopEditing }, "Cancel"),
-    h("span", { class: "hint" }, "Drag the green handles on the timeline to adjust."));
+    h("span", { class: "hint" }, "Drag the handles to adjust; scroll on the timeline to zoom."));
   renderSelection();
 }
 
@@ -1701,7 +1751,8 @@ function setSel(edge) {
 
 function renderSelection() {
   const s = state.sel;
-  const total = duration();
+  const [lo, hi] = tlWindow();
+  const total = hi - lo;
   const valid = !!s && !state.clipFile && s.end - s.start >= 1;
   const save = $("save-clip");
   if (save) save.disabled = !valid;
@@ -1711,7 +1762,7 @@ function renderSelection() {
   const show = !!s && !state.clipFile && total > 0;
   tl.sel.hidden = tl.hStart.hidden = tl.hEnd.hidden = !show;
   if (show) {
-    const a = clamp(s.start / total, 0, 1) * 100, b = clamp(s.end / total, 0, 1) * 100;
+    const a = clamp((s.start - lo) / total, 0, 1) * 100, b = clamp((s.end - lo) / total, 0, 1) * 100;
     tl.sel.style.left = a + "%";
     tl.sel.style.width = b - a + "%";
     tl.hStart.style.left = a + "%";

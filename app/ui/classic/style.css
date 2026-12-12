@@ -752,3 +752,6 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 .clip-pill button.more { width: 30px; padding: 4px 0; justify-content: center; font-size: 15px; line-height: 1; }
 .details-wait { display: flex; align-items: center; gap: 10px; }
 .details-wait .note { margin: 0; flex: 1; }
+
+/* Zoomed-in timeline while making a clip */
+#timeline.zoomed .tl-track { box-shadow: 0 0 0 1px var(--accent); }
