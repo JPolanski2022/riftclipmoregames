@@ -430,3 +430,25 @@ pub fn remove_clip_tracks(lib: &Library, ffmpeg: &Ffmpeg, source: Option<&str>, 
     }
     Ok(report)
 }
+
+/// Clips whose main sound was made again before 0.2.72 had a separate track
+/// marked as the one to play, so players (Riftclips' too) played the game
+/// track instead of the clip's sound. Mark the main sound in each clip
+/// Riftclips made that has several tracks. Returns how many were fixed.
+pub fn mark_main_sound_in_clips(lib: &Library, ffmpeg: &Ffmpeg) -> usize {
+    let Ok(clips) = lib.clips(None) else { return 0 };
+    let mut fixed = 0;
+    for c in clips.iter().filter(|c| c.source.is_empty() && c.file_offset.is_none() && c.audio_tracks.len() > 1) {
+        let path = Path::new(&c.path);
+        if !path.is_file() {
+            continue;
+        }
+        let _guard = CLIP_FILES.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = path.with_extension("main.mp4");
+        match ffmpeg.mark_main_sound(path, &tmp).map_err(|e| e.to_string()).and_then(|_| replace_file(&tmp, path)) {
+            Ok(()) => fixed += 1,
+            Err(_) => { let _ = std::fs::remove_file(&tmp); }
+        }
+    }
+    fixed
+}

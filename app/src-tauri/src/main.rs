@@ -719,6 +719,19 @@ fn main() {
                 std::thread::spawn(move || {
                     commands::undo_old_audio_sync(&base);
                     commands::repair_wrong_drift_fixes(&base);
+                    // Once: clips whose sound was changed played the wrong track.
+                    if let Ok(lib) = Library::open(&db_path(&base)) {
+                        if lib.get_value("main_sound_marked_v1").ok().flatten().is_none() {
+                            if let Ok(settings) = lib.settings() {
+                                let ffmpeg = library::Ffmpeg::locate(settings.ffmpeg_path.as_deref());
+                                if ffmpeg.is_available() {
+                                    let n = engine::manage::mark_main_sound_in_clips(&lib, &ffmpeg);
+                                    let _ = lib.set_value("main_sound_marked_v1", "1");
+                                    log(&base, &format!("marked the main sound in {n} clip(s)"));
+                                }
+                            }
+                        }
+                    }
                     if let Ok(lib) = Library::open(&db_path(&base)) {
                         let n = engine::post::remove_leftover_raw(&lib);
                         if n > 0 {

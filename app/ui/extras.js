@@ -1159,6 +1159,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.72", items: ["Fixed: a clip whose sound you changed played only the game sound once its full recording was gone (the wrong track was marked to play). Clips already changed are fixed when Riftclips starts."] },
   { v: "0.2.71", items: ["Sound menu: give every clip of a match the same sound at once (\"Every clip of this match\").", "Right-click a game in the sidebar: Clips' sound (one sound for all its clips), Read the game's details again, and Delete just the full recording."] },
   { v: "0.2.70", items: ["Riftclip is now called Riftclips (window title, sidebar and messages). Your recordings folder and data stay where they are.", "Fixed: a clip whose sound you changed (say to Whole computer + my voice) played with the full recording's sound when watched inside the match. It now plays its own sound."] },
   { v: "0.2.69", items: ["Riftclip's own icon (the .exe, so desktop and Start menu shortcuts) is now the new logo too."] },

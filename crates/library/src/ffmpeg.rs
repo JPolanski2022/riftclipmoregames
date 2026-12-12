@@ -24,7 +24,7 @@ pub fn remux_args(src: &Path, dst: &Path) -> Vec<OsString> {
         // Every track: with Discord or the microphone recorded there are several sounds.
         "-map".into(), "0".into(),
         "-c".into(), "copy".into(),
-        "-movflags".into(), "+faststart".into(),
+        "-disposition:a".into(), "0".into(), "-disposition:a:0".into(), "default".into(), "-movflags".into(), "+faststart".into(),
         dst.into(),
     ]
 }
@@ -95,7 +95,7 @@ pub fn cut_args(src: &Path, start: f64, end: f64, dst: &Path) -> Vec<OsString> {
         "-map".into(), "0:v:0".into(), "-map".into(), "0:a?".into(),
         "-c".into(), "copy".into(),
         "-avoid_negative_ts".into(), "make_zero".into(),
-        "-movflags".into(), "+faststart".into(),
+        "-disposition:a".into(), "0".into(), "-disposition:a:0".into(), "default".into(), "-movflags".into(), "+faststart".into(),
         dst.into(),
     ]
 }
@@ -126,7 +126,7 @@ pub fn cut_mix_args(src: &Path, start: f64, end: f64, dst: &Path, mix: &[(usize,
         a.extend(["-map".into(), format!("0:a:{t}").into()]);
     }
     a.extend(
-        ["-c:v", "copy", "-c:a", "copy", "-c:a:0", "aac", "-b:a:0", "192k", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart"].map(OsString::from),
+        ["-c:v", "copy", "-c:a", "copy", "-c:a:0", "aac", "-b:a:0", "192k", "-avoid_negative_ts", "make_zero", "-disposition:a", "0", "-disposition:a:0", "default", "-movflags", "+faststart"].map(OsString::from),
     );
     a.push(dst.into());
     a
@@ -139,7 +139,7 @@ pub fn keep_tracks_args(src: &Path, dst: &Path, keep: &[usize]) -> Vec<OsString>
     for t in keep {
         a.extend(["-map".into(), format!("0:a:{t}").into()]);
     }
-    a.extend(["-c", "copy", "-movflags", "+faststart"].map(OsString::from));
+    a.extend(["-c", "copy", "-disposition:a", "0", "-disposition:a:0", "default", "-movflags", "+faststart"].map(OsString::from));
     a.push(dst.into());
     a
 }
@@ -179,7 +179,7 @@ pub fn sync_args(src: &Path, dst: &Path, audio_earlier_ms: f64, starts: (f64, f6
         None => a.extend(["-c:a".into(), "copy".into()]),
         Some(f) => a.extend(["-af".into(), f.into(), "-c:a".into(), "aac".into(), "-b:a".into(), "192k".into()]),
     }
-    a.extend(["-movflags".into(), "+faststart".into(), dst.into()]);
+    a.extend(["-disposition:a".into(), "0".into(), "-disposition:a:0".into(), "default".into(), "-movflags".into(), "+faststart".into(), dst.into()]);
     a
 }
 
@@ -231,7 +231,7 @@ pub fn drift_args(src: &Path, dst: &Path, scale: f64, audio_earlier: f64) -> Vec
     } else {
         a.extend(["-c:a".into(), "copy".into()]);
     }
-    a.extend(["-movflags".into(), "+faststart".into(), dst.into()]);
+    a.extend(["-disposition:a".into(), "0".into(), "-disposition:a:0".into(), "default".into(), "-movflags".into(), "+faststart".into(), dst.into()]);
     a
 }
 
@@ -394,7 +394,7 @@ pub fn concat_args(list: &Path, dst: &Path) -> Vec<OsString> {
         "-i".into(), list.into(),
         "-map".into(), "0".into(),
         "-c".into(), "copy".into(),
-        "-movflags".into(), "+faststart".into(),
+        "-disposition:a".into(), "0".into(), "-disposition:a:0".into(), "default".into(), "-movflags".into(), "+faststart".into(),
         dst.into(),
     ]
 }
@@ -549,7 +549,7 @@ impl Ffmpeg {
         let args: Vec<OsString> = vec![
             "-y".into(), "-v".into(), "error".into(), "-i".into(), src.into(),
             "-map".into(), format!("0:a:{index}").into(), "-vn".into(), "-c".into(), "copy".into(),
-            "-movflags".into(), "+faststart".into(), tmp.clone().into(),
+            "-disposition:a".into(), "0".into(), "-disposition:a:0".into(), "default".into(), "-movflags".into(), "+faststart".into(), tmp.clone().into(),
         ];
         self.run(args)?;
         std::fs::rename(&tmp, dst)?;
@@ -757,6 +757,15 @@ impl Ffmpeg {
     /// first, then the `keep` tracks copied (see [`cut_mix_args`]).
     pub fn remix(&self, src: &Path, dst: &Path, mix: &[(usize, f32)], keep: &[usize]) -> Result<()> {
         self.run(cut_mix_args(src, 0.0, 0.0, dst, mix, keep))
+    }
+
+    /// Copy a file as it is, with its first audio track (the main sound)
+    /// marked as the one to play; players otherwise pick another track.
+    pub fn mark_main_sound(&self, src: &Path, dst: &Path) -> Result<()> {
+        self.run(vec![
+            "-y".into(), "-v".into(), "error".into(), "-i".into(), src.into(), "-map".into(), "0".into(), "-c".into(), "copy".into(),
+            "-disposition:a".into(), "0".into(), "-disposition:a:0".into(), "default".into(), "-movflags".into(), "+faststart".into(), dst.into(),
+        ])
     }
 
     /// Copy a file with only some of its audio tracks (see [`keep_tracks_args`]).
