@@ -93,9 +93,11 @@ pub fn install() -> Result<(), String> {
     {
         use std::os::windows::process::CommandExt;
         Command::new("powershell")
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit", "-File"])
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
             .arg(&script)
-            .arg("-Pull")
+            // -FromApp: the window closes by itself when the update worked,
+            // and waits for Enter when it did not, so the error can be read.
+            .args(["-Pull", "-FromApp"])
             .current_dir(&dir)
             .creation_flags(0x0000_0010) // CREATE_NEW_CONSOLE: a window to watch the build in
             .spawn()

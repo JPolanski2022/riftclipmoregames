@@ -10,8 +10,23 @@
 
 param(
     # Pull the latest code first (used by "Update now" in Riftclips).
-    [switch]$Pull
+    [switch]$Pull,
+    # Started by "Update now": close this window when done, but keep it open
+    # (until Enter) when something went wrong, so the message can be read.
+    [switch]$FromApp
 )
+
+function Stop-Install([int]$code) {
+    if ($FromApp -and $code -ne 0) {
+        Read-Host "The update did not finish (see above). Press Enter to close this window"
+    }
+    exit $code
+}
+# Any error that stops the script ends up here.
+trap {
+    Write-Host $_ -ForegroundColor Red
+    Stop-Install 1
+}
 
 $ErrorActionPreference = "Stop"
 $repo = $PSScriptRoot
@@ -20,7 +35,7 @@ $programs = "riftclip-app.exe", "riftclip-overlay.exe"
 
 if (Get-Process "League of Legends" -ErrorAction SilentlyContinue) {
     Write-Host "A League of Legends game is running. Install after the game, so its recording is not cut short." -ForegroundColor Yellow
-    exit 1
+    Stop-Install 1
 }
 
 # Quit any running Riftclips first: Windows cannot replace a running program,
@@ -48,7 +63,7 @@ if ($Pull) {
     if (-not $pulled) {
         Write-Host "Could not pull the latest code (see above). If you changed files in $repo, commit or undo those changes and try again." -ForegroundColor Yellow
         Start-Process (Join-Path $dest "riftclip-app.exe") -ErrorAction SilentlyContinue
-        exit 1
+        Stop-Install 1
     }
 }
 
@@ -91,3 +106,8 @@ $link.Save()
 
 Start-Process (Join-Path $dest "riftclip-app.exe")
 Write-Host "Riftclips is installed and running (tray icon). Start menu: Riftclips." -ForegroundColor Green
+if ($FromApp) {
+    # Long enough to see it worked; then this window closes.
+    Start-Sleep -Seconds 3
+}
+exit 0
