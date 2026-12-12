@@ -263,7 +263,11 @@ pub fn sync(lib: &mut Library, db: &Path, valorant_names: &[String]) -> Result<R
             recordings.insert(uuid.to_string());
         }
     }
-    let has_parent = |v: &Video| v.segments.first().is_some_and(|s| recordings.contains(&s.source));
+    // The recording a highlight or clip was cut from: the first of its
+    // pieces that comes from a recording here (Insights doesn't always put
+    // that piece first).
+    let parent_of = |v: &Video| v.segments.iter().find(|s| recordings.contains(&s.source)).map(|s| s.source.clone());
+    let has_parent = |v: &Video| parent_of(v).is_some();
     for v in &videos {
         let standalone = match v.kind.as_str() {
             "recording" | "imported" => true,
@@ -283,7 +287,8 @@ pub fn sync(lib: &mut Library, db: &Path, valorant_names: &[String]) -> Result<R
         if !matches!(v.kind.as_str(), "highlight" | "clip") || !has_parent(v) || !present(v) {
             continue;
         }
-        let Some(match_id) = lib.match_by_source(&source(&v.segments[0].source)).map_err(|e| e.to_string())? else { continue };
+        let Some(parent) = parent_of(v) else { continue };
+        let Some(match_id) = lib.match_by_source(&source(&parent)).map_err(|e| e.to_string())? else { continue };
         if v.kind == "highlight" {
             describe_from_highlight(lib, match_id, v).map_err(|e| e.to_string())?;
         }
@@ -294,7 +299,7 @@ pub fn sync(lib: &mut Library, db: &Path, valorant_names: &[String]) -> Result<R
             let src = format!("{}#{n}", source(&v.uuid));
             let at = offset;
             offset += (seg.end - seg.start).max(0.0);
-            if seg.source != v.segments[0].source {
+            if seg.source != parent {
                 continue;
             }
             if known.contains(&src) {
@@ -318,6 +323,8 @@ pub fn sync(lib: &mut Library, db: &Path, valorant_names: &[String]) -> Result<R
             report.clips += 1;
         }
     }
+    remove_duplicate_highlights(lib).map_err(|e| e.to_string())?;
+
     // Full recordings deleted since (to save space): the match keeps going
     // with its highlight video as the video to watch.
     for m in lib.list_matches().map_err(|e| e.to_string())? {
@@ -357,6 +364,28 @@ pub fn sync(lib: &mut Library, db: &Path, valorant_names: &[String]) -> Result<R
     Ok(report)
 }
 
+/// A highlight added as a match of its own while its pieces are already
+/// clips of its game's match (the same video twice in the list): take the
+/// extra entry out of the library. Only the list entry goes; the video
+/// file is Insights' and is never touched.
+fn remove_duplicate_highlights(lib: &mut Library) -> library::Result<()> {
+    let clips = lib.clips(None)?;
+    for m in lib.list_matches()? {
+        let row = m.row;
+        if row.video_kind != "highlight" || !row.source.starts_with("insights:") {
+            continue;
+        }
+        let prefix = format!("{}#", row.source);
+        let elsewhere = clips.iter().any(|c| c.source.starts_with(&prefix) && c.match_id != Some(row.id));
+        let own = clips.iter().any(|c| c.match_id == Some(row.id));
+        if elsewhere && !own {
+            lib.delete_match(row.id)?;
+            lib.ignore_source(&row.source)?;
+        }
+    }
+    Ok(())
+}
+
 /// A match's video file is gone: its highlight takes over if there is one
 /// (and the match has no clips cut here, which are placed on the full
 /// recording's timeline); else the match keeps its timeline without video.
@@ -364,7 +393,7 @@ fn recording_gone(lib: &mut Library, reader: &Reader, videos: &[Video], row: &li
     let uuid = row.source.trim_start_matches("insights:");
     let highlight = videos
         .iter()
-        .find(|v| v.kind == "highlight" && Path::new(&v.path).is_file() && v.segments.first().is_some_and(|s| s.source == uuid));
+        .find(|v| v.kind == "highlight" && Path::new(&v.path).is_file() && v.segments.iter().any(|s| s.source == uuid));
     let own_clips = lib.clips(Some(row.id))?.iter().any(|c| c.source.is_empty());
     match highlight {
         Some(h) if !own_clips => switch_to_highlight(lib, reader, row.id, &row.result, h, names),

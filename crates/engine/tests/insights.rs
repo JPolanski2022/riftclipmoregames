@@ -404,3 +404,42 @@ fn each_match_says_what_its_video_is() {
     let kinds: Vec<&str> = kinds.iter().map(|(_, k)| k.as_str()).collect();
     assert_eq!(kinds, vec!["full", "clip", "full", "highlight"], "replays are not listed");
 }
+
+#[test]
+fn a_highlight_is_never_listed_twice() {
+    let dir = tempfile::tempdir().unwrap();
+    let rec = "Rainbow 6 Siege - 2026-12-01T21-41-10.mp4";
+    let db = insights_db(
+        dir.path(),
+        &[
+            ("rec1", "recording", 1_800_000_000.0, 1800.0, rec, Some(10826)),
+            ("hl1", "highlight", 1_800_001_900.0, 24.0, "Highlight - MAVERICK - 10_2_2 - NIGHTHAVEN LABS - 4 _ 2 - BOMB.mp4", Some(10826)),
+        ],
+    );
+    {
+        let c = rusqlite::Connection::open(&db).unwrap();
+        // Its first piece comes from somewhere not in the library.
+        c.execute("INSERT INTO video_clip VALUES ('hl1', 'gone', 0, 8, 10, 18)", []).unwrap();
+        c.execute("INSERT INTO video_clip VALUES ('hl1', 'rec1', 8, 16, 92, 100)", []).unwrap();
+        c.execute("INSERT INTO video_clip VALUES ('hl1', 'rec1', 16, 24, 192, 200)", []).unwrap();
+    }
+    // The recording's file is away at first, so the highlight is listed alone.
+    let away = dir.path().join("away.mp4");
+    std::fs::rename(dir.path().join(rec), &away).unwrap();
+    let lib_dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(&lib_dir.path().join("t.db")).unwrap();
+    sync(&mut lib, &db, &[]).unwrap();
+    assert_eq!(lib.list_matches().unwrap().len(), 1);
+
+    // Back: the recording is a match, the highlight's pieces its clips, and
+    // the highlight's own entry goes (its file stays).
+    std::fs::rename(&away, dir.path().join(rec)).unwrap();
+    sync(&mut lib, &db, &[]).unwrap();
+    let ms = lib.list_matches().unwrap();
+    assert_eq!(ms.len(), 1, "one entry for the game");
+    assert_eq!(ms[0].row.video_kind, "full");
+    assert_eq!(lib.clips(Some(ms[0].row.id)).unwrap().len(), 2);
+    assert!(dir.path().join("Highlight - MAVERICK - 10_2_2 - NIGHTHAVEN LABS - 4 _ 2 - BOMB.mp4").is_file());
+    sync(&mut lib, &db, &[]).unwrap();
+    assert_eq!(lib.list_matches().unwrap().len(), 1, "not added back");
+}
