@@ -2264,7 +2264,7 @@ function renderBelow() {
   }
   if (state.matchMode === "review") {
     const review = reviewOverview();
-    box.replaceChildren(...[review.top, performanceRow(), deathsReview(review.draw), gameNumbersCard(), parCard(), playersCard(), teamCompareCard(), objectivesCard(), buildCard(), buildPathCard()].filter(Boolean));
+    box.replaceChildren(...[review.top, performanceRow(), deathsReview(review.draw), gameNumbersCard(), parCard(), playersCard(), teamCompareCard(), scoreboardCard(), objectivesCard(), buildCard(), buildPathCard()].filter(Boolean));
   } else {
     box.replaceChildren(h("div", { class: "sec-title" }, h("h2", {}, "Clips"), h("span", { class: "dim" }, d.clips.length ? `${d.clips.length} from this game` : "")), highlights());
   }
@@ -3085,6 +3085,92 @@ function teamCompareCard() {
     hasBuild ? null : h("p", { class: "dim note" }, "Gold, damage and wards appear once Riftclips has read this game from the League client's match history (it does so by itself while the client is open)."),
   ].filter(Boolean));
   return card;
+}
+
+/** Every end-of-game number for all ten players, side by side: champions
+ *  across, stats down (grouped), the best in each row marked. Rates and
+ *  shares are worked out here from the totals. */
+function scoreboardCard() {
+  const d = state.details;
+  const players = d.players;
+  const me = players.find((p) => p.is_me);
+  const sides = [...new Set(players.map((p) => p.team))];
+  if (sides.length !== 2 || !players.some((p) => p.build)) return null;
+  if (me) sides.sort((x, y) => (y === me.team) - (x === me.team));
+  const cols = sides.flatMap((t) => players.filter((p) => p.team === t));
+  const full = players.some((p) => p.build && p.build.stats_v >= 2);
+  const mins = Math.max(1, (d.match.duration || 0) / 60);
+  const b = (p) => p.build || {};
+  const teamSum = (p, f) => players.filter((q) => q.team === p.team).reduce((n, q) => n + f(q), 0);
+  const pct = (x, of) => (of ? Math.round((100 * x) / of) : 0);
+  const n = (v) => Math.round(v).toLocaleString();
+  const dec = (v) => v.toFixed(1);
+  // [label, value(p), format, "full" when only in fuller records, lower-is-better]
+  const GROUPS = [
+    ["Combat", [
+      ["K / D / A", (p) => p.kills + (p.assists || 0) / 2 - p.deaths / 2, (_, p) => `${p.kills}/${p.deaths}/${p.assists}`],
+      ["Kill participation", (p) => pct(p.kills + p.assists, teamSum(p, (q) => q.kills)), (v) => v + "%"],
+      ["Damage to champions", (p) => b(p).damage || 0, n],
+      ["Share of team damage", (p) => pct(b(p).damage || 0, teamSum(p, (q) => b(q).damage || 0)), (v) => v + "%"],
+      ["Damage per minute", (p) => (b(p).damage || 0) / mins, n],
+      ["Physical", (p) => b(p).physical || 0, n, "full"],
+      ["Magic", (p) => b(p).magic || 0, n, "full"],
+      ["True", (p) => b(p).true_damage || 0, n, "full"],
+      ["Largest killing spree", (p) => b(p).largest_spree || 0, n, "full"],
+      ["Largest critical strike", (p) => b(p).largest_crit || 0, n, "full"],
+    ]],
+    ["Survival & support", [
+      ["Damage taken", (p) => b(p).taken || 0, n],
+      ["Damage blocked", (p) => b(p).mitigated || 0, n, "full"],
+      ["Healing", (p) => b(p).healing || 0, n, "full"],
+      ["Shields on allies", (p) => b(p).shielding || 0, n, "full"],
+      ["Crowd control (s)", (p) => b(p).cc || 0, n, "full"],
+    ]],
+    ["Economy", [
+      ["Gold earned", (p) => b(p).gold || 0, n],
+      ["Gold per minute", (p) => (b(p).gold || 0) / mins, n],
+      ["Damage per 1k gold", (p) => (b(p).gold ? (1000 * (b(p).damage || 0)) / b(p).gold : 0), n],
+      ["CS", (p) => p.cs || 0, n],
+      ["CS per minute", (p) => (p.cs || 0) / mins, dec],
+      ["Jungle monsters", (p) => b(p).jungle_cs || 0, n, "full"],
+      ["Stolen from enemy jungle", (p) => b(p).enemy_jungle_cs || 0, n, "full"],
+    ]],
+    ["Vision", [
+      ["Vision score", (p) => b(p).vision || 0, n],
+      ["Vision per minute", (p) => (b(p).vision || 0) / mins, dec],
+      ["Wards placed", (p) => b(p).wards || 0, n],
+      ["Control wards bought", (p) => b(p).control_wards || 0, n, "full"],
+      ["Wards killed", (p) => b(p).wards_killed || 0, n, "full"],
+    ]],
+    ["Objectives", [
+      ["Damage to objectives", (p) => b(p).objectives || 0, n, "full"],
+      ["Damage to towers", (p) => b(p).towers || 0, n, "full"],
+      ["Towers destroyed", (p) => b(p).tower_kills || 0, n, "full"],
+    ]],
+  ];
+  wantIcons(cols.map((p) => p.champion));
+  const head = h("tr", {}, h("th", {}),
+    ...cols.map((p, i) => h("th", { class: ["sb-p", me && p.team === me.team ? "us" : "them", p.is_me ? "me" : "", i === 5 ? "sb-split" : ""].filter(Boolean).join(" "),
+      title: `${p.champion} · ${(p.riot_id || p.name || "").split("#")[0]}` }, champIcon(p.champion))));
+  const body = [];
+  for (const [group, rows] of GROUPS) {
+    const shown = rows.filter((r) => r[3] !== "full" || full);
+    if (!shown.length) continue;
+    body.push(h("tr", { class: "sb-group" }, h("th", { colSpan: cols.length + 1 }, group)));
+    for (const [label, f, fmt] of shown) {
+      const vals = cols.map(f);
+      const best = Math.max(...vals);
+      // Marked only when it stands out (not a tie across most of the lobby).
+      const lead = best > 0 && vals.filter((v) => v === best).length <= 2;
+      body.push(h("tr", {}, h("th", { class: "sb-l" }, label),
+        ...cols.map((p, i) => h("td", { class: ["num", p.is_me ? "me" : "", i === 5 ? "sb-split" : "", lead && vals[i] === best ? "best" : ""].filter(Boolean).join(" ") }, fmt(vals[i], p)))));
+    }
+  }
+  return h("div", { class: "card", id: "scoreboard-card" },
+    h("h3", {}, "Full scoreboard", h("span", { class: "r legend" }, h("i", { class: "us" }), "Your team", h("i", { class: "them" }), "Enemy team")),
+    h("div", { class: "table-scroll", tabIndex: 0, "aria-label": "Every player's end-of-game numbers" },
+      h("table", { class: "scoreboard" }, head, ...body)),
+    full ? null : h("p", { class: "dim note" }, "More rows (damage by type, healing, crowd control, objectives) appear once Riftclips re-reads this game from the League client."));
 }
 
 /** My rune page, summoner spells and items, by name. */

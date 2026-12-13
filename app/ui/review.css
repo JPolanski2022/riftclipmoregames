@@ -135,3 +135,19 @@
 .bp-key { font-size: 12px; color: var(--dim); }
 .bp-cell { height: 22px; border-radius: 4px; background: var(--s2); font-size: 11px; display: grid; place-items: center; color: var(--on-accent); }
 .bp-cell.on { background: var(--accent); font-weight: 600; }
+
+/* Full scoreboard: champions across, stats down. */
+table.scoreboard { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.scoreboard th, table.scoreboard td { padding: 5px 8px; white-space: nowrap; }
+table.scoreboard td { text-align: right; border-top: 1px solid var(--line); color: var(--dim); }
+table.scoreboard .sb-l { text-align: left; font-weight: 450; color: var(--text); border-top: 1px solid var(--line); }
+table.scoreboard .sb-p { padding-bottom: 6px; text-align: right; }
+table.scoreboard .sb-p .champ { width: 30px; height: 30px; display: inline-block; border-radius: var(--r-sm); background-size: 112%; box-shadow: 0 0 0 2px var(--down); }
+table.scoreboard .sb-p.us .champ { box-shadow: 0 0 0 2px var(--up); }
+table.scoreboard .sb-p.me .champ { box-shadow: 0 0 0 2px var(--up), 0 0 0 4px var(--accent); }
+table.scoreboard .sb-split { border-left: 1px solid var(--line2); }
+table.scoreboard td.me { background: var(--accent-soft); color: var(--text); }
+table.scoreboard td.best { color: var(--text); font-weight: 650; }
+table.scoreboard td.best::after { content: ""; display: inline-block; width: 5px; height: 5px; margin-left: 5px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+table.scoreboard .sb-group th { text-align: left; padding: 14px 8px 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+table.scoreboard tr:first-child + .sb-group th { padding-top: 4px; }
