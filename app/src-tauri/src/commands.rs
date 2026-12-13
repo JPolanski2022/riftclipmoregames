@@ -462,13 +462,13 @@ pub fn opgg_links(state: State<AppState>, match_id: i64) -> Result<OpggLinks, St
 }
 
 /// Sites the window may open links to.
-const LINK_SITES: [&str; 4] = ["https://www.op.gg/", "https://op.gg/", "https://www.onetricks.gg/", "https://summonerselect.com/"];
+const LINK_SITES: [&str; 5] = ["https://www.op.gg/", "https://op.gg/", "https://www.onetricks.gg/", "https://summonerselect.com/", "https://u.gg/"];
 
-/// Open a link in the default browser. Only op.gg and onetricks.gg links are accepted.
+/// Open a link in the default browser. Only links to the sites above are accepted.
 #[tauri::command]
 pub fn open_opgg(url: String) -> Result<(), String> {
     if !LINK_SITES.iter().any(|site| url.starts_with(site)) || url.chars().any(|c| c.is_whitespace() || c == '"') {
-        return Err("Only op.gg and onetricks.gg links can be opened.".into());
+        return Err("Only op.gg, onetricks.gg, u.gg and Summoner Select links can be opened.".into());
     }
     open_url(&url);
     Ok(())

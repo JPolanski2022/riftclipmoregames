@@ -3770,6 +3770,14 @@ function linkButton(url, label, cls) {
   return url && h("button", { class: cls || "ghost", onclick: () => invoke("open_opgg", { url }).catch(fail) }, icon("link"), label);
 }
 
+/** u.gg's page of champions that counter `champion`. */
+function uggCounters(champion) {
+  if (!champion) return null;
+  const SPECIAL = { "Nunu & Willump": "nunu", "Renata Glasc": "renata" };
+  const slug = SPECIAL[champion] || champion.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return slug ? `https://u.gg/lol/champions/${slug}/counter` : null;
+}
+
 function seatRow(seat, enemy) {
   const pos = POSITION_NAMES[seat.position] || "";
   const who = seat.hidden
@@ -3789,7 +3797,8 @@ function seatRow(seat, enemy) {
     h("div", { class: "links" },
       seat.lane_opponent ? h("span", { class: "pill" }, "Lane opponent") : null,
       enemy ? linkButton(seat.matchup, "op.gg matchup") : linkButton(seat.build, "Build"),
-      linkButton(seat.onetricks, enemy ? "onetricks matchup" : "onetricks")));
+      linkButton(seat.onetricks, enemy ? "onetricks matchup" : "onetricks"),
+      enemy ? linkButton(uggCounters(seat.champion), "u.gg counters") : null));
 }
 
 function renderChampSelect() {
