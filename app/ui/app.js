@@ -3090,12 +3090,11 @@ function teamCompareCard() {
 /** Every end-of-game number for all ten players, side by side: champions
  *  across, stats down (grouped), the best in each row marked. Rates and
  *  shares are worked out here from the totals. */
-function scoreboardCard() {
+function scoreTable() {
   const d = state.details;
   const players = d.players;
   const me = players.find((p) => p.is_me);
   const sides = [...new Set(players.map((p) => p.team))];
-  if (sides.length !== 2 || !players.some((p) => p.build)) return null;
   if (me) sides.sort((x, y) => (y === me.team) - (x === me.team));
   const cols = sides.flatMap((t) => players.filter((p) => p.team === t));
   const full = players.some((p) => p.build && p.build.stats_v >= 2);
@@ -3166,11 +3165,146 @@ function scoreboardCard() {
         ...cols.map((p, i) => h("td", { class: ["num", p.is_me ? "me" : "", i === 5 ? "sb-split" : "", lead && vals[i] === best ? "best" : ""].filter(Boolean).join(" ") }, fmt(vals[i], p)))));
     }
   }
-  return h("div", { class: "card", id: "scoreboard-card" },
-    h("h3", {}, "Full scoreboard", h("span", { class: "r legend" }, h("i", { class: "us" }), "Your team", h("i", { class: "them" }), "Enemy team")),
+  return [
     h("div", { class: "table-scroll", tabIndex: 0, "aria-label": "Every player's end-of-game numbers" },
       h("table", { class: "scoreboard" }, head, ...body)),
-    full ? null : h("p", { class: "dim note" }, "More rows (damage by type, healing, crowd control, objectives) appear once Riftclips re-reads this game from the League client."));
+    full ? null : h("p", { class: "dim note" }, "More rows (damage by type, healing, crowd control, objectives) appear once Riftclips re-reads this game from the League client."),
+  ];
+}
+
+let scoreView = loadPref("scoreView", "charts");
+let scatterView = loadPref("scatterView", "taken");
+
+/** The lobby's end-of-game numbers as charts (or the full table). */
+function scoreboardCard() {
+  const d = state.details;
+  const players = d.players;
+  const sides = [...new Set(players.map((p) => p.team))];
+  if (sides.length !== 2 || !players.some((p) => p.build)) return null;
+  const card = h("div", { class: "card", id: "scoreboard-card" });
+  const redraw = () => card.replaceWith(scoreboardCard());
+  const views = h("div", { class: "seg" }, ...[["charts", "Charts"], ["table", "Table"]].map(([k, label]) =>
+    h("button", { type: "button", class: k === scoreView ? "active" : "", "aria-pressed": String(k === scoreView),
+      onclick: () => { scoreView = k; savePref("scoreView", k); redraw(); } }, label)));
+  card.append(
+    h("h3", {}, "Lobby stats", h("span", { class: "r sb-head" }, h("span", { class: "legend" }, h("i", { class: "us" }), "Your team", h("i", { class: "them" }), "Enemy team"), views)),
+    ...(scoreView === "table" ? scoreTable() : lobbyCharts(redraw)).filter(Boolean));
+  return card;
+}
+
+/** Charts of the lobby: who did the damage, damage against what it cost,
+ *  lane against lane, and damage by kind. */
+function lobbyCharts(redraw) {
+  const d = state.details;
+  const players = d.players;
+  const me = players.find((p) => p.is_me);
+  const sides = [...new Set(players.map((p) => p.team))];
+  if (me) sides.sort((x, y) => (y === me.team) - (x === me.team));
+  const us = (p) => (me ? p.team === me.team : p.team === sides[0]);
+  const b = (p) => p.build || {};
+  const full = players.some((p) => p.build && p.build.stats_v >= 2);
+  const who = (p) => `${p.champion}${p.is_me ? " (you)" : ""}`;
+  const tipOn = (el, text) => {
+    el.addEventListener("mouseenter", () => { const r = el.getBoundingClientRect(); showTip(text, r.left + r.width / 2, r.top); });
+    el.addEventListener("mouseleave", hideTip);
+    return el;
+  };
+  wantIcons(players.map((p) => p.champion));
+  const out = [];
+
+  // 1. Each team's damage, split by player.
+  const shareRows = sides.map((t) => {
+    const team = players.filter((p) => p.team === t).sort((x, y) => (b(y).damage || 0) - (b(x).damage || 0));
+    const total = team.reduce((n, p) => n + (b(p).damage || 0), 0);
+    const side = us(team[0]) ? "us" : "them";
+    return h("div", { class: "ds-row" },
+      h("span", { class: "ds-name dim" }, side === "us" ? "Your team" : "Enemy team", h("b", { class: "num" }, shortNum(total))),
+      h("div", { class: "ds-bar " + side }, ...team.map((p, i) => {
+        const v = b(p).damage || 0, share = total ? (100 * v) / total : 0;
+        const seg = h("span", { class: "ds-seg" + (p.is_me ? " me" : ""), style: `flex:${Math.max(share, 0.01)} 1 0; --o:${1 - i * 0.1}` },
+          share >= 9 ? champIcon(p.champion) : null, share >= 13 ? h("span", { class: "num" }, Math.round(share) + "%") : null);
+        return tipOn(seg, `${who(p)}\n${v.toLocaleString()} damage · ${Math.round(share)}% of the team's`);
+      })));
+  });
+  out.push(h("section", { class: "lc" }, h("h4", {}, "Who did the damage"), ...shareRows));
+
+  // 2. Damage against what it cost (damage taken, or gold).
+  const SCATTERS = {
+    taken: { tab: "Dealt vs taken", x: (p) => (b(p).taken || 0) + (b(p).mitigated || 0), xName: full ? "Damage taken + blocked" : "Damage taken",
+      note: "Up and left: dealt a lot, took little. Right: soaked up the fight." },
+    gold: { tab: "Damage vs gold", x: (p) => b(p).gold || 0, xName: "Gold earned",
+      note: "The dashed line is the lobby's damage per gold: above it got more out of their gold." },
+  };
+  const sc = SCATTERS[scatterView] || SCATTERS.taken;
+  const pts = players.filter((p) => p.build).map((p) => ({ p, x: sc.x(p), y: b(p).damage || 0 }));
+  // Four round steps up to just past the biggest value.
+  const axis = (v) => { const raw = Math.max(v * 1.06, 4) / 4, e = Math.pow(10, Math.floor(Math.log10(raw))); const step = [1, 2, 5, 10].map((m) => m * e).find((m) => m >= raw); return Math.ceil((v * 1.06) / step) * step || step * 4; };
+  const xMax = axis(Math.max(1, ...pts.map((q) => q.x))), yMax = axis(Math.max(1, ...pts.map((q) => q.y)));
+  const stepOf = (max) => { const e = Math.pow(10, Math.floor(Math.log10(max / 4))); return [1, 2, 5, 10].map((m) => m * e).find((m) => max / (m) <= 6 && Number.isInteger(+(max / m).toFixed(6))); };
+  const ticks = (max) => { const st = stepOf(max) || max / 4; const t = []; for (let v = 0; v <= max + 1e-6; v += st) t.push(v); return t; };
+  const plot = h("div", { class: "sc-plot", role: "img", "aria-label": `Damage to champions against ${sc.xName.toLowerCase()} for each player` },
+    ...ticks(yMax).map((v) => h("i", { class: "sc-gy", style: `bottom:${(100 * v) / yMax}%` }, h("span", { class: "num" }, shortNum(v)))),
+    ...ticks(xMax).map((v) => h("i", { class: "sc-gx", style: `left:${(100 * v) / xMax}%` }, h("span", { class: "num" }, shortNum(v)))));
+  if (scatterView === "gold") {
+    const gold = pts.reduce((n, q) => n + q.x, 0), dmg = pts.reduce((n, q) => n + q.y, 0);
+    if (gold > 0) {
+      const k = dmg / gold; // y = k x, clipped to the plot
+      const x2 = Math.min(xMax, yMax / k), y2 = k * x2;
+      const line = h("div", { class: "sc-avg" });
+      line.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none"><line x1="0" y1="100" x2="${(100 * x2) / xMax}" y2="${100 - (100 * y2) / yMax}" vector-effect="non-scaling-stroke"/></svg>`;
+      plot.append(line);
+    }
+  }
+  // The player's own dot last, so it sits on top.
+  for (const q of [...pts].sort((a, c) => a.p.is_me - c.p.is_me)) {
+    const extra = scatterView === "gold" && q.x ? ` · ${Math.round((1000 * q.y) / q.x)} per 1k gold` : "";
+    plot.append(tipOn(h("span", { class: "sc-dot " + (us(q.p) ? "us" : "them") + (q.p.is_me ? " me" : ""), style: `left:${(100 * q.x) / xMax}%; bottom:${(100 * q.y) / yMax}%` }, champIcon(q.p.champion)),
+      `${who(q.p)}\n${q.y.toLocaleString()} damage · ${q.x.toLocaleString()} ${sc.xName.toLowerCase()}${extra}`));
+  }
+  const scTabs = h("div", { class: "seg" }, ...Object.entries(SCATTERS).map(([k, v]) => h("button", { type: "button", class: k === scatterView ? "active" : "",
+    onclick: () => { scatterView = k; savePref("scatterView", k); redraw(); } }, v.tab)));
+  out.push(h("section", { class: "lc" }, h("h4", {}, "Damage for what it cost", h("span", { class: "r" }, scTabs)),
+    h("div", { class: "sc" }, h("span", { class: "sc-y dim" }, "Damage to champions"), plot, h("span", { class: "sc-x dim" }, sc.xName)),
+    h("p", { class: "dim note" }, sc.note)));
+
+  // 3. Lane against lane.
+  const ROLES = [["TOP", "Top"], ["JUNGLE", "Jungle"], ["MIDDLE", "Mid"], ["BOTTOM", "Bot"], ["UTILITY", "Support"]];
+  const mins = Math.max(1, (d.match.duration || 0) / 60);
+  const LANE_STATS = [["Damage", (p) => b(p).damage || 0, shortNum], ["Gold", (p) => b(p).gold || 0, shortNum], ["CS", (p) => p.cs || 0, String], ["Vision", (p) => b(p).vision || 0, String]];
+  const pos = (p) => (p.position || "").toUpperCase();
+  const pairs = ROLES.map(([k, name]) => [name, players.find((p) => us(p) && pos(p) === k), players.find((p) => !us(p) && pos(p) === k)]).filter(([, a, c]) => a && c);
+  if (pairs.length) {
+    const head = h("div", { class: "lane-row lane-h dim" }, h("span", {}), ...LANE_STATS.map(([n]) => h("span", {}, n)), h("span", {}));
+    const rows = pairs.map(([role, a, c]) => h("div", { class: "lane-row" + (a.is_me ? " me" : "") },
+      h("span", { class: "lane-who" }, champIcon(a.champion), h("span", {}, h("b", {}, a.champion), h("small", { class: "dim" }, role))),
+      ...LANE_STATS.map(([name, f, fmt]) => {
+        const x = f(a), y = f(c), top = Math.max(x, y, 1);
+        const w = (50 * Math.abs(x - y)) / top;
+        const cell = h("span", { class: "lane-cell" },
+          h("span", { class: "lane-v num" + (x > y ? " win" : "") }, fmt(x)),
+          h("span", { class: "lane-bar" }, h("i", { class: x >= y ? "us" : "them", style: x >= y ? `right:50%;width:${w}%` : `left:50%;width:${w}%` })),
+          h("span", { class: "lane-v num" + (y > x ? " win" : "") }, fmt(y)));
+        return tipOn(cell, `${role} ${name.toLowerCase()}: ${a.champion} ${x.toLocaleString()} · ${c.champion} ${y.toLocaleString()}` + (name === "CS" ? ` (${(x / mins).toFixed(1)} vs ${(y / mins).toFixed(1)} a minute)` : ""));
+      }),
+      h("span", { class: "lane-who them" }, h("span", {}, h("b", {}, c.champion), h("small", { class: "dim" }, role)), champIcon(c.champion))));
+    out.push(h("section", { class: "lc" }, h("h4", {}, "Lane against lane", h("span", { class: "r dim lane-key" }, "Bar points to whoever was ahead")), head, ...rows));
+  }
+
+  // 4. Damage by kind, every player on one scale.
+  if (full) {
+    const ordered = sides.flatMap((t) => players.filter((p) => p.team === t && p.build));
+    const peak = Math.max(1, ...ordered.map((p) => b(p).damage || 0));
+    const KINDS = [["phys", "Physical", "physical"], ["magic", "Magic", "magic"], ["true", "True", "true_damage"]];
+    const rows = ordered.map((p, i) => h("div", { class: "dk-row" + (p.is_me ? " me" : "") + (i && us(p) !== us(ordered[i - 1]) ? " gap" : "") },
+      h("span", { class: "dk-who " + (us(p) ? "us" : "them") }, champIcon(p.champion), h("span", {}, p.champion)),
+      h("span", { class: "dk-bar" }, ...KINDS.map(([cls, name, key]) => {
+        const v = b(p)[key] || 0;
+        return v ? tipOn(h("i", { class: cls, style: `width:${(100 * v) / peak}%` }), `${who(p)}\n${name} ${v.toLocaleString()} (${Math.round((100 * v) / Math.max(1, b(p).damage))}%)`) : null;
+      })),
+      h("b", { class: "num" }, shortNum(b(p).damage || 0))));
+    out.push(h("section", { class: "lc" }, h("h4", {}, "Damage by kind", h("span", { class: "r gn-legend dk-legend dim" }, ...KINDS.flatMap(([cls, name]) => [h("i", { class: cls }), name]))), ...rows));
+  }
+  return out;
 }
 
 /** My rune page, summoner spells and items, by name. */
