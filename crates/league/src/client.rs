@@ -130,6 +130,12 @@ impl LcuClient {
         Ok(lcu::rank_from_stats(&stats, lcu::QUEUE_SOLO))
     }
 
+    /// Solo/duo and flex ranks for a player.
+    pub fn ranks(&self, puuid: &str) -> Result<(Rank, Rank)> {
+        let stats = self.get(&format!("/lol-ranked/v1/ranked-stats/{puuid}"))?;
+        Ok((lcu::rank_from_stats(&stats, lcu::QUEUE_SOLO), lcu::rank_from_stats(&stats, lcu::QUEUE_FLEX)))
+    }
+
     /// `(gameName, tagLine)` for a player, if the client will reveal it.
     pub fn riot_id(&self, puuid: &str) -> Result<Option<(String, String)>> {
         Ok(self.summoner(puuid)?.riot_id)

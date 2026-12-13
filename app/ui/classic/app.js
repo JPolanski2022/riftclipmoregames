@@ -581,7 +581,7 @@ setInterval(renderStatus, 1000);
 async function loadMatches() {
   if (!championList) invoke("champion_names").then((l) => { if (l && l.length) { championList = l; if (groupBy === "champion") renderMatchList(); } }).catch(() => {});
   const [matches, clips] = await Promise.all([invoke("list_matches"), invoke("list_clips")]);
-  state.matches = matches;
+  state.matches = keepShown(matches);
   state.allClips = clips;
   renderMatchList();
   renderCounts();
@@ -1404,7 +1404,7 @@ function editKda(m) {
         await invoke("set_match_kda", { matchId: m.id, kills: n("kda-k"), deaths: n("kda-d"), assists: n("kda-a") });
         done();
         await selectMatch(m.id);
-        state.matches = await invoke("list_matches");
+        state.matches = keepShown(await invoke("list_matches"));
         renderMatchList();
       } catch (e) { fail(e); }
     };
@@ -1426,7 +1426,7 @@ function editVideoKind(m) {
         await invoke("set_video_kind", { matchId: m.id, kind });
         done();
         await selectMatch(m.id);
-        state.matches = await invoke("list_matches");
+        state.matches = keepShown(await invoke("list_matches"));
         renderMatchList();
       } catch (e) { fail(e); }
     };
@@ -1458,7 +1458,7 @@ async function editMatchTitle(m) {
   const exact = (championList || []).find((c) => c.toLowerCase() === title.toLowerCase()) || title;
   await invoke("set_match_title", { matchId: m.id, title: exact });
   await selectMatch(m.id);
-  state.matches = await invoke("list_matches");
+  state.matches = keepShown(await invoke("list_matches"));
   renderMatchList();
 }
 
@@ -1492,7 +1492,8 @@ function renderHeroInfo() {
         h("small", {}, "KDA ✎")),
       live && me && stat(`${me.kills}/${me.deaths}/${me.assists}`, "KDA"),
       s && s.cs_per_min !== null && s.cs_per_min !== undefined && stat(s.cs_per_min.toFixed(1), "CS / min"),
-      gold !== null && stat(signed(gold), "Gold lead", sideClass(gold))),
+      gold !== null && stat(signed(gold), "Gold lead", sideClass(gold)),
+      lpStat(state.details.lp)),
     video && h("div", { class: "hbtns" },
       h("button", { class: "white", id: "hero-play", onclick: () => { clearClipIfFull(); video.play().catch(() => {}); } }, icon("play"), state.clipFile ? "Play clips" : "Play match"),
       !state.clipFile && h("button", { class: "primary", id: "make-clip", onclick: startEditing }, icon("scissors"), "Make a clip"),
@@ -2472,7 +2473,7 @@ function playersCard() {
 async function refreshAfterClipChange() {
   await refreshDetails();
   const [matches, clips] = await Promise.all([invoke("list_matches"), invoke("list_clips")]);
-  state.matches = matches;
+  state.matches = keepShown(matches);
   state.allClips = clips;
   renderMatchList();
   renderCounts();
@@ -2549,7 +2550,7 @@ async function runDelete(kind) {
   if (kind === "recording" || kind === "recording-clips") {
     await invoke("delete_recording", { matchId: m.id });
     await selectMatch(m.id);
-    state.matches = await invoke("list_matches");
+    state.matches = keepShown(await invoke("list_matches"));
     renderMatchList();
     return;
   }
@@ -3372,6 +3373,7 @@ function renderSettings(info) {
           h("input", { type: "text", id: "s-recdir", value: s.recordings_dir || "", placeholder: info.data_folder, style: "width:240px" }),
           h("button", { type: "button", id: "s-folder", onclick: () => invoke("open_recordings_folder").catch(fail) }, "Open"))),
       field("Data folder", "The library, settings and logs. " + info.data_folder, h("button", { type: "button", onclick: () => invoke("open_data_folder").catch(fail) }, "Open")),
+      field("Ignore Practice Tool games", "Not recorded or kept at all, and earlier ones are left out of Matches and Insights. Their clips stay in Clips.", check("s-ignore-practice", !!s.ignore_practice_tool)),
       field("Keep deleted items in the Trash for (days)", "Deleted matches, recordings and clips can be restored from the Trash until then. 0 deletes at once.", num("s-trash", s.trash_days ?? 30, 0, 365)),
       field("Keep full recordings of the last … matches", "Older full recordings are deleted; their clips, moments and players stay. 0 keeps every recording.", num("s-keep", s.keep_recent_recordings, 0, 1000)),
       field("Also delete full recordings after (days)", "0 turns this off.", num("s-days", s.retention_days, 0, 3650)),
@@ -3450,6 +3452,7 @@ async function saveSettingsForm() {
   s.recordings_dir = $("s-recdir").value.trim().replace(/^"|"$/g, "") || null;
   s.keep_recent_recordings = Math.round(n("s-keep"));
   s.trash_days = Math.max(0, Math.round(n("s-trash")));
+  s.ignore_practice_tool = $("s-ignore-practice").checked;
   s.retention_days = Math.round(n("s-days"));
   s.max_recordings_gb = Math.round(n("s-gb"));
   s.hotkeys = { ...s.hotkeys, mark: $("s-mark").value.trim() || "F9",
@@ -3566,7 +3569,8 @@ function renderCloud(box, st) {
 /** The analytics page: the same script as the website, fed from the local library. */
 async function loadInsights() {
   const root = $("insights-root");
-  const [matches, opts] = await Promise.all([invoke("insight_matches"), insightsOptions()]);
+  const [all, opts] = await Promise.all([invoke("insight_matches"), insightsOptions()]);
+  const matches = state.settings?.ignore_practice_tool ? all.filter((m) => !isPractice({ game_mode: m.gm, queue: m.q })) : all;
   opts.queueName = tidyQueue;
   if (!matches.length) {
     root.replaceChildren(h("div", { class: "empty" }, "No matches yet. Play a game and its stats show up here."));
@@ -4011,3 +4015,22 @@ function buildPathCard() {
     grid ? h("div", {}, h("h4", {}, "Skill order", order.length ? h("span", { class: "dim" }, " · maxed " + order.join(" › ")) : null), grid) : null);
 }
 loadGameData();
+
+// ================================================================ ranked LP, Practice Tool
+const isPractice = (m) => m.game_mode === "PRACTICETOOL" || /practice/i.test(m.queue || "");
+/** Matches to list: Practice Tool games left out when that's set. */
+function keepShown(list) {
+  return state.settings?.ignore_practice_tool ? list.filter((m) => !isPractice(m)) : list;
+}
+/** "+21 LP" for a ranked game whose change was recorded (says so on a
+ *  promotion or demotion). */
+function lpStat(c) {
+  if (!c || c.delta === undefined || c.delta === null) return null;
+  const name = (r) => [r.tier ? r.tier[0] + r.tier.slice(1).toLowerCase() : "", r.division].filter(Boolean).join(" ");
+  const moved = name(c.before) !== name(c.after);
+  const text = `${c.delta > 0 ? "+" : c.delta < 0 ? "−" : "±"}${Math.abs(c.delta)}`;
+  const stat = (value, label, cls) => h("div", {}, h("span", { class: "v num " + (cls || "") }, value), h("small", {}, label));
+  const el = stat(text, moved ? (c.delta > 0 ? `LP · up to ${name(c.after)}` : `LP · down to ${name(c.after)}`) : "LP", c.delta > 0 ? "up" : c.delta < 0 ? "down" : "");
+  el.title = `${name(c.before)} ${c.before.lp} LP → ${name(c.after)} ${c.after.lp} LP`;
+  return el;
+}

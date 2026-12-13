@@ -1163,7 +1163,7 @@ function reviewControls() {
 /** The analytics page: the same script as the website, fed from the local library. */
 async function loadInsights() {
   const root = $("insights-root");
-  const matches = await invoke("insight_matches");
+  const matches = (await invoke("insight_matches")).filter((m) => !(state.settings?.ignore_practice_tool && isPractice({ game_mode: m.gm, queue: m.q })));
   if (!matches.length) {
     root.replaceChildren(h("div", { class: "empty" }, "No matches yet. Play a game and its stats show up here."));
     return;
@@ -1212,7 +1212,6 @@ function renderCounts() {
   const [clips, favs] = state.clipCounts;
   $("count-clips").textContent = clips ? clips.toLocaleString() : "";
   $("count-favorites").textContent = favs ? favs.toLocaleString() : "";
-  $("rail-favorites").textContent = favs.toLocaleString();
   Nav.sync();
 }
 
@@ -1248,7 +1247,9 @@ setInterval(renderStatus, 1000);
 async function loadLibrary() {
   const [matches, counts] = await Promise.all([invoke("list_matches"), invoke("clip_counts")]);
   if (counts.some((n, i) => n !== state.clipCounts[i])) state.gridDirty = true;
-  state.matches = matches;
+  // Practice Tool games, when the setting says to ignore them, are left out
+  // of every list that works from these.
+  state.matches = state.settings?.ignore_practice_tool ? matches.filter((m) => !isPractice(m)) : matches;
   state.clipCounts = counts;
   Nav.recent();
   renderMatchList();
@@ -1593,6 +1594,16 @@ function renderMatchView() {
   renderBelow();
 }
 
+/** "+21 LP" for a ranked game whose change was recorded; says so on a
+ *  promotion or demotion. */
+function lpPill(c) {
+  if (!c || c.delta === undefined) return null;
+  const name = (r) => [r.tier ? r.tier[0] + r.tier.slice(1).toLowerCase() : "", r.division].filter(Boolean).join(" ");
+  const moved = name(c.before) !== name(c.after);
+  const text = `${c.delta > 0 ? "+" : c.delta < 0 ? "−" : "±"}${Math.abs(c.delta)} LP` + (moved ? (c.delta > 0 ? ` · up to ${name(c.after)}` : ` · down to ${name(c.after)}`) : "");
+  return h("span", { class: "lp-pill num " + (c.delta > 0 ? "up" : c.delta < 0 ? "down" : "dim"), title: `${name(c.before)} ${c.before.lp} LP → ${name(c.after)} ${c.after.lp} LP` }, text);
+}
+
 function renderHeroInfo() {
   const box = $("hero-info");
   if (!box || !state.details) return;
@@ -1613,6 +1624,7 @@ function renderHeroInfo() {
       h("h1", {}, matchName(m)),
       h("div", { class: "meta" },
         result && h("span", { class: "result " + (m.result === "win" ? "up" : m.result === "loss" ? "down" : live ? "live" : "") }, result),
+        lpPill(state.details.lp),
         ...meta.map((t, i) => h("span", { class: "mi" + (i ? " num" : "") }, i ? h("span", { class: "sep" }, "·") : null, t)),
         me && multiBadge(me.build)),
       me && me.build ? h("div", { class: "hbuild" }, loadout(me.build, "sm"), itemsRow(me.build)) : null),
@@ -3546,6 +3558,8 @@ function buildChampionPanel(champion, opp, games, extra) {
   const csm = withCs.length ? withCs.reduce((n, m) => n + m.f.cs, 0) / withCs.reduce((n, m) => n + m.dur / 60, 0) : null;
   const leads = games.map((m) => m.f?.l10).filter((v) => v !== null && v !== undefined);
   const lead10 = leads.length ? leads.reduce((x, y) => x + y, 0) / leads.length : null;
+  const lpGames = games.filter((m) => m.f?.lp !== undefined && m.f?.lp !== null);
+  const lpNet = lpGames.length ? lpGames.reduce((n, m) => n + m.f.lp, 0) : null;
   const wrText = (r) => (r.wr === null ? r.n + (r.n === 1 ? " game" : " games") : `${r.wr}% · ${r.w}W ${r.l}L`);
   const tile = (label, value, cls) => h("div", { class: "cp-tile" }, h("span", { class: "dim" }, label), h("b", { class: "num " + (cls || "") }, value));
 
@@ -3592,7 +3606,8 @@ function buildChampionPanel(champion, opp, games, extra) {
           tile("Win rate", all.wr === null ? "—" : all.wr + "%", all.wr === null ? "" : all.wr >= 50 ? "up" : "down"),
           tile("KDA", ((k + a) / Math.max(1, d)).toFixed(2)),
           tile("CS / min", csm === null ? "—" : csm.toFixed(1)),
-          lead10 === null ? null : tile("Lane gold at 10", signed(lead10), sideClass(lead10))),
+          lead10 === null ? null : tile("Lane gold at 10", signed(lead10), sideClass(lead10)),
+          lpNet === null ? null : tile(`LP (${lpGames.length} game${lpGames.length === 1 ? "" : "s"})`, (lpNet > 0 ? "+" : lpNet < 0 ? "−" : "±") + Math.abs(lpNet), sideClass(lpNet))),
         matchup, habit),
       h("div", { class: "cp-recent" }, h("h4", {}, "Recent games to review"), ...recent))),
     reviewQueue(games));
@@ -3667,6 +3682,7 @@ function renderSettings(info) {
     card("Recording",
       field("Start Riftclips when I sign in to Windows", "It waits in the tray, so games are recorded without opening it.", check("s-autostart", s.start_with_windows)),
       field("Record matches automatically", "Starts when the game has loaded and stops when it ends.", check("s-record", s.record_enabled)),
+      field("Ignore Practice Tool games", "Not recorded or kept at all, and earlier ones are left out of Home, Matches, Insights and the online history. Their clips stay in Clips.", check("s-ignore-practice", !!s.ignore_practice_tool)),
       field("Frame rate", null, fps),
       field("Video quality (Mbps)", "Higher looks better and uses more disk. 20 Mbps is about 9 GB per hour.", num("s-bitrate", s.bitrate_kbps / 1000, 1, 100, 1))),
     audioCard(s, field, check, card),
@@ -3810,6 +3826,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   const s = structuredClone(state.settings); // keeps fields this screen does not show
   const n = (id) => Number($(id).value);
   s.record_enabled = $("s-record").checked;
+  s.ignore_practice_tool = $("s-ignore-practice").checked;
   s.start_with_windows = $("s-autostart").checked;
   s.open_on_champ_select = $("s-cs-open").checked;
   s.heading_font = $("s-font").value;
@@ -3837,6 +3854,7 @@ $("settings-form").addEventListener("submit", async (e) => {
     const warning = await invoke("save_settings", { settings: s });
     if (warning) toast(warning, true); else toast("Settings saved");
     await loadSettings();
+    await loadLibrary().catch(() => {});
   } catch (err) { fail(err); }
 });
 

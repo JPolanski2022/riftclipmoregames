@@ -123,6 +123,45 @@ window.RiftInsights = (() => {
     return `${tier[0]}${tier.slice(1).toLowerCase()} ${["IV", "III", "II", "I"][d]} · ${Math.round(rest - d * 100)} LP`;
   }
 
+  /** LP over the ranked games whose change was recorded: rank now, net LP
+   *  lately, average win and loss, and net LP by champion. */
+  function lpCard(games) {
+    const tracked = games.filter((m) => m.f && m.f.lp !== undefined && m.f.lp !== null);
+    if (!tracked.length) return null;
+    const byQueue = new Map();
+    for (const m of tracked) byQueue.set(m.q, [...(byQueue.get(m.q) || []), m]);
+    const [queue, list] = [...byQueue].sort((a, b) => b[1].length - a[1].length)[0];
+    list.sort((a, b) => a.started_at - b.started_at);
+    const net = (xs) => xs.reduce((n, m) => n + m.f.lp, 0);
+    const signedLp = (n) => (n > 0 ? "+" : n < 0 ? "−" : "±") + Math.abs(n) + " LP";
+    const wins = list.filter((m) => m.f.lp > 0), losses = list.filter((m) => m.f.lp < 0);
+    const avg = (xs) => (xs.length ? Math.round(net(xs) / xs.length) : null);
+    const last = list.slice(-10);
+    const tile = (value, label, cls) => h("div", { class: "tile" }, h("b", { class: "num " + (cls || "") }, value), h("span", {}, label));
+    const now = list[list.length - 1].f.lpv;
+    // The rank after each game, as a line.
+    const vals = list.map((m) => m.f.lpv).filter((v) => v !== null && v !== undefined);
+    let chart = null;
+    if (vals.length >= 2) {
+      const W = 400, H = 70, lo = Math.min(...vals), hi = Math.max(...vals), pad = Math.max(20, (hi - lo) * 0.15);
+      const X = (i) => (i / (vals.length - 1)) * W, Y = (v) => H - ((v - (lo - pad)) / ((hi + pad) - (lo - pad))) * H;
+      chart = h("div", { class: "lp-chart", title: `${rankName(vals[0])} → ${rankName(vals[vals.length - 1])}` });
+      chart.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><polyline points="${vals.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ")}" fill="none" style="stroke:var(--accent-text, currentColor)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+    }
+    const champs = new Map();
+    for (const m of list) { const e = champs.get(m.c) || { n: 0, lp: 0 }; e.n++; e.lp += m.f.lp; champs.set(m.c, e); }
+    const top = [...champs].sort((a, b) => b[1].n - a[1].n).slice(0, 5);
+    return card("LP", `${queue} · ${list.length} game${list.length === 1 ? "" : "s"} tracked`,
+      h("div", { class: "ins-tiles" },
+        now !== null && now !== undefined ? tile(rankName(now).split(" · ")[0], "Now" + (rankName(now).split(" · ")[1] ? " · " + rankName(now).split(" · ")[1] : "")) : null,
+        tile(signedLp(net(last)), `Last ${last.length} games`, net(last) >= 0 ? "up" : "down"),
+        avg(wins) !== null ? tile(signedLp(avg(wins)), "Average win", "up") : null,
+        avg(losses) !== null ? tile(signedLp(avg(losses)), "Average loss", "down") : null),
+      chart,
+      top.length ? h("div", { class: "lp-champs" }, ...top.map(([c, e]) => h("div", {}, h("span", {}, c), h("span", { class: "dim num" }, `${e.n} game${e.n === 1 ? "" : "s"}`),
+        h("b", { class: "num " + (e.lp >= 0 ? "up" : "down") }, signedLp(e.lp))))) : null);
+  }
+
   // ------------------------------------------------------------ sections
   function overview(games) {
     const r = rec(games);
@@ -492,6 +531,7 @@ window.RiftInsights = (() => {
         ...(opts.top ? [].concat(opts.top(games, scoped) || []) : []),
         notes.length ? card("What stands out", null, h("ul", { class: "ins-notes" }, ...notes.map((n) => h("li", { class: n.tone ? "tone-" + n.tone : "" }, n.text)))) : null,
         h("div", { class: "ins-grid" },
+          lpCard(games),
           trends(games, scoped, o),
           rankCard(scoped.filter((m) => !state.champ || m.c === state.champ), snaps, pref("rankQueue", "RANKED_SOLO_5x5")),
           ...(opts.cards ? [].concat(opts.cards(games, scoped) || []) : []),
@@ -699,6 +739,11 @@ window.RiftInsights = (() => {
 .ins-empty { font-size: 13px; padding: 4px 0; }
 .ins-more { margin-top: 6px; }
 .ins-card { container-type: inline-size; }
+.lp-chart { height: 70px; margin: 12px 0 4px; }
+.lp-chart svg { width: 100%; height: 100%; display: block; }
+.lp-champs { display: grid; gap: 4px; margin-top: 10px; font-size: 13px; }
+.lp-champs > div { display: grid; grid-template-columns: minmax(0, 1fr) auto 80px; gap: 10px; align-items: baseline; padding: 3px 0; border-top: 1px solid var(--line); }
+.lp-champs b { text-align: right; }
 @container (min-width: 520px) { .ins-two { grid-template-columns: 1fr 1fr; } }
 @media (min-width: 640px) {
   .ins-filters .ins-seg { flex-wrap: wrap; width: fit-content; }
@@ -718,5 +763,5 @@ window.RiftInsights = (() => {
     return findings(games, matches, sessionsOf(games));
   }
 
-  return { render, ladder, rankName, rec, sessionsOf, card, h, highlights, deathsCard, DEATH_KINDS };
+  return { render, ladder, rankName, rec, sessionsOf, card, h, highlights, deathsCard, DEATH_KINDS, lpCard };
 })();

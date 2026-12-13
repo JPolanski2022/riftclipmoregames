@@ -462,6 +462,10 @@ impl Library {
                 match_id INTEGER PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
                 data TEXT NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS match_lp (
+                match_id INTEGER PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
+                data TEXT NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS build_logs (
                 match_id INTEGER PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
                 data TEXT NOT NULL
@@ -651,6 +655,32 @@ impl Library {
     pub fn match_teams(&self, match_id: i64) -> Result<Vec<league::lcu::TeamStats>> {
         let text: Option<String> = self.conn.query_row("SELECT data FROM match_teams WHERE match_id = ?1", [match_id], |r| r.get(0)).optional()?;
         Ok(text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default())
+    }
+
+    /// The LP a ranked game gained or lost.
+    pub fn set_lp_change(&self, match_id: i64, c: &crate::lp::LpChange) -> Result<()> {
+        let text = serde_json::to_string(c)?;
+        self.conn.execute("INSERT OR REPLACE INTO match_lp (match_id, data) VALUES (?1, ?2)", params![match_id, text])?;
+        Ok(())
+    }
+
+    pub fn lp_change(&self, match_id: i64) -> Result<Option<crate::lp::LpChange>> {
+        let text: Option<String> = self.conn.query_row("SELECT data FROM match_lp WHERE match_id = ?1", [match_id], |r| r.get(0)).optional()?;
+        Ok(text.and_then(|t| serde_json::from_str(&t).ok()))
+    }
+
+    /// Every recorded LP change, by match.
+    pub fn lp_changes(&self) -> Result<std::collections::HashMap<i64, crate::lp::LpChange>> {
+        let mut stmt = self.conn.prepare("SELECT match_id, data FROM match_lp")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        let mut out = std::collections::HashMap::new();
+        for row in rows {
+            let (id, text) = row?;
+            if let Ok(c) = serde_json::from_str(&text) {
+                out.insert(id, c);
+            }
+        }
+        Ok(out)
     }
 
     /// My items and skills as bought and levelled during the game.
@@ -1076,6 +1106,7 @@ impl Library {
         self.conn.execute("DELETE FROM timelines WHERE match_id = ?1", [id])?;
         self.conn.execute("DELETE FROM match_teams WHERE match_id = ?1", [id])?;
         self.conn.execute("DELETE FROM build_logs WHERE match_id = ?1", [id])?;
+        self.conn.execute("DELETE FROM match_lp WHERE match_id = ?1", [id])?;
         self.changed(self.conn.execute("DELETE FROM matches WHERE id = ?1", [id])?)
     }
 

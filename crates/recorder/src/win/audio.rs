@@ -344,8 +344,10 @@ impl AudioThread {
                     .map(|(s, l)| {
                         let a = &l.align;
                         let latency = if a.stamped > 0 { l.latency_sum / a.stamped as i64 / 10_000 } else { 0 };
+                        // Stamped ahead of arrival (an output read back): taken off.
+                        let ahead = if a.ahead > 0 { format!("; stamped {} ms ahead of arrival, taken off", a.ahead / 10_000) } else { String::new() };
                         format!(
-                            "{} audio: {} packets placed by capture time, {} without one; capture latency about {latency} ms; {} corrections ({} ms of gaps filled, {} ms dropped, {} ms pulled back to arrival time)",
+                            "{} audio: {} packets placed by capture time, {} without one; capture latency about {latency} ms{ahead}; {} corrections ({} ms of gaps filled, {} ms dropped, {} ms pulled back to arrival time)",
                             s.kind.name(),
                             a.stamped,
                             a.unstamped,

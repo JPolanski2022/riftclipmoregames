@@ -83,6 +83,9 @@ pub fn payload(lib: &Library, user_id: &str, summary: &MatchSummary, players: &[
     if let Some(bp) = library::buildlog::for_match(lib, id).map_err(e)? {
         details["details"]["build_path"] = serde_json::to_value(bp).map_err(|x| Error::Other(x.to_string()))?;
     }
+    if let Some(c) = lib.lp_change(id).map_err(e)? {
+        details["details"]["lp"] = serde_json::to_value(c).map_err(|x| Error::Other(x.to_string()))?;
+    }
     let teams = lib.match_teams(id).map_err(e)?;
     if !teams.is_empty() {
         details["details"]["teams"] = serde_json::to_value(teams).map_err(|x| Error::Other(x.to_string()))?;
@@ -130,7 +133,10 @@ pub fn sync(
     stop: &dyn Fn() -> bool,
 ) -> Result<Report, Error> {
     let e = |e: library::Error| Error::Other(e.to_string());
-    let summaries = lib.list_matches().map_err(e)?;
+    let ignore_practice = lib.settings().map(|s| s.ignore_practice_tool).unwrap_or(false);
+    // Practice Tool games, when they are to be ignored, are not online either
+    // (ones uploaded before are taken down like deleted matches).
+    let summaries: Vec<_> = lib.list_matches().map_err(e)?.into_iter().filter(|s| !(ignore_practice && s.row.game_mode == "PRACTICETOOL")).collect();
     let ids: Vec<i64> = summaries.iter().map(|s| s.row.id).collect();
     let mut players: HashMap<i64, Vec<PlayerRow>> = lib.players_for(&ids).map_err(e)?.into_iter().collect();
     let synced = lib.cloud_synced().map_err(e)?;

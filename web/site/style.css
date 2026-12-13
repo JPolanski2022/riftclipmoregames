@@ -876,3 +876,5 @@ html[data-theme=night] .sb-lvl { box-shadow: 0 0 0 2px #000; }
 .bp-order { display: flex; flex-wrap: wrap; gap: 3px; }
 .bp-k { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 5px; font-size: 11.5px; font-weight: 600; background: var(--s3); color: var(--dim); }
 .bp-k.k4 { background: var(--text); color: var(--ll-bg); }
+.lp-pill { margin-left: 8px; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--s3); }
+.lp-pill.up { background: var(--up-soft); } .lp-pill.down { background: var(--down-soft); }

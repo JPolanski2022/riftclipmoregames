@@ -1097,7 +1097,7 @@ async function buildMatch(scr, id, selectedClip) {
       h("div", {},
         h("h1", {}, m.champion || "Unknown champion"),
         h("div", { class: "mh-res" }, h("span", { class: "res " + (win ? "up" : loss ? "down" : "dim") }, win ? "Victory" : loss ? "Defeat" : "No result"),
-          queue ? h("span", { class: "dim" }, " · " + queue) : null),
+          queue ? h("span", { class: "dim" }, " · " + queue) : null, lpPill(d.lp)),
         h("div", { class: "meta num" }, [dateText(m.started_at), m.duration ? clock(m.duration) : ""].filter(Boolean).join(" · ")))),
     h("div", { class: "tiles" },
       h("div", { class: "tile" }, h("b", { class: "num" }, `${k} / `, h("span", { class: "down" }, String(de)), ` / ${a}`), h("span", {}, kdaText(k, de, a) + " KDA")),
@@ -1123,7 +1123,7 @@ async function buildMatch(scr, id, selectedClip) {
             : sbBuild(me));
     };
     drawTab();
-    put(scr.body, sbMatchHead(m, s, me, players, opgg), timelineCard(d.events || [], clipsHere, m, selectedClip), tabsBox);
+    put(scr.body, sbMatchHead(m, s, me, players, { ...opgg, lp: d.lp }), timelineCard(d.events || [], clipsHere, m, selectedClip), tabsBox);
     return;
   }
   put(scr.body, head, timelineCard(d.events || [], clipsHere, m, selectedClip), deathsOnline(d), h("div", { class: "mw-below" }, teamsCard(players, opgg.players || []), goldCard(s, m, d), numbersCard(d, m), objectivesCard(d), buildPathCard(d)));
@@ -1374,6 +1374,15 @@ function sbSummary(list) {
 
 /** A match page's header in the scoreboard look: result, my champion with
  *  spells, runes and items, K/D/A and the numbers. */
+/** "+21 LP" for a ranked game whose change was recorded. */
+function lpPill(c) {
+  if (!c || c.delta === undefined) return "";
+  const name = (r) => [r.tier ? r.tier[0] + r.tier.slice(1).toLowerCase() : "", r.division].filter(Boolean).join(" ");
+  const moved = name(c.before) !== name(c.after);
+  return h("span", { class: "lp-pill num " + (c.delta > 0 ? "up" : c.delta < 0 ? "down" : "dim") },
+    `${c.delta > 0 ? "+" : c.delta < 0 ? "−" : "±"}${Math.abs(c.delta)} LP` + (moved ? ` · ${c.delta > 0 ? "up" : "down"} to ${name(c.after)}` : ""));
+}
+
 function sbMatchHead(m, s, me, players, opgg) {
   const win = m.result === "win", loss = m.result === "loss";
   const queue = m.queue || (m.game_mode === "ARAM" ? "ARAM" : m.game_mode === "OUTPLAYED" ? "Imported" : "");
@@ -1385,7 +1394,7 @@ function sbMatchHead(m, s, me, players, opgg) {
   return h("div", { class: "sb-mhead " + (win ? "win" : loss ? "loss" : "remake") },
     h("div", { class: "sb-mh-top" },
       h("b", { class: "sb-res" }, win ? "Victory" : loss ? "Defeat" : "Remake"),
-      h("span", {}, queue),
+      h("span", {}, queue), lpPill(opgg && opgg.lp),
       h("span", { class: "dim num" }, `${durText(m.duration)} · ${dateText(m.started_at)}`)),
     h("div", { class: "sb-mh-main" },
       h("div", { class: "sb-champ" }, champLevel(m.champion, b?.level, "sbc lg"), loadout(b, "lg")),

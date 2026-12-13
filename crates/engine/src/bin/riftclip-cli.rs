@@ -44,7 +44,7 @@ fn main() {
         let _ = tx.send(Command::Quit);
     });
 
-    runner.run(rx, &mut |update| match update {
+    runner.run(&rx, &mut |update| match update {
         Update::Phase(Phase::Loading) => println!("Game detected, waiting for it to load ..."),
         Update::Phase(Phase::Idle) => println!("No game running."),
         Update::Phase(Phase::InGame) => {}

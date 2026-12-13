@@ -81,21 +81,22 @@ function navigationApp() {
   return { run, buttons, get: id => ids.get(id), prefs };
 }
 
-test("the compact sidebar remembers expansion and Favorites stays selected through match navigation", () => {
+test("the compact sidebar remembers expansion and Clips stays selected under the Favorites filter", () => {
   const { run, buttons, get, prefs } = navigationApp();
   assert.equal(get("rail-toggle").attrs["aria-expanded"], "false");
   get("rail-toggle").emit("click");
   assert.equal(prefs.get("riftclip.compactRail"), "false");
+  assert.equal(buttons.favorites, undefined, "no Favorites entry in the sidebar");
   run("state.clipCounts = [102, 7]; renderCounts()");
-  buttons.favorites.emit("click");
+  run('showTab("favorites")');
   assert.equal(get("clips-total").textContent, "7 total");
-  run('state.matchFrom = "clips"; showTab("matches")');
-  assert.equal(buttons.favorites.attrs["aria-current"], "page");
-  run("showTab(state.matchFrom)");
   assert.equal(get("clips-title").textContent, "Favorites");
+  assert.equal(buttons.clips.attrs["aria-current"], "page");
+  run('state.matchFrom = "clips"; showTab("matches")');
+  assert.equal(buttons.clips.attrs["aria-current"], "page");
+  run("showTab(state.matchFrom)");
   buttons.clips.emit("click");
   assert.equal(run("state.clipFilter"), "all");
-  assert.equal(buttons.favorites.attrs["aria-current"], undefined);
   assert.equal(buttons.clips.attrs["aria-current"], "page");
 });
 

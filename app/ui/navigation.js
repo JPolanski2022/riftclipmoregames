@@ -3,7 +3,7 @@
 // Shared desktop navigation. Match search uses the summaries already in memory.
 // Clip titles stay in SQLite and are searched only after the Clips action.
 const Nav = (() => {
-  const labels = { home: "Home", history: "Matches", clips: "Clips", favorites: "Favorites",
+  const labels = { home: "Home", history: "Matches", clips: "Clips",
     insights: "Insights", champselect: "Champ select", storage: "Storage", settings: "Settings" };
   const shapes = {
     home: "M3 10 12 3l9 7v10H15v-6H9v6H3Z",
@@ -32,7 +32,7 @@ const Nav = (() => {
 
   function destination(tab, from, filter) {
     const page = tab === "matches" ? from || "history" : tab;
-    return page === "clips" && filter === "fav" ? "favorites" : page;
+    return page;
   }
 
   function sync() {
@@ -64,7 +64,7 @@ const Nav = (() => {
       const kda = [m.kills, m.deaths, m.assists];
       const caption = [matchName(m), queueKey(m), dateText(m.started_at), result,
         kda.every(Number.isFinite) ? kda.join("/") : ""].filter(Boolean).join(" · ");
-      return h("button", { title: caption, "aria-label": caption, onclick: () => openMatch(m.id) },
+      return h("button", { class: result === "W" ? "win" : result === "L" ? "loss" : "", title: caption, "aria-label": caption, onclick: () => openMatch(m.id) },
         champIcon(m.champion), h("span", { class: "recent-name" }, matchName(m),
           h("small", {}, [shortDate(m.started_at), queueKey(m)].filter(Boolean).join(" · "))),
         result && h("span", { class: result === "W" ? "up" : "down" }, result));
