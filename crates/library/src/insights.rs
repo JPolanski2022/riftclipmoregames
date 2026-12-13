@@ -53,6 +53,29 @@ pub struct Facts {
     pub lp: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lpv: Option<i64>,
+    /// My end-of-game numbers against my team's and my lane opponent's,
+    /// once the game's record has been read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pf: Option<Perf>,
+}
+
+/// End-of-game numbers for the analytics: mine, my team's totals, and my
+/// lane opponent's (0 when not known).
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+pub struct Perf {
+    /// Damage to champions, gold earned, damage taken (plus blocked, when
+    /// read), vision score.
+    pub dm: i64,
+    pub gd: i64,
+    pub tk: i64,
+    pub vs: i64,
+    /// My team's damage to champions, damage taken (as `tk`), and kills.
+    pub tdm: i64,
+    pub ttk: i64,
+    pub tkl: i64,
+    /// My lane opponent's damage to champions and gold.
+    pub odm: i64,
+    pub ogd: i64,
 }
 
 /// The value at `minute`: the last sample at or before it, if one is close
@@ -118,6 +141,24 @@ pub fn facts(lib: &Library, summary: &MatchSummary, players: &[PlayerRow]) -> Re
         f.wp = r.habits.wards_placed;
         f.c10 = r.habits.cs_diff10;
         f.rm = Some(r.habits.roam_minutes);
+    }
+    if let Some(me) = players.iter().find(|p| p.is_me) {
+        if let Some(b) = me.build.as_ref().filter(|b| b.gold > 0 || b.damage > 0) {
+            let taken = |b: &league::lcu::PlayerBuild| b.taken + b.mitigated;
+            let team: Vec<&PlayerRow> = players.iter().filter(|p| p.team == me.team).collect();
+            let opp = players.iter().find(|p| p.team != me.team && !me.position.is_empty() && p.position == me.position).and_then(|p| p.build.as_ref());
+            f.pf = Some(Perf {
+                dm: b.damage,
+                gd: b.gold,
+                tk: taken(b),
+                vs: b.vision,
+                tdm: team.iter().filter_map(|p| p.build.as_ref()).map(|b| b.damage).sum(),
+                ttk: team.iter().filter_map(|p| p.build.as_ref()).map(taken).sum(),
+                tkl: team.iter().map(|p| p.kills).sum(),
+                odm: opp.map_or(0, |o| o.damage),
+                ogd: opp.map_or(0, |o| o.gold),
+            });
+        }
     }
     if let Some(c) = lib.lp_change(id)? {
         f.lp = Some(c.delta);
@@ -207,6 +248,15 @@ mod tests {
         assert_eq!(m.f.al, [("Duo#EUW".to_string(), "Lee Sin".to_string())]);
         assert_eq!(m.f.en.len(), 2);
         assert_eq!(m.f.en[1].0, "", "a hidden name stays empty");
-        assert_eq!((m.f.l10, m.f.l15, m.f.g10, m.f.g15, m.f.ge), (Some(300), Some(-100), Some(900), Some(1500), Some(4000)));
+        assert_eq!((m.f.l10, m.f.l15, m.f.g10, m.f.g15, m.f.ge), (Some(300), Some(-100), Some(900), Some(1500), Some(4000)));        assert_eq!(m.f.pf, None, "no record read yet");
+
+        let build = |damage, gold, taken| Some(league::lcu::PlayerBuild { damage, gold, taken, mitigated: 1000, vision: 30, ..Default::default() });
+        lib.set_player_builds(id, &[build(20000, 12000, 15000), build(10000, 9000, 25000), build(18000, 11000, 14000), build(9000, 8000, 20000)]).unwrap();
+        let mut rows = lib.players(id).unwrap();
+        rows[0].kills = 6;
+        rows[1].kills = 4;
+        lib.set_players(id, &rows).unwrap();
+        let m = all(&lib).unwrap().remove(0);
+        assert_eq!(m.f.pf, Some(Perf { dm: 20000, gd: 12000, tk: 16000, vs: 30, tdm: 30000, ttk: 42000, tkl: 10, odm: 18000, ogd: 11000 }));
     }
 }

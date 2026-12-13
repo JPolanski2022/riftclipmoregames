@@ -910,7 +910,7 @@ async function renderStorage(snapshot) {
     return h("div", { class: "st-row" + (storageSel.has(r.match_id) ? " on" : "") },
       box,
       h("span", { class: "st-what", onclick: () => openMatch(r.match_id) }, champIcon(r.champion), h("span", {}, h("b", {}, r.champion || "Unknown champion"),
-        h("span", { class: "dim num" }, [r.result === "win" ? "Victory" : r.result === "loss" ? "Defeat" : "", r.queue, shortDate(r.started_at)].filter(Boolean).join(" · ")))),
+        h("span", { class: "dim num" }, [r.result === "win" ? "Victory" : r.result === "loss" ? "Defeat" : "", r.queue && stdQueue(r.queue), shortDate(r.started_at)].filter(Boolean).join(" · ")))),
       h("span", { class: "dim num" }, r.live ? "Recording now" : `${r.clips} clip${r.clips === 1 ? "" : "s"}`),
       size,
       h("button", { class: "ghost", disabled: r.live, onclick: async () => {
@@ -1721,7 +1721,7 @@ function renderHeroInfo() {
   const clipCount = d.clips.length;
   wantIcons([m.champion]);
   const portrait = h("span", { class: "lvl-pic portrait-wrap" }, champIcon(m.champion, "portrait"), me && me.build && me.build.level ? h("b", { class: "lvl num" }, String(me.build.level)) : null);
-  const meta = [m.queue || m.game_mode, shortDate(m.started_at), clock(m.duration), `${clipCount} clip${clipCount === 1 ? "" : "s"}`].filter(Boolean);
+  const meta = [(m.queue && stdQueue(m.queue)) || m.game_mode, shortDate(m.started_at), clock(m.duration), `${clipCount} clip${clipCount === 1 ? "" : "s"}`].filter(Boolean);
   box.replaceChildren(
     portrait,
     h("div", { class: "title" },
@@ -3392,11 +3392,15 @@ document.addEventListener("keydown", (e) => {
 
 const hist = { queue: loadPref("histQueue", "all"), champ: "", acct: "", shown: 0, players: new Map() };
 const HIST_BATCH = 30;
-const queueKey = (m) => m.queue || (m.game_mode === "ARAM" ? "ARAM" : m.game_mode === "OUTPLAYED" ? "Imported" : "Other");
+/** One name per queue (see insights.js), as given when that isn't loaded. */
+function stdQueue(q) { return typeof RiftInsights !== "undefined" && RiftInsights.queueName ? RiftInsights.queueName(q) : q; }
+const queueKey = (m) => (m.queue ? stdQueue(m.queue) : m.game_mode === "ARAM" ? "ARAM" : m.game_mode === "OUTPLAYED" ? "Imported" : "Other");
+/** "ranked" picks every ranked queue at once. */
+const inHistQueue = (m) => hist.queue === "all" || (hist.queue === "ranked" ? /ranked/i.test(queueKey(m)) : queueKey(m) === hist.queue);
 
 function histMatches() {
   return state.matches.filter((m) =>
-    (hist.queue === "all" || queueKey(m) === hist.queue) &&
+    inHistQueue(m) &&
     (!hist.champ || m.champion === hist.champ) &&
     (!hist.acct || accountKey(m) === hist.acct));
 }
@@ -3406,10 +3410,12 @@ function renderHistoryFilters() {
   const count = (key) => state.matches.reduce((n, m) => (n.set(key(m), (n.get(key(m)) || 0) + 1), n), new Map());
   const allQueues = [...count(queueKey)].sort((x, y) => y[1] - x[1]).map(([q]) => q);
   const queues = allQueues.slice(0, 3);
-  if (hist.queue !== "all" && !queues.includes(hist.queue)) queues.push(hist.queue);
-  $("hist-queue").replaceChildren(...["all", ...queues].map((q) => h("button", { class: q === hist.queue ? "active" : "", onclick: () => {
+  const anyRanked = allQueues.some((q) => /ranked/i.test(q));
+  if (hist.queue === "ranked" && !anyRanked) hist.queue = "all";
+  if (hist.queue !== "all" && hist.queue !== "ranked" && !queues.includes(hist.queue)) queues.push(hist.queue);
+  $("hist-queue").replaceChildren(...["all", ...(anyRanked ? ["ranked"] : []), ...queues].map((q) => h("button", { class: q === hist.queue ? "active" : "", onclick: () => {
     hist.queue = q; savePref("histQueue", q); renderHistory();
-  } }, q === "all" ? "All queues" : q)));
+  } }, q === "all" ? "All queues" : q === "ranked" ? "Ranked" : q)));
   if (allQueues.length > 3) $("hist-queue").append(h("select", { "aria-label": "More queues", onchange: (e) => {
     if (e.target.value) { hist.queue = e.target.value; savePref("histQueue", hist.queue); renderHistory(); }
   } }, h("option", { value: "" }, "More queues"), ...allQueues.slice(3).map((q) => h("option", { value: q }, q))));

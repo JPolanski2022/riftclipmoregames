@@ -66,10 +66,12 @@ const minutes = (secs) => `${Math.max(1, Math.round(secs / 60))} min`;
 const dateText = (unix) => new Date(unix * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 /** A Practice Tool game: in the lists, but left out of summaries and stats. */
 const isPractice = (m) => m.gm === "PRACTICETOOL" || /practice/i.test(m.q || "");
-const queueKey = (m) => m.q || (m.gm === "ARAM" ? "ARAM" : m.gm === "OUTPLAYED" ? "Imported" : "Other");
+const queueKey = (m) => (m.q ? RiftInsights.queueName(m.q) : m.gm === "ARAM" ? "ARAM" : m.gm === "OUTPLAYED" ? "Imported" : "Other");
+/** Whether a match is in the chosen queue filter ("ranked": any ranked queue). */
+const inQueueFilter = (m, q) => q === "all" || (q === "ranked" ? /ranked/i.test(queueKey(m)) : queueKey(m) === q);
 /** Queue names short enough for a phone row or chip. */
 const SHORT_QUEUES = { "Ranked Solo/Duo": "Solo/Duo", "Ranked Flex": "Flex", "Normal Draft": "Draft", "Normal Blind": "Blind" };
-const shortQueue = (q) => SHORT_QUEUES[q] || q;
+const shortQueue = (q) => (q === "ranked" ? "Ranked" : SHORT_QUEUES[q] || q);
 const ICONS = {
   back: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   refresh: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -712,9 +714,11 @@ async function buildMatches(scr) {
   }
   const count = index.reduce((n, m) => n.set(queueKey(m), (n.get(queueKey(m)) || 0) + 1), new Map());
   const queues = [...count].sort((x, y) => y[1] - x[1]).slice(0, 4).map(([q]) => q);
-  if (queueFilter !== "all" && !queues.includes(queueFilter)) queues.push(queueFilter);
-  const list = index.filter((m) => queueFilter === "all" || queueKey(m) === queueFilter);
-  const chips = h("div", { class: "chips", role: "tablist", "aria-label": "Queue" }, ...["all", ...queues].map((q) =>
+  const anyRanked = index.some((m) => inQueueFilter(m, "ranked"));
+  if (queueFilter === "ranked" && !anyRanked) queueFilter = "all";
+  if (queueFilter !== "all" && queueFilter !== "ranked" && !queues.includes(queueFilter)) queues.push(queueFilter);
+  const list = index.filter((m) => inQueueFilter(m, queueFilter));
+  const chips = h("div", { class: "chips", role: "tablist", "aria-label": "Queue" }, ...["all", ...(anyRanked ? ["ranked"] : []), ...queues].map((q) =>
     h("button", { class: q === queueFilter ? "on" : "", role: "tab", "aria-selected": String(q === queueFilter), type: "button", onclick: () => {
       queueFilter = q; setPref("queue", q); scr.el.scrollTop = 0; buildMatches(scr);
     } }, q === "all" ? "All" : shortQueue(q))));
