@@ -157,7 +157,9 @@ pub fn fill_builds(
         let players = lib.players(m.id)?;
         let needs_timeline = !have_timeline.contains(&m.id) && !gave_up_on_timeline(&tries, m.id, now);
         let needs_record = players.iter().all(|p| p.build.is_none()) || !have_teams.contains(&m.id);
-        if players.len() >= 2 && (needs_record || needs_timeline) {
+        // The game's end never reached the live feed: the history knows who won.
+        let needs_result = m.result.is_empty() && m.game_mode != crate::import::MODE;
+        if players.len() >= 2 && (needs_record || needs_timeline || needs_result) {
             wanted.push((m, players));
         }
         if wanted.len() >= BUILD_BATCH {
@@ -172,6 +174,17 @@ pub fn fill_builds(
         let best = games.iter().filter(|g| (g.created - m.started_at).abs() <= WINDOW_SECS).min_by_key(|g| (g.created - m.started_at).abs());
         match best {
             Some(g) => {
+                if m.result.is_empty() && m.game_mode != crate::import::MODE {
+                    if let Some(win) = g.win {
+                        lib.set_match_result(m.id, if win { "win" } else { "loss" })?;
+                        filled += 1;
+                    }
+                }
+                let needs_record = players.iter().all(|p| p.build.is_none()) || !have_teams.contains(&m.id);
+                let needs_timeline = !have_timeline.contains(&m.id) && !gave_up_on_timeline(&tries, m.id, now);
+                if !needs_record && !needs_timeline {
+                    continue;
+                }
                 let Some(v) = game(g.game_id) else { continue };
                 let record = parse_game(&v);
                 let slots = assign_players(&players, &record, champs);
@@ -344,5 +357,31 @@ mod tests {
         }
         assert!(!details_unavailable(&lib, id, now + 200).unwrap(), "three misses within minutes: keep asking");
         assert!(details_unavailable(&lib, id, now + TIMELINE_PATIENCE).unwrap(), "hours later: given up");
+    }
+
+    #[test]
+    fn a_game_whose_end_was_missed_gets_its_result_from_the_history() {
+        let mut lib = Library::open_in_memory().unwrap();
+        let now = 1_000_000;
+        let id = lib.insert_match(&NewMatch { started_at: now - 3000, champion: "Ahri".into(), game_mode: "CLASSIC".into(), recording_path: None }).unwrap();
+        lib.finish_match(id, 1500.0, "").unwrap();
+        lib.set_players(id, &[
+            PlayerRow { team: "ORDER".into(), riot_id: "Me#NA1".into(), is_me: true, champion: "Ahri".into(), ..Default::default() },
+            PlayerRow { team: "CHAOS".into(), champion: "Zed".into(), ..Default::default() },
+        ]).unwrap();
+        let record = serde_json::json!({
+            "participantIdentities": [{"participantId": 1, "player": {"gameName": "Me", "tagLine": "NA1"}}],
+            "participants": [{"participantId": 1, "teamId": 100, "championId": 103, "stats": {}}],
+            "teams": [{"teamId": 100, "win": "Win"}]
+        });
+        let tl = serde_json::json!({"frames": [{"timestamp": 0, "participantFrames": {}, "events": []}]});
+        // Details already read before: only the result is missing.
+        fill_builds(&mut lib, |_| vec![game(9, now - 2950, 103, true)], |_| Some(record.clone()), |_| Some(tl.clone()), &champs(), now).unwrap();
+        lib.set_match_result(id, "").unwrap();
+        let n = fill_builds(&mut lib, |_| vec![game(9, now - 2950, 103, true)], |_| panic!("record not read again"), |_| panic!("timeline not read again"), &champs(), now + 60).unwrap();
+        assert_eq!(n, 1);
+        assert_eq!(lib.list_matches().unwrap()[0].row.result, "win");
+        let n = fill_builds(&mut lib, |_| panic!("nothing left to look for"), |_| None, |_| None, &champs(), now + 120).unwrap();
+        assert_eq!(n, 0);
     }
 }

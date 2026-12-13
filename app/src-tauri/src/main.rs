@@ -372,6 +372,8 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                 let started = view.is_some() && state.champ_select.lock().unwrap().is_none();
                 if started {
                     log(&base_dir, "champ select started");
+                    // My ranks just before the game, so its LP change can be told.
+                    state.details.ranks_now();
                 }
                 *state.champ_select.lock().unwrap() = view;
                 if started && current_settings(&state).open_on_champ_select {
