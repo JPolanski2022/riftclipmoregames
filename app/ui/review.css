@@ -228,3 +228,23 @@ table.scoreboard tr:first-child + .sb-group th { padding-top: 4px; }
   .lane-who > span { display: none; }
 }
 .ds-seg > .num { padding: 1px 6px; border-radius: 9px; background: rgba(0, 0, 0, .45); color: #fff; font-size: 11.5px; }
+
+/* Experimental 3D scatter. */
+.s3 { position: relative; height: 380px; overflow: hidden; border-radius: var(--r); background: var(--s2); cursor: grab; touch-action: none; user-select: none; outline: none; }
+.s3:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.s3.grabbing { cursor: grabbing; }
+.s3-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.s3-grid { stroke: var(--line2); stroke-width: 1; }
+.s3-grid.faint { stroke: var(--line); }
+.s3-edge { stroke: var(--line2); stroke-width: 1; opacity: .9; }
+.s3-drop { stroke-width: 1.2; stroke-dasharray: 3 3; opacity: .7; }
+.s3-drop.us { stroke: var(--up); } .s3-drop.them { stroke: var(--down); }
+.s3-foot.us { fill: var(--up); } .s3-foot.them { fill: var(--down); }
+.s3-foot { opacity: .6; }
+.s3-tick { fill: var(--faint, var(--dim)); font-size: 10.5px; text-anchor: middle; dominant-baseline: middle; font-variant-numeric: tabular-nums; }
+.s3-axis { fill: var(--dim); font-size: 12px; font-weight: 600; text-anchor: middle; dominant-baseline: middle; }
+.s3-dots { position: absolute; inset: 0; pointer-events: none; }
+.s3-dot { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; pointer-events: auto; }
+.s3-dot .champ { display: block; width: 100%; height: 100%; border-radius: 50%; background-size: 112%; box-shadow: 0 0 0 2px var(--s2), 0 0 0 4px var(--down); }
+.s3-dot.us .champ { box-shadow: 0 0 0 2px var(--s2), 0 0 0 4px var(--up); }
+.s3-dot.me .champ { box-shadow: 0 0 0 2px var(--s2), 0 0 0 4px var(--up), 0 0 0 6px var(--accent); }

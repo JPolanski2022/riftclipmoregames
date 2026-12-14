@@ -3087,6 +3087,118 @@ function teamCompareCard() {
   return card;
 }
 
+/** An experimental 3D scatter: gold (x), damage dealt (up), damage taken
+ *  (depth), one portrait per player. Drawn by hand (no library): the box,
+ *  floor grid and drop lines in SVG, portraits as positioned elements;
+ *  dragging turns it, the wheel zooms, a double-click resets. */
+function scatter3d(pts, o) {
+  const AX = [
+    { key: "gold", name: "Gold", max: o.axis(Math.max(1, ...pts.map((q) => q.gold))) },
+    { key: "dealt", name: "Damage dealt", max: o.axis(Math.max(1, ...pts.map((q) => q.dealt))) },
+    { key: "taken", name: o.takenName, max: o.axis(Math.max(1, ...pts.map((q) => q.taken))) },
+  ];
+  // Data to the cube [-1, 1]^3: x gold, y dealt (up), z taken.
+  const norm = (q) => [(2 * q.gold) / AX[0].max - 1, (2 * q.dealt) / AX[1].max - 1, (2 * q.taken) / AX[2].max - 1];
+  const START = { yaw: -0.6, pitch: 0.42, zoom: 1 };
+  const view = { ...START };
+  const svgNS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("class", "s3-svg");
+  const dotsLayer = h("div", { class: "s3-dots" });
+  const box = h("div", { class: "s3", tabIndex: 0, role: "img", "aria-label": "3D chart of gold, damage dealt and damage taken for each player. Drag or use the arrow keys to turn it." }, svg, dotsLayer);
+  const dots = pts.map((q) => {
+    const el = h("span", { class: "s3-dot " + (q.us ? "us" : "them") + (q.p.is_me ? " me" : "") }, champIcon(q.p.champion));
+    o.tipOn(el, `${o.who(q.p)}\n${q.dealt.toLocaleString()} dealt · ${q.taken.toLocaleString()} taken · ${q.gold.toLocaleString()} gold`);
+    dotsLayer.append(el);
+    return { q, el, v: norm(q) };
+  });
+  const project = ([x, y, z], W, H) => {
+    const cy = Math.cos(view.yaw), sy = Math.sin(view.yaw), cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
+    const x1 = x * cy - z * sy, z1 = x * sy + z * cy;
+    // Tilted so the camera looks down on the floor.
+    const y2 = y * cp + z1 * sp, z2 = -y * sp + z1 * cp;
+    const f = 6, k = f / (f + z2); // perspective
+    const r = Math.min(W, H) * 0.27 * view.zoom;
+    return { x: W / 2 + x1 * k * r, y: H * 0.5 - y2 * k * r, z: z2, k };
+  };
+  const el = (tag, attrs) => { const n = document.createElementNS(svgNS, tag); for (const [a, v] of Object.entries(attrs)) n.setAttribute(a, v); return n; };
+  const draw = () => {
+    const W = box.clientWidth || 600, H = box.clientHeight || 340;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const P = (v) => project(v, W, H);
+    const parts = [];
+    const line = (a, b, cls) => { const p = P(a), q = P(b); parts.push(el("line", { x1: p.x, y1: p.y, x2: q.x, y2: q.y, class: cls })); };
+    const text = (v, str, cls, dx = 0, dy = 0) => { const p = P(v); const t = el("text", { x: p.x + dx, y: p.y + dy, class: cls }); t.textContent = str; parts.push(t); };
+    // Floor grid (y = -1) and the back walls' ticks.
+    for (const t of o.ticks(AX[0].max)) { const x = (2 * t) / AX[0].max - 1; line([x, -1, -1], [x, -1, 1], "s3-grid"); }
+    for (const t of o.ticks(AX[2].max)) { const z = (2 * t) / AX[2].max - 1; line([-1, -1, z], [1, -1, z], "s3-grid"); }
+    for (const t of o.ticks(AX[1].max)) { const y = (2 * t) / AX[1].max - 1; line([-1, y, -1], [-1, y, 1], "s3-grid faint"); line([-1, y, -1], [1, y, -1], "s3-grid faint"); }
+    // Box edges.
+    const c = [-1, 1];
+    for (const a of c) for (const b of c) { line([-1, a, b], [1, a, b], "s3-edge"); line([a, -1, b], [a, 1, b], "s3-edge"); line([a, b, -1], [a, b, 1], "s3-edge"); }
+    // Tick labels on the edges facing the viewer (they change as it turns),
+    // just outside the box, and the axis names beyond them.
+    const zf = P([0, -1, 1]).z < P([0, -1, -1]).z ? 1 : -1; // front edge for gold
+    const xf = P([1, -1, 0]).z < P([-1, -1, 0]).z ? 1 : -1; // front edge for damage taken
+    for (const t of o.ticks(AX[0].max)) if (t) text([(2 * t) / AX[0].max - 1, -1, zf * 1.16], shortNum(t), "s3-tick");
+    for (const t of o.ticks(AX[2].max)) if (t) text([xf * 1.16, -1, (2 * t) / AX[2].max - 1], shortNum(t), "s3-tick");
+    text([0, -1, zf * 1.6], AX[0].name, "s3-axis");
+    text([xf * 1.6, -1, 0], AX[2].name, "s3-axis");
+    // The vertical axis on the leftmost upright edge.
+    const [vx, vz] = [[-1, -1], [-1, 1], [1, -1], [1, 1]].reduce((a, c) => (P([c[0], 0, c[1]]).x < P([a[0], 0, a[1]]).x ? c : a));
+    for (const t of o.ticks(AX[1].max)) if (t) text([vx, (2 * t) / AX[1].max - 1, vz], shortNum(t), "s3-tick", -18);
+    text([vx, 1.2, vz], AX[1].name, "s3-axis");
+    // Drop lines and floor marks.
+    for (const d of dots) {
+      const [x, y, z] = d.v;
+      line([x, y, z], [x, -1, z], "s3-drop " + (d.q.us ? "us" : "them"));
+      const f = P([x, -1, z]);
+      parts.push(el("circle", { cx: f.x, cy: f.y, r: 3, class: "s3-foot " + (d.q.us ? "us" : "them") }));
+    }
+    svg.replaceChildren(...parts);
+    // Portraits: nearer is bigger and on top.
+    for (const d of dots) {
+      const p = P(d.v);
+      const size = Math.round((d.q.p.is_me ? 34 : 28) * p.k);
+      d.el.style.cssText = `left:${p.x}px; top:${p.y}px; width:${size}px; height:${size}px; z-index:${Math.round(1000 - p.z * 100)}`;
+    }
+  };
+  // Turning: drag, arrow keys; a slow drift until the first touch.
+  let drift = true, frame = 0, dragging = null;
+  const clampPitch = () => { view.pitch = Math.max(-0.2, Math.min(1.45, view.pitch)); };
+  const tick = () => {
+    if (!box.isConnected && frame > 1) return; // left the page
+    frame++;
+    if (drift) view.yaw += 0.0025;
+    draw();
+    if (drift || frame < 3) requestAnimationFrame(tick);
+  };
+  const stopDrift = () => { drift = false; };
+  box.addEventListener("pointerdown", (e) => { stopDrift(); dragging = { x: e.clientX, y: e.clientY }; box.setPointerCapture(e.pointerId); box.classList.add("grabbing"); hideTip(); });
+  box.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    view.yaw += (e.clientX - dragging.x) * 0.008;
+    view.pitch += (e.clientY - dragging.y) * 0.008;
+    clampPitch();
+    dragging = { x: e.clientX, y: e.clientY };
+    draw();
+  });
+  const endDrag = () => { dragging = null; box.classList.remove("grabbing"); };
+  box.addEventListener("pointerup", endDrag);
+  box.addEventListener("pointercancel", endDrag);
+  box.addEventListener("wheel", (e) => { e.preventDefault(); stopDrift(); view.zoom = Math.max(0.6, Math.min(2.2, view.zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08))); draw(); }, { passive: false });
+  box.addEventListener("dblclick", () => { stopDrift(); Object.assign(view, START); draw(); });
+  box.addEventListener("keydown", (e) => {
+    const turn = { ArrowLeft: [-0.12, 0], ArrowRight: [0.12, 0], ArrowUp: [0, -0.1], ArrowDown: [0, 0.1] }[e.key];
+    if (!turn) return;
+    e.preventDefault(); stopDrift();
+    view.yaw += turn[0]; view.pitch += turn[1]; clampPitch(); draw();
+  });
+  if (window.ResizeObserver) new ResizeObserver(() => draw()).observe(box);
+  requestAnimationFrame(tick);
+  return box;
+}
+
 /** Every end-of-game number for all ten players, side by side: champions
  *  across, stats down (grouped), the best in each row marked. Rates and
  *  shares are worked out here from the totals. */
@@ -3239,6 +3351,8 @@ function lobbyCharts(redraw) {
       note: "The dashed line is the lobby's damage per gold: above it got more out of their gold." },
     both: { tab: "Dealt + taken vs gold", x: (p) => b(p).gold || 0, xName: "Gold earned", y: (p) => dealt(p) + taken(p), yName: `Damage dealt + ${full ? "taken + blocked" : "taken"}`, perGold: true,
       note: "Everything each player put into fights, dealing it or soaking it, for their gold: carries and tanks on one scale. Above the dashed line (the lobby's average) did more with their gold." },
+    d3: { tab: "3D", x: (p) => b(p).gold || 0, xName: "Gold earned", y: dealt, yName: "Damage to champions", three: true,
+      note: "Experimental. Drag to turn it, scroll to zoom, double-click to reset (arrow keys turn it too). Dashed lines drop each player to the floor, where gold and damage taken meet." },
   };
   const sc = SCATTERS[scatterView] || SCATTERS.taken;
   const pts = players.filter((p) => p.build).map((p) => ({ p, x: sc.x(p), y: sc.y(p) }));
@@ -3270,7 +3384,9 @@ function lobbyCharts(redraw) {
   const scTabs = h("div", { class: "seg" }, ...Object.entries(SCATTERS).map(([k, v]) => h("button", { type: "button", class: k === scatterView ? "active" : "",
     onclick: () => { scatterView = k; savePref("scatterView", k); redraw(); } }, v.tab)));
   out.push(h("section", { class: "lc" }, h("h4", {}, "Damage for what it cost", h("span", { class: "r" }, scTabs)),
-    h("div", { class: "sc" }, h("span", { class: "sc-y dim" }, sc.yName), plot, h("span", { class: "sc-x dim" }, sc.xName)),
+    sc.three
+      ? scatter3d(pts.map((q) => ({ p: q.p, us: us(q.p), gold: b(q.p).gold || 0, dealt: dealt(q.p), taken: taken(q.p) })), { takenName, axis, ticks, tipOn, who })
+      : h("div", { class: "sc" }, h("span", { class: "sc-y dim" }, sc.yName), plot, h("span", { class: "sc-x dim" }, sc.xName)),
     h("p", { class: "dim note" }, sc.note)));
 
   // 3. Lane against lane.
