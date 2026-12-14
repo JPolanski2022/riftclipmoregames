@@ -3229,23 +3229,28 @@ function lobbyCharts(redraw) {
   out.push(h("section", { class: "lc" }, h("h4", {}, "Who did the damage"), ...shareRows));
 
   // 2. Damage against what it cost (damage taken, or gold).
+  const dealt = (p) => b(p).damage || 0;
+  const taken = (p) => (b(p).taken || 0) + (b(p).mitigated || 0);
+  const takenName = full ? "Damage taken + blocked" : "Damage taken";
   const SCATTERS = {
-    taken: { tab: "Dealt vs taken", x: (p) => (b(p).taken || 0) + (b(p).mitigated || 0), xName: full ? "Damage taken + blocked" : "Damage taken",
+    taken: { tab: "Dealt vs taken", x: taken, xName: takenName, y: dealt, yName: "Damage to champions",
       note: "Up and left: dealt a lot, took little. Right: soaked up the fight." },
-    gold: { tab: "Damage vs gold", x: (p) => b(p).gold || 0, xName: "Gold earned",
+    gold: { tab: "Damage vs gold", x: (p) => b(p).gold || 0, xName: "Gold earned", y: dealt, yName: "Damage to champions", perGold: true,
       note: "The dashed line is the lobby's damage per gold: above it got more out of their gold." },
+    both: { tab: "Dealt + taken vs gold", x: (p) => b(p).gold || 0, xName: "Gold earned", y: (p) => dealt(p) + taken(p), yName: `Damage dealt + ${full ? "taken + blocked" : "taken"}`, perGold: true,
+      note: "Everything each player put into fights, dealing it or soaking it, for their gold: carries and tanks on one scale. Above the dashed line (the lobby's average) did more with their gold." },
   };
   const sc = SCATTERS[scatterView] || SCATTERS.taken;
-  const pts = players.filter((p) => p.build).map((p) => ({ p, x: sc.x(p), y: b(p).damage || 0 }));
+  const pts = players.filter((p) => p.build).map((p) => ({ p, x: sc.x(p), y: sc.y(p) }));
   // Four round steps up to just past the biggest value.
   const axis = (v) => { const raw = Math.max(v * 1.06, 4) / 4, e = Math.pow(10, Math.floor(Math.log10(raw))); const step = [1, 2, 5, 10].map((m) => m * e).find((m) => m >= raw); return Math.ceil((v * 1.06) / step) * step || step * 4; };
   const xMax = axis(Math.max(1, ...pts.map((q) => q.x))), yMax = axis(Math.max(1, ...pts.map((q) => q.y)));
   const stepOf = (max) => { const e = Math.pow(10, Math.floor(Math.log10(max / 4))); return [1, 2, 5, 10].map((m) => m * e).find((m) => max / (m) <= 6 && Number.isInteger(+(max / m).toFixed(6))); };
   const ticks = (max) => { const st = stepOf(max) || max / 4; const t = []; for (let v = 0; v <= max + 1e-6; v += st) t.push(v); return t; };
-  const plot = h("div", { class: "sc-plot", role: "img", "aria-label": `Damage to champions against ${sc.xName.toLowerCase()} for each player` },
+  const plot = h("div", { class: "sc-plot", role: "img", "aria-label": `${sc.yName} against ${sc.xName.toLowerCase()} for each player` },
     ...ticks(yMax).map((v) => h("i", { class: "sc-gy", style: `bottom:${(100 * v) / yMax}%` }, h("span", { class: "num" }, shortNum(v)))),
     ...ticks(xMax).map((v) => h("i", { class: "sc-gx", style: `left:${(100 * v) / xMax}%` }, h("span", { class: "num" }, shortNum(v)))));
-  if (scatterView === "gold") {
+  if (sc.perGold) {
     const gold = pts.reduce((n, q) => n + q.x, 0), dmg = pts.reduce((n, q) => n + q.y, 0);
     if (gold > 0) {
       const k = dmg / gold; // y = k x, clipped to the plot
@@ -3257,14 +3262,15 @@ function lobbyCharts(redraw) {
   }
   // The player's own dot last, so it sits on top.
   for (const q of [...pts].sort((a, c) => a.p.is_me - c.p.is_me)) {
-    const extra = scatterView === "gold" && q.x ? ` · ${Math.round((1000 * q.y) / q.x)} per 1k gold` : "";
+    const extra = sc.perGold && q.x ? ` · ${Math.round((1000 * q.y) / q.x).toLocaleString()} per 1k gold` : "";
+    const yText = scatterView === "both" ? `${q.y.toLocaleString()} dealt + taken (${dealt(q.p).toLocaleString()} dealt, ${taken(q.p).toLocaleString()} taken)` : `${q.y.toLocaleString()} damage`;
     plot.append(tipOn(h("span", { class: "sc-dot " + (us(q.p) ? "us" : "them") + (q.p.is_me ? " me" : ""), style: `left:${(100 * q.x) / xMax}%; bottom:${(100 * q.y) / yMax}%` }, champIcon(q.p.champion)),
-      `${who(q.p)}\n${q.y.toLocaleString()} damage · ${q.x.toLocaleString()} ${sc.xName.toLowerCase()}${extra}`));
+      `${who(q.p)}\n${yText} · ${q.x.toLocaleString()} ${sc.xName.toLowerCase()}${extra}`));
   }
   const scTabs = h("div", { class: "seg" }, ...Object.entries(SCATTERS).map(([k, v]) => h("button", { type: "button", class: k === scatterView ? "active" : "",
     onclick: () => { scatterView = k; savePref("scatterView", k); redraw(); } }, v.tab)));
   out.push(h("section", { class: "lc" }, h("h4", {}, "Damage for what it cost", h("span", { class: "r" }, scTabs)),
-    h("div", { class: "sc" }, h("span", { class: "sc-y dim" }, "Damage to champions"), plot, h("span", { class: "sc-x dim" }, sc.xName)),
+    h("div", { class: "sc" }, h("span", { class: "sc-y dim" }, sc.yName), plot, h("span", { class: "sc-x dim" }, sc.xName)),
     h("p", { class: "dim note" }, sc.note)));
 
   // 3. Lane against lane.
