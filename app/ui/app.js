@@ -3144,9 +3144,9 @@ function clipYSeg(a, b) {
   return [at(t0), at(t1)];
 }
 
-/** An experimental 3D scatter: damage dealt (x), gold (up), damage taken
+/** An experimental 3D scatter: damage dealt (x), gold (up), damage blocked
  *  (depth), one portrait per player, and the lobby's fitted plane of the
- *  gold that damage dealt and taken go with. Drawn by hand (no library): the box,
+ *  gold that damage dealt and blocked go with. Drawn by hand (no library): the box,
  *  floor grid and drop lines in SVG, portraits as positioned elements;
  *  dragging turns it, the wheel zooms, a double-click resets. */
 function scatter3d(pts, o) {
@@ -3168,7 +3168,7 @@ function scatter3d(pts, o) {
   const svg = document.createElementNS(svgNS, "svg");
   svg.setAttribute("class", "s3-svg");
   const dotsLayer = h("div", { class: "s3-dots" });
-  const box = h("div", { class: "s3", tabIndex: 0, role: "img", "aria-label": "3D chart of each player's gold (up) against damage dealt and taken, with the lobby's fitted plane. Drag or use the arrow keys to turn it." }, svg, dotsLayer);
+  const box = h("div", { class: "s3", tabIndex: 0, role: "img", "aria-label": "3D chart of each player's gold (up) against damage dealt and blocked, with the lobby's fitted plane. Drag or use the arrow keys to turn it." }, svg, dotsLayer);
   // A bigger view: the chart over the whole window until closed.
   const expandBtn = h("button", { type: "button", class: "ghost s3-expand", title: "Bigger view (Esc closes it)" }, "Expand");
   const backdrop = h("div", { class: "s3-backdrop", hidden: true });
@@ -3187,7 +3187,7 @@ function scatter3d(pts, o) {
   const dots = pts.map((q) => {
     const el = h("span", { class: "s3-dot " + (q.us ? "us" : "them") + (q.p.is_me ? " me" : "") }, champIcon(q.p.champion));
     const off = Math.round(q.gold - expected(q.dealt, q.taken));
-    o.tipOn(el, `${o.who(q.p)}\n${q.gold.toLocaleString()} gold · ${q.dealt.toLocaleString()} dealt · ${q.taken.toLocaleString()} taken\n`
+    o.tipOn(el, `${o.who(q.p)}\n${q.gold.toLocaleString()} gold · ${q.dealt.toLocaleString()} dealt · ${q.taken.toLocaleString()} ${o.takenWord}\n`
       + (Math.abs(off) < 100 ? "About on the plane" : off > 0 ? `${off.toLocaleString()} gold above the plane: less fighting for the gold` : `${(-off).toLocaleString()} gold below the plane: more fighting for the gold`));
     dotsLayer.append(el);
     return { q, el, v: norm(q) };
@@ -3219,7 +3219,7 @@ function scatter3d(pts, o) {
     // Tick labels on the edges facing the viewer (they change as it turns),
     // just outside the box, and the axis names beyond them.
     const zf = P([0, -1, 1]).z < P([0, -1, -1]).z ? 1 : -1; // front edge for damage dealt
-    const xf = P([1, -1, 0]).z < P([-1, -1, 0]).z ? 1 : -1; // front edge for damage taken
+    const xf = P([1, -1, 0]).z < P([-1, -1, 0]).z ? 1 : -1; // front edge for damage blocked
     for (const t of o.ticks(AX[0].max)) if (t) text([(2 * t) / AX[0].max - 1, -1, zf * 1.16], shortNum(t), "s3-tick");
     for (const t of o.ticks(AX[2].max)) if (t) text([xf * 1.16, -1, (2 * t) / AX[2].max - 1], shortNum(t), "s3-tick");
     text([0, -1, zf * 1.6], AX[0].name, "s3-axis");
@@ -3446,7 +3446,7 @@ function lobbyCharts(redraw) {
     both: { tab: "Dealt + taken vs gold", x: (p) => b(p).gold || 0, xName: "Gold earned", y: (p) => dealt(p) + taken(p), yName: `Damage dealt + ${full ? "taken + blocked" : "taken"}`, perGold: true,
       note: "Everything each player put into fights, dealing it or soaking it, for their gold: carries and tanks on one scale. Above the dashed line (the lobby's average) did more with their gold." },
     d3: { tab: "3D", x: (p) => b(p).gold || 0, xName: "Gold earned", y: dealt, yName: "Damage to champions", three: true,
-      note: "Experimental. Gold goes up; damage dealt and taken lie on the floor. The plane is the gold the lobby's damage dealt and taken usually go with: below it did more fighting for their gold, above it less. Drag to turn, scroll to zoom, double-click to reset." },
+      note: "Experimental. Gold goes up; damage dealt and damage blocked lie on the floor. The plane is the gold the lobby's damage dealt and blocked usually go with: below it did more fighting for their gold, above it less. Drag to turn, scroll to zoom, double-click to reset." },
   };
   const sc = SCATTERS[scatterView] || SCATTERS.taken;
   const pts = players.filter((p) => p.build).map((p) => ({ p, x: sc.x(p), y: sc.y(p) }));
@@ -3479,7 +3479,10 @@ function lobbyCharts(redraw) {
     onclick: () => { scatterView = k; savePref("scatterView", k); redraw(); } }, v.tab)));
   out.push(h("section", { class: "lc" }, h("h4", {}, "Damage for what it cost", h("span", { class: "r" }, scTabs)),
     sc.three
-      ? scatter3d(pts.map((q) => ({ p: q.p, us: us(q.p), gold: b(q.p).gold || 0, dealt: dealt(q.p), taken: taken(q.p) })), { takenName, axis, ticks, tipOn, who })
+      // Depth is damage blocked (by resistances and shields); damage taken
+      // for games read before that was kept.
+      ? scatter3d(pts.map((q) => ({ p: q.p, us: us(q.p), gold: b(q.p).gold || 0, dealt: dealt(q.p), taken: full ? b(q.p).mitigated || 0 : taken(q.p) })),
+        { takenName: full ? "Damage blocked" : "Damage taken", takenWord: full ? "blocked" : "taken", axis, ticks, tipOn, who })
       : h("div", { class: "sc" }, h("span", { class: "sc-y dim" }, sc.yName), plot, h("span", { class: "sc-x dim" }, sc.xName)),
     h("p", { class: "dim note" }, sc.note)));
 
