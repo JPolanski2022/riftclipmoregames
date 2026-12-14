@@ -1594,6 +1594,22 @@ function renderMatchView() {
   renderBelow();
 }
 
+/** A player's 0-10 score as a small chip, with MVP / ACE. */
+function scoreChip(sc, big) {
+  if (!sc) return null;
+  const tier = sc.score >= 7.5 ? "hi" : sc.score >= 5 ? "mid" : "lo";
+  return h("span", { class: `score-chip ${tier}${big ? " big" : ""}`, title: `Riftclips score ${sc.score.toFixed(1)} of 10 · ${ordinal(sc.place)} of the lobby` },
+    h("b", { class: "num" }, sc.score.toFixed(1)), sc.badge ? h("i", { class: sc.badge.toLowerCase() }, sc.badge) : null);
+}
+const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+/** My score in this match, when it could be worked out. */
+function myScore() {
+  const d = state.details;
+  if (!d || !d.scores) return null;
+  const i = d.players.findIndex((p) => p.is_me);
+  return i >= 0 ? d.scores[i] : null;
+}
+
 /** "+21 LP" for a ranked game whose change was recorded; says so on a
  *  promotion or demotion. */
 function lpPill(c) {
@@ -1625,6 +1641,7 @@ function renderHeroInfo() {
       h("div", { class: "meta" },
         result && h("span", { class: "result " + (m.result === "win" ? "up" : m.result === "loss" ? "down" : live ? "live" : "") }, result),
         lpPill(state.details.lp),
+        scoreChip(myScore()),
         ...meta.map((t, i) => h("span", { class: "mi" + (i ? " num" : "") }, i ? h("span", { class: "sep" }, "·") : null, t)),
         me && multiBadge(me.build)),
       me && me.build ? h("div", { class: "hbuild" }, loadout(me.build, "sm"), itemsRow(me.build)) : null),
@@ -2160,7 +2177,7 @@ function renderBelow() {
   }
   if (state.matchMode === "review") {
     const review = reviewOverview();
-    box.replaceChildren(...[review.top, performanceRow(), deathsReview(review.draw), gameNumbersCard(), parCard(), playersCard(), teamCompareCard(), scoreboardCard(), objectivesCard(), buildCard(), buildPathCard()].filter(Boolean));
+    box.replaceChildren(...[review.top, performanceRow(), scoreCard(), deathsReview(review.draw), gameNumbersCard(), parCard(), playersCard(), teamCompareCard(), scoreboardCard(), objectivesCard(), buildCard(), buildPathCard()].filter(Boolean));
   } else {
     box.replaceChildren(h("div", { class: "sec-title" }, h("h2", {}, "Clips"), h("span", { class: "dim" }, d.clips.length ? `${d.clips.length} from this game` : "")), highlights());
   }
@@ -2745,6 +2762,8 @@ function playersCard() {
   const anyIcon = d.players.some((p) => p.profile_icon > 0);
   const anyBuild = d.players.some((p) => p.build);
   const maxDmg = Math.max(1, ...d.players.map((p) => (p.build && p.build.damage) || 0));
+  const scoreOf = (p) => (d.scores ? d.scores[d.players.indexOf(p)] : null);
+  const anyScore = d.players.some((p) => scoreOf(p));
   const rows = ordered.map((p, i) => h("tr", { class: [i === firstEnemy && i > 0 ? "sep" : "", p.is_me ? "me-row" : ""].filter(Boolean).join(" ") },
     h("td", { class: p.is_me ? "me" : "" }, h("span", { class: "champ-cell" }, champLevel(p.champion, p.build && p.build.level), loadout(p.build, "sm"), p.champion || "?")),
     h("td", {}, h("span", { class: "player-cell" }, anyIcon ? profileIcon(p.profile_icon || 0) : null, p.opgg
@@ -2753,6 +2772,7 @@ function playersCard() {
     h("td", {}, p.rank_tier ? rankCell(p.rank_tier, rankText(p)) : h("span", { class: "dim" }, "—")),
     h("td", {}, masteryCell(p.mastery_level || 0, p.mastery_points || 0)),
     h("td", { class: "numc" }, `${p.kills}/${p.deaths}/${p.assists}`),
+    anyScore ? h("td", { class: "scorec" }, scoreChip(scoreOf(p))) : null,
     anyBuild ? h("td", { class: "numc dmgc" }, ((p.build && p.build.damage) || 0).toLocaleString(), h("span", { class: "dmg-bar" + (p.team === myTeam ? " us" : "") }, h("i", { style: `width:${Math.round(100 * ((p.build && p.build.damage) || 0) / maxDmg)}%` }))) : null,
     h("td", { class: "numc" }, String(p.cs), mins > 0 ? h("span", { class: "dim cspm" }, (p.cs / mins).toFixed(1)) : null),
     anyBuild ? h("td", {}, itemsRow(p.build)) : null));
@@ -2762,8 +2782,31 @@ function playersCard() {
       team(state.links && state.links.allies, "Your team on op.gg"),
       team(state.links && state.links.enemies, "Enemy team on op.gg"))),
     h("div", { class: "table-scroll", tabIndex: 0, "aria-label": "Player statistics" }, h("table", { class: "players" },
-      h("tr", {}, h("th", {}, "Champion"), h("th", {}, "Player"), h("th", {}, "Rank"), h("th", {}, "Mastery"), h("th", { style: "text-align:right" }, "K/D/A"), anyBuild ? h("th", { style: "text-align:right" }, "Damage") : null, h("th", { style: "text-align:right" }, "CS", h("span", { class: "dim cspm" }, "/min")), anyBuild ? h("th", {}, "Items") : null),
+      h("tr", {}, h("th", {}, "Champion"), h("th", {}, "Player"), h("th", {}, "Rank"), h("th", {}, "Mastery"), h("th", { style: "text-align:right" }, "K/D/A"), anyScore ? h("th", { title: "Riftclips score: 0 to 10 against the rest of the lobby" }, "Score") : null, anyBuild ? h("th", { style: "text-align:right" }, "Damage") : null, h("th", { style: "text-align:right" }, "CS", h("span", { class: "dim cspm" }, "/min")), anyBuild ? h("th", {}, "Items") : null),
       ...rows)));
+}
+
+/** My score, my place in the lobby, and what lifted or held it back. */
+function scoreCard() {
+  const sc = myScore();
+  if (!sc) return null;
+  const parts = [...sc.parts].sort((a, b) => b.weight * b.z - a.weight * a.z);
+  const peak = 2.5;
+  const row = (x) => h("div", { class: "scp-row" },
+    h("span", { class: "scp-l" }, x.label, h("small", { class: "dim num" }, ` ${Math.round(x.weight * 100)}%`)),
+    h("span", { class: "scp-bar" }, h("i", { class: x.z >= 0 ? "up" : "down", style: x.z >= 0 ? `left:50%;width:${(50 * x.z) / peak}%` : `right:50%;width:${(50 * -x.z) / peak}%` })),
+    h("span", { class: "scp-v num " + (x.z >= 0.25 ? "up" : x.z <= -0.25 ? "down" : "dim") }, (x.z >= 0 ? "+" : "−") + Math.abs(x.z).toFixed(1)));
+  const best = parts.filter((x) => x.z >= 0.5).slice(0, 2).map((x) => x.label.toLowerCase());
+  const worst = parts.filter((x) => x.z <= -0.5).slice(-2).reverse().map((x) => x.label.toLowerCase());
+  const said = [best.length ? `Lifted by ${best.join(" and ")}.` : "", worst.length ? `Held back by ${worst.join(" and ")}.` : ""].filter(Boolean).join(" ");
+  return h("div", { class: "card", id: "score-card" },
+    h("h3", {}, "Your score", h("span", { class: "r dim" }, `${ordinal(sc.place)} of ${state.details.players.length} in the lobby`)),
+    h("div", { class: "scp" },
+      h("div", { class: "scp-main" }, scoreChip(sc, true), said ? h("p", { class: "scp-said" }, said) : null),
+      h("div", { class: "scp-parts" },
+        h("div", { class: "scp-row scp-h dim" }, h("span", {}, "Against the lobby (weight for your role)"), h("span", { class: "scp-axis" }, h("span", {}, "below"), h("span", {}, "average"), h("span", {}, "above")), h("span", {})),
+        ...parts.map(row))),
+    h("p", { class: "dim note" }, "0 to 10. Each number is measured against the other nine players (in standard deviations), weighed for your role, averaged, and put around 5.5; winning adds a little, losing takes a little. The best on the winning side is the MVP, on the losing side the ACE."));
 }
 
 /** How each death happened (from the game's timeline), loaded on demand.

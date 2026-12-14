@@ -38,15 +38,22 @@ pub struct MatchDetails {
     teams: Vec<league::lcu::TeamStats>,
     /// The LP this ranked game gained or lost, when recorded.
     lp: Option<library::lp::LpChange>,
+    /// Each player's 0-10 score (in the order of `players`), when the game
+    /// can be scored.
+    scores: Vec<Option<library::score::Score>>,
 }
 
 #[tauri::command]
 pub fn match_details(state: State<AppState>, id: i64) -> Result<MatchDetails, String> {
     let lib = lib(&state)?;
     let e = |e: library::Error| e.to_string();
+    let row = lib.get_match(id).map_err(e)?;
+    let players = lib.players(id).map_err(e)?;
+    let scores = library::score::for_match(&row, &players);
     Ok(MatchDetails {
-        row: lib.get_match(id).map_err(e)?,
-        players: lib.players(id).map_err(e)?,
+        row,
+        players,
+        scores,
         events: lib.events(id).map_err(e)?,
         clips: lib.clips(Some(id)).map_err(e)?,
         teams: lib.match_teams(id).map_err(e)?,

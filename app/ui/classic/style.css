@@ -969,3 +969,31 @@ table.scoreboard tr:first-child + .sb-group th { padding-top: 4px; }
 .legend i { width: 9px; height: 9px; border-radius: 2px; margin-left: 8px; }
 .legend .us { background: var(--up); } .legend .them { background: var(--down); }
 .sb-head { display: inline-flex; align-items: center; gap: 12px; }
+
+/* Riftclips score. */
+.score-chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 10px; font-size: 12.5px; background: var(--s2); color: var(--text); white-space: nowrap; line-height: 1.5; }
+.score-chip b { font-weight: 700; }
+.score-chip.hi { background: color-mix(in srgb, var(--up) 22%, transparent); }
+.score-chip.hi b { color: var(--up); }
+.score-chip.lo b { color: var(--down); }
+.score-chip i { font-style: normal; font-size: 10.5px; font-weight: 750; letter-spacing: .04em; padding: 0 5px; border-radius: 6px; }
+.score-chip i.mvp { background: var(--gold, #e8b34b); color: #1a1408; }
+.score-chip i.ace { background: #8b6fd6; color: #fff; }
+.score-chip.big { padding: 6px 14px; border-radius: 14px; gap: 10px; }
+.score-chip.big b { font-size: 34px; line-height: 1.1; }
+.score-chip.big i { font-size: 13px; padding: 2px 8px; }
+table.players td.scorec { white-space: nowrap; }
+.scp { display: grid; grid-template-columns: minmax(160px, 220px) minmax(0, 1fr); gap: 24px; align-items: start; }
+.scp-main { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.scp-said { margin: 0; font-size: 13px; line-height: 1.45; color: var(--dim); }
+.scp-parts { display: flex; flex-direction: column; }
+.scp-row { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(120px, 2fr) 44px; gap: 12px; align-items: center; padding: 4px 0; font-size: 13px; }
+.scp-h { font-size: 11.5px; padding-bottom: 6px; }
+.scp-axis { display: flex; justify-content: space-between; font-size: 11px; }
+.scp-l small { font-size: 11px; }
+.scp-bar { position: relative; height: 8px; border-radius: 4px; background: var(--s2); }
+.scp-bar::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--line2); }
+.scp-bar i { position: absolute; top: 0; bottom: 0; }
+.scp-bar i.up { background: var(--up); border-radius: 0 4px 4px 0; } .scp-bar i.down { background: var(--down); border-radius: 4px 0 0 4px; }
+.scp-v { text-align: right; font-weight: 600; }
+@media (max-width: 760px) { .scp { grid-template-columns: 1fr; } }

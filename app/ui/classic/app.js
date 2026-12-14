@@ -1493,7 +1493,8 @@ function renderHeroInfo() {
       live && me && stat(`${me.kills}/${me.deaths}/${me.assists}`, "KDA"),
       s && s.cs_per_min !== null && s.cs_per_min !== undefined && stat(s.cs_per_min.toFixed(1), "CS / min"),
       gold !== null && stat(signed(gold), "Gold lead", sideClass(gold)),
-      lpStat(state.details.lp)),
+      lpStat(state.details.lp),
+      myScore() ? h("div", {}, scoreChip(myScore(), true), h("small", {}, myScore().badge ? `Score · ${myScore().badge}` : "Score")) : null),
     video && h("div", { class: "hbtns" },
       h("button", { class: "white", id: "hero-play", onclick: () => { clearClipIfFull(); video.play().catch(() => {}); } }, icon("play"), state.clipFile ? "Play clips" : "Play match"),
       !state.clipFile && h("button", { class: "primary", id: "make-clip", onclick: startEditing }, icon("scissors"), "Make a clip"),
@@ -2117,7 +2118,7 @@ function leadAt(t) {
 function renderBelow() {
   const box = $("below");
   if (!box || !state.details) return;
-  box.replaceChildren(...[performanceRow(), parCard(), playersCard(), deathsReview(), gameNumbersCard(), scoreboardCard(), objectivesCard(), buildPathCard(), highlights(), moments()].filter(Boolean));
+  box.replaceChildren(...[performanceRow(), scoreCard(), parCard(), playersCard(), deathsReview(), gameNumbersCard(), scoreboardCard(), objectivesCard(), buildPathCard(), highlights(), moments()].filter(Boolean));
 }
 
 /** How each of my deaths happened (from the game's timeline, read from the
@@ -2440,6 +2441,8 @@ function parCard() {
 }
 
 function playersCard() {
+  const scoreOf = (p) => (state.details.scores ? state.details.scores[state.details.players.indexOf(p)] : null);
+  const anyScore = state.details.players.some((p) => scoreOf(p));
   const d = state.details;
   wantIcons(d.players.map((p) => p.champion));
   wantProfileIcons(d.players.map((p) => p.profile_icon || 0));
@@ -2459,14 +2462,16 @@ function playersCard() {
       : p.name)),
     h("td", {}, p.rank_tier ? rankCell(p.rank_tier, rankText(p)) : h("span", { class: "dim" }, "—")),
     h("td", { class: "numc" }, `${p.kills}/${p.deaths}/${p.assists}`),
-    h("td", { class: "numc" }, String(p.cs), mins > 0 ? h("span", { class: "dim cspm" }, (p.cs / mins).toFixed(1)) : null)));
+    h("td", { class: "numc" }, String(p.cs), mins > 0 ? h("span", { class: "dim cspm" }, (p.cs / mins).toFixed(1)) : null),
+    anyScore ? h("td", { class: "scorec" }, scoreChip(scoreOf(p))) : null));
   const team = (url, label) => url && h("button", { class: "ghost", onclick: () => invoke("open_opgg", { url }).catch(fail) }, label);
   return h("div", { class: "card", id: "players-card" },
     h("h3", {}, "Players", h("span", { class: "r", style: "display:flex;gap:4px" },
       team(state.links && state.links.allies, "Your team on op.gg"),
       team(state.links && state.links.enemies, "Enemy team on op.gg"))),
     h("table", { class: "players" },
-      h("tr", {}, h("th", {}, "Champion"), h("th", {}, "Player"), h("th", {}, "Rank"), h("th", { style: "text-align:right" }, "K/D/A"), h("th", { style: "text-align:right" }, "CS", h("span", { class: "dim cspm" }, "/min"))),
+      h("tr", {}, h("th", {}, "Champion"), h("th", {}, "Player"), h("th", {}, "Rank"), h("th", { style: "text-align:right" }, "K/D/A"), h("th", { style: "text-align:right" }, "CS", h("span", { class: "dim cspm" }, "/min")),
+        anyScore ? h("th", { title: "Riftclips score: 0 to 10 against the rest of the lobby" }, "Score") : null),
       ...rows));
 }
 
@@ -4482,4 +4487,44 @@ function lobbyCharts(redraw) {
     out.push(h("section", { class: "lc" }, h("h4", {}, "Damage by kind", h("span", { class: "r gn-legend dk-legend dim" }, ...KINDS.flatMap(([cls, name]) => [h("i", { class: cls }), name]))), ...rows));
   }
   return out;
+}
+
+// ================================================================ Riftclips score (ported from the Home look)
+/** A player's 0-10 score as a small chip, with MVP / ACE. */
+function scoreChip(sc, big) {
+  if (!sc) return null;
+  const tier = sc.score >= 7.5 ? "hi" : sc.score >= 5 ? "mid" : "lo";
+  return h("span", { class: `score-chip ${tier}${big ? " big" : ""}`, title: `Riftclips score ${sc.score.toFixed(1)} of 10 · ${ordinal(sc.place)} of the lobby` },
+    h("b", { class: "num" }, sc.score.toFixed(1)), sc.badge ? h("i", { class: sc.badge.toLowerCase() }, sc.badge) : null);
+}
+const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+/** My score in this match, when it could be worked out. */
+function myScore() {
+  const d = state.details;
+  if (!d || !d.scores) return null;
+  const i = d.players.findIndex((p) => p.is_me);
+  return i >= 0 ? d.scores[i] : null;
+}
+
+/** My score, my place in the lobby, and what lifted or held it back. */
+function scoreCard() {
+  const sc = myScore();
+  if (!sc) return null;
+  const parts = [...sc.parts].sort((a, b) => b.weight * b.z - a.weight * a.z);
+  const peak = 2.5;
+  const row = (x) => h("div", { class: "scp-row" },
+    h("span", { class: "scp-l" }, x.label, h("small", { class: "dim num" }, ` ${Math.round(x.weight * 100)}%`)),
+    h("span", { class: "scp-bar" }, h("i", { class: x.z >= 0 ? "up" : "down", style: x.z >= 0 ? `left:50%;width:${(50 * x.z) / peak}%` : `right:50%;width:${(50 * -x.z) / peak}%` })),
+    h("span", { class: "scp-v num " + (x.z >= 0.25 ? "up" : x.z <= -0.25 ? "down" : "dim") }, (x.z >= 0 ? "+" : "−") + Math.abs(x.z).toFixed(1)));
+  const best = parts.filter((x) => x.z >= 0.5).slice(0, 2).map((x) => x.label.toLowerCase());
+  const worst = parts.filter((x) => x.z <= -0.5).slice(-2).reverse().map((x) => x.label.toLowerCase());
+  const said = [best.length ? `Lifted by ${best.join(" and ")}.` : "", worst.length ? `Held back by ${worst.join(" and ")}.` : ""].filter(Boolean).join(" ");
+  return h("div", { class: "card", id: "score-card" },
+    h("h3", {}, "Your score", h("span", { class: "r dim" }, `${ordinal(sc.place)} of ${state.details.players.length} in the lobby`)),
+    h("div", { class: "scp" },
+      h("div", { class: "scp-main" }, scoreChip(sc, true), said ? h("p", { class: "scp-said" }, said) : null),
+      h("div", { class: "scp-parts" },
+        h("div", { class: "scp-row scp-h dim" }, h("span", {}, "Against the lobby (weight for your role)"), h("span", { class: "scp-axis" }, h("span", {}, "below"), h("span", {}, "average"), h("span", {}, "above")), h("span", {})),
+        ...parts.map(row))),
+    h("p", { class: "dim note" }, "0 to 10. Each number is measured against the other nine players (in standard deviations), weighed for your role, averaged, and put around 5.5; winning adds a little, losing takes a little. The best on the winning side is the MVP, on the losing side the ACE."));
 }

@@ -57,6 +57,14 @@ pub struct Facts {
     /// once the game's record has been read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pf: Option<Perf>,
+    /// My score (0-10, see `score`), my place in the lobby by it, and "MVP"
+    /// or "ACE" when I was the best on my side.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sc: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sp: Option<usize>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub sb: String,
 }
 
 /// End-of-game numbers for the analytics: mine, my team's totals, and my
@@ -158,6 +166,13 @@ pub fn facts(lib: &Library, summary: &MatchSummary, players: &[PlayerRow]) -> Re
                 odm: opp.map_or(0, |o| o.damage),
                 ogd: opp.map_or(0, |o| o.gold),
             });
+        }
+    }
+    if let Some(i) = players.iter().position(|p| p.is_me) {
+        if let Some(s) = crate::score::for_match(&summary.row, players).swap_remove(i) {
+            f.sc = Some(s.score);
+            f.sp = Some(s.place);
+            f.sb = s.badge;
         }
     }
     if let Some(c) = lib.lp_change(id)? {
