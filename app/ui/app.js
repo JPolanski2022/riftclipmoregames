@@ -3087,28 +3087,108 @@ function teamCompareCard() {
   return card;
 }
 
-/** An experimental 3D scatter: gold (x), damage dealt (up), damage taken
- *  (depth), one portrait per player. Drawn by hand (no library): the box,
+/** Least squares for z = c0 + c1 x + c2 y over [x, y, z] rows; a flat
+ *  plane at the mean when there aren't enough distinct points. */
+function fitPlane(rows) {
+  const n = rows.length;
+  const meanZ = n ? rows.reduce((a, r) => a + r[2], 0) / n : 0;
+  if (n < 4) return [meanZ, 0, 0];
+  // Normal equations (3 x 3), solved by elimination.
+  const A = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+  for (const [x, y, z] of rows) {
+    const v = [1, x, y];
+    for (let i = 0; i < 3; i++) { for (let j = 0; j < 3; j++) A[i][j] += v[i] * v[j]; A[i][3] += v[i] * z; }
+  }
+  for (let c = 0; c < 3; c++) {
+    let best = c;
+    for (let r = c + 1; r < 3; r++) if (Math.abs(A[r][c]) > Math.abs(A[best][c])) best = r;
+    if (Math.abs(A[best][c]) < 1e-9 * (Math.abs(A[0][0]) + 1)) return [meanZ, 0, 0];
+    [A[c], A[best]] = [A[best], A[c]];
+    for (let r = 0; r < 3; r++) {
+      if (r === c) continue;
+      const f = A[r][c] / A[c][c];
+      for (let k = c; k < 4; k++) A[r][k] -= f * A[c][k];
+    }
+  }
+  const out = [A[0][3] / A[0][0], A[1][3] / A[1][1], A[2][3] / A[2][2]];
+  return out.every(Number.isFinite) ? out : [meanZ, 0, 0];
+}
+
+/** A polygon cut to -1 <= y <= 1 (points [x, y, z]). */
+function clipY(poly) {
+  const cut = (pts, inside, at) => {
+    const out = [];
+    pts.forEach((p, i) => {
+      const q = pts[(i + 1) % pts.length];
+      if (inside(p)) out.push(p);
+      if (inside(p) !== inside(q)) { const t = (at - p[1]) / (q[1] - p[1]); out.push([p[0] + t * (q[0] - p[0]), at, p[2] + t * (q[2] - p[2])]); }
+    });
+    return out;
+  };
+  return cut(cut(poly, (p) => p[1] <= 1, 1), (p) => p[1] >= -1, -1);
+}
+
+/** A segment cut to -1 <= y <= 1, or null when it's all outside. */
+function clipYSeg(a, b) {
+  let t0 = 0, t1 = 1;
+  const dy = b[1] - a[1];
+  for (const [lim, sign] of [[1, 1], [-1, -1]]) {
+    // Keep sign * y <= sign * lim.
+    const da = sign * (a[1] - lim), dd = sign * dy;
+    if (Math.abs(dd) < 1e-12) { if (da > 0) return null; continue; }
+    const t = -da / dd;
+    if (dd > 0) t1 = Math.min(t1, t); else t0 = Math.max(t0, t);
+  }
+  if (t0 >= t1) return null;
+  const at = (t) => a.map((v, i) => v + t * (b[i] - v));
+  return [at(t0), at(t1)];
+}
+
+/** An experimental 3D scatter: damage dealt (x), gold (up), damage taken
+ *  (depth), one portrait per player, and the lobby's fitted plane of the
+ *  gold that damage dealt and taken go with. Drawn by hand (no library): the box,
  *  floor grid and drop lines in SVG, portraits as positioned elements;
  *  dragging turns it, the wheel zooms, a double-click resets. */
 function scatter3d(pts, o) {
+  // x, y (up), z.
   const AX = [
-    { key: "gold", name: "Gold", max: o.axis(Math.max(1, ...pts.map((q) => q.gold))) },
     { key: "dealt", name: "Damage dealt", max: o.axis(Math.max(1, ...pts.map((q) => q.dealt))) },
+    { key: "gold", name: "Gold", max: o.axis(Math.max(1, ...pts.map((q) => q.gold))) },
     { key: "taken", name: o.takenName, max: o.axis(Math.max(1, ...pts.map((q) => q.taken))) },
   ];
-  // Data to the cube [-1, 1]^3: x gold, y dealt (up), z taken.
-  const norm = (q) => [(2 * q.gold) / AX[0].max - 1, (2 * q.dealt) / AX[1].max - 1, (2 * q.taken) / AX[2].max - 1];
+  // Data to the cube [-1, 1]^3.
+  const norm = (q) => AX.map((a) => (2 * q[a.key]) / a.max - 1);
+  // The plane: gold = c0 + c1 dealt + c2 taken, fitted to the lobby (least
+  // squares); flat at the average when the numbers can't settle it.
+  const fit = fitPlane(pts.map((q) => [q.dealt, q.taken, q.gold]));
+  const expected = (dealt, taken) => fit[0] + fit[1] * dealt + fit[2] * taken;
   const START = { yaw: -0.6, pitch: 0.42, zoom: 1 };
   const view = { ...START };
   const svgNS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(svgNS, "svg");
   svg.setAttribute("class", "s3-svg");
   const dotsLayer = h("div", { class: "s3-dots" });
-  const box = h("div", { class: "s3", tabIndex: 0, role: "img", "aria-label": "3D chart of gold, damage dealt and damage taken for each player. Drag or use the arrow keys to turn it." }, svg, dotsLayer);
+  const box = h("div", { class: "s3", tabIndex: 0, role: "img", "aria-label": "3D chart of each player's gold (up) against damage dealt and taken, with the lobby's fitted plane. Drag or use the arrow keys to turn it." }, svg, dotsLayer);
+  // A bigger view: the chart over the whole window until closed.
+  const expandBtn = h("button", { type: "button", class: "ghost s3-expand", title: "Bigger view (Esc closes it)" }, "Expand");
+  const backdrop = h("div", { class: "s3-backdrop", hidden: true });
+  const setFull = (on) => {
+    box.classList.toggle("s3-full", on);
+    backdrop.hidden = !on;
+    expandBtn.textContent = on ? "Close" : "Expand";
+    hideTip();
+    if (on) { document.body.append(backdrop); box.focus(); } else backdrop.remove();
+    draw();
+  };
+  expandBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+  expandBtn.addEventListener("click", (e) => { e.stopPropagation(); setFull(!box.classList.contains("s3-full")); });
+  backdrop.addEventListener("click", () => setFull(false));
+  box.append(expandBtn);
   const dots = pts.map((q) => {
     const el = h("span", { class: "s3-dot " + (q.us ? "us" : "them") + (q.p.is_me ? " me" : "") }, champIcon(q.p.champion));
-    o.tipOn(el, `${o.who(q.p)}\n${q.dealt.toLocaleString()} dealt · ${q.taken.toLocaleString()} taken · ${q.gold.toLocaleString()} gold`);
+    const off = Math.round(q.gold - expected(q.dealt, q.taken));
+    o.tipOn(el, `${o.who(q.p)}\n${q.gold.toLocaleString()} gold · ${q.dealt.toLocaleString()} dealt · ${q.taken.toLocaleString()} taken\n`
+      + (Math.abs(off) < 100 ? "About on the plane" : off > 0 ? `${off.toLocaleString()} gold above the plane: less fighting for the gold` : `${(-off).toLocaleString()} gold below the plane: more fighting for the gold`));
     dotsLayer.append(el);
     return { q, el, v: norm(q) };
   });
@@ -3118,8 +3198,8 @@ function scatter3d(pts, o) {
     // Tilted so the camera looks down on the floor.
     const y2 = y * cp + z1 * sp, z2 = -y * sp + z1 * cp;
     const f = 6, k = f / (f + z2); // perspective
-    const r = Math.min(W, H) * 0.27 * view.zoom;
-    return { x: W / 2 + x1 * k * r, y: H * 0.5 - y2 * k * r, z: z2, k };
+    const r = Math.min(W * 0.22, H * 0.27) * view.zoom;
+    return { x: W / 2 + x1 * k * r, y: H * 0.46 - y2 * k * r, z: z2, k };
   };
   const el = (tag, attrs) => { const n = document.createElementNS(svgNS, tag); for (const [a, v] of Object.entries(attrs)) n.setAttribute(a, v); return n; };
   const draw = () => {
@@ -3138,7 +3218,7 @@ function scatter3d(pts, o) {
     for (const a of c) for (const b of c) { line([-1, a, b], [1, a, b], "s3-edge"); line([a, -1, b], [a, 1, b], "s3-edge"); line([a, b, -1], [a, b, 1], "s3-edge"); }
     // Tick labels on the edges facing the viewer (they change as it turns),
     // just outside the box, and the axis names beyond them.
-    const zf = P([0, -1, 1]).z < P([0, -1, -1]).z ? 1 : -1; // front edge for gold
+    const zf = P([0, -1, 1]).z < P([0, -1, -1]).z ? 1 : -1; // front edge for damage dealt
     const xf = P([1, -1, 0]).z < P([-1, -1, 0]).z ? 1 : -1; // front edge for damage taken
     for (const t of o.ticks(AX[0].max)) if (t) text([(2 * t) / AX[0].max - 1, -1, zf * 1.16], shortNum(t), "s3-tick");
     for (const t of o.ticks(AX[2].max)) if (t) text([xf * 1.16, -1, (2 * t) / AX[2].max - 1], shortNum(t), "s3-tick");
@@ -3148,6 +3228,15 @@ function scatter3d(pts, o) {
     const [vx, vz] = [[-1, -1], [-1, 1], [1, -1], [1, 1]].reduce((a, c) => (P([c[0], 0, c[1]]).x < P([a[0], 0, a[1]]).x ? c : a));
     for (const t of o.ticks(AX[1].max)) if (t) text([vx, (2 * t) / AX[1].max - 1, vz], shortNum(t), "s3-tick", -18);
     text([vx, 1.2, vz], AX[1].name, "s3-axis");
+    // The plane, cut to the box, with a few lines across it.
+    const planeY = (x, z) => (2 * expected(((x + 1) / 2) * AX[0].max, ((z + 1) / 2) * AX[2].max)) / AX[1].max - 1;
+    const poly = clipY([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, z]) => [x, planeY(x, z), z]));
+    if (poly.length >= 3) {
+      parts.push(el("polygon", { points: poly.map((v) => { const p = P(v); return `${p.x},${p.y}`; }).join(" "), class: "s3-plane" }));
+      for (const f of [-0.5, 0, 0.5]) {
+        for (const seg of [clipYSeg([f, planeY(f, -1), -1], [f, planeY(f, 1), 1]), clipYSeg([-1, planeY(-1, f), f], [1, planeY(1, f), f])]) if (seg) line(seg[0], seg[1], "s3-plane-line");
+      }
+    }
     // Drop lines and floor marks.
     for (const d of dots) {
       const [x, y, z] = d.v;
@@ -3159,8 +3248,12 @@ function scatter3d(pts, o) {
     // Portraits: nearer is bigger and on top.
     for (const d of dots) {
       const p = P(d.v);
-      const size = Math.round((d.q.p.is_me ? 34 : 28) * p.k);
+      // Portraits grow with the view (bigger when expanded).
+      const scale = Math.max(0.9, Math.min(1.7, Math.min(W * 0.22, H * 0.27) / 120));
+      const size = Math.round((d.q.p.is_me ? 34 : 28) * p.k * scale);
       d.el.style.cssText = `left:${p.x}px; top:${p.y}px; width:${size}px; height:${size}px; z-index:${Math.round(1000 - p.z * 100)}`;
+      // Seen through the plane when under it (the camera is above it).
+      d.el.classList.toggle("s3-under", view.pitch > 0.05 && d.v[1] < planeY(d.v[0], d.v[2]));
     }
   };
   // Turning: drag, arrow keys; a slow drift until the first touch.
@@ -3189,6 +3282,7 @@ function scatter3d(pts, o) {
   box.addEventListener("wheel", (e) => { e.preventDefault(); stopDrift(); view.zoom = Math.max(0.6, Math.min(2.2, view.zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08))); draw(); }, { passive: false });
   box.addEventListener("dblclick", () => { stopDrift(); Object.assign(view, START); draw(); });
   box.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && box.classList.contains("s3-full")) { e.preventDefault(); e.stopPropagation(); setFull(false); return; }
     const turn = { ArrowLeft: [-0.12, 0], ArrowRight: [0.12, 0], ArrowUp: [0, -0.1], ArrowDown: [0, 0.1] }[e.key];
     if (!turn) return;
     e.preventDefault(); stopDrift();
@@ -3352,7 +3446,7 @@ function lobbyCharts(redraw) {
     both: { tab: "Dealt + taken vs gold", x: (p) => b(p).gold || 0, xName: "Gold earned", y: (p) => dealt(p) + taken(p), yName: `Damage dealt + ${full ? "taken + blocked" : "taken"}`, perGold: true,
       note: "Everything each player put into fights, dealing it or soaking it, for their gold: carries and tanks on one scale. Above the dashed line (the lobby's average) did more with their gold." },
     d3: { tab: "3D", x: (p) => b(p).gold || 0, xName: "Gold earned", y: dealt, yName: "Damage to champions", three: true,
-      note: "Experimental. Drag to turn it, scroll to zoom, double-click to reset (arrow keys turn it too). Dashed lines drop each player to the floor, where gold and damage taken meet." },
+      note: "Experimental. Gold goes up; damage dealt and taken lie on the floor. The plane is the gold the lobby's damage dealt and taken usually go with: below it did more fighting for their gold, above it less. Drag to turn, scroll to zoom, double-click to reset." },
   };
   const sc = SCATTERS[scatterView] || SCATTERS.taken;
   const pts = players.filter((p) => p.build).map((p) => ({ p, x: sc.x(p), y: sc.y(p) }));

@@ -230,7 +230,7 @@ table.scoreboard tr:first-child + .sb-group th { padding-top: 4px; }
 .ds-seg > .num { padding: 1px 6px; border-radius: 9px; background: rgba(0, 0, 0, .45); color: #fff; font-size: 11.5px; }
 
 /* Experimental 3D scatter. */
-.s3 { position: relative; height: 380px; overflow: hidden; border-radius: var(--r); background: var(--s2); cursor: grab; touch-action: none; user-select: none; outline: none; }
+.s3 { position: relative; height: 440px; overflow: hidden; border-radius: var(--r); background: var(--s2); cursor: grab; touch-action: none; user-select: none; outline: none; }
 .s3:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
 .s3.grabbing { cursor: grabbing; }
 .s3-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -248,3 +248,9 @@ table.scoreboard tr:first-child + .sb-group th { padding-top: 4px; }
 .s3-dot .champ { display: block; width: 100%; height: 100%; border-radius: 50%; background-size: 112%; box-shadow: 0 0 0 2px var(--s2), 0 0 0 4px var(--down); }
 .s3-dot.us .champ { box-shadow: 0 0 0 2px var(--s2), 0 0 0 4px var(--up); }
 .s3-dot.me .champ { box-shadow: 0 0 0 2px var(--s2), 0 0 0 4px var(--up), 0 0 0 6px var(--accent); }
+.s3-plane { fill: var(--gold, #e8b34b); fill-opacity: .16; stroke: var(--gold, #e8b34b); stroke-opacity: .7; stroke-width: 1.2; }
+.s3-plane-line { stroke: var(--gold, #e8b34b); stroke-opacity: .35; stroke-width: 1; }
+.s3-dot.s3-under { opacity: .5; }
+.s3-expand { position: absolute; top: 10px; right: 10px; z-index: 2000; padding: 3px 10px; font-size: 12px; }
+.s3.s3-full { position: fixed; inset: 28px; height: auto; z-index: 90; box-shadow: 0 20px 60px rgba(0, 0, 0, .5); border: 1px solid var(--line2); }
+.s3-backdrop { position: fixed; inset: 0; z-index: 89; background: rgba(0, 0, 0, .55); }
