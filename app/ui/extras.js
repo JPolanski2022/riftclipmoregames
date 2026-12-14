@@ -1159,6 +1159,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.74", items: ["Match review: lobby stats, every player's end-of-game numbers as charts (who did the damage, damage for what it cost, lane against lane, damage by kind; with a 3D view) or as a full table.", "Insights: an \"All ranked\" queue choice, and damage and efficiency stats.", "Champ select: a u.gg Counters link for each enemy champion.", "From the main Riftclips: results missed while away come from match history, and ranks are noted at champ select so LP is tracked."] },
   { v: "0.2.73", items: ["LP gained or lost in each ranked game: shown on the match, and an LP card in Insights.", "Setting: Ignore Practice Tool games (not recorded, and left out of Matches and Insights).", "From the main Riftclips: whole-computer sound no longer crackles, crashes are logged and game tracking restarts itself, and a stuck overlay can't freeze game tracking."] },
   { v: "0.2.72", items: ["Fixed: a clip whose sound you changed played only the game sound once its full recording was gone (the wrong track was marked to play). Clips already changed are fixed when Riftclips starts."] },
   { v: "0.2.71", items: ["Sound menu: give every clip of a match the same sound at once (\"Every clip of this match\").", "Right-click a game in the sidebar: Clips' sound (one sound for all its clips), Read the game's details again, and Delete just the full recording."] },

@@ -32,6 +32,9 @@ enum Job {
     Look,
     /// A match just ended: keep trying until the client has it.
     AfterMatch,
+    /// Only note my ranks (at champ select, so the coming game's LP change
+    /// has a "before" to compare with).
+    Ranks,
 }
 
 pub struct DetailsWorker {
@@ -48,6 +51,10 @@ impl DetailsWorker {
 
     pub fn look_now(&self) {
         let _ = self.tx.lock().unwrap().send(Job::Look);
+    }
+
+    pub fn ranks_now(&self) {
+        let _ = self.tx.lock().unwrap().send(Job::Ranks);
     }
 
     pub fn after_match(&self) {
@@ -76,6 +83,12 @@ impl DetailsWorker {
                     wait = EVERY;
                     continue;
                 }
+                if job == Job::Ranks {
+                    // Keeps the current wait schedule (a retry after the last match
+                    // carries on with the next look).
+                    look_at_ranks(&app);
+                    continue;
+                }
                 let newest_done = run(&app, &status);
                 retry = match retry {
                     Some(i) if !newest_done && i < RETRIES.len() => Some(i),
@@ -93,6 +106,35 @@ impl DetailsWorker {
                 let _ = app.emit("details-changed", status.lock().unwrap().clone());
             }
         });
+    }
+}
+
+/// Compare my ranks now with the last look; returns how many matches got
+/// their LP change.
+fn record_lp(base_dir: &std::path::Path, lib: &Library, client: &league::client::LcuClient, puuid: &str, now: i64) -> usize {
+    let Ok((solo, flex)) = client.ranks(puuid) else { return 0 };
+    match library::lp::record(lib, &solo, &flex, now) {
+        Ok(ids) if !ids.is_empty() => {
+            crate::log(base_dir, &format!("details: LP change recorded for {} match(es)", ids.len()));
+            ids.len()
+        }
+        Ok(_) => 0,
+        Err(e) => {
+            crate::log(base_dir, &format!("details: LP: {e}"));
+            0
+        }
+    }
+}
+
+/// Just the rank look (champ select).
+fn look_at_ranks(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let Ok(lib) = Library::open(&db_path(&state.base_dir)) else { return };
+    let Some(creds) = league::process::ProcessWatcher::new().client_credentials() else { return };
+    let client = league::client::LcuClient::new(&creds);
+    let Ok(puuid) = client.my_puuid() else { return };
+    if record_lp(&state.base_dir, &lib, &client, &puuid, crate::commands::now_unix()) > 0 {
+        state.cloud.kick();
     }
 }
 
@@ -152,17 +194,7 @@ fn run(app: &AppHandle, status: &Arc<Mutex<DetailsStatus>>) -> bool {
         Err(e) => crate::log(base_dir, &format!("details: {e}")),
     }
     // LP: compare my ranks now with those after the previous game.
-    let mut lp_recorded = 0;
-    if let Ok((solo, flex)) = client.ranks(&puuid) {
-        match library::lp::record(&lib, &solo, &flex, now) {
-            Ok(ids) if !ids.is_empty() => {
-                lp_recorded = ids.len();
-                crate::log(base_dir, &format!("details: LP change recorded for {} match(es)", ids.len()));
-            }
-            Ok(_) => {}
-            Err(e) => crate::log(base_dir, &format!("details: LP: {e}")),
-        }
-    }
+    let lp_recorded = record_lp(base_dir, &lib, &client, &puuid, now);
     set(&|s| {
         s.busy = false;
         if let Err(e) = &result {

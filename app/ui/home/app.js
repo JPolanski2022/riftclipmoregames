@@ -805,7 +805,7 @@ async function renderStorage(snapshot) {
     return h("div", { class: "st-row" + (storageSel.has(r.match_id) ? " on" : "") },
       box,
       h("span", { class: "st-what", onclick: () => openMatch(r.match_id) }, champIcon(r.champion), h("span", {}, h("b", {}, r.champion || "Unknown champion"),
-        h("span", { class: "dim num" }, [r.result === "win" ? "Victory" : r.result === "loss" ? "Defeat" : "", r.queue, shortDate(r.started_at)].filter(Boolean).join(" · ")))),
+        h("span", { class: "dim num" }, [r.result === "win" ? "Victory" : r.result === "loss" ? "Defeat" : "", r.queue && stdQueue(r.queue), shortDate(r.started_at)].filter(Boolean).join(" · ")))),
       h("span", { class: "dim num" }, r.live ? "Recording now" : `${r.clips} clip${r.clips === 1 ? "" : "s"}`),
       size,
       h("button", { class: "ghost", disabled: r.live, onclick: async () => {
@@ -1617,7 +1617,7 @@ function renderHeroInfo() {
   const clipCount = d.clips.length;
   wantIcons([m.champion]);
   const portrait = h("span", { class: "lvl-pic portrait-wrap" }, champIcon(m.champion, "portrait"), me && me.build && me.build.level ? h("b", { class: "lvl num" }, String(me.build.level)) : null);
-  const meta = [m.queue || m.game_mode, shortDate(m.started_at), clock(m.duration), `${clipCount} clip${clipCount === 1 ? "" : "s"}`].filter(Boolean);
+  const meta = [(m.queue && stdQueue(m.queue)) || m.game_mode, shortDate(m.started_at), clock(m.duration), `${clipCount} clip${clipCount === 1 ? "" : "s"}`].filter(Boolean);
   box.replaceChildren(
     portrait,
     h("div", { class: "title" },
@@ -2160,7 +2160,7 @@ function renderBelow() {
   }
   if (state.matchMode === "review") {
     const review = reviewOverview();
-    box.replaceChildren(...[review.top, performanceRow(), deathsReview(review.draw), gameNumbersCard(), parCard(), playersCard(), teamCompareCard(), objectivesCard(), buildCard(), buildPathCard()].filter(Boolean));
+    box.replaceChildren(...[review.top, performanceRow(), deathsReview(review.draw), gameNumbersCard(), parCard(), playersCard(), teamCompareCard(), scoreboardCard(), objectivesCard(), buildCard(), buildPathCard()].filter(Boolean));
   } else {
     box.replaceChildren(h("div", { class: "sec-title" }, h("h2", {}, "Clips"), h("span", { class: "dim" }, d.clips.length ? `${d.clips.length} from this game` : "")), highlights());
   }
@@ -2983,6 +2983,442 @@ function teamCompareCard() {
   return card;
 }
 
+/** Least squares for z = c0 + c1 x + c2 y over [x, y, z] rows; a flat
+ *  plane at the mean when there aren't enough distinct points. */
+function fitPlane(rows) {
+  const n = rows.length;
+  const meanZ = n ? rows.reduce((a, r) => a + r[2], 0) / n : 0;
+  if (n < 4) return [meanZ, 0, 0];
+  // Normal equations (3 x 3), solved by elimination.
+  const A = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+  for (const [x, y, z] of rows) {
+    const v = [1, x, y];
+    for (let i = 0; i < 3; i++) { for (let j = 0; j < 3; j++) A[i][j] += v[i] * v[j]; A[i][3] += v[i] * z; }
+  }
+  for (let c = 0; c < 3; c++) {
+    let best = c;
+    for (let r = c + 1; r < 3; r++) if (Math.abs(A[r][c]) > Math.abs(A[best][c])) best = r;
+    if (Math.abs(A[best][c]) < 1e-9 * (Math.abs(A[0][0]) + 1)) return [meanZ, 0, 0];
+    [A[c], A[best]] = [A[best], A[c]];
+    for (let r = 0; r < 3; r++) {
+      if (r === c) continue;
+      const f = A[r][c] / A[c][c];
+      for (let k = c; k < 4; k++) A[r][k] -= f * A[c][k];
+    }
+  }
+  const out = [A[0][3] / A[0][0], A[1][3] / A[1][1], A[2][3] / A[2][2]];
+  return out.every(Number.isFinite) ? out : [meanZ, 0, 0];
+}
+
+/** A polygon cut to -1 <= y <= 1 (points [x, y, z]). */
+function clipY(poly) {
+  const cut = (pts, inside, at) => {
+    const out = [];
+    pts.forEach((p, i) => {
+      const q = pts[(i + 1) % pts.length];
+      if (inside(p)) out.push(p);
+      if (inside(p) !== inside(q)) { const t = (at - p[1]) / (q[1] - p[1]); out.push([p[0] + t * (q[0] - p[0]), at, p[2] + t * (q[2] - p[2])]); }
+    });
+    return out;
+  };
+  return cut(cut(poly, (p) => p[1] <= 1, 1), (p) => p[1] >= -1, -1);
+}
+
+/** A segment cut to -1 <= y <= 1, or null when it's all outside. */
+function clipYSeg(a, b) {
+  let t0 = 0, t1 = 1;
+  const dy = b[1] - a[1];
+  for (const [lim, sign] of [[1, 1], [-1, -1]]) {
+    // Keep sign * y <= sign * lim.
+    const da = sign * (a[1] - lim), dd = sign * dy;
+    if (Math.abs(dd) < 1e-12) { if (da > 0) return null; continue; }
+    const t = -da / dd;
+    if (dd > 0) t1 = Math.min(t1, t); else t0 = Math.max(t0, t);
+  }
+  if (t0 >= t1) return null;
+  const at = (t) => a.map((v, i) => v + t * (b[i] - v));
+  return [at(t0), at(t1)];
+}
+
+/** An experimental 3D scatter: damage dealt (x), gold (up), damage taken
+ *  (depth), one portrait per player, and the lobby's fitted plane of the
+ *  gold that damage dealt and taken go with. Drawn by hand (no library): the box,
+ *  floor grid and drop lines in SVG, portraits as positioned elements;
+ *  dragging turns it, the wheel zooms, a double-click resets. */
+function scatter3d(pts, o) {
+  // x, y (up), z.
+  const AX = [
+    { key: "dealt", name: "Damage dealt", max: o.axis(Math.max(1, ...pts.map((q) => q.dealt))) },
+    { key: "gold", name: "Gold", max: o.axis(Math.max(1, ...pts.map((q) => q.gold))) },
+    { key: "taken", name: o.takenName, max: o.axis(Math.max(1, ...pts.map((q) => q.taken))) },
+  ];
+  // Data to the cube [-1, 1]^3.
+  const norm = (q) => AX.map((a) => (2 * q[a.key]) / a.max - 1);
+  // The plane: gold = c0 + c1 dealt + c2 taken, fitted to the lobby (least
+  // squares); flat at the average when the numbers can't settle it.
+  const fit = fitPlane(pts.map((q) => [q.dealt, q.taken, q.gold]));
+  const expected = (dealt, taken) => fit[0] + fit[1] * dealt + fit[2] * taken;
+  const START = { yaw: -0.6, pitch: 0.42, zoom: 1 };
+  const view = { ...START };
+  const svgNS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("class", "s3-svg");
+  const dotsLayer = h("div", { class: "s3-dots" });
+  const box = h("div", { class: "s3", tabIndex: 0, role: "img", "aria-label": "3D chart of each player's gold (up) against damage dealt and taken, with the lobby's fitted plane. Drag or use the arrow keys to turn it." }, svg, dotsLayer);
+  // A bigger view: the chart over the whole window until closed.
+  const expandBtn = h("button", { type: "button", class: "ghost s3-expand", title: "Bigger view (Esc closes it)" }, "Expand");
+  const backdrop = h("div", { class: "s3-backdrop", hidden: true });
+  const setFull = (on) => {
+    box.classList.toggle("s3-full", on);
+    backdrop.hidden = !on;
+    expandBtn.textContent = on ? "Close" : "Expand";
+    hideTip();
+    if (on) { document.body.append(backdrop); box.focus(); } else backdrop.remove();
+    draw();
+  };
+  expandBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+  expandBtn.addEventListener("click", (e) => { e.stopPropagation(); setFull(!box.classList.contains("s3-full")); });
+  backdrop.addEventListener("click", () => setFull(false));
+  box.append(expandBtn);
+  const dots = pts.map((q) => {
+    const el = h("span", { class: "s3-dot " + (q.us ? "us" : "them") + (q.p.is_me ? " me" : "") }, champIcon(q.p.champion));
+    const off = Math.round(q.gold - expected(q.dealt, q.taken));
+    o.tipOn(el, `${o.who(q.p)}\n${q.gold.toLocaleString()} gold · ${q.dealt.toLocaleString()} dealt · ${q.taken.toLocaleString()} taken\n`
+      + (Math.abs(off) < 100 ? "About on the plane" : off > 0 ? `${off.toLocaleString()} gold above the plane: less fighting for the gold` : `${(-off).toLocaleString()} gold below the plane: more fighting for the gold`));
+    dotsLayer.append(el);
+    return { q, el, v: norm(q) };
+  });
+  const project = ([x, y, z], W, H) => {
+    const cy = Math.cos(view.yaw), sy = Math.sin(view.yaw), cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
+    const x1 = x * cy - z * sy, z1 = x * sy + z * cy;
+    // Tilted so the camera looks down on the floor.
+    const y2 = y * cp + z1 * sp, z2 = -y * sp + z1 * cp;
+    const f = 6, k = f / (f + z2); // perspective
+    const r = Math.min(W * 0.22, H * 0.27) * view.zoom;
+    return { x: W / 2 + x1 * k * r, y: H * 0.46 - y2 * k * r, z: z2, k };
+  };
+  const el = (tag, attrs) => { const n = document.createElementNS(svgNS, tag); for (const [a, v] of Object.entries(attrs)) n.setAttribute(a, v); return n; };
+  const draw = () => {
+    const W = box.clientWidth || 600, H = box.clientHeight || 340;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const P = (v) => project(v, W, H);
+    const parts = [];
+    const line = (a, b, cls) => { const p = P(a), q = P(b); parts.push(el("line", { x1: p.x, y1: p.y, x2: q.x, y2: q.y, class: cls })); };
+    const text = (v, str, cls, dx = 0, dy = 0) => { const p = P(v); const t = el("text", { x: p.x + dx, y: p.y + dy, class: cls }); t.textContent = str; parts.push(t); };
+    // Floor grid (y = -1) and the back walls' ticks.
+    for (const t of o.ticks(AX[0].max)) { const x = (2 * t) / AX[0].max - 1; line([x, -1, -1], [x, -1, 1], "s3-grid"); }
+    for (const t of o.ticks(AX[2].max)) { const z = (2 * t) / AX[2].max - 1; line([-1, -1, z], [1, -1, z], "s3-grid"); }
+    for (const t of o.ticks(AX[1].max)) { const y = (2 * t) / AX[1].max - 1; line([-1, y, -1], [-1, y, 1], "s3-grid faint"); line([-1, y, -1], [1, y, -1], "s3-grid faint"); }
+    // Box edges.
+    const c = [-1, 1];
+    for (const a of c) for (const b of c) { line([-1, a, b], [1, a, b], "s3-edge"); line([a, -1, b], [a, 1, b], "s3-edge"); line([a, b, -1], [a, b, 1], "s3-edge"); }
+    // Tick labels on the edges facing the viewer (they change as it turns),
+    // just outside the box, and the axis names beyond them.
+    const zf = P([0, -1, 1]).z < P([0, -1, -1]).z ? 1 : -1; // front edge for damage dealt
+    const xf = P([1, -1, 0]).z < P([-1, -1, 0]).z ? 1 : -1; // front edge for damage taken
+    for (const t of o.ticks(AX[0].max)) if (t) text([(2 * t) / AX[0].max - 1, -1, zf * 1.16], shortNum(t), "s3-tick");
+    for (const t of o.ticks(AX[2].max)) if (t) text([xf * 1.16, -1, (2 * t) / AX[2].max - 1], shortNum(t), "s3-tick");
+    text([0, -1, zf * 1.6], AX[0].name, "s3-axis");
+    text([xf * 1.6, -1, 0], AX[2].name, "s3-axis");
+    // The vertical axis on the leftmost upright edge.
+    const [vx, vz] = [[-1, -1], [-1, 1], [1, -1], [1, 1]].reduce((a, c) => (P([c[0], 0, c[1]]).x < P([a[0], 0, a[1]]).x ? c : a));
+    for (const t of o.ticks(AX[1].max)) if (t) text([vx, (2 * t) / AX[1].max - 1, vz], shortNum(t), "s3-tick", -18);
+    text([vx, 1.2, vz], AX[1].name, "s3-axis");
+    // The plane, cut to the box, with a few lines across it.
+    const planeY = (x, z) => (2 * expected(((x + 1) / 2) * AX[0].max, ((z + 1) / 2) * AX[2].max)) / AX[1].max - 1;
+    const poly = clipY([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, z]) => [x, planeY(x, z), z]));
+    if (poly.length >= 3) {
+      parts.push(el("polygon", { points: poly.map((v) => { const p = P(v); return `${p.x},${p.y}`; }).join(" "), class: "s3-plane" }));
+      for (const f of [-0.5, 0, 0.5]) {
+        for (const seg of [clipYSeg([f, planeY(f, -1), -1], [f, planeY(f, 1), 1]), clipYSeg([-1, planeY(-1, f), f], [1, planeY(1, f), f])]) if (seg) line(seg[0], seg[1], "s3-plane-line");
+      }
+    }
+    // Drop lines and floor marks.
+    for (const d of dots) {
+      const [x, y, z] = d.v;
+      line([x, y, z], [x, -1, z], "s3-drop " + (d.q.us ? "us" : "them"));
+      const f = P([x, -1, z]);
+      parts.push(el("circle", { cx: f.x, cy: f.y, r: 3, class: "s3-foot " + (d.q.us ? "us" : "them") }));
+    }
+    svg.replaceChildren(...parts);
+    // Portraits: nearer is bigger and on top.
+    for (const d of dots) {
+      const p = P(d.v);
+      // Portraits grow with the view (bigger when expanded).
+      const scale = Math.max(0.9, Math.min(1.7, Math.min(W * 0.22, H * 0.27) / 120));
+      const size = Math.round((d.q.p.is_me ? 34 : 28) * p.k * scale);
+      d.el.style.cssText = `left:${p.x}px; top:${p.y}px; width:${size}px; height:${size}px; z-index:${Math.round(1000 - p.z * 100)}`;
+      // Seen through the plane when under it (the camera is above it).
+      d.el.classList.toggle("s3-under", view.pitch > 0.05 && d.v[1] < planeY(d.v[0], d.v[2]));
+    }
+  };
+  // Turning: drag, arrow keys; a slow drift until the first touch.
+  let drift = true, frame = 0, dragging = null;
+  const clampPitch = () => { view.pitch = Math.max(-0.2, Math.min(1.45, view.pitch)); };
+  const tick = () => {
+    if (!box.isConnected && frame > 1) return; // left the page
+    frame++;
+    if (drift) view.yaw += 0.0025;
+    draw();
+    if (drift || frame < 3) requestAnimationFrame(tick);
+  };
+  const stopDrift = () => { drift = false; };
+  box.addEventListener("pointerdown", (e) => { stopDrift(); dragging = { x: e.clientX, y: e.clientY }; box.setPointerCapture(e.pointerId); box.classList.add("grabbing"); hideTip(); });
+  box.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    view.yaw += (e.clientX - dragging.x) * 0.008;
+    view.pitch += (e.clientY - dragging.y) * 0.008;
+    clampPitch();
+    dragging = { x: e.clientX, y: e.clientY };
+    draw();
+  });
+  const endDrag = () => { dragging = null; box.classList.remove("grabbing"); };
+  box.addEventListener("pointerup", endDrag);
+  box.addEventListener("pointercancel", endDrag);
+  box.addEventListener("wheel", (e) => { e.preventDefault(); stopDrift(); view.zoom = Math.max(0.6, Math.min(2.2, view.zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08))); draw(); }, { passive: false });
+  box.addEventListener("dblclick", () => { stopDrift(); Object.assign(view, START); draw(); });
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && box.classList.contains("s3-full")) { e.preventDefault(); e.stopPropagation(); setFull(false); return; }
+    const turn = { ArrowLeft: [-0.12, 0], ArrowRight: [0.12, 0], ArrowUp: [0, -0.1], ArrowDown: [0, 0.1] }[e.key];
+    if (!turn) return;
+    e.preventDefault(); stopDrift();
+    view.yaw += turn[0]; view.pitch += turn[1]; clampPitch(); draw();
+  });
+  if (window.ResizeObserver) new ResizeObserver(() => draw()).observe(box);
+  requestAnimationFrame(tick);
+  return box;
+}
+
+/** Every end-of-game number for all ten players, side by side: champions
+ *  across, stats down (grouped), the best in each row marked. Rates and
+ *  shares are worked out here from the totals. */
+function scoreTable() {
+  const d = state.details;
+  const players = d.players;
+  const me = players.find((p) => p.is_me);
+  const sides = [...new Set(players.map((p) => p.team))];
+  if (me) sides.sort((x, y) => (y === me.team) - (x === me.team));
+  const cols = sides.flatMap((t) => players.filter((p) => p.team === t));
+  const full = players.some((p) => p.build && p.build.stats_v >= 2);
+  const mins = Math.max(1, (d.match.duration || 0) / 60);
+  const b = (p) => p.build || {};
+  const teamSum = (p, f) => players.filter((q) => q.team === p.team).reduce((n, q) => n + f(q), 0);
+  const pct = (x, of) => (of ? Math.round((100 * x) / of) : 0);
+  const n = (v) => Math.round(v).toLocaleString();
+  const dec = (v) => v.toFixed(1);
+  // [label, value(p), format, "full" when only in fuller records, lower-is-better]
+  const GROUPS = [
+    ["Combat", [
+      ["K / D / A", (p) => p.kills + (p.assists || 0) / 2 - p.deaths / 2, (_, p) => `${p.kills}/${p.deaths}/${p.assists}`],
+      ["Kill participation", (p) => pct(p.kills + p.assists, teamSum(p, (q) => q.kills)), (v) => v + "%"],
+      ["Damage to champions", (p) => b(p).damage || 0, n],
+      ["Share of team damage", (p) => pct(b(p).damage || 0, teamSum(p, (q) => b(q).damage || 0)), (v) => v + "%"],
+      ["Damage per minute", (p) => (b(p).damage || 0) / mins, n],
+      ["Physical", (p) => b(p).physical || 0, n, "full"],
+      ["Magic", (p) => b(p).magic || 0, n, "full"],
+      ["True", (p) => b(p).true_damage || 0, n, "full"],
+      ["Largest killing spree", (p) => b(p).largest_spree || 0, n, "full"],
+      ["Largest critical strike", (p) => b(p).largest_crit || 0, n, "full"],
+    ]],
+    ["Survival & support", [
+      ["Damage taken", (p) => b(p).taken || 0, n],
+      ["Damage blocked", (p) => b(p).mitigated || 0, n, "full"],
+      ["Healing", (p) => b(p).healing || 0, n, "full"],
+      ["Shields on allies", (p) => b(p).shielding || 0, n, "full"],
+      ["Crowd control (s)", (p) => b(p).cc || 0, n, "full"],
+    ]],
+    ["Economy", [
+      ["Gold earned", (p) => b(p).gold || 0, n],
+      ["Gold per minute", (p) => (b(p).gold || 0) / mins, n],
+      ["Damage per 1k gold", (p) => (b(p).gold ? (1000 * (b(p).damage || 0)) / b(p).gold : 0), n],
+      ["CS", (p) => p.cs || 0, n],
+      ["CS per minute", (p) => (p.cs || 0) / mins, dec],
+      ["Jungle monsters", (p) => b(p).jungle_cs || 0, n, "full"],
+      ["Stolen from enemy jungle", (p) => b(p).enemy_jungle_cs || 0, n, "full"],
+    ]],
+    ["Vision", [
+      ["Vision score", (p) => b(p).vision || 0, n],
+      ["Vision per minute", (p) => (b(p).vision || 0) / mins, dec],
+      ["Wards placed", (p) => b(p).wards || 0, n],
+      ["Control wards bought", (p) => b(p).control_wards || 0, n, "full"],
+      ["Wards killed", (p) => b(p).wards_killed || 0, n, "full"],
+    ]],
+    ["Objectives", [
+      ["Damage to objectives", (p) => b(p).objectives || 0, n, "full"],
+      ["Damage to towers", (p) => b(p).towers || 0, n, "full"],
+      ["Towers destroyed", (p) => b(p).tower_kills || 0, n, "full"],
+    ]],
+  ];
+  wantIcons(cols.map((p) => p.champion));
+  const head = h("tr", {}, h("th", {}),
+    ...cols.map((p, i) => h("th", { class: ["sb-p", me && p.team === me.team ? "us" : "them", p.is_me ? "me" : "", i === 5 ? "sb-split" : ""].filter(Boolean).join(" "),
+      title: `${p.champion} · ${(p.riot_id || p.name || "").split("#")[0]}` }, champIcon(p.champion))));
+  const body = [];
+  for (const [group, rows] of GROUPS) {
+    const shown = rows.filter((r) => r[3] !== "full" || full);
+    if (!shown.length) continue;
+    body.push(h("tr", { class: "sb-group" }, h("th", { colSpan: cols.length + 1 }, group)));
+    for (const [label, f, fmt] of shown) {
+      const vals = cols.map(f);
+      const best = Math.max(...vals);
+      // Marked only when it stands out (not a tie across most of the lobby).
+      const lead = best > 0 && vals.filter((v) => v === best).length <= 2;
+      body.push(h("tr", {}, h("th", { class: "sb-l" }, label),
+        ...cols.map((p, i) => h("td", { class: ["num", p.is_me ? "me" : "", i === 5 ? "sb-split" : "", lead && vals[i] === best ? "best" : ""].filter(Boolean).join(" ") }, fmt(vals[i], p)))));
+    }
+  }
+  return [
+    h("div", { class: "table-scroll", tabIndex: 0, "aria-label": "Every player's end-of-game numbers" },
+      h("table", { class: "scoreboard" }, head, ...body)),
+    full ? null : h("p", { class: "dim note" }, "More rows (damage by type, healing, crowd control, objectives) appear once Riftclips re-reads this game from the League client."),
+  ];
+}
+
+let scoreView = loadPref("scoreView", "charts");
+let scatterView = loadPref("scatterView", "taken");
+
+/** The lobby's end-of-game numbers as charts (or the full table). */
+function scoreboardCard() {
+  const d = state.details;
+  const players = d.players;
+  const sides = [...new Set(players.map((p) => p.team))];
+  if (sides.length !== 2 || !players.some((p) => p.build)) return null;
+  const card = h("div", { class: "card", id: "scoreboard-card" });
+  const redraw = () => card.replaceWith(scoreboardCard());
+  const views = h("div", { class: "seg" }, ...[["charts", "Charts"], ["table", "Table"]].map(([k, label]) =>
+    h("button", { type: "button", class: k === scoreView ? "active" : "", "aria-pressed": String(k === scoreView),
+      onclick: () => { scoreView = k; savePref("scoreView", k); redraw(); } }, label)));
+  card.append(
+    h("h3", {}, "Lobby stats", h("span", { class: "r sb-head" }, h("span", { class: "legend" }, h("i", { class: "us" }), "Your team", h("i", { class: "them" }), "Enemy team"), views)),
+    ...(scoreView === "table" ? scoreTable() : lobbyCharts(redraw)).filter(Boolean));
+  return card;
+}
+
+/** Charts of the lobby: who did the damage, damage against what it cost,
+ *  lane against lane, and damage by kind. */
+function lobbyCharts(redraw) {
+  const d = state.details;
+  const players = d.players;
+  const me = players.find((p) => p.is_me);
+  const sides = [...new Set(players.map((p) => p.team))];
+  if (me) sides.sort((x, y) => (y === me.team) - (x === me.team));
+  const us = (p) => (me ? p.team === me.team : p.team === sides[0]);
+  const b = (p) => p.build || {};
+  const full = players.some((p) => p.build && p.build.stats_v >= 2);
+  const who = (p) => `${p.champion}${p.is_me ? " (you)" : ""}`;
+  const tipOn = (el, text) => {
+    el.addEventListener("mouseenter", () => { const r = el.getBoundingClientRect(); showTip(text, r.left + r.width / 2, r.top); });
+    el.addEventListener("mouseleave", hideTip);
+    return el;
+  };
+  wantIcons(players.map((p) => p.champion));
+  const out = [];
+
+  // 1. Each team's damage, split by player.
+  const shareRows = sides.map((t) => {
+    const team = players.filter((p) => p.team === t).sort((x, y) => (b(y).damage || 0) - (b(x).damage || 0));
+    const total = team.reduce((n, p) => n + (b(p).damage || 0), 0);
+    const side = us(team[0]) ? "us" : "them";
+    return h("div", { class: "ds-row" },
+      h("span", { class: "ds-name dim" }, side === "us" ? "Your team" : "Enemy team", h("b", { class: "num" }, shortNum(total))),
+      h("div", { class: "ds-bar " + side }, ...team.map((p, i) => {
+        const v = b(p).damage || 0, share = total ? (100 * v) / total : 0;
+        const seg = h("span", { class: "ds-seg" + (p.is_me ? " me" : ""), style: `flex:${Math.max(share, 0.01)} 1 0; --o:${1 - i * 0.1}` },
+          share >= 9 ? champIcon(p.champion) : null, share >= 13 ? h("span", { class: "num" }, Math.round(share) + "%") : null);
+        return tipOn(seg, `${who(p)}\n${v.toLocaleString()} damage · ${Math.round(share)}% of the team's`);
+      })));
+  });
+  out.push(h("section", { class: "lc" }, h("h4", {}, "Who did the damage"), ...shareRows));
+
+  // 2. Damage against what it cost (damage taken, or gold).
+  const dealt = (p) => b(p).damage || 0;
+  const taken = (p) => (b(p).taken || 0) + (b(p).mitigated || 0);
+  const takenName = full ? "Damage taken + blocked" : "Damage taken";
+  const SCATTERS = {
+    taken: { tab: "Dealt vs taken", x: taken, xName: takenName, y: dealt, yName: "Damage to champions",
+      note: "Up and left: dealt a lot, took little. Right: soaked up the fight." },
+    gold: { tab: "Damage vs gold", x: (p) => b(p).gold || 0, xName: "Gold earned", y: dealt, yName: "Damage to champions", perGold: true,
+      note: "The dashed line is the lobby's damage per gold: above it got more out of their gold." },
+    both: { tab: "Dealt + taken vs gold", x: (p) => b(p).gold || 0, xName: "Gold earned", y: (p) => dealt(p) + taken(p), yName: `Damage dealt + ${full ? "taken + blocked" : "taken"}`, perGold: true,
+      note: "Everything each player put into fights, dealing it or soaking it, for their gold: carries and tanks on one scale. Above the dashed line (the lobby's average) did more with their gold." },
+    d3: { tab: "3D", x: (p) => b(p).gold || 0, xName: "Gold earned", y: dealt, yName: "Damage to champions", three: true,
+      note: "Experimental. Gold goes up; damage dealt and taken lie on the floor. The plane is the gold the lobby's damage dealt and taken usually go with: below it did more fighting for their gold, above it less. Drag to turn, scroll to zoom, double-click to reset." },
+  };
+  const sc = SCATTERS[scatterView] || SCATTERS.taken;
+  const pts = players.filter((p) => p.build).map((p) => ({ p, x: sc.x(p), y: sc.y(p) }));
+  // Four round steps up to just past the biggest value.
+  const axis = (v) => { const raw = Math.max(v * 1.06, 4) / 4, e = Math.pow(10, Math.floor(Math.log10(raw))); const step = [1, 2, 5, 10].map((m) => m * e).find((m) => m >= raw); return Math.ceil((v * 1.06) / step) * step || step * 4; };
+  const xMax = axis(Math.max(1, ...pts.map((q) => q.x))), yMax = axis(Math.max(1, ...pts.map((q) => q.y)));
+  const stepOf = (max) => { const e = Math.pow(10, Math.floor(Math.log10(max / 4))); return [1, 2, 5, 10].map((m) => m * e).find((m) => max / (m) <= 6 && Number.isInteger(+(max / m).toFixed(6))); };
+  const ticks = (max) => { const st = stepOf(max) || max / 4; const t = []; for (let v = 0; v <= max + 1e-6; v += st) t.push(v); return t; };
+  const plot = h("div", { class: "sc-plot", role: "img", "aria-label": `${sc.yName} against ${sc.xName.toLowerCase()} for each player` },
+    ...ticks(yMax).map((v) => h("i", { class: "sc-gy", style: `bottom:${(100 * v) / yMax}%` }, h("span", { class: "num" }, shortNum(v)))),
+    ...ticks(xMax).map((v) => h("i", { class: "sc-gx", style: `left:${(100 * v) / xMax}%` }, h("span", { class: "num" }, shortNum(v)))));
+  if (sc.perGold) {
+    const gold = pts.reduce((n, q) => n + q.x, 0), dmg = pts.reduce((n, q) => n + q.y, 0);
+    if (gold > 0) {
+      const k = dmg / gold; // y = k x, clipped to the plot
+      const x2 = Math.min(xMax, yMax / k), y2 = k * x2;
+      const line = h("div", { class: "sc-avg" });
+      line.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none"><line x1="0" y1="100" x2="${(100 * x2) / xMax}" y2="${100 - (100 * y2) / yMax}" vector-effect="non-scaling-stroke"/></svg>`;
+      plot.append(line);
+    }
+  }
+  // The player's own dot last, so it sits on top.
+  for (const q of [...pts].sort((a, c) => a.p.is_me - c.p.is_me)) {
+    const extra = sc.perGold && q.x ? ` · ${Math.round((1000 * q.y) / q.x).toLocaleString()} per 1k gold` : "";
+    const yText = scatterView === "both" ? `${q.y.toLocaleString()} dealt + taken (${dealt(q.p).toLocaleString()} dealt, ${taken(q.p).toLocaleString()} taken)` : `${q.y.toLocaleString()} damage`;
+    plot.append(tipOn(h("span", { class: "sc-dot " + (us(q.p) ? "us" : "them") + (q.p.is_me ? " me" : ""), style: `left:${(100 * q.x) / xMax}%; bottom:${(100 * q.y) / yMax}%` }, champIcon(q.p.champion)),
+      `${who(q.p)}\n${yText} · ${q.x.toLocaleString()} ${sc.xName.toLowerCase()}${extra}`));
+  }
+  const scTabs = h("div", { class: "seg" }, ...Object.entries(SCATTERS).map(([k, v]) => h("button", { type: "button", class: k === scatterView ? "active" : "",
+    onclick: () => { scatterView = k; savePref("scatterView", k); redraw(); } }, v.tab)));
+  out.push(h("section", { class: "lc" }, h("h4", {}, "Damage for what it cost", h("span", { class: "r" }, scTabs)),
+    sc.three
+      ? scatter3d(pts.map((q) => ({ p: q.p, us: us(q.p), gold: b(q.p).gold || 0, dealt: dealt(q.p), taken: taken(q.p) })), { takenName, axis, ticks, tipOn, who })
+      : h("div", { class: "sc" }, h("span", { class: "sc-y dim" }, sc.yName), plot, h("span", { class: "sc-x dim" }, sc.xName)),
+    h("p", { class: "dim note" }, sc.note)));
+
+  // 3. Lane against lane.
+  const ROLES = [["TOP", "Top"], ["JUNGLE", "Jungle"], ["MIDDLE", "Mid"], ["BOTTOM", "Bot"], ["UTILITY", "Support"]];
+  const mins = Math.max(1, (d.match.duration || 0) / 60);
+  const LANE_STATS = [["Damage", (p) => b(p).damage || 0, shortNum], ["Gold", (p) => b(p).gold || 0, shortNum], ["CS", (p) => p.cs || 0, String], ["Vision", (p) => b(p).vision || 0, String]];
+  const pos = (p) => (p.position || "").toUpperCase();
+  const pairs = ROLES.map(([k, name]) => [name, players.find((p) => us(p) && pos(p) === k), players.find((p) => !us(p) && pos(p) === k)]).filter(([, a, c]) => a && c);
+  if (pairs.length) {
+    const head = h("div", { class: "lane-row lane-h dim" }, h("span", {}), ...LANE_STATS.map(([n]) => h("span", {}, n)), h("span", {}));
+    const rows = pairs.map(([role, a, c]) => h("div", { class: "lane-row" + (a.is_me ? " me" : "") },
+      h("span", { class: "lane-who" }, champIcon(a.champion), h("span", {}, h("b", {}, a.champion), h("small", { class: "dim" }, role))),
+      ...LANE_STATS.map(([name, f, fmt]) => {
+        const x = f(a), y = f(c), top = Math.max(x, y, 1);
+        const w = (50 * Math.abs(x - y)) / top;
+        const cell = h("span", { class: "lane-cell" },
+          h("span", { class: "lane-v num" + (x > y ? " win" : "") }, fmt(x)),
+          h("span", { class: "lane-bar" }, h("i", { class: x >= y ? "us" : "them", style: x >= y ? `right:50%;width:${w}%` : `left:50%;width:${w}%` })),
+          h("span", { class: "lane-v num" + (y > x ? " win" : "") }, fmt(y)));
+        return tipOn(cell, `${role} ${name.toLowerCase()}: ${a.champion} ${x.toLocaleString()} · ${c.champion} ${y.toLocaleString()}` + (name === "CS" ? ` (${(x / mins).toFixed(1)} vs ${(y / mins).toFixed(1)} a minute)` : ""));
+      }),
+      h("span", { class: "lane-who them" }, h("span", {}, h("b", {}, c.champion), h("small", { class: "dim" }, role)), champIcon(c.champion))));
+    out.push(h("section", { class: "lc" }, h("h4", {}, "Lane against lane", h("span", { class: "r dim lane-key" }, "Bar points to whoever was ahead")), head, ...rows));
+  }
+
+  // 4. Damage by kind, every player on one scale.
+  if (full) {
+    const ordered = sides.flatMap((t) => players.filter((p) => p.team === t && p.build));
+    const peak = Math.max(1, ...ordered.map((p) => b(p).damage || 0));
+    const KINDS = [["phys", "Physical", "physical"], ["magic", "Magic", "magic"], ["true", "True", "true_damage"]];
+    const rows = ordered.map((p, i) => h("div", { class: "dk-row" + (p.is_me ? " me" : "") + (i && us(p) !== us(ordered[i - 1]) ? " gap" : "") },
+      h("span", { class: "dk-who " + (us(p) ? "us" : "them") }, champIcon(p.champion), h("span", {}, p.champion)),
+      h("span", { class: "dk-bar" }, ...KINDS.map(([cls, name, key]) => {
+        const v = b(p)[key] || 0;
+        return v ? tipOn(h("i", { class: cls, style: `width:${(100 * v) / peak}%` }), `${who(p)}\n${name} ${v.toLocaleString()} (${Math.round((100 * v) / Math.max(1, b(p).damage))}%)`) : null;
+      })),
+      h("b", { class: "num" }, shortNum(b(p).damage || 0))));
+    out.push(h("section", { class: "lc" }, h("h4", {}, "Damage by kind", h("span", { class: "r gn-legend dk-legend dim" }, ...KINDS.flatMap(([cls, name]) => [h("i", { class: cls }), name]))), ...rows));
+  }
+  return out;
+}
+
 /** My rune page, summoner spells and items, by name. */
 function buildCard() {
   const me = myPlayer();
@@ -3068,11 +3504,15 @@ document.addEventListener("keydown", (e) => {
 
 const hist = { queue: loadPref("histQueue", "all"), champ: "", acct: "", shown: 0, players: new Map() };
 const HIST_BATCH = 30;
-const queueKey = (m) => m.queue || (m.game_mode === "ARAM" ? "ARAM" : m.game_mode === "OUTPLAYED" ? "Imported" : "Other");
+/** One name per queue (see insights.js), as given when that isn't loaded. */
+function stdQueue(q) { return typeof RiftInsights !== "undefined" && RiftInsights.queueName ? RiftInsights.queueName(q) : q; }
+const queueKey = (m) => (m.queue ? stdQueue(m.queue) : m.game_mode === "ARAM" ? "ARAM" : m.game_mode === "OUTPLAYED" ? "Imported" : "Other");
+/** "ranked" picks every ranked queue at once. */
+const inHistQueue = (m) => hist.queue === "all" || (hist.queue === "ranked" ? /ranked/i.test(queueKey(m)) : queueKey(m) === hist.queue);
 
 function histMatches() {
   return state.matches.filter((m) =>
-    (hist.queue === "all" || queueKey(m) === hist.queue) &&
+    inHistQueue(m) &&
     (!hist.champ || m.champion === hist.champ) &&
     (!hist.acct || accountKey(m) === hist.acct));
 }
@@ -3082,10 +3522,12 @@ function renderHistoryFilters() {
   const count = (key) => state.matches.reduce((n, m) => (n.set(key(m), (n.get(key(m)) || 0) + 1), n), new Map());
   const allQueues = [...count(queueKey)].sort((x, y) => y[1] - x[1]).map(([q]) => q);
   const queues = allQueues.slice(0, 3);
-  if (hist.queue !== "all" && !queues.includes(hist.queue)) queues.push(hist.queue);
-  $("hist-queue").replaceChildren(...["all", ...queues].map((q) => h("button", { class: q === hist.queue ? "active" : "", onclick: () => {
+  const anyRanked = allQueues.some((q) => /ranked/i.test(q));
+  if (hist.queue === "ranked" && !anyRanked) hist.queue = "all";
+  if (hist.queue !== "all" && hist.queue !== "ranked" && !queues.includes(hist.queue)) queues.push(hist.queue);
+  $("hist-queue").replaceChildren(...["all", ...(anyRanked ? ["ranked"] : []), ...queues].map((q) => h("button", { class: q === hist.queue ? "active" : "", onclick: () => {
     hist.queue = q; savePref("histQueue", q); renderHistory();
-  } }, q === "all" ? "All queues" : q)));
+  } }, q === "all" ? "All queues" : q === "ranked" ? "Ranked" : q)));
   if (allQueues.length > 3) $("hist-queue").append(h("select", { "aria-label": "More queues", onchange: (e) => {
     if (e.target.value) { hist.queue = e.target.value; savePref("histQueue", hist.queue); renderHistory(); }
   } }, h("option", { value: "" }, "More queues"), ...allQueues.slice(3).map((q) => h("option", { value: q }, q))));
@@ -3440,6 +3882,14 @@ function linkButton(url, label, cls) {
   return url && h("button", { class: cls || "ghost", onclick: () => invoke("open_opgg", { url }).catch(fail) }, icon("link"), label);
 }
 
+/** u.gg's page of champions that counter `champion`. */
+function uggCounters(champion) {
+  if (!champion) return null;
+  const SPECIAL = { "Nunu & Willump": "nunu", "Renata Glasc": "renata" };
+  const slug = SPECIAL[champion] || champion.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return slug ? `https://u.gg/lol/champions/${slug}/counter` : null;
+}
+
 function seatRow(seat, enemy) {
   const pos = POSITION_NAMES[seat.position] || "";
   const who = seat.hidden
@@ -3459,7 +3909,8 @@ function seatRow(seat, enemy) {
     h("div", { class: "links" },
       seat.lane_opponent ? h("span", { class: "pill" }, "Lane opponent") : null,
       enemy ? linkButton(seat.matchup, "op.gg matchup") : linkButton(seat.build, "Build"),
-      linkButton(seat.onetricks, enemy ? "onetricks matchup" : "onetricks")));
+      linkButton(seat.onetricks, enemy ? "onetricks matchup" : "onetricks"),
+      enemy ? linkButton(uggCounters(seat.champion), "u.gg counters") : null));
 }
 
 function renderChampSelect() {

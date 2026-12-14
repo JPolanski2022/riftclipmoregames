@@ -143,8 +143,12 @@ fn fetch_client_info(tx: Sender<Internal>) {
                 let client = LcuClient::new(&creds);
                 if let Ok((session, players)) = client.game_players() {
                     if !players.is_empty() {
-                        let queue = if session.queue_description.is_empty() {
-                            league::lcu::queue_name(session.queue_id).to_string()
+                        // The standard name for queues it knows ("Ranked Flex"), so
+                        // games match those read back from the match history; else
+                        // the client's own description.
+                        let known = league::lcu::queue_name(session.queue_id);
+                        let queue = if (known != "Other" && known != "Custom") || session.queue_description.is_empty() {
+                            known.to_string()
                         } else {
                             session.queue_description
                         };

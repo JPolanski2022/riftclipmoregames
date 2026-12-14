@@ -33,11 +33,19 @@ window.RiftInsights = (() => {
   const pct = (x) => (x === null || x === undefined ? "—" : Math.round(x * 100) + "%");
   const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
   // The desktop passes its own queue names (one name per queue, see `opts.queueName`).
-  let tidyQueue = (q) => q;
   const QUEUE_SHORT = { "Ranked Solo/Duo": "Solo/Duo", "Ranked Flex": "Flex", "Normal Draft": "Draft", "Normal Blind": "Blind" };
   /** A Practice Tool game: not a real match, left out of the numbers unless asked for. */
   const isPractice = (m) => m.gm === "PRACTICETOOL" || /practice/i.test(m.q || "");
-  const queueOf = (m) => (m.q ? tidyQueue(m.q) : null) || (m.gm === "ARAM" ? "ARAM" : m.gm === "OUTPLAYED" ? "Imported" : "Other");
+  /** One name per queue, whether it came from the client's match history
+   *  ("Ranked Flex") or from the game being played ("5v5 Ranked Flex games"). */
+  const QUEUE_NAMES = [[/ranked solo/i, "Ranked Solo/Duo"], [/ranked flex/i, "Ranked Flex"], [/draft pick/i, "Normal Draft"], [/blind pick/i, "Normal Blind"],
+    [/\baram\b/i, "ARAM"], [/quickplay|swiftplay/i, "Quickplay"], [/clash/i, "Clash"], [/arena/i, "Arena"]];
+  const queueName = (q) => (QUEUE_NAMES.find(([re]) => re.test(q || "")) || [null, q])[1];
+  const queueOf = (m) => (m.q ? queueName(m.q) : m.gm === "ARAM" ? "ARAM" : m.gm === "OUTPLAYED" ? "Imported" : "Other");
+  /** Any ranked queue (Solo/Duo, Flex and any other ranked 5v5). */
+  const isRanked = (m) => /ranked/i.test(queueOf(m));
+  /** Whether a game is in the queue chosen: one queue, "ranked" for all of them, or "all". */
+  const inQueue = (m, q) => q === "all" || (q === "ranked" ? isRanked(m) : queueOf(m) === q);
   const ROLES = { TOP: "Top", JUNGLE: "Jungle", MIDDLE: "Mid", BOTTOM: "Bot", UTILITY: "Support" };
   const name = (id) => (id || "").split("#")[0];
 
@@ -321,7 +329,9 @@ window.RiftInsights = (() => {
         metric("KDA", (m) => (m.k + m.a) / Math.max(1, m.d), (v) => v.toFixed(2)),
         metric("CS / min", (m) => (m.f && m.f.cs && m.dur ? m.f.cs / (m.dur / 60) : null), (v) => v.toFixed(1)),
         metric("Lane gold at 10", (m) => (m.f ? m.f.l10 : null), (v) => signed(v), true),
-        metric("Team gold at 15", (m) => (m.f ? m.f.g15 : null), (v) => signed(v), true)),
+        metric("Team gold at 15", (m) => (m.f ? m.f.g15 : null), (v) => signed(v), true),
+        metric("Damage share", (m) => (m.f?.pf?.tdm ? m.f.pf.dm / m.f.pf.tdm : null), (v) => pct(v)),
+        metric("Damage per 1k gold", (m) => (m.f?.pf?.gd ? (1000 * m.f.pf.dm) / m.f.pf.gd : null), (v) => Math.round(v).toLocaleString())),
       monthRows.length > 1 ? h("div", {}, h("h4", {}, "By month"), wrRows(monthRows)) : null);
   }
 
@@ -406,6 +416,64 @@ window.RiftInsights = (() => {
         h("div", {}, h("h4", {}, "Hardest to face"), list(enemies))) : null);
   }
 
+  /** How much of the fight I carried and what I made of my gold, from each
+   *  game's end-of-game numbers: averages, wins against losses, and how the
+   *  share of damage turns into wins. */
+  function performanceCard(games, opts) {
+    const withPf = games.filter((m) => m.f && m.f.pf && m.f.pf.tdm > 0);
+    if (withPf.length < 3) return null;
+    const mins = (m) => Math.max(1, (m.dur || 0) / 60);
+    const STATS = [
+      ["Damage share", (m) => m.f.pf.dm / m.f.pf.tdm, pct, "Your part of your team's damage to champions"],
+      ["Kill participation", (m) => (m.f.pf.tkl ? (m.k + m.a) / m.f.pf.tkl : null), pct, "Kills you took part in, of your team's"],
+      ["Damage / min", (m) => m.f.pf.dm / mins(m), (v) => Math.round(v).toLocaleString(), "Damage to champions a minute"],
+      ["Damage per 1k gold", (m) => (m.f.pf.gd ? (1000 * m.f.pf.dm) / m.f.pf.gd : null), (v) => Math.round(v).toLocaleString(), "What your gold turned into"],
+      ["Damage taken share", (m) => (m.f.pf.ttk ? m.f.pf.tk / m.f.pf.ttk : null), pct, "Your part of what your team took (and blocked)"],
+      ["Vision / min", (m) => m.f.pf.vs / mins(m), (v) => v.toFixed(2), "Vision score a minute"],
+    ];
+    const avg = (gs, f) => mean(gs.map(f).filter((v) => v !== null && Number.isFinite(v)));
+    const wins = withPf.filter((m) => m.r === "win"), losses = withPf.filter((m) => m.r === "loss");
+    const tiles = h("div", { class: "ins-tiles pf-tiles" }, ...STATS.map(([label, f, fmt, tip]) => {
+      const all = avg(withPf, f), w = avg(wins, f), l = avg(losses, f);
+      return h("div", { class: "tile", title: tip },
+        h("b", { class: "num" }, all === null ? "—" : fmt(all)), h("span", {}, label),
+        wins.length >= 2 && losses.length >= 2 && w !== null && l !== null
+          ? h("small", { class: "pf-wl num" }, h("span", { class: "up" }, "W " + fmt(w)), h("span", { class: "down" }, "L " + fmt(l))) : null);
+    }));
+    // Win rate by damage share.
+    const share = (m) => m.f.pf.dm / m.f.pf.tdm;
+    const shareRows = [["30% or more", 0.3, 2], ["25–30%", 0.25, 0.3], ["20–25%", 0.2, 0.25], ["Under 20%", 0, 0.2]]
+      .map(([label, lo, hi]) => ({ label, r: rec(withPf.filter((m) => share(m) >= lo && share(m) < hi)) })).filter((x) => x.r.games);
+    // Against the lane opponent.
+    const vs = withPf.filter((m) => m.f.pf.odm > 0);
+    const laneRows = vs.length >= 3 ? [
+      { label: "Ahead", sub: "in damage", r: rec(vs.filter((m) => m.f.pf.dm > m.f.pf.odm)) },
+      { label: "Behind", sub: "in damage", r: rec(vs.filter((m) => m.f.pf.dm <= m.f.pf.odm)) },
+    ] : null;
+    // By champion (when not already looking at one).
+    const byChamp = new Map();
+    for (const m of withPf) { const e = byChamp.get(m.c) || []; e.push(m); byChamp.set(m.c, e); }
+    const champs = [...byChamp].filter(([, gs]) => gs.length >= 2).sort((a, b) => b[1].length - a[1].length).slice(0, 8);
+    const peak = Math.max(0.01, ...champs.map(([, gs]) => avg(gs, share)));
+    const champRows = champs.length >= 2 ? h("div", { class: "pf-champs" },
+      h("div", { class: "pf-ch pf-chh dim" }, h("span", {}), h("span", {}, "Damage share"), h("span", {}, "Dmg / min"), h("span", {}, "/ 1k gold"), h("span", {}, "KP")),
+      ...champs.map(([c, gs]) => {
+        const sh = avg(gs, share);
+        return h("div", { class: "pf-ch" },
+          h("span", { class: "pf-who" }, opts.champIcon ? opts.champIcon(c, "ins-ic") : null, h("span", {}, c, h("small", { class: "dim" }, plural(gs.length, "game")))),
+          h("span", { class: "pf-share" }, h("span", { class: "ins-bar pf-bar" }, h("i", { style: `width:${Math.round((100 * sh) / peak)}%` })), h("b", { class: "num" }, pct(sh))),
+          h("span", { class: "num" }, Math.round(avg(gs, STATS[2][1])).toLocaleString()),
+          h("span", { class: "num" }, Math.round(avg(gs, STATS[3][1]) || 0).toLocaleString()),
+          h("span", { class: "num" }, pct(avg(gs, STATS[1][1]))));
+      })) : null;
+    return card("Damage & efficiency", `${plural(withPf.length, "game")} with end-of-game numbers`,
+      tiles,
+      h("div", { class: "ins-two" },
+        shareRows.length ? h("div", {}, h("h4", {}, "Win rate by damage share"), wrRows(shareRows, { min: 3 })) : null,
+        laneRows ? h("div", {}, h("h4", {}, "Damage against your lane opponent"), wrRows(laneRows, { min: 3 })) : null),
+      champRows ? h("div", {}, h("h4", {}, "By champion"), champRows) : null);
+  }
+
   function lanePhaseCard(games) {
     const bucket = (key, lo, hi) => rec(games.filter((m) => m.f && m.f[key] !== null && m.f[key] !== undefined && m.f[key] >= lo && m.f[key] < hi));
     const rows = (key, step) => [
@@ -475,7 +543,6 @@ window.RiftInsights = (() => {
    * Returns nothing; filters redraw in place.
    */
   function render(root, allMatches, opts = {}) {
-    tidyQueue = opts.queueName || ((q) => q);
     const state = {
       queue: pref("queue", ""), period: pref("period", "all"), acct: pref("acct", ""), champ: "",
       practice: pref("practice", "out"),
@@ -483,10 +550,8 @@ window.RiftInsights = (() => {
     const practiceCount = allMatches.filter(isPractice).length;
     let matches = state.practice === "in" ? allMatches : allMatches.filter((m) => !isPractice(m));
     const queues = [...matches.reduce((n, m) => n.set(queueOf(m), (n.get(queueOf(m)) || 0) + 1), new Map())].sort((a, b) => b[1] - a[1]);
-    if (!state.queue || (state.queue !== "all" && !queues.some(([q]) => q === state.queue))) {
-      const solo = queues.find(([q]) => q === "Ranked Solo/Duo");
-      state.queue = solo && solo[1] >= 20 ? "Ranked Solo/Duo" : "all";
-    }
+    const rankedCount = matches.filter(isRanked).length;
+    if (!state.queue || (state.queue === "ranked" ? !rankedCount : state.queue !== "all" && !queues.some(([q]) => q === state.queue))) state.queue = defaultQueue(matches);
     const accts = [...matches.reduce((n, m) => (m.acct ? n.set(m.acct, (n.get(m.acct) || 0) + 1) : n), new Map())].sort((a, b) => b[1] - a[1]);
     if (state.acct && !accts.some(([a]) => a === state.acct)) state.acct = "";
     const body = h("div", { class: "ins-body" });
@@ -498,15 +563,15 @@ window.RiftInsights = (() => {
       const inPeriod = (m) => state.period === "all" || now - m.started_at < Number(state.period) * 86400;
       const inAcct = (m) => !state.acct || m.acct === state.acct;
       const scoped = matches.filter((m) => inPeriod(m) && inAcct(m));
-      const games = scoped.filter((m) => (state.queue === "all" || queueOf(m) === state.queue) && (!state.champ || m.c === state.champ));
+      const games = scoped.filter((m) => inQueue(m, state.queue) && (!state.champ || m.c === state.champ));
       // Habits look at whole sessions, so they ignore the champion filter.
-      const habitGames = scoped.filter((m) => state.queue === "all" || queueOf(m) === state.queue);
+      const habitGames = scoped.filter((m) => inQueue(m, state.queue));
       const champs = [...scoped.reduce((n, m) => (m.c ? n.set(m.c, (n.get(m.c) || 0) + 1) : n), new Map())].sort((a, b) => b[1] - a[1]);
 
       // Every queue in one list (buttons ran off the side with many queues).
       filters.replaceChildren(
         h("div", { class: "ins-selects" },
-          select("Queue", [["all", "All queues"], ...queues.map(([q, n]) => [q, `${q} (${n})`])], state.queue, (v) => { state.queue = v; setPref("queue", v); draw(); }),
+          select("Queue", [["all", "All queues"], ...(rankedCount ? [["ranked", `All ranked (${rankedCount})`]] : []), ...queues.map(([q, n]) => [q, `${q} (${n})`])], state.queue, (v) => { state.queue = v; setPref("queue", v); draw(); }),
           select("Period", PERIODS, state.period, (v) => { state.period = v; setPref("period", v); draw(); }),
           select("Champion", [["", "All champions"], ...champs.map(([c, n]) => [c, `${c} (${n})`])], state.champ, (v) => { state.champ = v; draw(); }),
           accts.length > 1 ? select("Account", [["", "All accounts"], ...accts.map(([a]) => [a, name(a)])], state.acct, (v) => { state.acct = v; setPref("acct", v); draw(); }) : null,
@@ -536,6 +601,7 @@ window.RiftInsights = (() => {
           rankCard(scoped.filter((m) => !state.champ || m.c === state.champ), snaps, pref("rankQueue", "RANKED_SOLO_5x5")),
           ...(opts.cards ? [].concat(opts.cards(games, scoped) || []) : []),
           lanePhaseCard(games),
+          performanceCard(games, o),
           matchupCard(games, o),
           teammatesCard(games, o),
           habitsCard(habitGames),
@@ -705,6 +771,22 @@ window.RiftInsights = (() => {
 .ins-tiles .tile b { display: block; font-size: 20px; font-weight: 550; white-space: nowrap; }
 .ins-tiles .tile > span { color: var(--dim); font-size: 12px; }
 .ins-grid { display: grid; gap: 12px; }
+.ins-tiles.pf-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 420px) { .ins-tiles.pf-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.pf-tiles .tile { cursor: default; }
+.pf-wl { display: flex; gap: 8px; margin-top: 4px; font-size: 11.5px; font-weight: 550; }
+.pf-champs { display: flex; flex-direction: column; }
+.pf-ch { display: grid; grid-template-columns: minmax(120px, 1.4fr) minmax(110px, 2fr) repeat(3, minmax(56px, .7fr)); gap: 12px; align-items: center; min-height: 38px; padding: 4px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+.pf-ch > .num { text-align: right; }
+.pf-chh { min-height: 0; border-top: 0; font-size: 12px; white-space: nowrap; }
+.pf-chh > span:not(:first-child):not(:nth-child(2)) { text-align: right; }
+.pf-who { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pf-who > span { display: flex; flex-direction: column; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-who small { font-size: 11.5px; }
+.pf-share { display: grid; grid-template-columns: minmax(0, 1fr) 38px; gap: 8px; align-items: center; }
+.pf-share b { text-align: right; font-weight: 600; }
+.pf-bar b { display: none; }
+@media (max-width: 640px) { .pf-ch { grid-template-columns: minmax(0, 1.3fr) minmax(70px, 1.4fr) repeat(3, minmax(40px, .6fr)); gap: 8px; font-size: 12.5px; } .pf-who .ins-ic { display: none; } }
 .ins-card h4 { margin: 14px 0 6px; font-size: 13px; font-weight: 600; color: var(--dim); }
 .ins-card h3 .r { margin-left: auto; font-weight: 500; font-size: 12.5px; text-align: right; }
 .ins-sub { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
@@ -758,10 +840,18 @@ window.RiftInsights = (() => {
   /** The top findings for a library, with the page's default selection
    * (Solo/Duo when there are 20 games of it, else every queue). */
   function highlights(matches) {
-    const solo = matches.filter((m) => queueOf(m) === "Ranked Solo/Duo");
-    const games = solo.length >= 20 ? solo : matches;
+    const q = defaultQueue(matches);
+    const games = matches.filter((m) => inQueue(m, q));
     return findings(games, matches, sessionsOf(games));
   }
 
-  return { render, ladder, rankName, rec, sessionsOf, card, h, highlights, deathsCard, DEATH_KINDS, lpCard };
+  /** The queue the page starts on: Solo/Duo with 20 games of it, else all
+   *  ranked games with 20 of them, else every queue. */
+  function defaultQueue(matches) {
+    if (matches.filter((m) => queueOf(m) === "Ranked Solo/Duo").length >= 20) return "Ranked Solo/Duo";
+    if (matches.filter(isRanked).length >= 20) return "ranked";
+    return "all";
+  }
+
+  return { render, ladder, rankName, rec, sessionsOf, card, h, highlights, deathsCard, DEATH_KINDS, lpCard, queueName };
 })();

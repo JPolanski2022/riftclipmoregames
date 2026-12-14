@@ -1746,7 +1746,7 @@ const LINK_SITES: [&str; 12] = [
     "https://porofessor.gg/",
 ];
 
-/// Open a link in the default browser. Only op.gg and onetricks.gg links are accepted.
+/// Open a link in the default browser. Only links to the sites above are accepted.
 #[tauri::command]
 pub fn open_opgg(url: String) -> Result<(), String> {
     if !LINK_SITES.iter().any(|site| url.starts_with(site)) || url.chars().any(|c| c.is_whitespace() || c == '"') {
