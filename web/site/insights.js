@@ -172,13 +172,20 @@ window.RiftInsights = (() => {
     const r = rec(games);
     const lane = mean(games.map((m) => m.f && m.f.l10).filter((v) => v !== null && v !== undefined));
     const len = mean(games.filter((m) => m.dur).map((m) => m.dur / 60));
+    const scored = games.filter((m) => m.f && typeof m.f.sc === "number");
+    const mvp = scored.filter((m) => m.f.sb === "MVP").length, ace = scored.filter((m) => m.f.sb === "ACE").length;
     const tile = (value, label) => h("div", { class: "tile" }, h("b", { class: "num" }, value), h("span", {}, label));
     return h("div", { class: "ins-tiles" },
       tile(r.games.toLocaleString(), "Games"),
       h("div", { class: "tile" }, h("b", {}, wrText(r)), h("span", { class: "num" }, `${r.w}W ${r.l}L` + (r.n < r.games ? ` · ${r.n} of ${r.games} results known` : ""))),
       tile(r.kda.toFixed(2), "KDA"),
       tile(r.csm === null ? "—" : r.csm.toFixed(1), "CS / min"),
-      tile(len === null ? "—" : `${Math.round(len)} min`, "Average game"),
+      // Our score, when games have one; else the average game length.
+      scored.length ? h("div", { class: "tile", title: "Riftclips score: 0 to 10 against the rest of the lobby, weighed for your role" },
+        h("b", { class: "num" }, mean(scored.map((m) => m.f.sc)).toFixed(1)),
+        h("span", {}, "Average score"),
+        mvp || ace ? h("small", { class: "ins-tile-sub num" }, [mvp ? mvp + " MVP" : "", ace ? ace + " ACE" : ""].filter(Boolean).join(" · ")) : null)
+        : tile(len === null ? "—" : `${Math.round(len)} min`, "Average game"),
       h("div", { class: "tile" }, h("b", { class: "num " + (lane === null ? "" : lane > 0 ? "up" : lane < 0 ? "down" : "") }, lane === null ? "—" : signed(lane)), h("span", {}, "Lane gold at 10")));
   }
 
@@ -323,6 +330,7 @@ window.RiftInsights = (() => {
         h("div", { class: "ins-mhead" }, h("span", {}, "Win rate"), h("b", { class: "num" }, pct(form[form.length - 1].y))),
         lineChart(form, { ref: 0.5, lo: 0.3, hi: 0.7, label: "Win rate over time" }), axis(first, last)) : h("div", { class: "dim ins-empty" }, "Play a few more games to see trends."),
       h("div", { class: "ins-metrics" },
+        metric("Score", (m) => (m.f && typeof m.f.sc === "number" ? m.f.sc : null), (v) => v.toFixed(1)),
         metric("KDA", (m) => (m.k + m.a) / Math.max(1, m.d), (v) => v.toFixed(2)),
         metric("CS / min", (m) => (m.f && m.f.cs && m.dur ? m.f.cs / (m.dur / 60) : null), (v) => v.toFixed(1)),
         metric("Lane gold at 10", (m) => (m.f ? m.f.l10 : null), (v) => signed(v), true),
@@ -739,6 +747,7 @@ window.RiftInsights = (() => {
 .ins-tiles .tile { background: var(--track); border-radius: 12px; padding: 10px 12px; min-width: 0; }
 .ins-tiles .tile b { display: block; font-size: 20px; font-weight: 550; white-space: nowrap; }
 .ins-tiles .tile > span { color: var(--dim); font-size: 12px; }
+.ins-tile-sub { display: block; margin-top: 2px; color: var(--gold, #e8b34b); font-size: 11.5px; font-weight: 600; }
 .ins-grid { display: grid; gap: 12px; }
 .ins-tiles.pf-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 420px) { .ins-tiles.pf-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

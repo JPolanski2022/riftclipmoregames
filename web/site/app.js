@@ -1086,7 +1086,7 @@ async function buildMatch(scr, id, selectedClip) {
     put(scr.body, h("div", { class: "card empty" }, h("h2", {}, "Match not found"), h("p", {}, "It may have been deleted in Riftclips.")));
     return;
   }
-  const m = d.match, s = d.stats || {}, players = d.players || [], opgg = d.opgg || {};
+  const m = d.match, s = d.stats || {}, players = withScores(d), opgg = d.opgg || {};
   scr.title = m.champion || "Match";
   const me = players.find((p) => p.is_me);
   const win = m.result === "win", loss = m.result === "loss";
@@ -1101,7 +1101,7 @@ async function buildMatch(scr, id, selectedClip) {
       h("div", {},
         h("h1", {}, m.champion || "Unknown champion"),
         h("div", { class: "mh-res" }, h("span", { class: "res " + (win ? "up" : loss ? "down" : "dim") }, win ? "Victory" : loss ? "Defeat" : "No result"),
-          queue ? h("span", { class: "dim" }, " · " + queue) : null, lpPill(d.lp)),
+          queue ? h("span", { class: "dim" }, " · " + queue) : null, lpPill(d.lp), scoreChip(me?.score)),
         h("div", { class: "meta num" }, [dateText(m.started_at), m.duration ? clock(m.duration) : ""].filter(Boolean).join(" · ")))),
     h("div", { class: "tiles" },
       h("div", { class: "tile" }, h("b", { class: "num" }, `${k} / `, h("span", { class: "down" }, String(de)), ` / ${a}`), h("span", {}, kdaText(k, de, a) + " KDA")),
@@ -1277,7 +1277,7 @@ function sbRow(m) {
     if (open && !panel.firstChild) {
       put(panel, h("div", { class: "dim sb-wait" }, "Loading the scoreboard…"));
       const det = await loadDetails(m.id).catch(() => null);
-      put(panel, det ? [sbScoreboard(det.players || [], det.opgg?.players || [], det.match), h("a", { class: "sb-more", href: `#/m/${m.id}`, onclick: (e) => { e.preventDefault(); go(`#/m/${m.id}`); } }, "Open the match: timeline, team analysis and build", icon("chev"))]
+      put(panel, det ? [sbScoreboard(withScores(det), det.opgg?.players || [], det.match), h("a", { class: "sb-more", href: `#/m/${m.id}`, onclick: (e) => { e.preventDefault(); go(`#/m/${m.id}`); } }, "Open the match: timeline, team analysis and build", icon("chev"))]
         : h("div", { class: "dim sb-wait" }, "Couldn't load this match."));
     }
   });
@@ -1379,6 +1379,21 @@ function sbSummary(list) {
 /** A match page's header in the scoreboard look: result, my champion with
  *  spells, runes and items, K/D/A and the numbers. */
 /** "+21 LP" for a ranked game whose change was recorded. */
+/** The match's players, each with its Riftclips score (when uploaded). */
+function withScores(d) {
+  const players = d.players || [];
+  players.forEach((p, i) => { p.score = (d.scores && d.scores[i]) || null; });
+  return players;
+}
+
+/** A 0-10 score as a small chip, with MVP / ACE. */
+function scoreChip(sc) {
+  if (!sc) return "";
+  const tier = sc.score >= 7.5 ? "hi" : sc.score >= 5 ? "mid" : "lo";
+  return h("span", { class: "score-chip " + tier, title: `Riftclips score ${sc.score.toFixed(1)} of 10 · #${sc.place} in the lobby` },
+    h("b", { class: "num" }, sc.score.toFixed(1)), sc.badge ? h("i", { class: sc.badge.toLowerCase() }, sc.badge) : "");
+}
+
 function lpPill(c) {
   if (!c || c.delta === undefined) return "";
   const name = (r) => [r.tier ? r.tier[0] + r.tier.slice(1).toLowerCase() : "", r.division].filter(Boolean).join(" ");
@@ -1398,7 +1413,7 @@ function sbMatchHead(m, s, me, players, opgg) {
   return h("div", { class: "sb-mhead " + (win ? "win" : loss ? "loss" : "remake") },
     h("div", { class: "sb-mh-top" },
       h("b", { class: "sb-res" }, win ? "Victory" : loss ? "Defeat" : "Remake"),
-      h("span", {}, queue), lpPill(opgg && opgg.lp),
+      h("span", {}, queue), lpPill(opgg && opgg.lp), scoreChip(me?.score),
       h("span", { class: "dim num" }, `${durText(m.duration)} · ${dateText(m.started_at)}`)),
     h("div", { class: "sb-mh-main" },
       h("div", { class: "sb-champ" }, champLevel(m.champion, b?.level, "sbc lg"), loadout(b, "lg")),
@@ -1450,7 +1465,7 @@ function sbScoreboard(players, links, m) {
           h("span", { class: "sb-nm" },
             h("span", { class: "sb-nm-1" }, anyIcon ? profileIcon(p.profile_icon || 0) : null, link
               ? h("a", { href: link, target: "_blank", rel: "noopener", title: `${p.riot_id || name} on op.gg` }, name)
-              : h("b", {}, name)),
+              : h("b", {}, name), scoreChip(p.score)),
             h("span", { class: "sb-nm-2 dim" + (rank ? " ranked" : "") }, h("span", { class: "sb-pos" }, POSITIONS[p.position] || p.champion), rank ? [h("span", { class: "sb-pos" }, " · "), emblem(p.rank_tier), rank] : null)));
         return h("div", { class: "sb-tr" + (p.is_me ? " me" : "") },
           who,
@@ -1540,7 +1555,7 @@ function teamsCard(players, links) {
     const body = [
       champ(p.champion, "sm"),
       h("div", { class: "info" },
-        h("div", { class: "nm" }, anyIcon ? profileIcon(p.profile_icon || 0) : null, name),
+        h("div", { class: "nm" }, anyIcon ? profileIcon(p.profile_icon || 0) : null, name, scoreChip(p.score)),
         h("div", { class: "sub" }, POSITIONS[p.position] ? POSITIONS[p.position] + " · " : "", emblem(p.rank_tier), rankText(p), wr !== null ? ` · ${wr}%` : "")),
       h("div", { class: "sc num" }, `${p.kills} / ${p.deaths} / ${p.assists}`, h("div", {}, `${p.cs} CS`)),
     ];

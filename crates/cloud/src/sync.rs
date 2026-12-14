@@ -90,6 +90,10 @@ pub fn payload(lib: &Library, user_id: &str, summary: &MatchSummary, players: &[
     if !teams.is_empty() {
         details["details"]["teams"] = serde_json::to_value(teams).map_err(|x| Error::Other(x.to_string()))?;
     }
+    let scores = library::score::for_match(&summary.row, players);
+    if scores.iter().any(Option::is_some) {
+        details["details"]["scores"] = serde_json::to_value(scores).map_err(|x| Error::Other(x.to_string()))?;
+    }
     if let Some(g) = library::goldline::for_match(lib, id).map_err(e)? {
         details["details"]["goldline"] = serde_json::to_value(g).map_err(|x| Error::Other(x.to_string()))?;
     }

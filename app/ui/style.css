@@ -758,5 +758,5 @@ button.web-set { color: var(--text); font-weight: 650; }
 .sound-veil b { font-size: 15px; font-weight: 600; }
 .sound-veil .dim { color: rgba(255, 255, 255, .7); font-size: 12.5px; }
 
-.lp-pill { font-size: 12px; font-weight: 600; padding: 0 8px; border-radius: 999px; background: var(--s3); }
+.lp-pill { white-space: nowrap; font-size: 12px; font-weight: 600; padding: 0 8px; border-radius: 999px; background: var(--s3); }
 .lp-pill.up { background: var(--up-soft); } .lp-pill.down { background: var(--down-soft); }

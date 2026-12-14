@@ -8,6 +8,7 @@ pub mod deaths;
 pub mod goldline;
 pub mod buildlog;
 pub mod lp;
+pub mod score;
 pub mod ffmpeg;
 pub mod insights;
 pub mod retention;
