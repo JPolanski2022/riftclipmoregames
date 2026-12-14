@@ -282,3 +282,24 @@ table.players td.scorec { white-space: nowrap; }
 .scp-bar i.up { background: var(--up); border-radius: 0 4px 4px 0; } .scp-bar i.down { background: var(--down); border-radius: 4px 0 0 4px; }
 .scp-v { text-align: right; font-weight: 600; }
 @media (max-width: 760px) { .scp { grid-template-columns: 1fr; } }
+
+/* Lead & follow-through. */
+.ld-head { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; font-size: 13px; line-height: 1.45; }
+.ld-verdict { font-size: 17px; font-weight: 650; }
+.ld-verdict.up { color: var(--up); } .ld-verdict.down { color: var(--down); }
+.ld-plot { position: relative; height: 120px; cursor: crosshair; }
+.ld-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ld-a.up { fill: var(--up); fill-opacity: .18; } .ld-a.down { fill: var(--down); fill-opacity: .18; }
+.ld-l { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: round; }
+.ld-zero { stroke: var(--line2); stroke-width: 1; }
+.ld-lane { stroke: var(--dim); stroke-width: 1; stroke-dasharray: 4 4; opacity: .6; }
+.ld-lane-l { position: absolute; bottom: 2px; transform: translateX(6px); font-size: 11px; pointer-events: none; }
+.ld-mark { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; border: 2px solid var(--s1); }
+.ld-mark.up { background: var(--up); } .ld-mark.down { background: var(--down); }
+.ld-x { display: none; position: absolute; top: 0; bottom: 0; width: 1px; background: var(--dim); opacity: .6; pointer-events: none; }
+.ld-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.ld-tile { background: var(--s2); border-radius: var(--r); padding: 10px 12px; min-width: 0; }
+.ld-tile b { display: block; font-size: 19px; font-weight: 600; }
+.ld-tile b.up { color: var(--up); } .ld-tile b.down { color: var(--down); }
+.ld-tile span { font-size: 12px; color: var(--dim); }
+@media (max-width: 900px) { .ld-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

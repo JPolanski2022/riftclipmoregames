@@ -1123,14 +1123,52 @@ async function buildMatch(scr, id, selectedClip) {
         h("button", { type: "button", role: "tab", class: key === tab ? "on" : "", "aria-selected": String(key === tab), onclick: () => { tab = key; setPref("matchTab", key); drawTab(); } }, label)));
       put(tabsBox, seg,
         tab === "overview" ? sbScoreboard(players, opgg.players || [], m)
-          : tab === "analysis" ? [deathsOnline(d), sbAnalysis(players, m, s), goldCard(s, m, d), numbersCard(d, m), objectivesCard(d), buildPathCard(d)]
+          : tab === "analysis" ? [deathsOnline(d), leadCard(d), sbAnalysis(players, m, s), goldCard(s, m, d), numbersCard(d, m), objectivesCard(d), buildPathCard(d)]
             : sbBuild(me));
     };
     drawTab();
     put(scr.body, sbMatchHead(m, s, me, players, { ...opgg, lp: d.lp }), timelineCard(d.events || [], clipsHere, m, selectedClip), tabsBox);
     return;
   }
-  put(scr.body, head, timelineCard(d.events || [], clipsHere, m, selectedClip), deathsOnline(d), h("div", { class: "mw-below" }, teamsCard(players, opgg.players || []), goldCard(s, m, d), numbersCard(d, m), objectivesCard(d), buildPathCard(d)));
+  put(scr.body, head, timelineCard(d.events || [], clipsHere, m, selectedClip), deathsOnline(d), h("div", { class: "mw-below" }, teamsCard(players, opgg.players || []), leadCard(d), goldCard(s, m, d), numbersCard(d, m), objectivesCard(d), buildPathCard(d)));
+}
+
+/** What I did with a lead (or deficit) on my lane opponent, from the
+ *  game's timeline: the gold gap over the game and what followed. */
+const LEAD_VERDICTS = {
+  pressed: ["Pressed the lead", "up"], held: ["Held some of the lead", ""], gave_back: ["Gave the lead back", "down"],
+  came_back: ["Came back from behind", "up"], stayed_behind: ["Stayed behind", "down"], even: ["An even lane", ""],
+};
+function leadCard(d) {
+  const l = d.lead;
+  if (!l || !l.series || l.series.length < 2) return "";
+  const [title, tone] = LEAD_VERDICTS[l.verdict] || LEAD_VERDICTS.even;
+  const n = l.series.length - 1, W = 600, H = 110;
+  const top = Math.max(500, ...l.series.map(Math.abs)) * 1.1;
+  const X = (i) => (i / n) * W, Y = (v) => H / 2 - (v / top) * (H / 2);
+  const line = l.series.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+  const area = `0,${H / 2} ${line} ${W},${H / 2}`;
+  const lane = Math.min(n, 14);
+  const plot = h("div", { class: "ld-plot" });
+  plot.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="ld-svg" role="img" aria-label="Gold against ${l.opponent} over the game">
+    <defs><clipPath id="ldw-up"><rect x="0" y="0" width="${W}" height="${H / 2}"/></clipPath><clipPath id="ldw-dn"><rect x="0" y="${H / 2}" width="${W}" height="${H / 2}"/></clipPath></defs>
+    <polygon points="${area}" class="ld-a up" clip-path="url(#ldw-up)"/><polygon points="${area}" class="ld-a down" clip-path="url(#ldw-dn)"/>
+    <line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" class="ld-zero" vector-effect="non-scaling-stroke"/>
+    <line x1="${X(lane)}" x2="${X(lane)}" y1="0" y2="${H}" class="ld-lane" vector-effect="non-scaling-stroke"/>
+    <polyline points="${line}" class="ld-l" vector-effect="non-scaling-stroke"/></svg>`;
+  const tile = (value, label, cls) => h("div", { class: "tile" }, h("b", { class: "num " + (cls || "") }, value), h("span", {}, label));
+  const side = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
+  const story = [`${signed(l.at14)} at 14 min`, l.peak >= 1200 && l.verdict !== "pressed" ? `peak ${signed(l.peak)} at ${clock(l.peak_t)}` : "", `${signed(l.end)} at the end`].filter(Boolean).join(", ");
+  return h("div", { class: "card" },
+    h("h3", {}, "Lead & follow-through", h("span", { class: "r dim" }, `vs ${l.opponent}`)),
+    h("div", { class: "ld-head" }, h("b", { class: "ld-verdict " + tone }, title), h("span", { class: "dim" }, story.charAt(0).toUpperCase() + story.slice(1) + ".")),
+    plot,
+    h("div", { class: "ld-axis num dim" }, h("span", {}, "0:00"), h("span", {}, clock(lane * 60) + " laning ends"), h("span", {}, clock(n * 60))),
+    h("div", { class: "tiles" },
+      tile(signed(l.end - l.at14), "Lead change after laning", side(l.end - l.at14)),
+      tile(l.kp_after == null ? "—" : Math.round(l.kp_after * 100) + "%", "Kill part. after laning"),
+      tile(String(l.deaths_ahead), "Deaths while 1k+ ahead", l.deaths_ahead > 1 ? "down" : ""),
+      tile(l.used == null ? "—" : l.used.toFixed(2) + "×", "Damage for your gold", l.used >= 1.1 ? "up" : l.used <= 0.85 ? "down" : "")));
 }
 
 /** How each death happened, when Riftclips has read the game's timeline. */
