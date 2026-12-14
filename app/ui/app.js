@@ -3839,6 +3839,7 @@ function historyRow(m) {
     h("div", { class: "hr-kda" },
       h("div", { class: "num hr-k" }, `${m.kills} / `, h("span", { class: "down" }, String(m.deaths)), ` / ${m.assists}`),
       h("span", { class: "num" }, kda + " KDA"),
+      me && me.score ? scoreChip(me.score) : null,
       me && multiBadge(me.build)),
     h("div", { class: "hr-stats" },
       me && me.cs ? h("span", { class: "num" }, `${me.cs} CS (${(me.cs / Math.max(1, mins)).toFixed(1)})`) : null,

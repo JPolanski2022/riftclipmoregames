@@ -609,6 +609,7 @@ table.players .dmgc { min-width: 86px; }
 .hr-champ .lvl { box-shadow: 0 0 0 2px var(--s1); }
 .hr-items .gi { width: 19px; height: 19px; }
 .hr-kda .multi-badge { align-self: flex-start; margin-top: 3px; }
+.hr-kda .score-chip { align-self: flex-start; margin-top: 4px; }
 @media (max-width: 1250px) { .hrow { grid-template-columns: 104px 186px 110px minmax(0, 1fr); } }
 @media (max-width: 980px) { .hrow { grid-template-columns: 96px minmax(0, 1fr) 110px; } }
 

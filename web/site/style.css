@@ -888,3 +888,6 @@ html[data-theme=night] .sb-lvl { box-shadow: 0 0 0 2px #000; }
 .score-chip i { font-style: normal; font-size: 10px; font-weight: 750; letter-spacing: .04em; padding: 0 4px; border-radius: 5px; }
 .score-chip i.mvp { background: var(--gold, #e8b34b); color: #1a1408; }
 .score-chip i.ace { background: #8b6fd6; color: #fff; }
+.mrow .kda .score-chip, .sb-kda .score-chip { margin: 3px 0 0; align-self: flex-end; }
+.sb-kda .score-chip { align-self: center; }
+.mrow .kda .score-chip b, .sb-kda .score-chip b { font-size: 12px; font-weight: 700; }

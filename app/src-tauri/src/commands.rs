@@ -21,10 +21,30 @@ pub fn list_matches(state: State<AppState>) -> Result<Vec<MatchSummary>, String>
     lib(&state)?.list_matches().map_err(|e| e.to_string())
 }
 
-/// The players of a batch of matches, for the match history page.
+/// A player with their Riftclips score in that match (when it has one).
+#[derive(Serialize)]
+pub struct ScoredPlayer {
+    #[serde(flatten)]
+    player: PlayerRow,
+    score: Option<library::score::Score>,
+}
+
+/// The players of a batch of matches, for the match history page, each with
+/// their score.
 #[tauri::command]
-pub fn match_players(state: State<AppState>, ids: Vec<i64>) -> Result<Vec<(i64, Vec<PlayerRow>)>, String> {
-    lib(&state)?.players_for(&ids).map_err(|e| e.to_string())
+pub fn match_players(state: State<AppState>, ids: Vec<i64>) -> Result<Vec<(i64, Vec<ScoredPlayer>)>, String> {
+    let lib = lib(&state)?;
+    let e = |e: library::Error| e.to_string();
+    let batches = lib.players_for(&ids).map_err(e)?;
+    let mut out = Vec::with_capacity(batches.len());
+    for (id, players) in batches {
+        let scores = match lib.get_match(id) {
+            Ok(row) => library::score::for_match(&row, &players),
+            Err(_) => vec![None; players.len()],
+        };
+        out.push((id, players.into_iter().zip(scores).map(|(player, score)| ScoredPlayer { player, score }).collect()));
+    }
+    Ok(out)
 }
 
 #[derive(Serialize)]

@@ -605,7 +605,7 @@ async function signOut() {
 // ================================================================ data
 
 const data = { index: null, facts: null, clips: null, loadedAt: 0, players: new Map(), details: new Map() };
-const COLS = "id,started_at,c:summary->>champion,q:summary->>queue,gm:summary->>game_mode,r:summary->>result,k:summary->kills,d:summary->deaths,a:summary->assists,dur:summary->duration,acct:summary->>account";
+const COLS = "id,started_at,c:summary->>champion,q:summary->>queue,gm:summary->>game_mode,r:summary->>result,k:summary->kills,d:summary->deaths,a:summary->assists,dur:summary->duration,acct:summary->>account,sc:summary->facts->sc,sp:summary->facts->sp,sb:summary->facts->>sb";
 let indexLoading = null;
 
 /** Every match, a few fields each, newest first (1,000 per request). Shared by all screens. */
@@ -1192,7 +1192,7 @@ function matchRow(m) {
       h("div", { class: "meta num" }, [shortQueue(queueKey(m)), timeOfDay(m.started_at), m.dur ? minutes(m.dur) : ""].filter(Boolean).join(" · "))),
     h("div", { class: "kda num" },
       h("b", {}, `${m.k ?? 0} / `, h("span", { class: "down" }, String(m.d ?? 0)), ` / ${m.a ?? 0}`),
-      h("div", {}, kdaText(m.k || 0, m.d || 0, m.a || 0) + " KDA")),
+      h("div", {}, kdaText(m.k || 0, m.d || 0, m.a || 0) + " KDA"), rowScore(m)),
     h("div", { class: "teams", "aria-hidden": "true" }, ...(teams.length === 2 ? teams.map(team) : [])));
 }
 
@@ -1245,6 +1245,7 @@ function sbRow(m) {
   const kda = h("div", { class: "sb-kda" },
     h("b", { class: "num" }, `${k} / `, h("span", { class: "sb-d" }, String(d)), ` / ${a}`),
     h("span", { class: "num" }, `${kdaText(k, d, a)}:1 KDA`),
+    rowScore(m),
     multi ? h("em", { class: "sb-multi" }, multi) : null);
   const stats = h("div", { class: "sb-stats num" },
     n?.kp != null ? h("span", { class: "sb-kpv" }, `P/Kill ${n.kp}%`) : null,
@@ -1385,6 +1386,9 @@ function withScores(d) {
   players.forEach((p, i) => { p.score = (d.scores && d.scores[i]) || null; });
   return players;
 }
+
+/** A match row's score chip, from the match's uploaded facts. */
+const rowScore = (m) => (typeof m.sc === "number" ? scoreChip({ score: m.sc, place: m.sp || 0, badge: m.sb || "" }) : "");
 
 /** A 0-10 score as a small chip, with MVP / ACE. */
 function scoreChip(sc) {
