@@ -261,7 +261,9 @@ function saveFilters() {
 }
 
 function visibleEvents(events) {
-  return events.filter((e) => !hiddenTypes.includes(e.type) && state.filters.has(category(e)));
+  const league = !state.details || isLeague(state.details.match);
+  return events.filter((e) => !hiddenTypes.includes(e.type) && state.filters.has(category(e))
+    && (league || !["objectives", "others"].includes(category(e))));
 }
 
 function eventKind(e) {
@@ -1561,7 +1563,10 @@ function renderTransport() {
 
   const counts = {};
   for (const e of state.details.events) if (!hiddenTypes.includes(e.type)) counts[category(e)] = (counts[category(e)] || 0) + 1;
-  const chips = h("div", { class: "chips" }, ...FILTERS.map(([id, label]) =>
+  // Other games: just kills, deaths and assists (and marks you made).
+  const league = isLeague(state.details.match);
+  const shown = FILTERS.filter(([id]) => league || ["kills", "deaths", "assists"].includes(id) || (id === "marks" && counts.marks));
+  const chips = h("div", { class: "chips" }, ...shown.map(([id, label]) =>
     h("button", { class: "chip " + (state.filters.has(id) ? "on" : ""), "data-filter": id, onclick: () => {
       if (state.filters.has(id)) state.filters.delete(id); else state.filters.add(id);
       saveFilters(); renderTransport(); renderTimeline(); renderBelow();
@@ -2230,14 +2235,17 @@ function performanceRow() {
   if (!st) return null;
   const s = st.stats, hist = st.history || [];
   const pct = (v) => (v === null || v === undefined ? "—" : Math.round(v * 100) + "%");
+  // CS, kill share and gold are League's; other games get KDA and deaths.
+  const league = isLeague(state.details.match);
   const perf = h("div", { class: "card" },
     h("h3", {}, "Performance", h("span", { class: "r" }, hist.length ? `vs your last ${hist.length} game${hist.length === 1 ? "" : "s"}` : "first tracked game")),
     h("div", { class: "kpis" },
       kpi("KDA ratio", s.kda_ratio.toFixed(2), s.kda_ratio, hist.map((x) => x.kda_ratio), true, (d) => d.toFixed(2)),
-      kpi("CS / min", s.cs_per_min === null ? "—" : s.cs_per_min.toFixed(1), s.cs_per_min, hist.map((x) => x.cs_per_min), true, (d) => d.toFixed(1)),
-      kpi("Kill share", pct(s.kill_share), s.kill_share, hist.map((x) => x.kill_share), true, (d) => Math.round(d * 100) + " pts"),
+      league ? kpi("CS / min", s.cs_per_min === null ? "—" : s.cs_per_min.toFixed(1), s.cs_per_min, hist.map((x) => x.cs_per_min), true, (d) => d.toFixed(1)) : null,
+      league ? kpi("Kill share", pct(s.kill_share), s.kill_share, hist.map((x) => x.kill_share), true, (d) => Math.round(d * 100) + " pts") : null,
       kpi("Deaths", String(s.deaths), s.deaths, hist.map((x) => x.deaths), false, (d) => d.toFixed(1))));
   // Gold earned from the game's timeline when it has been read; item gold otherwise.
+  if (!league) return perf;
   return h("div", { class: "row2" }, perf, state.goldline?.points?.length > 1 ? earnedGoldChart(state.goldline) : goldChart());
 }
 
@@ -2452,6 +2460,7 @@ function parCard() {
 }
 
 function playersCard() {
+  if (state.details && !isLeague(state.details.match)) return null; // League only
   const scoreOf = (p) => (state.details.scores ? state.details.scores[state.details.players.indexOf(p)] : null);
   const anyScore = state.details.players.some((p) => scoreOf(p));
   const d = state.details;
