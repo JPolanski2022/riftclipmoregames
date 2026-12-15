@@ -2240,10 +2240,14 @@ function performanceRow() {
   const perf = h("div", { class: "card" },
     h("h3", {}, "Performance", h("span", { class: "r" }, hist.length ? `vs your last ${hist.length} game${hist.length === 1 ? "" : "s"}` : "first tracked game")),
     h("div", { class: "kpis" },
+      // Other games: kills, deaths and assists, then the KDA ratio.
+      league ? null : kpi("Kills", String(s.kills), s.kills, hist.map((x) => x.kills ?? 0), true, (d) => d.toFixed(1)),
+      league ? null : kpi("Deaths", String(s.deaths), s.deaths, hist.map((x) => x.deaths), false, (d) => d.toFixed(1)),
+      league ? null : kpi("Assists", String(s.assists), s.assists, hist.map((x) => x.assists ?? 0), true, (d) => d.toFixed(1)),
       kpi("KDA ratio", s.kda_ratio.toFixed(2), s.kda_ratio, hist.map((x) => x.kda_ratio), true, (d) => d.toFixed(2)),
       league ? kpi("CS / min", s.cs_per_min === null ? "—" : s.cs_per_min.toFixed(1), s.cs_per_min, hist.map((x) => x.cs_per_min), true, (d) => d.toFixed(1)) : null,
       league ? kpi("Kill share", pct(s.kill_share), s.kill_share, hist.map((x) => x.kill_share), true, (d) => Math.round(d * 100) + " pts") : null,
-      kpi("Deaths", String(s.deaths), s.deaths, hist.map((x) => x.deaths), false, (d) => d.toFixed(1))));
+      league ? kpi("Deaths", String(s.deaths), s.deaths, hist.map((x) => x.deaths), false, (d) => d.toFixed(1)) : null));
   // Gold earned from the game's timeline when it has been read; item gold otherwise.
   if (!league) return perf;
   return h("div", { class: "row2" }, perf, state.goldline?.points?.length > 1 ? earnedGoldChart(state.goldline) : goldChart());

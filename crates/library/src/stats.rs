@@ -41,6 +41,8 @@ pub struct HistoryPoint {
     pub cs_per_min: Option<f64>,
     pub kill_share: Option<f64>,
     pub deaths: i64,
+    pub kills: i64,
+    pub assists: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -98,7 +100,7 @@ pub fn report(lib: &Library, match_id: i64, history: u32) -> Result<StatsReport>
         if s.kills + s.deaths + s.assists + s.cs == 0 {
             continue;
         }
-        points.push(HistoryPoint { match_id: id, kda_ratio: s.kda_ratio, cs_per_min: s.cs_per_min, kill_share: s.kill_share, deaths: s.deaths });
+        points.push(HistoryPoint { match_id: id, kda_ratio: s.kda_ratio, cs_per_min: s.cs_per_min, kill_share: s.kill_share, deaths: s.deaths, kills: s.kills, assists: s.assists });
     }
     points.reverse();
     Ok(StatsReport { stats, history: points })
