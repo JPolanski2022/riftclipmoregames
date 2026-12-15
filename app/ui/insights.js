@@ -194,7 +194,7 @@ window.RiftInsights = (() => {
     const out = [];
     const base = rec(games);
     if (base.n < 15) return out;
-    const say = (text, tone) => out.push({ text, tone });
+    const say = (text, tone, sec) => out.push({ text, tone, sec });
     // Ganks while laning, from the games with a timeline.
     const tlGames = games.filter((m) => m.f && m.f.dk);
     if (tlGames.length >= 8) {
@@ -207,47 +207,47 @@ window.RiftInsights = (() => {
         const zone = ["top", "mid", "bot", "river", "jungle"].map((z) => [z, g.filter(([, zz]) => zz === z).length]).sort((a, b) => b[1] - a[1])[0];
         const mins = g.map(([mn]) => mn).sort((a, b) => a - b);
         const mid = mins.length ? mins[Math.floor(mins.length / 2)] : null;
-        say(`${Math.round(share * 100)}% of your deaths while laning are ganks or roams${zone && zone[1] ? `, most often ${zone[0]}` : ""}${mid !== null ? `, typically around minute ${mid}` : ""}.`, "down");
+        say(`${Math.round(share * 100)}% of your deaths while laning are ganks or roams${zone && zone[1] ? `, most often ${zone[0]}` : ""}${mid !== null ? `, typically around minute ${mid}` : ""}.`, "down", "laning");
       }
       const ov = tlGames.reduce((n, m) => n + (m.f.ov || 0), 0) / tlGames.length;
-      if (ov >= 0.5) say(`You died within 20 seconds of a kill ${ov.toFixed(1)} times per game across ${tlGames.length} games with timelines.`, "down");
+      if (ov >= 0.5) say(`You died within 20 seconds of a kill ${ov.toFixed(1)} times per game across ${tlGames.length} games with timelines.`, "down", "laning");
     }
     // Tilt: after two losses in a row.
     const after = { loss2: [], other: [] };
     for (const s of sessions) for (let i = 2; i < s.length; i++) (s[i - 1].r === "loss" && s[i - 2].r === "loss" ? after.loss2 : after.other).push(s[i]);
     const t2 = rec(after.loss2), to = rec(after.other);
-    if (t2.n >= 8 && to.n >= 8 && to.wr - t2.wr >= 0.08) say(`After two losses in a row you win ${pct(t2.wr)} (${t2.n} games), compared with ${pct(to.wr)} in ${to.n} other games from the third game of a session onward.`, "down");
+    if (t2.n >= 8 && to.n >= 8 && to.wr - t2.wr >= 0.08) say(`After two losses in a row you win ${pct(t2.wr)} (${t2.n} games), compared with ${pct(to.wr)} in ${to.n} other games from the third game of a session onward.`, "down", "habits");
     // Session length.
     const late = rec(sessions.flatMap((s) => s.slice(3))), early = rec(sessions.flatMap((s) => s.slice(0, 3)));
     if (late.n >= 10 && early.n >= 10 && Math.abs(early.wr - late.wr) >= 0.08)
-      say(`From the 4th game of a session on you win ${pct(late.wr)}, against ${pct(early.wr)} in the first three.`, late.wr < early.wr ? "down" : "up");
+      say(`From the 4th game of a session on you win ${pct(late.wr)}, against ${pct(early.wr)} in the first three.`, late.wr < early.wr ? "down" : "up", "habits");
     // Lane lead converts.
     const ahead = rec(games.filter((m) => m.f && m.f.l10 >= 300)), behind = rec(games.filter((m) => m.f && m.f.l10 <= -300));
-    if (ahead.n >= 8 && behind.n >= 8) say(`Ahead in lane at 10 minutes (300+ gold) you win ${pct(ahead.wr)}; behind, ${pct(behind.wr)}.`, "");
+    if (ahead.n >= 8 && behind.n >= 8) say(`Ahead in lane at 10 minutes (300+ gold) you win ${pct(ahead.wr)}; behind, ${pct(behind.wr)}.`, "", "laning");
     // Time of day.
     const parts = dayParts(games).filter((p) => p.r.n >= 12);
     if (parts.length >= 2) {
       parts.sort((a, b) => b.r.wr - a.r.wr);
       const best = parts[0], worst = parts[parts.length - 1];
-      if (best.r.wr - worst.r.wr >= 0.1) say(`You win ${pct(best.r.wr)} in the ${best.label.toLowerCase()} and ${pct(worst.r.wr)} at ${worst.label === "Night" ? "night" : "in the " + worst.label.toLowerCase()}.`, "");
+      if (best.r.wr - worst.r.wr >= 0.1) say(`You win ${pct(best.r.wr)} in the ${best.label.toLowerCase()} and ${pct(worst.r.wr)} at ${worst.label === "Night" ? "night" : "in the " + worst.label.toLowerCase()}.`, "", "habits");
     }
     // Duo.
     const mates = teammates(games).filter((t) => t.r.n >= 6);
     if (mates.length) {
       const best = mates.reduce((a, b) => (b.r.wr > a.r.wr ? b : a));
-      if (best.r.wr - base.wr >= 0.08) say(`With ${name(best.id)} you win ${pct(best.r.wr)} over ${best.r.n} games (${pct(base.wr)} overall).`, "up");
+      if (best.r.wr - base.wr >= 0.08) say(`With ${name(best.id)} you win ${pct(best.r.wr)} over ${best.r.n} games (${pct(base.wr)} overall).`, "up", "matchups");
     }
     // Hardest lane opponent.
     const opps = opponents(games).filter((o) => o.r.n >= 5);
     if (opps.length) {
       const worst = opps.reduce((a, b) => (b.r.wr < a.r.wr ? b : a));
-      if (worst.r.wr <= 0.4) say(`${worst.champ} is your hardest lane opponent: ${pct(worst.r.wr)} over ${worst.r.n} games${worst.lane !== null ? `, ${signed(worst.lane)} gold at 10` : ""}.`, "down");
+      if (worst.r.wr <= 0.4) say(`${worst.champ} is your hardest lane opponent: ${pct(worst.r.wr)} over ${worst.r.n} games${worst.lane !== null ? `, ${signed(worst.lane)} gold at 10` : ""}.`, "down", "matchups");
     }
     // Rank change.
     const ranks = all.filter((m) => m.f && ladder(m.f.rk) !== null).sort((a, b) => a.started_at - b.started_at);
     if (ranks.length >= 5) {
       const d = ladder(ranks[ranks.length - 1].f.rk) - ladder(ranks[0].f.rk);
-      if (Math.abs(d) >= 50) say(`Your rank moved ${signed(d)} LP over this period, to ${rankName(ladder(ranks[ranks.length - 1].f.rk))}.`, d > 0 ? "up" : "down");
+      if (Math.abs(d) >= 50) say(`Your rank moved ${signed(d)} LP over this period, to ${rankName(ladder(ranks[ranks.length - 1].f.rk))}.`, d > 0 ? "up" : "down", "");
     }
     return out;
   }
@@ -302,10 +302,36 @@ window.RiftInsights = (() => {
       x.extra || null)));
   }
 
-  function trends(games, all, opts) {
+  /** Form: the rolling win rate, the last results one by one, and by month. */
+  function formCard(games) {
     const asc = [...games].sort((a, b) => a.started_at - b.started_at);
     const win = asc.length >= 120 ? 20 : asc.length >= 40 ? 10 : 5;
     const form = rolling(asc, (m) => (m.r === "win" ? 1 : m.r === "loss" ? 0 : null), win);
+    const first = asc[0], last = asc[asc.length - 1];
+    const recent = asc.slice(-20);
+    const months = new Map();
+    for (const m of asc) {
+      const d = new Date(m.started_at * 1000), key = `${d.getFullYear()}-${String(d.getMonth()).padStart(2, "0")}`;
+      const e = months.get(key) || { label: d.toLocaleDateString([], { month: "short", year: "numeric" }), games: [] };
+      e.games.push(m); months.set(key, e);
+    }
+    const monthRows = [...months.values()].reverse().slice(0, 6).map((e) => ({ label: e.label, r: rec(e.games) }));
+    const rr = rec(recent);
+    return card("Form", `${win}-game average`,
+      form.length >= 2 ? h("div", { class: "ins-metric" },
+        h("div", { class: "ins-mhead" }, h("span", {}, "Win rate"), h("b", { class: "num" }, pct(form[form.length - 1].y))),
+        lineChart(form, { ref: 0.5, lo: 0.3, hi: 0.7, label: "Win rate over time" }),
+        h("div", { class: "ins-axis num" }, h("span", {}, fmtDate(first.started_at)), h("span", {}, fmtDate(last.started_at)))) : h("div", { class: "dim ins-empty" }, "Play a few more games to see your form."),
+      h("h4", {}, `Last ${recent.length}`, h("span", { class: "num ins-h4r" }, `${rr.w}W ${rr.l}L`)),
+      h("div", { class: "ins-results", role: "img", "aria-label": recent.map((m) => (m.r === "win" ? "win" : m.r === "loss" ? "loss" : "no result")).join(", ") },
+        ...recent.map((m) => h("i", { class: m.r === "win" ? "w" : m.r === "loss" ? "l" : "", title: `${m.c || "?"} · ${m.r || "no result"} · ${fmtDate(m.started_at)}` }))),
+      monthRows.length > 1 ? h("div", {}, h("h4", {}, "By month"), wrRows(monthRows)) : null);
+  }
+
+  /** How the numbers that make a game have moved: rolling averages. */
+  function trends(games) {
+    const asc = [...games].sort((a, b) => a.started_at - b.started_at);
+    const win = asc.length >= 120 ? 20 : asc.length >= 40 ? 10 : 5;
     const metric = (label, value, fmt, signedVals) => {
       const pts = rolling(asc, value, win);
       if (pts.length < 2) return null;
@@ -315,29 +341,17 @@ window.RiftInsights = (() => {
           h("span", { class: "num " + (Math.abs(delta) < 1e-9 ? "dim" : delta > 0 ? "up" : "down"), title: "Change over this period" }, (delta >= 0 ? "+" : "−") + fmt(Math.abs(delta)).replace(/^[+−±]/, ""))),
         lineChart(pts, { height: 56, ref: signedVals ? 0 : undefined, label }));
     };
-    const first = asc[0], last = asc[asc.length - 1];
-    const axis = (a, b) => h("div", { class: "ins-axis num" }, h("span", {}, fmtDate(a.started_at)), h("span", {}, fmtDate(b.started_at)));
-    // By month.
-    const months = new Map();
-    for (const m of asc) {
-      const d = new Date(m.started_at * 1000), key = `${d.getFullYear()}-${String(d.getMonth()).padStart(2, "0")}`;
-      const e = months.get(key) || { label: d.toLocaleDateString([], { month: "short", year: "numeric" }), games: [] };
-      e.games.push(m); months.set(key, e);
-    }
-    const monthRows = [...months.values()].reverse().slice(0, 12).map((e) => ({ label: e.label, r: rec(e.games) }));
-    return card("Trends", `${win}-game average`,
-      form.length >= 2 ? h("div", { class: "ins-metric" },
-        h("div", { class: "ins-mhead" }, h("span", {}, "Win rate"), h("b", { class: "num" }, pct(form[form.length - 1].y))),
-        lineChart(form, { ref: 0.5, lo: 0.3, hi: 0.7, label: "Win rate over time" }), axis(first, last)) : h("div", { class: "dim ins-empty" }, "Play a few more games to see trends."),
-      h("div", { class: "ins-metrics" },
-        metric("Score", (m) => (m.f && typeof m.f.sc === "number" ? m.f.sc : null), (v) => v.toFixed(1)),
-        metric("KDA", (m) => (m.k + m.a) / Math.max(1, m.d), (v) => v.toFixed(2)),
-        metric("CS / min", (m) => (m.f && m.f.cs && m.dur ? m.f.cs / (m.dur / 60) : null), (v) => v.toFixed(1)),
-        metric("Lane gold at 10", (m) => (m.f ? m.f.l10 : null), (v) => signed(v), true),
-        metric("Team gold at 15", (m) => (m.f ? m.f.g15 : null), (v) => signed(v), true),
-        metric("Damage share", (m) => (m.f?.pf?.tdm ? m.f.pf.dm / m.f.pf.tdm : null), (v) => pct(v)),
-        metric("Damage per 1k gold", (m) => (m.f?.pf?.gd ? (1000 * m.f.pf.dm) / m.f.pf.gd : null), (v) => Math.round(v).toLocaleString())),
-      monthRows.length > 1 ? h("div", {}, h("h4", {}, "By month"), wrRows(monthRows)) : null);
+    const ms = [
+      metric("Score", (m) => (m.f && typeof m.f.sc === "number" ? m.f.sc : null), (v) => v.toFixed(1)),
+      metric("KDA", (m) => (m.k + m.a) / Math.max(1, m.d), (v) => v.toFixed(2)),
+      metric("CS / min", (m) => (m.f && m.f.cs && m.dur ? m.f.cs / (m.dur / 60) : null), (v) => v.toFixed(1)),
+      metric("Damage share", (m) => (m.f?.pf?.tdm ? m.f.pf.dm / m.f.pf.tdm : null), (v) => pct(v)),
+      metric("Damage per 1k gold", (m) => (m.f?.pf?.gd ? (1000 * m.f.pf.dm) / m.f.pf.gd : null), (v) => Math.round(v).toLocaleString()),
+      metric("Lane gold at 10", (m) => (m.f ? m.f.l10 : null), (v) => signed(v), true),
+      metric("Team gold at 15", (m) => (m.f ? m.f.g15 : null), (v) => signed(v), true),
+    ].filter(Boolean);
+    if (!ms.length) return null;
+    return card("Trends", `${win}-game average`, h("div", { class: "ins-metrics" }, ...ms));
   }
 
   const fmtDate = (t) => new Date(t * 1000).toLocaleDateString([], { month: "short", day: "numeric", year: "2-digit" });
@@ -363,6 +377,16 @@ window.RiftInsights = (() => {
         lineChart(pts, { bands, lo, hi, height: 110, label: "Rank over time" }),
         h("div", { class: "ins-axis num" }, h("span", {}, fmtDate(pts[0].x)), h("span", {}, fmtDate(pts[pts.length - 1].x))));
     }));
+  }
+
+  /** Rank over time and the LP of the games whose change was recorded, in one card. */
+  function rankLpCard(games, all) {
+    const lp = lpCard(games), rank = rankCard(all);
+    const kids = (c) => (c ? [...c.children].slice(1) : []);
+    const lpBits = kids(lp).filter((el) => !el.classList.contains("lp-chart"));
+    const rankBits = kids(rank);
+    const sub = [rank && rank.querySelector("h3 .r") ? rank.querySelector("h3 .r").textContent : "", lp && lp.querySelector("h3 .r") ? lp.querySelector("h3 .r").textContent : ""].filter(Boolean)[0] || null;
+    return card("Rank & LP", sub, ...lpBits.slice(0, 1), ...rankBits, ...lpBits.slice(1).map((el) => { el.classList.add("ins-lp-champs"); return el; }));
   }
 
   function matchupCard(games, opts) {
@@ -516,7 +540,8 @@ window.RiftInsights = (() => {
       foes.length ? h("div", {}, h("h4", {}, "Opponents you met again"), wrRows(foes.slice(0, 8).map((f) => ({ label: name(f.id), r: f.r })), { min: 3 })) : null);
   }
 
-  function habitsCard(games) {
+  /** Sessions: which game of a session, and what follows a win or losses. */
+  function sessionsCard(games) {
     const sessions = sessionsOf(games);
     const nth = [1, 2, 3, 4, 5].map((n) => ({ label: n === 5 ? "5th game and later" : ["1st", "2nd", "3rd", "4th"][n - 1] + " game", r: rec(sessions.flatMap((s) => (n === 5 ? s.slice(4) : s.slice(n - 1, n)))) }));
     const after = { win: [], loss: [], loss2: [] };
@@ -525,20 +550,42 @@ window.RiftInsights = (() => {
       if (s[i - 1].r === "loss") after.loss.push(s[i]);
       if (i >= 2 && s[i - 1].r === "loss" && s[i - 2].r === "loss") after.loss2.push(s[i]);
     }
+    const nthRows = nth.filter((x) => x.r.games);
+    const afterRows = [
+      { label: "After a win", r: rec(after.win) }, { label: "After a loss", r: rec(after.loss) }, { label: "After 2 losses in a row", r: rec(after.loss2) },
+    ].filter((x) => x.r.games);
+    return card("Sessions", `${plural(sessions.length, "session")} · games under 45 min apart`,
+      nthRows.length ? h("div", {}, h("h4", {}, "Game of the session"), wrRows(nthRows)) : null,
+      afterRows.length ? h("div", {}, h("h4", {}, "After the last game"), wrRows(afterRows))
+        : h("p", { class: "dim ins-empty" }, "Play a few games in a row to see how one game leads into the next."));
+  }
+
+  /** When you play: time of day, day of the week, and how long games last. */
+  function whenCard(games) {
     const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((label, i) => ({ label, r: rec(games.filter((m) => (new Date(m.started_at * 1000).getDay() + 6) % 7 === i)) }));
     const lengths = [[0, 20, "Under 20 min"], [20, 25, "20–25 min"], [25, 30, "25–30 min"], [30, 35, "30–35 min"], [35, 999, "35 min or more"]]
       .map(([a, b, label]) => ({ label, r: rec(games.filter((m) => m.dur && m.dur / 60 >= a && m.dur / 60 < b)) })).filter((x) => x.r.games);
-    return card("Habits", plural(sessions.length, "session"),
-      h("p", { class: "dim ins-empty" }, "A session is a run of games less than 45 minutes apart."),
-      h("div", { class: "ins-two" },
-        h("div", {}, h("h4", {}, "Game of the session"), wrRows(nth.filter((x) => x.r.games))),
-        h("div", {}, h("h4", {}, "After the last game"), wrRows([
-          { label: "After a win", r: rec(after.win) }, { label: "After a loss", r: rec(after.loss) }, { label: "After 2 losses in a row", r: rec(after.loss2) },
-        ].filter((x) => x.r.games)))),
-      h("div", { class: "ins-two" },
-        h("div", {}, h("h4", {}, "Time of day"), wrRows(dayParts(games).filter((x) => x.r.games))),
-        h("div", {}, h("h4", {}, "Day of the week"), wrRows(days.filter((x) => x.r.games)))),
+    return card("When you play", null,
+      h("h4", {}, "Time of day"), wrRows(dayParts(games).filter((x) => x.r.games)),
+      h("h4", {}, "Day of the week"), wrRows(days.filter((x) => x.r.games)),
       lengths.length > 1 ? h("div", {}, h("h4", {}, "Game length"), wrRows(lengths)) : null);
+  }
+
+  /** "What stands out": each finding a tile, with a link to its section. */
+  const SECTIONS = [["overview", "Overview"], ["performance", "Performance"], ["laning", "Laning & deaths"], ["matchups", "Matchups"], ["habits", "Habits"]];
+  function findingsCard(notes, goTo) {
+    const TONE = { up: "Going well", down: "Worth fixing", "": "Worth knowing" };
+    return card("What stands out", null, h("div", { class: "ins-finds" }, ...notes.slice(0, 6).map((n) => h("div", { class: "ins-find tone-" + (n.tone || "flat") },
+      h("span", { class: "ins-find-k" }, h("i"), TONE[n.tone || ""]),
+      h("p", {}, n.text),
+      n.sec && goTo ? h("button", { type: "button", class: "ghost ins-find-go", onclick: () => goTo(n.sec) }, `${SECTIONS.find(([k]) => k === n.sec)[1]} →`) : null))));
+  }
+
+  /** Two columns side by side on wide screens (each stacking its cards), one under the other on narrow ones. */
+  function cols(left, right) {
+    const l = left.filter(Boolean), r = right.filter(Boolean);
+    if (!l.length || !r.length) return [...l, ...r];
+    return [h("div", { class: "ins-cols" }, h("div", {}, ...l), h("div", {}, ...r))];
   }
 
   function segmented(options, value, onchange) {
@@ -555,7 +602,7 @@ window.RiftInsights = (() => {
    */
   function render(root, allMatches, opts = {}) {
     const state = {
-      queue: pref("queue", ""), period: pref("period", "all"), acct: pref("acct", ""), champ: "",
+      queue: pref("queue", ""), period: pref("period", "all"), acct: pref("acct", ""), champ: "", section: pref("section", "overview"),
       practice: pref("practice", "out"),
     };
     const practiceCount = allMatches.filter(isPractice).length;
@@ -597,21 +644,18 @@ window.RiftInsights = (() => {
       }
       const sessions = sessionsOf(habitGames);
       const notes = findings(games, scoped, sessions);
-      body.replaceChildren(...[
-        overview(games),
-        opts.reviewQueue?.(games),
-        notes.length ? card("What stands out", null, h("ul", { class: "ins-notes" }, ...notes.map((n) => h("li", { class: n.tone ? "tone-" + n.tone : "" }, n.text)))) : null,
-        h("div", { class: "ins-grid" },
-          lpCard(games),
-          trends(games, scoped, o),
-          rankCard(scoped.filter((m) => !state.champ || m.c === state.champ)),
-          lanePhaseCard(games),
-          performanceCard(games, o),
-          leadsCard(games),
-          matchupCard(games, o),
-          teammatesCard(games),
-          habitsCard(habitGames),
-          deathsInsight(games))].filter(Boolean));
+      const goTo = (sec) => { state.section = sec; setPref("section", sec); draw(); root.scrollIntoView?.({ block: "start", behavior: "smooth" }); };
+      const tabs = h("div", { class: "ins-sections" }, segmented(SECTIONS, state.section, goTo));
+      const rankGames = scoped.filter((m) => !state.champ || m.c === state.champ);
+      const SECTION_BODY = {
+        overview: () => [overview(games), notes.length ? findingsCard(notes, goTo) : null, ...cols([rankLpCard(games, rankGames)], [formCard(games)])],
+        performance: () => [performanceCard(games, o), ...cols([trends(games)], [leadsCard(games)])],
+        laning: () => [opts.reviewQueue?.(games), lanePhaseCard(games), deathsInsight(games)],
+        matchups: () => cols([matchupCard(games, o)], [teammatesCard(games)]),
+        habits: () => cols([sessionsCard(habitGames)], [whenCard(habitGames)]),
+      };
+      const parts = (SECTION_BODY[state.section] || SECTION_BODY.overview)().filter(Boolean);
+      body.replaceChildren(tabs, ...(parts.length ? parts : [h("div", { class: "card empty" }, "Nothing to show here for this selection yet.")]));
     };
     draw();
     root.replaceChildren(filters, body);
@@ -841,6 +885,29 @@ window.RiftInsights = (() => {
   .ins-selects select { flex: 0 1 220px; min-width: 150px; }
 }
 @media (min-width: 1100px) { .ins-grid { grid-template-columns: 1fr 1fr; align-items: start; } }
+.ins-sections { margin-bottom: 4px; }
+.ins-sections .ins-seg { width: 100%; }
+@media (min-width: 640px) { .ins-sections .ins-seg { width: fit-content; } .ins-sections .ins-seg button { min-height: 36px; padding: 0 16px; font-size: 14px; } }
+.ins-cols { display: grid; gap: 12px; align-items: start; }
+.ins-cols > div { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+@media (min-width: 1000px) { .ins-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.ins-finds { display: grid; gap: 10px; }
+@container (min-width: 620px) { .ins-finds { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (min-width: 960px) { .ins-finds { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.ins-find { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 12px; background: var(--track); min-width: 0; }
+.ins-find p { margin: 0; font-size: 14px; line-height: 1.45; }
+.ins-find-k { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--dim); }
+.ins-find-k i { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
+.ins-find.tone-up .ins-find-k i { background: var(--up); } .ins-find.tone-down .ins-find-k i { background: var(--down); }
+.ins-find-go { align-self: flex-start; margin-top: auto; padding: 2px 0; min-height: 0; font-size: 13px; }
+.ins-results { display: flex; flex-wrap: wrap; gap: 3px; }
+.ins-results i { width: 14px; height: 22px; border-radius: 3px; background: var(--track); }
+.ins-results i.w { background: var(--up); } .ins-results i.l { background: var(--down); opacity: .8; }
+.ins-h4r { float: right; font-weight: 500; }
+.ins-lp-champs { margin-top: 14px; }
+.ins-card .ins-tiles:not(.pf-tiles) { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.ins-card .ins-tiles + .ins-rank { margin-top: 16px; }
+.ins-results i { flex: 1 1 10px; max-width: 22px; }
 `;
   const style = document.createElement("style");
   style.textContent = css;
