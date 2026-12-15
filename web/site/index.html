@@ -19,12 +19,14 @@
 <script>
   // The colour theme before the first paint (Me tab; app.js keeps it).
   (function () {
-    var t = "night";
-    try { var v = localStorage.getItem("rc.theme"); if (v === "linen" || v === "keycap") t = v; } catch (e) {}
+    var t = "night", look = "";
+    try { var v = localStorage.getItem("rc.theme"); if (v === "linen" || v === "keycap") t = v; look = localStorage.getItem("rc.look") || ""; } catch (e) {}
+    // The Stream look has its own colours (always dark).
+    if (look === "stream") { t = "stream"; document.documentElement.dataset.look = "stream"; }
     document.documentElement.dataset.theme = t;
     var m = document.querySelectorAll('meta[name="theme-color"]');
-    if (t === "night") {
-      for (var i = 0; i < m.length; i++) m[i].content = "#000000";
+    if (t === "night" || t === "stream") {
+      for (var i = 0; i < m.length; i++) m[i].content = t === "stream" ? "#121212" : "#000000";
       document.querySelector('meta[name="color-scheme"]').content = "dark";
     } else if (t === "keycap") {
       // Keycap's canvas, light and dark.

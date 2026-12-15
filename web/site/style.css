@@ -1045,3 +1045,148 @@ html[data-theme=keycap] .sb-item { background: var(--kc-surface); }
 html[data-theme=keycap] .sb-item.win { background: linear-gradient(90deg, var(--sb-win-bg), transparent 45%), var(--kc-surface); }
 html[data-theme=keycap] .sb-item.loss { background: linear-gradient(90deg, var(--sb-loss-bg), transparent 45%), var(--kc-surface); }
 html[data-theme=keycap] .sb-chev, html[data-theme=keycap] .sb-item.win .sb-chev, html[data-theme=keycap] .sb-item.loss .sb-chev { background: transparent; box-shadow: none; color: var(--kc-ink-muted); }
+
+/* ================================================================ the Stream look
+   Chosen on the Me tab. A music-app style for the phone: near-black, bold
+   tight type, flat track-list rows with square art, round champion
+   "artist" pictures, pill chips (the chosen one green), pill buttons, a
+   colour wash at the top of each screen taken from the champion art, and a
+   tab bar that fades into the page. Always dark, whatever the theme; the
+   page sets data-theme="stream" so no other theme layer applies. */
+@font-face { font-family: "Figtree"; font-style: normal; font-weight: 300 900; font-display: swap; src: url("fonts/stream/figtree-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Figtree"; font-style: normal; font-weight: 300 900; font-display: swap; src: url("fonts/stream/figtree-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+html[data-look=stream], html[data-look=stream][data-theme] {
+  --st-bg: #121212; --st-elev: #1f1f1f; --st-elev-2: #2a2a2a; --st-press: #333333;
+  --st-ink: #ffffff; --st-sub: #b3b3b3; --st-faint: #7c7c7c;
+  --st-green: #1fd36b; --st-on-green: #000000; --st-red: #f3727f; --st-gold: #ffc864;
+  --st-font: "Figtree", -apple-system, "SF Pro Text", system-ui, sans-serif;
+  --tint: #3a4a63;
+  --ll-bg: var(--st-bg); --ll-surface: var(--st-elev); --ll-surface-2: var(--st-elev-2); --ll-surface-3: var(--st-elev-2); --ll-window: var(--st-elev);
+  --ll-ink: var(--st-ink); --ll-ink-muted: var(--st-sub); --ll-ink-subtle: var(--st-faint); --ll-ink-faint: var(--st-faint);
+  --ll-line: rgba(255, 255, 255, .1); --ll-line-strong: rgba(255, 255, 255, .18); --ll-on-ink: #000;
+  --ll-accent: var(--st-green); --ll-success: var(--st-green); --ll-danger: var(--st-red); --ll-info: #8fb3ff;
+  --ll-bar: rgba(18, 18, 18, .96);
+  --up-soft: rgba(31, 211, 107, .14); --down-soft: rgba(243, 114, 127, .14);
+  --sb-win: var(--st-green); --sb-win-bg: transparent; --sb-win-hi: var(--st-elev-2); --sb-win-ink: var(--st-green);
+  --sb-loss: var(--st-red); --sb-loss-bg: transparent; --sb-loss-hi: var(--st-elev-2); --sb-loss-ink: var(--st-red);
+  --sb-remake: var(--st-faint); --sb-remake-bg: transparent;
+  --sb-font: var(--st-font);
+  --gold: var(--st-gold);
+  --r: 8px; --r-lg: 8px; --gutter: 16px;
+  color-scheme: dark;
+}
+html[data-look=stream], html[data-look=stream] body { background: var(--st-bg); }
+html[data-look=stream] body { font-family: var(--st-font); letter-spacing: 0; font-feature-settings: "tnum"; color: var(--st-ink); }
+html[data-look=stream] ::selection { background: rgba(31, 211, 107, .35); color: #fff; }
+html[data-look=stream] :focus-visible, html[data-look=stream] input:focus, html[data-look=stream] select:focus { outline-color: #fff; }
+html[data-look=stream] input[type=checkbox] { accent-color: var(--st-green); }
+
+/* screens: a colour wash from the art at the top, fading into black */
+html[data-look=stream] .screen { background: linear-gradient(180deg, var(--tint) 0, color-mix(in srgb, var(--tint) 35%, var(--st-bg)) 140px, var(--st-bg) 330px) var(--st-bg); background-attachment: local; }
+html[data-look=stream] .screen:not(:only-child) { box-shadow: -12px 0 32px rgba(0, 0, 0, .5); }
+html[data-look=stream] .screen-body > * + * { margin-top: 16px; }
+html[data-look=stream] h1.large { font-size: 26px; font-weight: 800; letter-spacing: -.02em; padding: 8px 0 4px; }
+html[data-look=stream] .top.titled { background: color-mix(in srgb, var(--tint) 55%, var(--st-bg)); border-bottom-color: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-look=stream] .tb-title { font-weight: 700; }
+html[data-look=stream] .tb-back { color: #fff; }
+
+/* cards: flat dark panels, 8px corners, no borders or shadows */
+html[data-look=stream] .card, html[data-look=stream] .sb-id, html[data-look=stream] .sb-rank, html[data-look=stream] .sb-sum, html[data-look=stream] .sb-team {
+  background: var(--st-elev); border: 0; box-shadow: none; border-radius: 8px; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-look=stream] .card > h3 { font-size: 20px; font-weight: 800; letter-spacing: -.01em; }
+html[data-look=stream] .card > h3 .r { font-size: 13px; font-weight: 600; color: var(--st-sub); }
+html[data-look=stream] .tile { background: var(--st-elev-2); border: 0; border-radius: 6px; }
+html[data-look=stream] .tile b { font-weight: 800; font-size: 20px; letter-spacing: -.01em; }
+html[data-look=stream] .tile > span { color: var(--st-sub); font-size: 12px; font-weight: 500; }
+
+/* section titles, like "Recently played" */
+html[data-look=stream] .day { font-size: 20px; font-weight: 800; letter-spacing: -.01em; padding: 18px 0 6px; color: #fff; text-transform: none; }
+html[data-look=stream] .day .num { font-size: 13px; font-weight: 700; }
+
+/* chips: pills, the chosen one green */
+html[data-look=stream] .sticky-chips { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; padding-top: 6px; padding-bottom: 6px; }
+html[data-look=stream] .chips, html[data-look=stream] .ins-seg { background: transparent; border: 0; padding: 0; gap: 8px; border-radius: 0; }
+html[data-look=stream] .chips button, html[data-look=stream] .ins-seg button { min-height: 32px; padding: 0 14px; border-radius: 999px; background: var(--st-elev-2); border: 0; color: #fff; font-size: 13.5px; font-weight: 500; }
+html[data-look=stream] .chips button.on, html[data-look=stream] .ins-seg button.on { background: var(--st-green); color: var(--st-on-green); font-weight: 600; }
+
+/* buttons: pills; the primary green, others outlined */
+html[data-look=stream] button { border-radius: 999px; background: transparent; border: 1px solid var(--st-faint); color: #fff; font-weight: 700; box-shadow: none; }
+html[data-look=stream] button.primary { background: var(--st-green); color: var(--st-on-green); border-color: transparent; font-weight: 700; }
+html[data-look=stream] button.ghost { border-color: transparent; color: var(--st-sub); }
+html[data-look=stream] button:active:not(:disabled) { transform: scale(.96); }
+@media (hover: hover) {
+  html[data-look=stream] button:hover:not(:disabled) { background: transparent; border-color: #fff; transform: scale(1.03); }
+  html[data-look=stream] button.primary:hover:not(:disabled) { background: #3be57f; }
+  html[data-look=stream] .tabbar button:hover:not(:disabled) { transform: none; color: #fff; }
+}
+html[data-look=stream] input, html[data-look=stream] select { background: #fff; color: #121212; border: 0; border-radius: 6px; font-weight: 500; }
+html[data-look=stream] input::placeholder { color: #535353; }
+html[data-look=stream] .links a { border-radius: 999px; background: transparent; border: 1px solid var(--st-faint); font-weight: 700; }
+html[data-look=stream] .links a .dim { color: var(--st-green); }
+
+/* rows: a track list, flat, square art, white title and grey subtitle */
+html[data-look=stream] .rows, html[data-look=stream] .clist { gap: 0; margin-left: calc(-1 * var(--gutter)); margin-right: calc(-1 * var(--gutter)); }
+html[data-look=stream] .rows > .day { padding-left: var(--gutter); padding-right: var(--gutter); }
+html[data-look=stream] .mrow, html[data-look=stream] .crow { background: transparent; background-image: none; border: 0; border-radius: 0; box-shadow: none; min-height: 64px; padding: 8px var(--gutter); gap: 12px; }
+html[data-look=stream] .mrow:active, html[data-look=stream] .crow:active { background-color: rgba(255, 255, 255, .07); transform: none; }
+html[data-look=stream] .mrow .champ.md { width: 48px; height: 48px; border-radius: 4px; }
+/* Two lines, like a track: the champion, then "Victory · Solo/Duo · 8:53 PM · 28 min". */
+html[data-look=stream] .mrow .who { display: flex; flex-wrap: wrap; align-items: baseline; min-width: 0; }
+html[data-look=stream] .mrow .l1 { display: contents; }
+html[data-look=stream] .mrow .l1 b { flex: 0 0 100%; font-size: 16px; font-weight: 500; color: #fff; }
+html[data-look=stream] .mrow .res { font-size: 13.5px; font-weight: 600; white-space: pre; }
+html[data-look=stream] .mrow .res::after { content: " · "; color: var(--st-sub); font-weight: 500; }
+html[data-look=stream] .mrow .who > .meta { flex: 1 1 0; min-width: 0; margin-top: 0; }
+html[data-look=stream] .mrow .meta, html[data-look=stream] .crow .meta { font-size: 13.5px; color: var(--st-sub); }
+html[data-look=stream] .mrow .kda b { font-size: 14px; font-weight: 600; }
+html[data-look=stream] .mrow .kda div { font-size: 12px; color: var(--st-sub); }
+/* champions: round "artist" pictures */
+html[data-look=stream] .crow .champ.md { width: 56px; height: 56px; border-radius: 50%; }
+html[data-look=stream] .crow .who b { font-size: 16px; font-weight: 500; }
+html[data-look=stream] .crow .wr b { font-size: 15px; font-weight: 700; }
+html[data-look=stream] .count { padding: 0; color: var(--st-sub); font-size: 13px; font-weight: 500; }
+html[data-look=stream] .more { border-color: var(--st-faint); }
+
+/* the summary as a flat panel */
+html[data-look=stream] .summary { background: var(--st-elev); }
+html[data-look=stream] .s-v { font-weight: 800; }
+html[data-look=stream] .top3 { border-top-color: rgba(255, 255, 255, .08); }
+html[data-look=stream] .t3 .champ.xs { border-radius: 4px; }
+html[data-look=stream] .ring .track { stroke: var(--st-elev-2); }
+
+/* a match or champion page: big centred art over the wash, a bold title */
+html[data-look=stream] .screen-body > .card:first-child:has(> .mhead) { background: transparent; padding: 8px 0 0; }
+html[data-look=stream] .mhead { flex-direction: column; align-items: stretch; gap: 16px; }
+html[data-look=stream] .mhead > .champ.lg { align-self: center; width: min(62vw, 240px); height: min(62vw, 240px); border-radius: 4px; font-size: 64px; box-shadow: 0 8px 40px rgba(0, 0, 0, .55); }
+html[data-look=stream] .mhead h1 { font-size: 24px; font-weight: 800; letter-spacing: -.02em; }
+html[data-look=stream] .mhead .meta, html[data-look=stream] .mh-res .dim { color: var(--st-sub); font-size: 13.5px; font-weight: 500; }
+html[data-look=stream] .mh-res .res { font-weight: 700; }
+html[data-look=stream] .form-row span { border-radius: 4px; }
+
+/* clips: square-cornered covers, title under */
+html[data-look=stream] .cl-th { border-radius: 4px; }
+html[data-look=stream] .cl-card b { font-weight: 600; font-size: 14px; color: #fff; }
+html[data-look=stream] .cl-card .dim { color: var(--st-sub); }
+
+/* the tab bar fades into the page */
+html[data-look=stream] .tabbar { background: linear-gradient(180deg, rgba(18, 18, 18, 0), rgba(18, 18, 18, .88) 34%, #121212 72%); border-top: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-look=stream] .tabbar button { color: var(--st-sub); font-size: 10.5px; font-weight: 500; border: 0; background: transparent; }
+html[data-look=stream] .tabbar button.on { color: #fff; font-weight: 600; }
+html[data-look=stream] .tabbar button .ic svg { width: 24px; height: 24px; }
+@media (min-width: 700px) { html[data-look=stream] .tabbar { border: 0; box-shadow: none; background: rgba(18, 18, 18, .94); } }
+
+/* scores and small marks */
+html[data-look=stream] .score-chip { background: var(--st-elev-2); }
+html[data-look=stream] .score-chip.hi { background: var(--st-green); }
+html[data-look=stream] .score-chip.hi b { color: #000; }
+html[data-look=stream] .lp-pill.up { background: var(--st-green); color: #000; }
+html[data-look=stream] .ptr { background: var(--st-elev-2); box-shadow: none; }
+html[data-look=stream] .avatar { background: var(--st-elev-2); }
+html[data-look=stream] .prow.me { background: rgba(255, 255, 255, .07); border-radius: 6px; }
+html[data-look=stream] .ins-bar i { background: var(--st-green); opacity: .8; }
+html[data-look=stream] .ins-chart polyline { stroke: var(--st-green); }
+html[data-look=stream] .mrow .kda > div { display: none; }
+html[data-look=stream] .mrow .kda { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+html[data-look=stream] .mrow .kda .score-chip { margin: 0; }
