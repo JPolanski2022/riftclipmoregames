@@ -2532,6 +2532,8 @@ function deleteChoices(m, clips) {
         : `Deletes the full recording. The match, its moments and its ${clipWord} stay; you can no longer cut new clips from it.`) + later },
     fullRecording && n > 0 && { id: "recording-clips", label: `Full recording and its ${clipWord}`,
       text: `Deletes the full recording and every clip of this match (${clipWord}, with their files). The match stays in the list with its stats and moments.` + later },
+    n > 0 && { id: "clips", label: `Just its ${clipWord}`,
+      text: `Deletes the ${clipWord} of this match, with their files. The match stays in the list, Match history and Insights with its stats and moments.` + later },
     { id: "match", label: m.source ? "Whole match and its files" : "Whole match",
       text: (m.source
         ? "Removes the match and deletes its video files from disk (the recording and Insights' highlights and clips of it), also from Insights Capture's folder. Clips you cut in Riftclips are kept."
@@ -2583,7 +2585,12 @@ async function runDelete(kind) {
   const d = state.details, m = d.match;
   if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
   const ids = d.clips.map((c) => c.id);
-  if ((kind === "recording-clips" || kind === "match-clips") && ids.length) await invoke("delete_clips", { ids });
+  if ((kind === "clips" || kind === "recording-clips" || kind === "match-clips") && ids.length) await invoke("delete_clips", { ids });
+  if (kind === "clips") {
+    await selectMatch(m.id);
+    await refreshAfterClipChange();
+    return;
+  }
   if (kind === "recording" || kind === "recording-clips") {
     await invoke("delete_recording", { matchId: m.id });
     await selectMatch(m.id);

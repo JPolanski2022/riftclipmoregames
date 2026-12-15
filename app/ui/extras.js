@@ -1158,6 +1158,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.86", items: ["Delete … has \"Just its clips\": deletes a match's clips and keeps the match, its stats and moments."] },
   { v: "0.2.85", items: ["Insights > Rank: the Ranked 5s tab is called Ranked 5s, and a queue read once already shows its rank (the line starts when it changes)."] },
   { v: "0.2.84", items: ["Insights > Rank: a Refresh button reads your rank from the League client right away.", "Settings > Audio: the note at the top lines up with the rest, and the volume sliders use your accent color."] },
   { v: "0.2.83", items: ["Settings: the Riot API section is gone (it was only for Fill from Riot); a saved key is cleared when you save.", "Ranks come from the League client only (after each game and while it's open); the Riot API key isn't used for them."] },
