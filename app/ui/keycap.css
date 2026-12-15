@@ -232,13 +232,10 @@ a.opgg:hover { color: var(--kc-accent-text); border-bottom-color: var(--kc-accen
 .cc .acts > button { background: rgba(10, 11, 14, .82); color: #f2f3f6; box-shadow: none; }
 .cc .th.empty { background: var(--kc-sunken); }
 
-/* ---------- match history: raised rows, the result a lime or red edge */
-.hrow { background: var(--kc-surface); border: 0; box-shadow: var(--kc-shadow-panel); border-radius: 16px; position: relative; overflow: hidden; }
-.hrow::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--kc-line-strong); }
-.hrow.win::before { background: var(--kc-accent); }
+/* ---------- match history: raised rows, the result a faint lime or red wash */
+.hrow { background: var(--kc-surface); border: 0; box-shadow: var(--kc-shadow-panel); border-radius: 16px; }
 .hrow.win { background: linear-gradient(90deg, rgba(212, 231, 74, .10), transparent 28%), var(--kc-surface); }
 .hrow.loss { background: linear-gradient(90deg, var(--down-soft), transparent 28%), var(--kc-surface); }
-.hrow.loss::before { background: var(--kc-danger); }
 .hrow:hover { box-shadow: var(--kc-shadow-raised), 0 12px 32px rgba(16, 18, 24, .08); }
 .hr-k { font-size: 18px; }
 .ring-track { stroke: var(--kc-sunken); }
