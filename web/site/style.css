@@ -1156,10 +1156,10 @@ html[data-look=stream] .top3 { border-top-color: rgba(255, 255, 255, .08); }
 html[data-look=stream] .t3 .champ.xs { border-radius: 4px; }
 html[data-look=stream] .ring .track { stroke: var(--st-elev-2); }
 
-/* a match or champion page: big centred art over the wash, a bold title */
+/* a match or champion page: the head sits on the wash, art beside a bold title */
 html[data-look=stream] .screen-body > .card:first-child:has(> .mhead) { background: transparent; padding: 8px 0 0; }
-html[data-look=stream] .mhead { flex-direction: column; align-items: stretch; gap: 16px; }
-html[data-look=stream] .mhead > .champ.lg { align-self: center; width: min(62vw, 240px); height: min(62vw, 240px); border-radius: 4px; font-size: 64px; box-shadow: 0 8px 40px rgba(0, 0, 0, .55); }
+html[data-look=stream] .mhead { gap: 14px; }
+html[data-look=stream] .mhead > .champ.lg { width: 72px; height: 72px; border-radius: 4px; box-shadow: 0 4px 16px rgba(0, 0, 0, .45); }
 html[data-look=stream] .mhead h1 { font-size: 24px; font-weight: 800; letter-spacing: -.02em; }
 html[data-look=stream] .mhead .meta, html[data-look=stream] .mh-res .dim { color: var(--st-sub); font-size: 13.5px; font-weight: 500; }
 html[data-look=stream] .mh-res .res { font-weight: 700; }
@@ -1171,11 +1171,11 @@ html[data-look=stream] .cl-card b { font-weight: 600; font-size: 14px; color: #f
 html[data-look=stream] .cl-card .dim { color: var(--st-sub); }
 
 /* the tab bar fades into the page */
-html[data-look=stream] .tabbar { background: linear-gradient(180deg, rgba(18, 18, 18, 0), rgba(18, 18, 18, .88) 34%, #121212 72%); border-top: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-look=stream] .tabbar { background: #121212; border-top: 1px solid rgba(255, 255, 255, .06); -webkit-backdrop-filter: none; backdrop-filter: none; }
 html[data-look=stream] .tabbar button { color: var(--st-sub); font-size: 10.5px; font-weight: 500; border: 0; background: transparent; }
 html[data-look=stream] .tabbar button.on { color: #fff; font-weight: 600; }
 html[data-look=stream] .tabbar button .ic svg { width: 24px; height: 24px; }
-@media (min-width: 700px) { html[data-look=stream] .tabbar { border: 0; box-shadow: none; background: rgba(18, 18, 18, .94); } }
+@media (min-width: 700px) { html[data-look=stream] .tabbar { border: 1px solid rgba(255, 255, 255, .08); box-shadow: none; background: #121212; } }
 
 /* scores and small marks */
 html[data-look=stream] .score-chip { background: var(--st-elev-2); }
