@@ -20,12 +20,15 @@
   // The colour theme before the first paint (Me tab; app.js keeps it).
   (function () {
     var t = "night";
-    try { t = localStorage.getItem("rc.theme") === "linen" ? "linen" : "night"; } catch (e) {}
+    try { var v = localStorage.getItem("rc.theme"); if (v === "linen" || v === "keycap") t = v; } catch (e) {}
     document.documentElement.dataset.theme = t;
+    var m = document.querySelectorAll('meta[name="theme-color"]');
     if (t === "night") {
-      var m = document.querySelectorAll('meta[name="theme-color"]');
       for (var i = 0; i < m.length; i++) m[i].content = "#000000";
       document.querySelector('meta[name="color-scheme"]').content = "dark";
+    } else if (t === "keycap") {
+      // Keycap's canvas, light and dark.
+      for (var j = 0; j < m.length; j++) m[j].content = /dark/.test(m[j].media) ? "#111217" : "#e4e5ea";
     }
   })();
 </script>
