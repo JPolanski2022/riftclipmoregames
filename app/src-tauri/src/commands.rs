@@ -1106,6 +1106,12 @@ impl Walk {
     }
 }
 
+/// Insights > Rank > Refresh: read the rank from the League client now.
+#[tauri::command(async)]
+pub fn refresh_ranks(state: State<AppState>) -> Result<usize, String> {
+    crate::details::refresh_ranks(&state.base_dir)
+}
+
 #[tauri::command(async)]
 pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill, String> {
     use std::collections::{HashMap, HashSet};

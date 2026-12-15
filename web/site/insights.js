@@ -353,7 +353,7 @@ window.RiftInsights = (() => {
   const RANKED_NAMES = { RANKED_SOLO_5x5: "Solo/Duo", RANKED_FLEX_SR: "Flex" };
   const rankedName = (q) => RANKED_NAMES[q] || (/5S|5V5|TEAM/i.test(q) ? "Ranked 5s"
     : q.replace(/^RANKED_/, "").replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()));
-  function rankCard(all, snaps = [], queue = "RANKED_SOLO_5x5") {
+  function rankCard(all, snaps = [], queue = "RANKED_SOLO_5x5", refresh = null) {
     const queues = ["RANKED_SOLO_5x5", ...[...new Set(snaps.map((r) => r.queue))].filter((q) => q !== "RANKED_SOLO_5x5")
       .sort((a, b) => (a === "RANKED_FLEX_SR" ? -1 : b === "RANKED_FLEX_SR" ? 1 : a.localeCompare(b)))];
     if (!queues.includes(queue)) queue = "RANKED_SOLO_5x5";
@@ -368,11 +368,14 @@ window.RiftInsights = (() => {
       if (v !== null) add(r.account, r.at, v);
     }
     const accts = [...byAcct].filter(([, pts]) => pts.length >= 2).sort((a, b) => b[1].length - a[1].length);
-    const switcher = queues.length > 1 ? segmented(queues.map((q) => [q, rankedName(q)]), queue, (v) => {
+    // The desktop app can read the rank again from the League client now.
+    const again = refresh ? h("button", { class: "ghost ins-refresh", type: "button", title: "Read your rank from the League client now", onclick: (e) => refresh(e.currentTarget) }, "Refresh") : null;
+    const seg = queues.length > 1 ? segmented(queues.map((q) => [q, rankedName(q)]), queue, (v) => {
       setPref("rankQueue", v);
-      const next = rankCard(all, snaps, v);
+      const next = rankCard(all, snaps, v, refresh);
       self.replaceWith(next);
     }) : null;
+    const switcher = seg || again ? h("div", { class: "ins-rank-tools" }, seg, again) : null;
     const sub = snaps.length ? rankedName(queue) + ", each time it changed" : "Solo/Duo, at the start of each game";
     let self;
     if (!accts.length) {
@@ -640,7 +643,7 @@ window.RiftInsights = (() => {
         h("div", { class: "ins-grid" },
           lpCard(games),
           trends(games, scoped, o),
-          rankCard(scoped.filter((m) => !state.champ || m.c === state.champ), snaps, pref("rankQueue", "RANKED_SOLO_5x5")),
+          rankCard(scoped.filter((m) => !state.champ || m.c === state.champ), snaps, pref("rankQueue", "RANKED_SOLO_5x5"), opts.refreshRanks),
           ...(opts.cards ? [].concat(opts.cards(games, scoped) || []) : []),
           lanePhaseCard(games),
           performanceCard(games, o),

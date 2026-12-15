@@ -1028,3 +1028,5 @@ table.players td.scorec { white-space: nowrap; }
 .page-switch .ct:empty { display: none; }
 .page-switch button { display: inline-flex; align-items: center; }
 .field input[type=range] { accent-color: var(--accent); }
+.ins-rank-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ins-refresh { margin-left: auto; }

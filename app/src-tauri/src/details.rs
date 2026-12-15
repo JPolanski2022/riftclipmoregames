@@ -136,6 +136,26 @@ fn record_lp(base_dir: &std::path::Path, lib: &Library, client: &league::client:
     }
 }
 
+/// Read every ranked queue's rank from the League client now (Insights >
+/// Rank > Refresh). Returns how many queues changed.
+pub fn refresh_ranks(base_dir: &std::path::Path) -> Result<usize, String> {
+    let lib = Library::open(&db_path(base_dir)).map_err(|e| e.to_string())?;
+    let creds = league::process::ProcessWatcher::new().client_credentials().ok_or("Open the League client first: the rank is read from it.")?;
+    let client = league::client::LcuClient::new(&creds);
+    let puuid = client.my_puuid().map_err(|_| "The League client isn't signed in yet.".to_string())?;
+    let stats = client.get(&format!("/lol-ranked/v1/ranked-stats/{puuid}")).map_err(|e| e.to_string())?;
+    let (name, tag) = client.riot_id(&puuid).ok().flatten().ok_or("The League client didn't give your Riot ID.")?;
+    let now = crate::commands::now_unix();
+    let mut changed = 0;
+    for queue in league::lcu::ranked_queues(&stats) {
+        let r = league::lcu::rank_from_stats(&stats, &queue);
+        if r.is_ranked() && lib.add_rank(&library::RankSnapshot { at: now, account: format!("{name}#{tag}"), queue, tier: r.tier, division: r.division, lp: r.lp, wins: r.wins, losses: r.losses }).unwrap_or(false) {
+            changed += 1;
+        }
+    }
+    Ok(changed)
+}
+
 /// Just the rank look (champ select).
 fn look_at_ranks(app: &AppHandle) {
     let state = app.state::<AppState>();

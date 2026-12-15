@@ -1158,7 +1158,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
-  { v: "0.2.84", items: ["Settings > Audio: the note at the top lines up with the rest, and the volume sliders use your accent color."] },
+  { v: "0.2.84", items: ["Insights > Rank: a Refresh button reads your rank from the League client right away.", "Settings > Audio: the note at the top lines up with the rest, and the volume sliders use your accent color."] },
   { v: "0.2.83", items: ["Settings: the Riot API section is gone (it was only for Fill from Riot); a saved key is cleared when you save.", "Ranks come from the League client only (after each game and while it's open); the Riot API key isn't used for them."] },
   { v: "0.2.82", items: ["Insights > Rank: every ranked queue, Ranked 5s too, read from the League client after each game."] },
   { v: "0.2.81", items: ["The sidebar is one list again (no Play and Review headings)."] },
@@ -1471,6 +1471,14 @@ async function insightsOptions() {
   return {
     champIcon: (name, cls) => { wantIcons([name]); return champIcon(name, cls); },
     ranks: state.ranks || [],
+    refreshRanks: async (btn) => {
+      btn.disabled = true; btn.textContent = "Reading …";
+      try {
+        const n = await invoke("refresh_ranks");
+        toast(n ? `Rank updated (${n} change${n === 1 ? "" : "s"})` : "Rank is up to date");
+        if (state.tab === "insights") await loadInsights();
+      } catch (e) { fail(e); btn.disabled = false; btn.textContent = "Refresh"; }
+    },
     top: () => sessionRecap(state.matches.filter((m) => isLeague(m))),
     cards: (games) => championsCard(rows(games)),
     player: (id) => h("a", { href: "#", class: "hr-link", title: `Look up ${id}`, onclick: (e) => playerMenu(e, region, id) }, id.split("#")[0]),
