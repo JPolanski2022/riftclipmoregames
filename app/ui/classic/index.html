@@ -24,12 +24,10 @@
     <button data-tab="champselect" id="tab-champselect"><span class="ti" data-icon="users" id="live-icon"></span><span id="live-label">Champ select</span><span class="ct live-dot" id="cs-live" hidden>LIVE</span></button>
     <button data-tab="matches" class="active"><span class="ti" data-icon="film"></span>Matches<span class="ct" id="count-matches"></span></button>
     <button data-tab="clips"><span class="ti" data-icon="grid"></span>Clips<span class="ct" id="count-clips"></span></button>
+    <button data-tab="storage"><span class="ti" data-icon="drive"></span>Storage &amp; Trash</button>
     <h6 class="tab-h">Review</h6>
     <button data-tab="history"><span class="ti" data-icon="calendar"></span>Match history</button>
     <button data-tab="insights"><span class="ti" data-icon="chart"></span>Insights</button>
-    <h6 class="tab-h">Manage</h6>
-    <button data-tab="storage"><span class="ti" data-icon="drive"></span>Storage</button>
-    <button data-tab="trash"><span class="ti" data-icon="trash"></span>Trash<span class="ct" id="count-trash"></span></button>
   </nav>
   <div class="recent-head"><h5>Recent</h5><button id="cal-toggle" class="ghost" title="Calendar"><span class="ti" data-icon="calendar"></span></button></div>
   <div class="seg group-by" id="group-by">
@@ -90,8 +88,9 @@
     <div class="page-head"><h1>Insights</h1></div>
     <div id="insights-root"><div class="empty">Working out your stats …</div></div>
   </section>
-  <section id="view-storage" class="view pad" hidden><div id="storage"></div></section>
+  <section id="view-storage" class="view pad" hidden><div class="seg page-switch"><button data-page="storage" class="active">Storage</button><button data-page="trash">Trash <span class="ct" id="count-trash"></span></button></div><div id="storage"></div></section>
   <section id="view-trash" class="view pad" hidden>
+    <div class="seg page-switch"><button data-page="storage">Storage</button><button data-page="trash" class="active">Trash <span class="ct" id="count-trash2"></span></button></div>
     <div class="page-head"><h1>Trash</h1><div class="r" id="trash-acts"></div></div>
     <p class="dim" id="trash-note"></p>
     <div id="trash-list"></div>

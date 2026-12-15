@@ -1023,3 +1023,5 @@ table.players td.scorec { white-space: nowrap; }
 /* Sidebar groups */
 .tabs .tab-h { margin: 14px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); opacity: .7; }
 .tabs .tab-h:first-child { margin-top: 2px; }
+.page-switch { display: inline-flex; margin-bottom: 14px; }
+.page-switch .ct { margin-left: 6px; opacity: .7; }

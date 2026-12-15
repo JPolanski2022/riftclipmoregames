@@ -483,7 +483,8 @@ function showTab(tab) {
   if (state.tab === "settings" && tab !== "settings" && settingsDirty) { leaveSettings(tab); return; }
   if (view !== "normal") setView("normal");
   state.tab = tab;
-  for (const b of $("tabs").querySelectorAll("button[data-tab]")) b.classList.toggle("active", b.dataset.tab === tab);
+  // Storage and Trash share one sidebar entry.
+  for (const b of $("tabs").querySelectorAll("button[data-tab]")) b.classList.toggle("active", b.dataset.tab === (tab === "trash" ? "storage" : tab));
   const shown = tab;
   for (const t of ["matches", "history", "champselect", "clips", "trash", "storage", "insights", "settings"]) $("view-" + t).hidden = t !== shown;
   if (tab === "champselect") renderChampSelect();
@@ -511,6 +512,7 @@ async function loadTrash() {
   if (!state.settings) state.settings = await invoke("get_settings");
   const items = await invoke("list_trash");
   $("count-trash").textContent = items.length || "";
+  $("count-trash2").textContent = items.length || "";
   const days = trashDays();
   const total = items.reduce((a, t) => a + t.bytes, 0);
   $("trash-note").textContent = days > 0
@@ -547,6 +549,7 @@ for (const b of $("tabs").querySelectorAll("button[data-tab]")) {
   const ti = b.querySelector(".ti");
   if (ti) ti.append(icon(ti.dataset.icon));
 }
+for (const b of document.querySelectorAll(".page-switch button")) b.addEventListener("click", () => showTab(b.dataset.page));
 $("open-settings").querySelector(".ti").append(icon("cog"));
 $("open-settings").addEventListener("click", () => showTab("settings"));
 $("logo-mark").append(h("img", { src: "../img/icon-64.png", alt: "" }));
