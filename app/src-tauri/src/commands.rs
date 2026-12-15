@@ -1113,12 +1113,12 @@ impl Walk {
 #[tauri::command(async)]
 pub fn sync_ranks(state: State<AppState>) -> Result<usize, String> {
     use std::collections::HashMap;
-    let lib = lib(&state)?;
-    let key = lib.settings().map_err(|e| e.to_string())?.riot_api_key;
+    let db = lib(&state)?;
+    let key = db.settings().map_err(|e| e.to_string())?.riot_api_key;
     if !league::riot::looks_like_key(&key) {
         return Ok(0);
     }
-    let summaries = lib.list_matches().map_err(|e| e.to_string())?;
+    let summaries = db.list_matches().map_err(|e| e.to_string())?;
     let most = |items: Vec<String>| {
         let mut n: HashMap<String, usize> = HashMap::new();
         for i in items.into_iter().filter(|s| !s.is_empty()) {
@@ -1129,7 +1129,7 @@ pub fn sync_ranks(state: State<AppState>) -> Result<usize, String> {
     let league = |g: &str| g.is_empty() || g == "league";
     let Some(account) = most(summaries.iter().filter(|m| league(&m.row.game) && m.account.contains('#')).map(|m| m.account.clone()).collect()) else { return Ok(0) };
     let region = most(summaries.iter().filter(|m| league(&m.row.game)).map(|m| m.row.region.clone()).collect()).unwrap_or_else(|| "NA".into());
-    drop(lib);
+    drop(db);
     let mut api = league::riot::RiotApi::new(&key);
     let puuid = api.puuid(&account, &region).map_err(|e| e.to_string())?;
     let entries = api.league_entries(&puuid, &region).map_err(|e| e.to_string())?;
