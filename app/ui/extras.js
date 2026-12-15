@@ -1029,7 +1029,7 @@ function audioCard(s, field, check, card) {
   };
   for (const c of [discord, mic, whole]) c.addEventListener("change", sync);
   const c = card("Audio",
-    h("p", { class: "dim" }, "The game is always recorded. Each sound switched on here is kept on its own track too, so each clip can use the game only, add Discord, add your voice, or everything."),
+    h("p", { class: "dim card-note" }, "The game is always recorded. Each sound switched on here is kept on its own track too, so each clip can use the game only, add Discord, add your voice, or everything."),
     field("Game volume", null, vol("s-audio-game-vol", a.game_volume ?? 100)),
     field("Discord voice chat", "What Discord plays: your friends' voices, not yours. Discord must be open when the match starts.", discord),
     discordVol,
@@ -1158,6 +1158,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.84", items: ["Settings > Audio: the note at the top lines up with the rest, and the volume sliders use your accent color."] },
   { v: "0.2.83", items: ["Settings: the Riot API section is gone (it was only for Fill from Riot); a saved key is cleared when you save.", "Ranks come from the League client only (after each game and while it's open); the Riot API key isn't used for them."] },
   { v: "0.2.82", items: ["Insights > Rank: every ranked queue, Ranked 5s too, read from the League client after each game."] },
   { v: "0.2.81", items: ["The sidebar is one list again (no Play and Review headings)."] },
