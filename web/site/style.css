@@ -1190,3 +1190,112 @@ html[data-look=stream] .ins-chart polyline { stroke: var(--st-green); }
 html[data-look=stream] .mrow .kda > div { display: none; }
 html[data-look=stream] .mrow .kda { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
 html[data-look=stream] .mrow .kda .score-chip { margin: 0; }
+
+/* ================================================================ Coverdash
+   The colour theme chosen on the Me tab: the Coverdash design system. A
+   cream page with white cards (a light border and a small shadow), deep
+   teal-navy ink in Plus Jakarta Sans, navy primary buttons, chips that turn
+   brand green (navy text on it), wins in dark green and losses in the
+   destructive red, generous rounded-xl corners. Light only, as the system
+   is. Works over the classic and scoreboard looks. */
+@font-face { font-family: "Plus Jakarta Sans"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("fonts/coverdash/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Plus Jakarta Sans"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("fonts/coverdash/plus-jakarta-sans-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+html[data-theme=coverdash], html[data-theme=coverdash][data-look=scoreboard] {
+  --cd-primary: #1e3138; --cd-green: #59ca86; --cd-dark-green: #047857; --cd-amber: #e8b830;
+  --cd-cream: #e9e6e3; --cd-white: #ffffff; --cd-muted: #d4d1ce; --cd-muted-fg: #6b7280; --cd-destructive: #ef4444;
+  --cd-border: #e5e5e5;
+  --cd-shadow-sm: 0 1px 3px 0 rgb(0 0 0 / .10), 0 1px 2px -1px rgb(0 0 0 / .10);
+  --cd-shadow-md: 0 4px 6px -1px rgb(0 0 0 / .10), 0 2px 4px -2px rgb(0 0 0 / .10);
+  --cd-font: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --ll-bg: var(--cd-cream); --ll-surface: var(--cd-white); --ll-surface-2: #f4f2f0; --ll-surface-3: #f1efec; --ll-window: var(--cd-white);
+  --ll-ink: var(--cd-primary); --ll-ink-muted: var(--cd-muted-fg); --ll-ink-subtle: var(--cd-muted-fg); --ll-ink-faint: #9ca3af;
+  --ll-line: var(--cd-border); --ll-line-strong: var(--cd-muted); --ll-on-ink: var(--cd-white);
+  --ll-accent: var(--cd-dark-green); --ll-success: var(--cd-dark-green); --ll-danger: #dc2626; --ll-info: var(--cd-dark-green);
+  --ll-bar: rgba(233, 230, 227, .9);
+  --up-soft: rgba(89, 202, 134, .16); --down-soft: rgba(239, 68, 68, .10);
+  --sb-win: var(--cd-green); --sb-win-bg: #eef9f2; --sb-win-hi: #dcf3e5; --sb-win-ink: var(--cd-dark-green);
+  --sb-loss: var(--cd-destructive); --sb-loss-bg: #fdf0f0; --sb-loss-hi: #fbdede; --sb-loss-ink: #dc2626;
+  --sb-remake: var(--cd-muted-fg); --sb-remake-bg: #f4f2f0;
+  --sb-font: var(--cd-font);
+  --gold: var(--cd-amber);
+  --r: 16px; --r-lg: 12px;
+  color-scheme: light;
+}
+html[data-theme=coverdash] body { font-family: var(--cd-font); letter-spacing: 0; font-feature-settings: "tnum"; }
+html[data-theme=coverdash] ::selection { background: rgba(89, 202, 134, .35); color: var(--cd-primary); }
+html[data-theme=coverdash] :focus-visible, html[data-theme=coverdash] input:focus, html[data-theme=coverdash] select:focus { outline: 3px solid rgba(30, 49, 56, .5); outline-offset: 2px; }
+html[data-theme=coverdash] input[type=checkbox] { accent-color: var(--cd-primary); }
+
+/* surfaces: white cards on cream, a light border and a small shadow */
+html[data-theme=coverdash] .card, html[data-theme=coverdash] .mrow, html[data-theme=coverdash] .crow,
+html[data-theme=coverdash] .sb-id, html[data-theme=coverdash] .sb-rank, html[data-theme=coverdash] .sb-sum, html[data-theme=coverdash] .sb-team {
+  background-color: var(--cd-white); border: 1px solid var(--cd-border); box-shadow: var(--cd-shadow-sm); border-radius: 12px; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-theme=coverdash] .mrow.win { background-image: linear-gradient(90deg, var(--up-soft), transparent 40%); }
+html[data-theme=coverdash] .mrow.loss { background-image: linear-gradient(90deg, var(--down-soft), transparent 40%); }
+html[data-theme=coverdash] .rows, html[data-theme=coverdash] .clist { gap: 8px; }
+html[data-theme=coverdash] .tile { background: #f6f4f2; border: 0; border-radius: 12px; }
+html[data-theme=coverdash] h1.large { font-weight: 700; font-size: 30px; letter-spacing: -.02em; }
+html[data-theme=coverdash] .card > h3 { font-weight: 600; font-size: 18px; }
+html[data-theme=coverdash] .mhead h1 { font-weight: 700; letter-spacing: -.015em; }
+html[data-theme=coverdash] .tile b { font-weight: 700; }
+/* eyebrows: small upper-case labels in dark green */
+html[data-theme=coverdash] .day { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--cd-dark-green); }
+html[data-theme=coverdash] .day .num { letter-spacing: .02em; }
+
+/* bars */
+html[data-theme=coverdash] .top.titled, html[data-theme=coverdash] .sticky-chips { background: var(--ll-bar); border-color: var(--cd-border); }
+html[data-theme=coverdash] .tabbar { background: var(--cd-white); border-top: 1px solid var(--cd-border); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-theme=coverdash] .tabbar button { background: transparent; border: 0; color: var(--cd-muted-fg); }
+html[data-theme=coverdash] .tabbar button.on { color: var(--cd-primary); font-weight: 700; }
+html[data-theme=coverdash] .ptr { background: var(--cd-white); box-shadow: var(--cd-shadow-md); }
+
+/* controls: rounded-xl buttons, navy primary; outline buttons tint on hover */
+html[data-theme=coverdash] button { border-radius: 16px; background: var(--cd-white); border: 1px solid var(--cd-muted); color: var(--cd-primary); font-weight: 600; box-shadow: none; transition: background-color .2s ease-out; }
+html[data-theme=coverdash] button.primary { background: var(--cd-primary); color: var(--cd-white); border-color: transparent; }
+html[data-theme=coverdash] button.ghost { background: transparent; border-color: transparent; color: var(--cd-muted-fg); }
+html[data-theme=coverdash] button.danger { color: #dc2626; }
+html[data-theme=coverdash] button:active:not(:disabled) { transform: none; }
+@media (hover: hover) {
+  html[data-theme=coverdash] button:hover:not(:disabled) { background: rgba(30, 49, 56, .05); }
+  html[data-theme=coverdash] button.primary:hover:not(:disabled) { background: rgba(30, 49, 56, .9); }
+  html[data-theme=coverdash] .tabbar button:hover:not(:disabled) { background: transparent; color: var(--cd-primary); }
+}
+html[data-theme=coverdash] input, html[data-theme=coverdash] select { background: var(--cd-white); border: 1px solid rgba(209, 213, 219, .7); border-radius: 16px; color: var(--cd-primary); }
+html[data-theme=coverdash] input::placeholder { color: var(--cd-muted-fg); }
+/* chips: a white track; the chosen chip brand green with navy text */
+html[data-theme=coverdash] .chips, html[data-theme=coverdash] .ins-seg { background: var(--cd-white); border: 1px solid var(--cd-border); border-radius: 999px; padding: 3px; box-shadow: var(--cd-shadow-sm); }
+html[data-theme=coverdash] .chips button, html[data-theme=coverdash] .ins-seg button { border-radius: 999px; border: 0; background: transparent; color: var(--cd-muted-fg); font-weight: 600; }
+html[data-theme=coverdash] .chips button.on, html[data-theme=coverdash] .ins-seg button.on { background: var(--cd-green); color: var(--cd-primary); }
+html[data-theme=coverdash] .links a { border-radius: 16px; background: var(--cd-white); border: 1px solid var(--cd-muted); font-weight: 600; }
+html[data-theme=coverdash] .links a .dim { color: var(--cd-dark-green); }
+
+/* lists and marks */
+html[data-theme=coverdash] .prow.me { background: #f6f4f2; border-radius: 12px; }
+html[data-theme=coverdash] .avatar { background: var(--cd-primary); color: var(--cd-white); }
+html[data-theme=coverdash] .ins-bar i { background: var(--cd-green); opacity: 1; }
+html[data-theme=coverdash] .ins-chart polyline { stroke: var(--cd-dark-green); }
+html[data-theme=coverdash] .cl-th { border-radius: 12px; }
+html[data-theme=coverdash] .cl-len { border-radius: 999px; background: rgba(30, 49, 56, .85); color: #fff; }
+html[data-theme=coverdash] .cl-star { color: var(--cd-amber); }
+html[data-theme=coverdash] .lp-pill { border-radius: 999px; }
+html[data-theme=coverdash] .lp-pill.up { background: var(--cd-green); color: var(--cd-primary); }
+html[data-theme=coverdash] .lp-pill.down { background: #fde2e2; color: #b91c1c; }
+html[data-theme=coverdash] .score-chip { background: #f1efec; border-radius: 999px; }
+html[data-theme=coverdash] .score-chip.hi { background: var(--cd-green); }
+html[data-theme=coverdash] .score-chip.hi b { color: var(--cd-primary); }
+html[data-theme=coverdash] .score-chip i.mvp { background: var(--cd-amber); color: var(--cd-primary); }
+html[data-theme=coverdash] .bp-k.k4 { background: var(--cd-primary); color: var(--cd-white); }
+html[data-theme=coverdash] .form-row .w { background: #dcf3e5; color: var(--cd-dark-green); }
+html[data-theme=coverdash] .form-row .l { background: #fde2e2; color: #b91c1c; }
+html[data-theme=coverdash] .res.up, html[data-theme=coverdash] .up { color: var(--cd-dark-green); }
+html[data-theme=coverdash] .down { color: #dc2626; }
+html[data-theme=coverdash] .ring .win { stroke: var(--cd-green); }
+html[data-theme=coverdash] .ring .loss { stroke: var(--cd-destructive); opacity: .8; }
+html[data-theme=coverdash] .sb-tr + .sb-tr { border-top-color: var(--cd-border); }
+html[data-theme=coverdash][data-look=scoreboard] .card, html[data-theme=coverdash][data-look=scoreboard] .crow { border-radius: 12px; }
+html[data-theme=coverdash][data-look=scoreboard] button { border-radius: 16px; }
+/* scoreboard rows: no coloured edge, a light tint */
+html[data-theme=coverdash] .sb-item, html[data-theme=coverdash] .sb-item.win, html[data-theme=coverdash] .sb-item.loss { box-shadow: var(--cd-shadow-sm); border: 1px solid var(--cd-border); border-radius: 12px; }
+html[data-theme=coverdash] .sb-chev, html[data-theme=coverdash] .sb-item.win .sb-chev, html[data-theme=coverdash] .sb-item.loss .sb-chev { background: transparent; color: var(--cd-muted-fg); }

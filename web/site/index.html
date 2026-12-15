@@ -20,7 +20,7 @@
   // The colour theme before the first paint (Me tab; app.js keeps it).
   (function () {
     var t = "night", look = "";
-    try { var v = localStorage.getItem("rc.theme"); if (v === "linen" || v === "keycap") t = v; look = localStorage.getItem("rc.look") || ""; } catch (e) {}
+    try { var v = localStorage.getItem("rc.theme"); if (v === "linen" || v === "keycap" || v === "coverdash") t = v; look = localStorage.getItem("rc.look") || ""; } catch (e) {}
     // The Stream look has its own colours (always dark).
     if (look === "stream") { t = "stream"; document.documentElement.dataset.look = "stream"; }
     document.documentElement.dataset.theme = t;
@@ -28,6 +28,10 @@
     if (t === "night" || t === "stream") {
       for (var i = 0; i < m.length; i++) m[i].content = t === "stream" ? "#121212" : "#000000";
       document.querySelector('meta[name="color-scheme"]').content = "dark";
+    } else if (t === "coverdash") {
+      // Coverdash is light only: its cream page.
+      for (var k = 0; k < m.length; k++) m[k].content = "#e9e6e3";
+      document.querySelector('meta[name="color-scheme"]').content = "light";
     } else if (t === "keycap") {
       // Keycap's canvas, light and dark.
       for (var j = 0; j < m.length; j++) m[j].content = /dark/.test(m[j].media) ? "#111217" : "#e4e5ea";

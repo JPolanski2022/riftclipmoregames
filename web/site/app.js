@@ -104,7 +104,7 @@ const scoreboard = () => look === "scoreboard";
 // black and hairlines), "linen" (Linen & Ink: paper and ink) and "keycap"
 // (Keycap: grey panels and physical keys); the last two follow the phone's
 // light or dark. index.html sets it before the first paint.
-const theme = ["linen", "keycap"].includes(pref("theme", "night")) ? pref("theme", "night") : "night";
+const theme = ["linen", "keycap", "coverdash"].includes(pref("theme", "night")) ? pref("theme", "night") : "night";
 // The Stream look has its own colours: no theme layer applies under it.
 document.documentElement.dataset.theme = stream() ? "stream" : theme;
 
@@ -1058,9 +1058,9 @@ async function buildMe(scr) {
         h("button", { class: on === stealth ? "on" : "", role: "tab", "aria-selected": String(on === stealth), type: "button", onclick: () => { if (on !== stealth) { setPref("stealth", on ? "1" : "0"); location.reload(); } } }, label))),
       h("p", { class: "dim note" }, "No pictures: champions, icons, ranks, items and clip thumbnails are left out (and not even downloaded), clips stay blank until you press play, icons turn grey and the tab is titled \"Stats\". Just on this device.")),
     h("div", { class: "card" }, h("h3", {}, "Theme"),
-      h("div", { class: "chips", role: "tablist", "aria-label": "Theme" }, ...[["night", "Night Relay"], ["linen", "Linen & Ink"], ["keycap", "Keycap"]].map(([k, label]) =>
+      h("div", { class: "chips", role: "tablist", "aria-label": "Theme" }, ...[["night", "Night Relay"], ["linen", "Linen & Ink"], ["keycap", "Keycap"], ["coverdash", "Coverdash"]].map(([k, label]) =>
         h("button", { class: k === theme ? "on" : "", role: "tab", "aria-selected": String(k === theme), type: "button", onclick: () => { if (k !== theme) { setPref("theme", k); location.reload(); } } }, label))),
-      h("p", { class: "dim note" }, "Night Relay: black, hairlines and white text, colour only for results. Linen & Ink: warm paper and ink. Keycap: soft grey panels and buttons like physical keys, with one lime signal. Linen and Keycap go light or dark with your phone. Just on this device." + (stream() ? " The Stream look has its own colours, so the theme shows with Classic and Scoreboard." : ""))),
+      h("p", { class: "dim note" }, "Night Relay: black, hairlines and white text, colour only for results. Linen & Ink: warm paper and ink. Keycap: soft grey panels and buttons like physical keys, with one lime signal. Coverdash: white cards on cream, teal-navy ink and brand green (always light). Linen and Keycap go light or dark with your phone. Just on this device." + (stream() ? " The Stream look has its own colours, so the theme shows with Classic and Scoreboard." : ""))),
     h("div", { class: "card" }, h("h3", {}, "Look"),
       h("div", { class: "chips", role: "tablist", "aria-label": "Look" }, ...[["classic", "Classic"], ["scoreboard", "Scoreboard"], ["stream", "Stream"]].map(([k, label]) =>
         h("button", { class: k === look ? "on" : "", role: "tab", "aria-selected": String(k === look), type: "button", onclick: () => { if (k !== look) { setPref("look", k); location.reload(); } } }, label))),
