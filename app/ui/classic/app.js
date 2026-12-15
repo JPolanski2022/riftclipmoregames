@@ -326,11 +326,22 @@ function wantIcons(names) {
       if (any) {
         renderMatchList();
         if (state.tab === "champselect") renderChampSelect();
-        const pc = $("players-card");
-        if (pc) pc.replaceWith(playersCard());
+        refreshIconCards();
       }
     }).catch(() => { for (const n of batch) champIcons.delete(n); }); // try again next time
   }
+}
+
+/** Draw again the match cards that show champion portraits, once more
+ *  portraits have arrived (the lobby stats, objectives and bans, the
+ *  numbers card and the players table were left with letters otherwise). */
+function refreshIconCards() {
+  if (!state.details) return;
+  const swap = (el, make) => { if (el) { const n = make(); if (n) el.replaceWith(n); } };
+  swap($("players-card"), playersCard);
+  swap($("scoreboard-card"), scoreboardCard);
+  swap(document.querySelector("#below .objectives-card"), objectivesCard);
+  swap(document.querySelector("#below .game-numbers"), gameNumbersCard);
 }
 
 /** A round champion portrait, falling back to the first letter. */
