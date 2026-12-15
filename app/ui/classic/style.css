@@ -1025,3 +1025,5 @@ table.players td.scorec { white-space: nowrap; }
 .tabs .tab-h:first-child { margin-top: 2px; }
 .page-switch { display: inline-flex; margin-bottom: 14px; }
 .page-switch .ct { margin-left: 6px; opacity: .7; }
+.page-switch .ct:empty { display: none; }
+.page-switch button { display: inline-flex; align-items: center; }

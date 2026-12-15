@@ -1159,6 +1159,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.80", items: ["Fixed: the Trash button in the Storage | Trash switch was stretched when the Trash is empty."] },
   { v: "0.2.79", items: ["Storage and Trash are one sidebar entry (Storage & Trash, with a switch between them), now under Play.", "The Champ select entry follows the game: Champ select, then Game loading (the final picks stay up), then Live game, which opens the match being played. If you're watching champ select when the game starts, it takes you there."] },
   { v: "0.2.78", items: ["The sidebar is grouped: Play (Champ select, Matches, Clips), Review (Match history, Insights), Manage (Storage, Trash)."] },
   { v: "0.2.77", items: ["Games other than League: Performance shows kills, deaths, assists and the KDA ratio."] },
