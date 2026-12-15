@@ -112,6 +112,16 @@ impl DetailsWorker {
 /// Compare my ranks now with the last look; returns how many matches got
 /// their LP change.
 fn record_lp(base_dir: &std::path::Path, lib: &Library, client: &league::client::LcuClient, puuid: &str, now: i64) -> usize {
+    // The rank of every ranked queue (Solo/Duo, Flex, Ranked 5s, ...) as the
+    // client shows it now, kept in the rank history for Insights.
+    if let (Ok(stats), Ok(Some((name, tag)))) = (client.get(&format!("/lol-ranked/v1/ranked-stats/{puuid}")), client.riot_id(puuid)) {
+        for queue in league::lcu::ranked_queues(&stats) {
+            let r = league::lcu::rank_from_stats(&stats, &queue);
+            if r.is_ranked() {
+                let _ = lib.add_rank(&library::RankSnapshot { at: now, account: format!("{name}#{tag}"), queue, tier: r.tier, division: r.division, lp: r.lp, wins: r.wins, losses: r.losses });
+            }
+        }
+    }
     let Ok((solo, flex)) = client.ranks(puuid) else { return 0 };
     match library::lp::record(lib, &solo, &flex, now) {
         Ok(ids) if !ids.is_empty() => {

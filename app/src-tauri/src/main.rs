@@ -650,7 +650,6 @@ fn main() {
             commands::match_players,
             commands::match_details,
             commands::list_clips,
-            commands::sync_ranks,
             commands::clip_counts,
             commands::clip_page,
             commands::create_clip,

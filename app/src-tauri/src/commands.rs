@@ -1106,45 +1106,6 @@ impl Walk {
     }
 }
 
-/// Read every ranked standing (Solo/Duo, Flex, Ranked 5s, ...) of the main
-/// League account from Riot's API and keep it in the rank history, so the
-/// Rank card is right even for games the League client didn't report.
-/// Returns how many standings changed; needs the Riot API key.
-#[tauri::command(async)]
-pub fn sync_ranks(state: State<AppState>) -> Result<usize, String> {
-    use std::collections::HashMap;
-    let db = lib(&state)?;
-    let key = db.settings().map_err(|e| e.to_string())?.riot_api_key;
-    if !league::riot::looks_like_key(&key) {
-        return Ok(0);
-    }
-    let summaries = db.list_matches().map_err(|e| e.to_string())?;
-    let most = |items: Vec<String>| {
-        let mut n: HashMap<String, usize> = HashMap::new();
-        for i in items.into_iter().filter(|s| !s.is_empty()) {
-            *n.entry(i).or_default() += 1;
-        }
-        n.into_iter().max_by_key(|(_, c)| *c).map(|(k, _)| k)
-    };
-    let league = |g: &str| g.is_empty() || g == "league";
-    let Some(account) = most(summaries.iter().filter(|m| league(&m.row.game) && m.account.contains('#')).map(|m| m.account.clone()).collect()) else { return Ok(0) };
-    let region = most(summaries.iter().filter(|m| league(&m.row.game)).map(|m| m.row.region.clone()).collect()).unwrap_or_else(|| "NA".into());
-    drop(db);
-    let mut api = league::riot::RiotApi::new(&key);
-    let puuid = api.puuid(&account, &region).map_err(|e| e.to_string())?;
-    let entries = api.league_entries(&puuid, &region).map_err(|e| e.to_string())?;
-    let lib = lib(&state)?;
-    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-    let mut changed = 0;
-    for e in entries {
-        let snap = library::RankSnapshot { at, account: account.clone(), queue: e.queue, tier: e.tier, division: e.division, lp: e.lp, wins: e.wins, losses: e.losses };
-        if lib.add_rank(&snap).map_err(|e| e.to_string())? {
-            changed += 1;
-        }
-    }
-    Ok(changed)
-}
-
 #[tauri::command(async)]
 pub fn fill_from_riot(app: AppHandle, state: State<AppState>) -> Result<RiotFill, String> {
     use std::collections::{HashMap, HashSet};

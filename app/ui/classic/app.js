@@ -3654,14 +3654,7 @@ async function loadInsights() {
     return;
   }
   RiftInsights.render(root, matches, opts);
-  // Ranks from Riot's API (with the key in Settings), at most every 15
-  // minutes: every ranked queue, right even when the League client was closed.
-  if (Date.now() - lastRankSync > 15 * 60 * 1000) {
-    lastRankSync = Date.now();
-    invoke("sync_ranks").then((n) => { if (n > 0 && state.tab === "insights") loadInsights().catch(fail); }).catch(() => { lastRankSync = 0; });
-  }
 }
-let lastRankSync = 0;
 
 // ================================================================ Outplayed import
 
