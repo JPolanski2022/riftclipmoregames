@@ -4306,6 +4306,7 @@ const THEMES = [
   ["frost", "Frost Glass", "Dark frosted glass over the match's own picture, with an ice-blue accent."],
   ["night", "Night Relay", "Pure black and hairlines, white text, colour only for results. Like a well-made terminal."],
   ["keycap", "Keycap", "Soft grey panels and buttons like physical keys, with one lime signal. Light or dark follows Windows."],
+  ["coverdash", "Coverdash", "White cards on cream, teal-navy ink and brand green, rounded corners. Always light."],
   ["original", "Original", "The first look: a dark, neutral console with a blue accent."],
 ];
 

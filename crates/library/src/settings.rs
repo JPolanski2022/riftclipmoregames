@@ -221,7 +221,7 @@ pub struct AppSettings {
     /// the others are bundled with the window).
     pub heading_font: String,
     /// The library window's look: "linen" (Linen & Ink), "frost" (Frost
-    /// Glass), "night" (Night Relay), "keycap" (Keycap) or "original".
+    /// Glass), "night" (Night Relay), "keycap" (Keycap), "coverdash" (Coverdash) or "original".
     pub theme: String,
     pub bitrate_kbps: u32,
     pub fps: u32,
