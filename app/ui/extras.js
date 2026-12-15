@@ -1159,6 +1159,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.78", items: ["The sidebar is grouped: Play (Champ select, Matches, Clips), Review (Match history, Insights), Manage (Storage, Trash)."] },
   { v: "0.2.77", items: ["Games other than League: Performance shows kills, deaths, assists and the KDA ratio."] },
   { v: "0.2.76", items: ["Lead & follow-through: what you did with a lead (or deficit) on your lane opponent, with the gold gap minute by minute, how laning ended, and what followed.", "Match history rows show your Riftclips score.", "Score: supports weigh vision 15% (was 25%).", "Fixed: lobby stats and other review cards sometimes showed letters instead of champion portraits.", "Games other than League: only Kills, Deaths and Assists (and your Marks) on the timeline, no CS/min, kill share or gold lead, and no players table."] },
   { v: "0.2.75", items: ["A Riftclips score: every player's game from 0 to 10 against the rest of the lobby (KDA, damage, gold, CS, vision and more, weighed by role). The best on the winning side is the MVP, on the losing side the ACE. Shown in the match header, a Your score card with what lifted or held it back, the players table, and Insights (average score, MVP and ACE counts, trend)."] },

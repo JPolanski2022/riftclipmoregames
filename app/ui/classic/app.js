@@ -483,7 +483,7 @@ function showTab(tab) {
   if (state.tab === "settings" && tab !== "settings" && settingsDirty) { leaveSettings(tab); return; }
   if (view !== "normal") setView("normal");
   state.tab = tab;
-  for (const b of $("tabs").children) b.classList.toggle("active", b.dataset.tab === tab);
+  for (const b of $("tabs").querySelectorAll("button[data-tab]")) b.classList.toggle("active", b.dataset.tab === tab);
   const shown = tab;
   for (const t of ["matches", "history", "champselect", "clips", "trash", "storage", "insights", "settings"]) $("view-" + t).hidden = t !== shown;
   if (tab === "champselect") renderChampSelect();
@@ -538,7 +538,7 @@ async function loadTrash() {
         } }, "Delete now")));
   }) : [h("p", { class: "dim" }, "The Trash is empty.")]));
 }
-for (const b of $("tabs").children) {
+for (const b of $("tabs").querySelectorAll("button[data-tab]")) {
   b.addEventListener("click", () => showTab(b.dataset.tab));
   const ti = b.querySelector(".ti");
   if (ti) ti.append(icon(ti.dataset.icon));
