@@ -3409,7 +3409,9 @@ function renderSettings(info) {
       field("My assists", null, check("s-assists", a.assists), true),
       field("Objectives my team takes", "Dragon, Baron, Herald, turrets, inhibitors.", check("s-objectives", a.objectives), true),
       field("Seconds before the moment", null, num("s-before", a.pad_before, 0, 120)),
-      field("Seconds after the moment", null, num("s-after", a.pad_after, 0, 120))),
+      field("Seconds after the moment", null, num("s-after", a.pad_after, 0, 120)),
+      field("Old League recordings", "Recordings made before Riftclips knew their moments: finds kills and turrets by their sound and deaths by the screen going grey, then makes clips by the rules above. Assists can't be told apart from your team's kills, so those count as assists.",
+        h("span", { "data-nosave": "" }, h("button", { type: "button", onclick: () => scanRecordings(null).catch(fail) }, "Find moments")))),
     card("Instant replay",
       field("Show a replay when I die", "Plays muted over the game, without taking focus. The game must be in Borderless mode.", check("s-replay", s.replay.enabled)),
       field("Replay length (seconds)", "Ends 2 seconds after the death. 3 to 30.", num("s-replay-len", s.replay.length_secs, 3, 30)),
@@ -4663,4 +4665,29 @@ function leadCard() {
       tile(l.kp_after === null || l.kp_after === undefined ? "—" : Math.round(l.kp_after * 100) + "%", "Kill participation after laning", "", "Your team's kills from 14 minutes on that you took part in"),
       tile(String(l.deaths_ahead), "Deaths while 1k+ ahead", l.deaths_ahead > 1 ? "down" : "", "Each one gives away a shutdown bounty and tempo"),
       tile(l.used === null || l.used === undefined ? "—" : l.used.toFixed(2) + "×", "Damage for your gold", l.used >= 1.1 ? "up" : l.used <= 0.85 ? "down" : "", "Your share of the team's damage divided by your share of its gold: above 1 means more damage than your gold would suggest")));
+}
+
+// ================================================================ moments by sound
+/** Find moments in old League recordings (`ids`, or all without moments)
+ *  by their sound and picture, then make their clips. */
+async function scanRecordings(ids) {
+  const list = ids || await invoke("scan_candidates");
+  if (!list.length) { toast("Every League recording already has its moments"); return; }
+  if (!ids && !(await confirmBox(`Find moments in ${list.length} old League recording${list.length === 1 ? "" : "s"}?`,
+    "Kills and turrets are found by their sound, deaths by the screen going grey, then clips are made. It takes about a minute a game; you can keep using Riftclips.", "Find moments"))) return;
+  const busy = busyBox("Finding moments", "Learning League's sounds from your clips …");
+  const line = $("modal").querySelector(".sub");
+  const tauri = window.__TAURI__;
+  const off = tauri.event ? await tauri.event.listen("scan-progress", (e) => {
+    const [done, total] = e.payload;
+    if (line && total) line.textContent = `Game ${Math.min(done + 1, total)} of ${total} …`;
+  }) : null;
+  try {
+    const r = await invoke("scan_recordings", { matchIds: ids, relearn: false });
+    busy.close();
+    const parts = [`${r.kills} kill${r.kills === 1 ? "" : "s"}`, `${r.team_kills} team kill${r.team_kills === 1 ? "" : "s"}`, `${r.deaths} death${r.deaths === 1 ? "" : "s"}`, `${r.turrets} turret${r.turrets === 1 ? "" : "s"}`];
+    toast(`${r.scanned} game${r.scanned === 1 ? "" : "s"}: ${parts.join(", ")}; ${r.clips} clip${r.clips === 1 ? "" : "s"} made`, r.warnings.length > 0);
+    await loadMatches();
+    if (state.details) await refreshAfterClipChange();
+  } catch (e) { busy.close(); fail(e); } finally { if (off) off(); }
 }

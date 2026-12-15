@@ -18,6 +18,7 @@ vision = { path = "../vision" }
 serde.workspace = true
 serde_json.workspace = true
 ctrlc = "3"
+rustfft = "6"
 
 [dev-dependencies]
 rusqlite = "0.41"

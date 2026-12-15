@@ -651,6 +651,8 @@ fn main() {
             commands::match_details,
             commands::list_clips,
             commands::refresh_ranks,
+            commands::scan_candidates,
+            commands::scan_recordings,
             commands::clip_counts,
             commands::clip_page,
             commands::create_clip,

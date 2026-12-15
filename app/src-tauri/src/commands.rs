@@ -1106,6 +1106,50 @@ impl Walk {
     }
 }
 
+/// League matches with a recording and no moments (old recordings): ids.
+#[tauri::command(async)]
+pub fn scan_candidates(state: State<AppState>) -> Result<Vec<i64>, String> {
+    Ok(engine::soundscan::candidates(&lib(&state)?))
+}
+
+/// Find moments in old League recordings by their sound (kills, turrets)
+/// and picture (deaths), then cut their clips the usual way. `match_ids`
+/// none: every match without moments. Reports "scan-progress" (done,
+/// total). The sounds are learned from the user's own clips first.
+#[tauri::command(async)]
+pub fn scan_recordings(app: AppHandle, state: State<AppState>, match_ids: Option<Vec<i64>>, relearn: Option<bool>) -> Result<engine::soundscan::ScanReport, String> {
+    let mut lib = lib(&state)?;
+    let settings = lib.settings().map_err(|e| e.to_string())?;
+    let ffmpeg = Ffmpeg::locate(settings.ffmpeg_path.as_deref());
+    if !ffmpeg.is_available() {
+        return Err("ffmpeg was not found (see Settings › Hotkey and tools).".into());
+    }
+    let base_dir = state.base_dir.clone();
+    let mut sounds = engine::soundscan::saved_sounds(&base_dir);
+    if sounds.is_empty() || relearn.unwrap_or(false) {
+        let _ = app.emit("scan-progress", (0usize, 0usize));
+        sounds = engine::soundscan::learn(&lib, &ffmpeg, &base_dir)?;
+    }
+    let recording = state.status.lock().unwrap().match_id;
+    let ids: Vec<i64> = match_ids.unwrap_or_else(|| engine::soundscan::candidates(&lib)).into_iter().filter(|id| Some(*id) != recording).collect();
+    let mut report = engine::soundscan::ScanReport::default();
+    let total = ids.len();
+    for (done, id) in ids.into_iter().enumerate() {
+        let _ = app.emit("scan-progress", (done, total));
+        match engine::soundscan::scan(&mut lib, &ffmpeg, id, &sounds, &mut report) {
+            Ok(0) => {}
+            Ok(_) => match engine::post::resume(&mut lib, &ffmpeg, id, &base_dir, &settings.auto_clips, now_unix()) {
+                Ok(r) => report.clips += r.clips.len(),
+                Err(e) => report.warnings.push(e.to_string()),
+            },
+            Err(e) => report.warnings.push(e),
+        }
+    }
+    let _ = app.emit("scan-progress", (total, total));
+    state.cloud.kick();
+    Ok(report)
+}
+
 /// Insights > Rank > Refresh: read the rank from the League client now.
 #[tauri::command(async)]
 pub fn refresh_ranks(state: State<AppState>) -> Result<usize, String> {

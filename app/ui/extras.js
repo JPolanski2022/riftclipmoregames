@@ -111,6 +111,8 @@ async function matchActions(e, m) {
       disabled: live || !row.recording_path || !d.clips.some((c) => !c.source), why: live ? "Still being recorded." : !row.recording_path ? "The full recording is gone." : "No clips Riftclips made." } : null,
     typeof changeAllClipsSound === "function" ? { label: "Clips' sound …", title: "Give every clip of this match the same sound",
       run: () => clipsSoundDialog(), disabled: live || !clipsWithTracks(d).length, why: live ? "Still being recorded." : "No clips with separate sound tracks." } : null,
+    league && typeof scanRecordings === "function" && row.recording_path && !d.events.some((e) => ["champion_kill", "turret"].includes(e.type))
+      ? { label: "Find moments by sound", title: "An old recording without moments: find kills and turrets by their sound and deaths by the grey screen, then make clips", run: () => scanRecordings([row.id]).catch(fail), disabled: live, why: "Still being recorded." } : null,
     league ? { label: "Read the game's details again", title: "Ask the League client for this game's deaths, build path and gold now",
       run: () => { invoke("fetch_details").catch(fail); toast("Checking the League client for game details …"); }, disabled: live, why: "Still being played." } : null,
     "-",
@@ -1158,6 +1160,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.87", items: ["Old League recordings without moments: Riftclips can find them. Kills and turrets by their sound (learned from your own clips), deaths by the screen going grey, then it makes clips. Settings > Automatic clips > Find moments, or right-click a game > Find moments by sound."] },
   { v: "0.2.86", items: ["Delete … has \"Just its clips\": deletes a match's clips and keeps the match, its stats and moments."] },
   { v: "0.2.85", items: ["Insights > Rank: the Ranked 5s tab is called Ranked 5s, and a queue read once already shows its rank (the line starts when it changes)."] },
   { v: "0.2.84", items: ["Insights > Rank: a Refresh button reads your rank from the League client right away.", "Settings > Audio: the note at the top lines up with the rest, and the volume sliders use your accent color."] },

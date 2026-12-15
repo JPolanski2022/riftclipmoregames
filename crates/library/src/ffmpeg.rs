@@ -759,6 +759,68 @@ impl Ffmpeg {
         self.run(cut_mix_args(src, 0.0, 0.0, dst, mix, keep))
     }
 
+    /// One audio track of `src` as 16 kHz mono samples (-1..1), from
+    /// `start` for `length` seconds (or all of it). For finding moments by
+    /// their sound.
+    pub fn decode_audio(&self, src: &Path, track: usize, start: Option<f64>, length: Option<f64>) -> Result<Vec<f32>> {
+        let mut args: Vec<OsString> = vec!["-v".into(), "error".into()];
+        if let Some(s) = start {
+            args.extend(["-ss".into(), format!("{:.3}", s.max(0.0)).into()]);
+        }
+        args.extend(["-i".into(), src.into()]);
+        if let Some(l) = length {
+            args.extend(["-t".into(), format!("{l:.3}").into()]);
+        }
+        args.extend(["-map".into(), format!("0:a:{track}").into(), "-ac".into(), "1".into(), "-ar".into(), "16000".into(), "-f".into(), "s16le".into(), "pipe:1".into()]);
+        let out = self.command().args(args).stdout(Stdio::piped()).stderr(Stdio::piped()).output()
+            .map_err(|e| Error::Ffmpeg(format!("could not start {}: {e}", self.exe.display())))?;
+        if !out.status.success() {
+            return Err(Error::Ffmpeg(String::from_utf8_lossy(&out.stderr).trim().to_string()));
+        }
+        Ok(out.stdout.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect())
+    }
+
+    /// How colourful the picture is (0 grey to 1) at each keyframe of
+    /// `src`, as (seconds, colour). League turns the screen grey while
+    /// you're dead.
+    pub fn keyframe_colour(&self, src: &Path) -> Result<Vec<(f64, f32)>> {
+        use std::io::Read;
+        const W: usize = 64;
+        const H: usize = 36;
+        let mut child = self.command()
+            .args(["-v".into(), "info".into(), "-skip_frame".into(), "nokey".into(), "-i".into(), OsString::from(src),
+                "-map".into(), "0:v:0".into(), "-vf".into(), format!("scale={W}:{H},format=rgb24,showinfo").into(),
+                "-fps_mode".into(), "passthrough".into(), "-f".into(), "rawvideo".into(), "pipe:1".into()])
+            .stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
+            .map_err(|e| Error::Ffmpeg(format!("could not start {}: {e}", self.exe.display())))?;
+        let mut stderr = child.stderr.take();
+        let times = std::thread::spawn(move || {
+            let mut text = String::new();
+            if let Some(e) = stderr.as_mut() {
+                let _ = e.read_to_string(&mut text);
+            }
+            text
+        });
+        let mut colours = Vec::new();
+        if let Some(mut out) = child.stdout.take() {
+            let mut frame = vec![0u8; W * H * 3];
+            while out.read_exact(&mut frame).is_ok() {
+                let sat: f32 = frame.chunks_exact(3).map(|p| {
+                    let (mx, mn) = (p[0].max(p[1]).max(p[2]) as f32, p[0].min(p[1]).min(p[2]) as f32);
+                    (mx - mn) / (mx + 1.0)
+                }).sum::<f32>() / (W * H) as f32;
+                colours.push(sat);
+            }
+        }
+        let status = child.wait().map_err(|e| Error::Ffmpeg(e.to_string()))?;
+        let text = times.join().unwrap_or_default();
+        if !status.success() {
+            return Err(Error::Ffmpeg(text.lines().rfind(|l| !l.contains("showinfo")).unwrap_or("").trim().to_string()));
+        }
+        let pts: Vec<f64> = text.lines().filter_map(|l| l.split("pts_time:").nth(1)).filter_map(|r| r.split_whitespace().next()?.parse().ok()).collect();
+        Ok(pts.into_iter().zip(colours).collect())
+    }
+
     /// Copy a file as it is, with its first audio track (the main sound)
     /// marked as the one to play; players otherwise pick another track.
     pub fn mark_main_sound(&self, src: &Path, dst: &Path) -> Result<()> {
