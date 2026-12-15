@@ -53,7 +53,6 @@ function modeFixRow(label, matches) {
     h("span", { class: "dim" }, `${matches.length} game${matches.length === 1 ? "" : "s"} ${what}`),
     h("span", { class: "mf-btns" },
       league ? h("button", { type: "button", class: "ghost", title: "Ask the League client's match history (League must be open; it keeps your recent games)", onclick: () => fillModesNow().catch(fail) }, "Look up") : null,
-      league && state.settings && state.settings.riot_api_key ? h("button", { type: "button", class: "ghost", title: "Look them up in Riot's match history, about two years back (Settings > Riot API)", onclick: () => fillFromRiot().catch(fail) }, "Fill from Riot") : null,
       h("button", { type: "button", class: "ghost", onclick: () => setModeDialog(matches).catch(fail) }, "Set mode …")));
 }
 
@@ -1159,7 +1158,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
-  { v: "0.2.83", items: ["Ranks come from the League client only (after each game and while it's open); the Riot API key isn't used for them."] },
+  { v: "0.2.83", items: ["Settings: the Riot API section is gone (it was only for Fill from Riot); a saved key is cleared when you save.", "Ranks come from the League client only (after each game and while it's open); the Riot API key isn't used for them."] },
   { v: "0.2.82", items: ["Insights > Rank: every ranked queue, Ranked 5s too, read from the League client after each game."] },
   { v: "0.2.81", items: ["The sidebar is one list again (no Play and Review headings)."] },
   { v: "0.2.80", items: ["Fixed: the Trash button in the Storage | Trash switch was stretched when the Trash is empty."] },

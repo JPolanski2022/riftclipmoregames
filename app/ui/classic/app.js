@@ -3384,7 +3384,6 @@ function renderSettings(info) {
       field("Upload limit", "Clips copied for Discord are made smaller than this when they are bigger.",
         h("select", { id: "s-discord" }, ...[[10, "10 MB (free)"], [50, "50 MB (Nitro Basic)"], [500, "500 MB (Nitro)"]]
           .map(([v, l]) => h("option", { value: v, selected: (s.discord_limit_mb || 10) === v }, l))))),
-    riotCard(card, field, s),
     card("Online history",
       h("p", { class: "dim card-note" }, "Uploads your match history (no videos) to your own Supabase project, so the Riftclips website can show it on your phone or any browser while this PC is off. See web/SETUP.md for setting up the project."),
       field("Project URL", "From Supabase: Project Settings > API.", h("input", { type: "text", id: "s-cloud-url", value: s.cloud?.url || "", placeholder: "https://abcd.supabase.co", style: "width:260px" })),
@@ -3518,7 +3517,7 @@ async function saveSettingsForm() {
   s.start_with_windows = $("s-autostart").checked;
   s.open_on_champ_select = $("s-cs-open").checked;
   s.discord_limit_mb = Number($("s-discord").value) || 10;
-  s.riot_api_key = $("s-riot-key").value.trim();
+  s.riot_api_key = ""; // the Riot API section is gone; no key is kept
   s.heading_font = $("s-font").value;
   if ($("s-classic-theme")) s.classic_theme = $("s-classic-theme").value;
   s.theme = { ...state.theme };
