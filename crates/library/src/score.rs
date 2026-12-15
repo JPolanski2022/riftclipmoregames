@@ -10,6 +10,7 @@
 //! best on the losing side the ACE.
 
 use crate::db::PlayerRow;
+use crate::lead::Lead;
 use serde::Serialize;
 
 /// One player's score, with what went into it.
@@ -35,7 +36,7 @@ pub struct Part {
     pub z: f64,
 }
 
-const METRICS: [(&str, &str); 10] = [
+const METRICS: [(&str, &str); 13] = [
     ("kda", "KDA"),
     ("kp", "Kill participation"),
     ("damage", "Damage to champions"),
@@ -46,26 +47,33 @@ const METRICS: [(&str, &str); 10] = [
     ("objectives", "Objective damage"),
     ("cc", "Crowd control"),
     ("heal", "Healing and shields"),
+    // From the game's timeline (see `lead`), against the lane opponent.
+    ("lane", "Lane lead at 14 min"),
+    ("pressed", "Lead change after laning"),
+    ("used", "Damage for your gold"),
 ];
 
 /// Weights by role, in the order of `METRICS`.
-fn weights(position: &str) -> [f64; 10] {
+/// (Shares of the numbers known for a game: when the timeline hasn't been
+/// read, the last three drop out and the rest are scaled up to make 1.)
+fn weights(position: &str) -> [f64; 13] {
     match position.to_ascii_uppercase().as_str() {
-        //            kda   kp   dmg  gold   cs  vis  tank  obj   cc  heal
-        "TOP" => [0.20, 0.10, 0.18, 0.10, 0.12, 0.04, 0.14, 0.08, 0.04, 0.00],
-        "JUNGLE" => [0.20, 0.20, 0.10, 0.08, 0.05, 0.10, 0.08, 0.15, 0.04, 0.00],
-        "MIDDLE" => [0.20, 0.14, 0.24, 0.10, 0.14, 0.05, 0.03, 0.07, 0.03, 0.00],
-        "BOTTOM" => [0.20, 0.14, 0.26, 0.12, 0.16, 0.04, 0.00, 0.08, 0.00, 0.00],
-        "UTILITY" => [0.20, 0.22, 0.05, 0.00, 0.00, 0.25, 0.06, 0.00, 0.10, 0.12],
-        _ => [0.20, 0.15, 0.20, 0.10, 0.10, 0.08, 0.07, 0.05, 0.03, 0.02],
+        //            kda   kp   dmg  gold   cs  vis  tank  obj   cc  heal  lane press used
+        "TOP" => [0.20, 0.10, 0.18, 0.10, 0.12, 0.04, 0.14, 0.08, 0.04, 0.00, 0.08, 0.06, 0.06],
+        "JUNGLE" => [0.20, 0.20, 0.10, 0.08, 0.05, 0.10, 0.08, 0.15, 0.04, 0.00, 0.06, 0.06, 0.04],
+        "MIDDLE" => [0.20, 0.14, 0.24, 0.10, 0.14, 0.05, 0.03, 0.07, 0.03, 0.00, 0.08, 0.06, 0.08],
+        "BOTTOM" => [0.20, 0.14, 0.26, 0.12, 0.16, 0.04, 0.00, 0.08, 0.00, 0.00, 0.08, 0.06, 0.08],
+        "UTILITY" => [0.20, 0.25, 0.08, 0.00, 0.00, 0.15, 0.08, 0.00, 0.12, 0.12, 0.04, 0.04, 0.00],
+        _ => [0.20, 0.15, 0.20, 0.10, 0.10, 0.08, 0.07, 0.05, 0.03, 0.02, 0.06, 0.05, 0.05],
     }
 }
 
 /// Scores for `players` (in the same order), or all `None` when the game
 /// can't be scored: not two teams of equal size, or end-of-game numbers
 /// missing for some. `winner` is the winning team ("ORDER"/"CHAOS") when
-/// known; `minutes` the game's length.
-pub fn score(players: &[PlayerRow], minutes: f64, winner: Option<&str>) -> Vec<Option<Score>> {
+/// known; `minutes` the game's length; `leads` each player's lead story
+/// (from the timeline, when read).
+pub fn score(players: &[PlayerRow], minutes: f64, winner: Option<&str>, leads: &[Option<Lead>]) -> Vec<Option<Score>> {
     let none = vec![None; players.len()];
     let teams: Vec<&str> = {
         let mut t: Vec<&str> = players.iter().map(|p| p.team.as_str()).collect();
@@ -83,9 +91,11 @@ pub fn score(players: &[PlayerRow], minutes: f64, winner: Option<&str>) -> Vec<O
     let full = players.iter().all(|p| p.build.as_ref().is_some_and(|b| b.stats_v >= 2));
     let team_kills = |t: &str| players.iter().filter(|p| p.team == t).map(|p| p.kills).sum::<i64>().max(1) as f64;
     // Each player's raw numbers, in the order of METRICS (None: not known).
-    let raw: Vec<[Option<f64>; 10]> = players
+    let raw: Vec<[Option<f64>; 13]> = players
         .iter()
-        .map(|p| {
+        .enumerate()
+        .map(|(i, p)| {
+            let lead = leads.get(i).and_then(Option::as_ref);
             let b = p.build.as_ref().expect("checked above");
             let per_min = |v: i64| v as f64 / minutes;
             let kda = (p.kills + p.assists) as f64 / p.deaths.max(1) as f64;
@@ -101,11 +111,14 @@ pub fn score(players: &[PlayerRow], minutes: f64, winner: Option<&str>) -> Vec<O
                 full.then(|| per_min(b.objectives)),
                 full.then(|| per_min(b.cc)),
                 full.then(|| per_min(b.healing + b.shielding)),
+                lead.map(|l| l.at14 as f64),
+                lead.map(|l| (l.end - l.at14) as f64),
+                lead.and_then(|l| l.used),
             ]
         })
         .collect();
     // How far from the lobby's average, per number.
-    let mut z = vec![[None::<f64>; 10]; players.len()];
+    let mut z = vec![[None::<f64>; 13]; players.len()];
     for m in 0..METRICS.len() {
         let vals: Vec<f64> = raw.iter().filter_map(|r| r[m]).collect();
         if vals.len() != players.len() {
@@ -161,9 +174,10 @@ pub fn winner<'a>(players: &'a [PlayerRow], result: &str) -> Option<&'a str> {
     }
 }
 
-/// Scores for a stored match.
-pub fn for_match(row: &crate::db::MatchRow, players: &[PlayerRow]) -> Vec<Option<Score>> {
-    score(players, row.duration / 60.0, winner(players, &row.result))
+/// Scores for a stored match, with its timeline when it has been read.
+pub fn for_match(row: &crate::db::MatchRow, players: &[PlayerRow], timeline: Option<&crate::db::MatchTimeline>) -> Vec<Option<Score>> {
+    let leads = timeline.map(|t| crate::lead::leads(players, t)).unwrap_or_default();
+    score(players, row.duration / 60.0, winner(players, &row.result), &leads)
 }
 
 #[cfg(test)]
@@ -199,7 +213,7 @@ mod tests {
     #[test]
     fn an_even_lobby_scores_around_the_middle_and_winning_lifts_it() {
         let players = lobby();
-        let s = score(&players, 30.0, Some("ORDER"));
+        let s = score(&players, 30.0, Some("ORDER"), &[]);
         let s: Vec<Score> = s.into_iter().map(Option::unwrap).collect();
         for (p, x) in players.iter().zip(&s) {
             assert!((3.5..=7.5).contains(&x.score), "{} {}: {}", p.team, p.position, x.score);
@@ -221,7 +235,7 @@ mod tests {
         players[2] = player("ORDER", "MIDDLE", 12, 1, 8, 45000, 16000, 280, 30);
         // Enemy bot: 0/9/1, little damage.
         players[8] = player("CHAOS", "BOTTOM", 0, 9, 1, 6000, 7000, 120, 10);
-        let s = score(&players, 30.0, Some("ORDER"));
+        let s = score(&players, 30.0, Some("ORDER"), &[]);
         let mid = s[2].as_ref().unwrap();
         let bot = s[8].as_ref().unwrap();
         assert!(mid.score >= 8.5, "{}", mid.score);
@@ -235,17 +249,37 @@ mod tests {
         let mut players = lobby();
         // A support with lots of vision and assists but little damage, gold or CS.
         players[4] = player("ORDER", "UTILITY", 1, 3, 20, 7000, 7500, 25, 110);
-        let s = score(&players, 30.0, None);
+        let s = score(&players, 30.0, None, &[]);
         assert!(s[4].as_ref().unwrap().score >= 6.5, "{}", s[4].as_ref().unwrap().score);
         assert!(s[4].as_ref().unwrap().parts.iter().all(|p| p.key != "cs" && p.key != "gold"));
+    }
+
+    #[test]
+    fn what_was_done_with_a_lead_counts_once_the_timeline_is_read() {
+        let players = lobby();
+        let lead = |at14, end, used| crate::lead::Lead {
+            opponent: String::new(), series: vec![], at10: None, at14, end, peak: 0, peak_t: 0.0, low: 0, low_t: 0.0,
+            verdict: "even", kp_after: None, deaths_ahead: 0, used: Some(used),
+        };
+        // Order's mid built 2000 by 14 and grew it to 5000, with more damage
+        // than gold; the enemy mid is the mirror.
+        let mut leads: Vec<Option<crate::lead::Lead>> = (0..10).map(|_| Some(lead(0, 0, 1.0))).collect();
+        leads[2] = Some(lead(2000, 5000, 1.4));
+        leads[7] = Some(lead(-2000, -5000, 0.7));
+        let without = score(&players, 30.0, None, &[]);
+        let with = score(&players, 30.0, None, &leads);
+        assert!(with[2].as_ref().unwrap().score > without[2].as_ref().unwrap().score + 0.5);
+        assert!(with[7].as_ref().unwrap().score < without[7].as_ref().unwrap().score - 0.5);
+        assert!(with[2].as_ref().unwrap().parts.iter().any(|p| p.key == "pressed" && p.z > 1.0));
+        assert!(without[2].as_ref().unwrap().parts.iter().all(|p| p.key != "lane"), "not without a timeline");
     }
 
     #[test]
     fn games_that_cannot_be_scored() {
         let mut players = lobby();
         players[3].build = None;
-        assert!(score(&players, 30.0, None).iter().all(Option::is_none), "numbers missing");
-        assert!(score(&lobby()[..7], 30.0, None).iter().all(Option::is_none), "uneven teams");
-        assert!(score(&lobby(), 3.0, None).iter().all(Option::is_none), "a remake");
+        assert!(score(&players, 30.0, None, &[]).iter().all(Option::is_none), "numbers missing");
+        assert!(score(&lobby()[..7], 30.0, None, &[]).iter().all(Option::is_none), "uneven teams");
+        assert!(score(&lobby(), 3.0, None, &[]).iter().all(Option::is_none), "a remake");
     }
 }

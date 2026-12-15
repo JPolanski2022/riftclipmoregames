@@ -2129,7 +2129,7 @@ function leadAt(t) {
 function renderBelow() {
   const box = $("below");
   if (!box || !state.details) return;
-  box.replaceChildren(...[performanceRow(), scoreCard(), parCard(), playersCard(), deathsReview(), gameNumbersCard(), scoreboardCard(), objectivesCard(), buildPathCard(), highlights(), moments()].filter(Boolean));
+  box.replaceChildren(...[performanceRow(), scoreCard(), leadCard(), parCard(), playersCard(), deathsReview(), gameNumbersCard(), scoreboardCard(), objectivesCard(), buildPathCard(), highlights(), moments()].filter(Boolean));
 }
 
 /** How each of my deaths happened (from the game's timeline, read from the
@@ -2787,7 +2787,8 @@ function historyRow(m) {
     h("div", { class: "hr-champ" }, champIcon(m.champion, "hr", isLeague(m) ? null : m.game), h("b", {}, matchName(m))),
     h("div", { class: "hr-kda" },
       h("div", { class: "num hr-k" }, `${m.kills} / `, h("span", { class: "down" }, String(m.deaths)), ` / ${m.assists}`),
-      h("span", { class: "num" }, kda + " KDA")),
+      h("span", { class: "num" }, kda + " KDA"),
+      me && me.score ? scoreChip(me.score) : null),
     h("div", { class: "hr-stats" },
       me && me.cs ? h("span", { class: "num" }, `${me.cs} CS (${(me.cs / Math.max(1, mins)).toFixed(1)})`) : null,
       kp !== null ? h("span", { class: "num" }, `${kp}% kill share`) : null,
@@ -4538,4 +4539,71 @@ function scoreCard() {
         h("div", { class: "scp-row scp-h dim" }, h("span", {}, "Against the lobby (weight for your role)"), h("span", { class: "scp-axis" }, h("span", {}, "below"), h("span", {}, "average"), h("span", {}, "above")), h("span", {})),
         ...parts.map(row))),
     h("p", { class: "dim note" }, "0 to 10. Each number is measured against the other nine players (in standard deviations), weighed for your role, averaged, and put around 5.5; winning adds a little, losing takes a little. The best on the winning side is the MVP, on the losing side the ACE."));
+}
+
+// ================================================================ lead & follow-through (ported from the Home look)
+/** What I did with a lead (or deficit) on my lane opponent: the gold gap
+ *  minute by minute, how laning ended, and what followed. */
+const LEAD_VERDICTS = {
+  pressed: ["Pressed the lead", "up", "You built a lead and kept growing it."],
+  held: ["Held some of the lead", "mid", "You built a lead and kept part of it, but it shrank after its peak."],
+  gave_back: ["Gave the lead back", "down", "You were well ahead at one point, but the lead slipped away."],
+  came_back: ["Came back from behind", "up", "You fell well behind, then caught up or pulled ahead."],
+  stayed_behind: ["Stayed behind", "down", "You fell well behind and didn't catch up."],
+  even: ["An even lane", "mid", "Neither of you got more than a small lead."],
+};
+function leadCard() {
+  const l = state.details && state.details.lead;
+  if (!l || !l.series || l.series.length < 2) return null;
+  const [title, tone, what] = LEAD_VERDICTS[l.verdict] || LEAD_VERDICTS.even;
+  const n = l.series.length - 1, step = 60;
+  const W = 600, H = 120;
+  const top = Math.max(500, ...l.series.map(Math.abs)) * 1.1;
+  const X = (i) => (i / n) * W, Y = (v) => H / 2 - (v / top) * (H / 2);
+  const line = l.series.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+  const area = `0,${H / 2} ${line} ${W},${H / 2}`;
+  const lane = Math.min(n, 14);
+  const peakI = Math.round(l.peak_t / step), lowI = Math.round(l.low_t / step);
+  const svg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="ld-svg" aria-hidden="true">
+    <defs><clipPath id="ld-up"><rect x="0" y="0" width="${W}" height="${H / 2}"/></clipPath><clipPath id="ld-dn"><rect x="0" y="${H / 2}" width="${W}" height="${H / 2}"/></clipPath></defs>
+    <polygon points="${area}" class="ld-a up" clip-path="url(#ld-up)"/><polygon points="${area}" class="ld-a down" clip-path="url(#ld-dn)"/>
+    <line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" class="ld-zero" vector-effect="non-scaling-stroke"/>
+    <line x1="${X(lane)}" x2="${X(lane)}" y1="0" y2="${H}" class="ld-lane" vector-effect="non-scaling-stroke"/>
+    <polyline points="${line}" class="ld-l" vector-effect="non-scaling-stroke"/></svg>`;
+  const plot = h("div", { class: "ld-plot" });
+  plot.innerHTML = svg;
+  const mark = (i, v, cls, label) => h("span", { class: "ld-mark " + cls, style: `left:${(100 * i) / n}%; top:${(100 * Y(v)) / H}%`, title: label });
+  if (l.peak > 0) plot.append(mark(peakI, l.peak, "up", `Biggest lead: ${signed(l.peak)} at ${clock(l.peak_t)}`));
+  if (l.low < 0) plot.append(mark(lowI, l.low, "down", `Biggest deficit: ${signed(l.low)} at ${clock(l.low_t)}`));
+  plot.append(h("span", { class: "ld-lane-l dim", style: `left:${(100 * lane) / n}%` }, "laning ends"));
+  const hover = h("i", { class: "ld-x" });
+  plot.append(hover);
+  plot.addEventListener("mousemove", (e) => {
+    const r = plot.getBoundingClientRect();
+    const i = Math.max(0, Math.min(n, Math.round(((e.clientX - r.left) / r.width) * n)));
+    hover.style.left = `${(100 * i) / n}%`; hover.style.display = "block";
+    showTip(`${clock(i * step)}  ${signed(l.series[i])} gold vs ${l.opponent}`, r.left + (r.width * i) / n, r.top);
+  });
+  plot.addEventListener("mouseleave", () => { hover.style.display = "none"; hideTip(); });
+  const tile = (value, label, cls, tip) => h("div", { class: "ld-tile", title: tip || "" }, h("b", { class: "num " + (cls || "") }, value), h("span", {}, label));
+  const gap = (v) => (v === null || v === undefined ? "—" : signed(v));
+  const side = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
+  const story = [
+    l.at10 !== null && l.at10 !== undefined ? `${gap(l.at10)} at 10 min` : null,
+    `${gap(l.at14)} when laning ended`,
+    l.peak >= 1200 && l.verdict !== "pressed" ? `peak ${gap(l.peak)} at ${clock(l.peak_t)}` : null,
+    l.low <= -1200 && l.verdict !== "stayed_behind" ? `low ${gap(l.low)} at ${clock(l.low_t)}` : null,
+    `${gap(l.end)} at the end`,
+  ].filter(Boolean).join(", ");
+  return h("div", { class: "card", id: "lead-card" },
+    h("h3", {}, "Lead & follow-through", h("span", { class: "r dim" }, `Gold against ${l.opponent}`)),
+    h("div", { class: "ld-head" }, h("b", { class: "ld-verdict " + tone }, title), h("span", { class: "dim" }, `${what} ${story.charAt(0).toUpperCase() + story.slice(1)}.`)),
+    plot,
+    h("div", { class: "axis num" }, h("span", {}, "0:00"), h("span", {}, clock(lane * step)), h("span", {}, clock(n * step))),
+    h("div", { class: "ld-tiles" },
+      tile(gap(l.at14), "Gold lead at 14 min", side(l.at14)),
+      tile(gap(l.end - l.at14), "Lead change after laning", side(l.end - l.at14), "Your lead at the end minus your lead at 14 minutes"),
+      tile(l.kp_after === null || l.kp_after === undefined ? "—" : Math.round(l.kp_after * 100) + "%", "Kill participation after laning", "", "Your team's kills from 14 minutes on that you took part in"),
+      tile(String(l.deaths_ahead), "Deaths while 1k+ ahead", l.deaths_ahead > 1 ? "down" : "", "Each one gives away a shutdown bounty and tempo"),
+      tile(l.used === null || l.used === undefined ? "—" : l.used.toFixed(2) + "×", "Damage for your gold", l.used >= 1.1 ? "up" : l.used <= 0.85 ? "down" : "", "Your share of the team's damage divided by your share of its gold: above 1 means more damage than your gold would suggest")));
 }

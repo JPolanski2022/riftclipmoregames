@@ -482,6 +482,34 @@ window.RiftInsights = (() => {
       champRows ? h("div", {}, h("h4", {}, "By champion"), champRows) : null);
   }
 
+  /** What usually becomes of my leads and deficits on my lane opponent,
+   *  and how each way turns out (from the timelines read). */
+  const LEAD_ROWS = [
+    ["pressed", "Pressed the lead", "built a lead and grew it"],
+    ["held", "Held some of the lead", "built a lead, kept part of it"],
+    ["gave_back", "Gave the lead back", "was well ahead, lost it"],
+    ["came_back", "Came back", "was well behind, caught up"],
+    ["stayed_behind", "Stayed behind", "fell behind, stayed there"],
+    ["even", "Even lane", "no big lead either way"],
+  ];
+  function leadsCard(games) {
+    const known = games.filter((m) => m.f && m.f.lv);
+    if (known.length < 5) return null;
+    const rows = LEAD_ROWS.map(([k, label, sub]) => {
+      const gs = known.filter((m) => m.f.lv === k);
+      return { label, sub: `${sub} · ${Math.round((100 * gs.length) / known.length)}% of games`, r: rec(gs) };
+    }).filter((x) => x.r.games);
+    const ahead = known.filter((m) => ["pressed", "held", "gave_back"].includes(m.f.lv));
+    const thrown = ahead.filter((m) => m.f.lv === "gave_back").length;
+    const used = (gs) => mean(gs.map((m) => m.f.lu).filter((v) => typeof v === "number"));
+    const uw = used(known.filter((m) => m.r === "win")), ul = used(known.filter((m) => m.r === "loss"));
+    return card("What you do with a lead", `${plural(known.length, "game")} with a timeline`,
+      ahead.length >= 3 ? h("p", { class: "ins-lead-sum" },
+        `When you get well ahead of your lane opponent, you give the lead back in `, h("b", { class: thrown / ahead.length >= 0.3 ? "down" : "" }, pct(thrown / ahead.length)), ` of games (${thrown} of ${ahead.length}).`,
+        uw !== null && ul !== null ? ` Damage for your gold: ${uw.toFixed(2)}× in wins, ${ul.toFixed(2)}× in losses.` : "") : null,
+      wrRows(rows, { min: 3 }));
+  }
+
   function lanePhaseCard(games) {
     const bucket = (key, lo, hi) => rec(games.filter((m) => m.f && m.f[key] !== null && m.f[key] !== undefined && m.f[key] >= lo && m.f[key] < hi));
     const rows = (key, step) => [
@@ -610,6 +638,7 @@ window.RiftInsights = (() => {
           ...(opts.cards ? [].concat(opts.cards(games, scoped) || []) : []),
           lanePhaseCard(games),
           performanceCard(games, o),
+          leadsCard(games),
           matchupCard(games, o),
           teammatesCard(games, o),
           habitsCard(habitGames),
@@ -783,6 +812,8 @@ window.RiftInsights = (() => {
 .ins-tiles.pf-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 420px) { .ins-tiles.pf-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .pf-tiles .tile { cursor: default; }
+.ins-lead-sum { margin: 0 0 10px; font-size: 13.5px; line-height: 1.5; color: var(--dim); }
+.ins-lead-sum b { color: var(--text); } .ins-lead-sum b.down { color: var(--down); }
 .pf-wl { display: flex; gap: 8px; margin-top: 4px; font-size: 11.5px; font-weight: 550; }
 .pf-champs { display: flex; flex-direction: column; }
 .pf-ch { display: grid; grid-template-columns: minmax(120px, 1.4fr) minmax(110px, 2fr) repeat(3, minmax(56px, .7fr)); gap: 12px; align-items: center; min-height: 38px; padding: 4px 0; border-top: 1px solid var(--line); font-size: 13.5px; }

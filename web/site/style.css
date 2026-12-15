@@ -888,3 +888,18 @@ html[data-theme=night] .sb-lvl { box-shadow: 0 0 0 2px #000; }
 .score-chip i { font-style: normal; font-size: 10px; font-weight: 750; letter-spacing: .04em; padding: 0 4px; border-radius: 5px; }
 .score-chip i.mvp { background: var(--gold, #e8b34b); color: #1a1408; }
 .score-chip i.ace { background: #8b6fd6; color: #fff; }
+.mrow .kda .score-chip, .sb-kda .score-chip { margin: 3px 0 0; align-self: flex-end; }
+.sb-kda .score-chip { align-self: center; }
+.mrow .kda .score-chip b, .sb-kda .score-chip b { font-size: 12px; font-weight: 700; }
+
+/* Lead & follow-through. */
+.ld-head { display: flex; flex-direction: column; gap: 3px; margin-bottom: 10px; font-size: 13px; line-height: 1.45; }
+.ld-verdict { font-size: 16px; font-weight: 650; }
+.ld-verdict.up { color: var(--up); } .ld-verdict.down { color: var(--down); }
+.ld-plot { position: relative; height: 110px; }
+.ld-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ld-a.up { fill: var(--up); fill-opacity: .18; } .ld-a.down { fill: var(--down); fill-opacity: .18; }
+.ld-l { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: round; }
+.ld-zero { stroke: var(--line); stroke-width: 1; }
+.ld-lane { stroke: var(--dim); stroke-width: 1; stroke-dasharray: 4 4; opacity: .6; }
+.ld-axis { display: flex; justify-content: space-between; font-size: 11px; margin-top: 4px; }

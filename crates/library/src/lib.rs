@@ -9,6 +9,7 @@ pub mod goldline;
 pub mod buildlog;
 pub mod lp;
 pub mod score;
+pub mod lead;
 pub mod ffmpeg;
 pub mod analytics;
 pub mod insights;

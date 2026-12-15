@@ -605,7 +605,7 @@ async function signOut() {
 // ================================================================ data
 
 const data = { index: null, facts: null, clips: null, loadedAt: 0, players: new Map(), details: new Map() };
-const COLS = "id,started_at,c:summary->>champion,q:summary->>queue,gm:summary->>game_mode,r:summary->>result,k:summary->kills,d:summary->deaths,a:summary->assists,dur:summary->duration,acct:summary->>account";
+const COLS = "id,started_at,c:summary->>champion,q:summary->>queue,gm:summary->>game_mode,r:summary->>result,k:summary->kills,d:summary->deaths,a:summary->assists,dur:summary->duration,acct:summary->>account,sc:summary->facts->sc,sp:summary->facts->sp,sb:summary->facts->>sb";
 let indexLoading = null;
 
 /** Every match, a few fields each, newest first (1,000 per request). Shared by all screens. */
@@ -1123,14 +1123,52 @@ async function buildMatch(scr, id, selectedClip) {
         h("button", { type: "button", role: "tab", class: key === tab ? "on" : "", "aria-selected": String(key === tab), onclick: () => { tab = key; setPref("matchTab", key); drawTab(); } }, label)));
       put(tabsBox, seg,
         tab === "overview" ? sbScoreboard(players, opgg.players || [], m)
-          : tab === "analysis" ? [deathsOnline(d), sbAnalysis(players, m, s), goldCard(s, m, d), numbersCard(d, m), objectivesCard(d), buildPathCard(d)]
+          : tab === "analysis" ? [deathsOnline(d), leadCard(d), sbAnalysis(players, m, s), goldCard(s, m, d), numbersCard(d, m), objectivesCard(d), buildPathCard(d)]
             : sbBuild(me));
     };
     drawTab();
     put(scr.body, sbMatchHead(m, s, me, players, { ...opgg, lp: d.lp }), timelineCard(d.events || [], clipsHere, m, selectedClip), tabsBox);
     return;
   }
-  put(scr.body, head, timelineCard(d.events || [], clipsHere, m, selectedClip), deathsOnline(d), h("div", { class: "mw-below" }, teamsCard(players, opgg.players || []), goldCard(s, m, d), numbersCard(d, m), objectivesCard(d), buildPathCard(d)));
+  put(scr.body, head, timelineCard(d.events || [], clipsHere, m, selectedClip), deathsOnline(d), h("div", { class: "mw-below" }, teamsCard(players, opgg.players || []), leadCard(d), goldCard(s, m, d), numbersCard(d, m), objectivesCard(d), buildPathCard(d)));
+}
+
+/** What I did with a lead (or deficit) on my lane opponent, from the
+ *  game's timeline: the gold gap over the game and what followed. */
+const LEAD_VERDICTS = {
+  pressed: ["Pressed the lead", "up"], held: ["Held some of the lead", ""], gave_back: ["Gave the lead back", "down"],
+  came_back: ["Came back from behind", "up"], stayed_behind: ["Stayed behind", "down"], even: ["An even lane", ""],
+};
+function leadCard(d) {
+  const l = d.lead;
+  if (!l || !l.series || l.series.length < 2) return "";
+  const [title, tone] = LEAD_VERDICTS[l.verdict] || LEAD_VERDICTS.even;
+  const n = l.series.length - 1, W = 600, H = 110;
+  const top = Math.max(500, ...l.series.map(Math.abs)) * 1.1;
+  const X = (i) => (i / n) * W, Y = (v) => H / 2 - (v / top) * (H / 2);
+  const line = l.series.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+  const area = `0,${H / 2} ${line} ${W},${H / 2}`;
+  const lane = Math.min(n, 14);
+  const plot = h("div", { class: "ld-plot" });
+  plot.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="ld-svg" role="img" aria-label="Gold against ${l.opponent} over the game">
+    <defs><clipPath id="ldw-up"><rect x="0" y="0" width="${W}" height="${H / 2}"/></clipPath><clipPath id="ldw-dn"><rect x="0" y="${H / 2}" width="${W}" height="${H / 2}"/></clipPath></defs>
+    <polygon points="${area}" class="ld-a up" clip-path="url(#ldw-up)"/><polygon points="${area}" class="ld-a down" clip-path="url(#ldw-dn)"/>
+    <line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" class="ld-zero" vector-effect="non-scaling-stroke"/>
+    <line x1="${X(lane)}" x2="${X(lane)}" y1="0" y2="${H}" class="ld-lane" vector-effect="non-scaling-stroke"/>
+    <polyline points="${line}" class="ld-l" vector-effect="non-scaling-stroke"/></svg>`;
+  const tile = (value, label, cls) => h("div", { class: "tile" }, h("b", { class: "num " + (cls || "") }, value), h("span", {}, label));
+  const side = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
+  const story = [`${signed(l.at14)} at 14 min`, l.peak >= 1200 && l.verdict !== "pressed" ? `peak ${signed(l.peak)} at ${clock(l.peak_t)}` : "", `${signed(l.end)} at the end`].filter(Boolean).join(", ");
+  return h("div", { class: "card" },
+    h("h3", {}, "Lead & follow-through", h("span", { class: "r dim" }, `vs ${l.opponent}`)),
+    h("div", { class: "ld-head" }, h("b", { class: "ld-verdict " + tone }, title), h("span", { class: "dim" }, story.charAt(0).toUpperCase() + story.slice(1) + ".")),
+    plot,
+    h("div", { class: "ld-axis num dim" }, h("span", {}, "0:00"), h("span", {}, clock(lane * 60) + " laning ends"), h("span", {}, clock(n * 60))),
+    h("div", { class: "tiles" },
+      tile(signed(l.end - l.at14), "Lead change after laning", side(l.end - l.at14)),
+      tile(l.kp_after == null ? "—" : Math.round(l.kp_after * 100) + "%", "Kill part. after laning"),
+      tile(String(l.deaths_ahead), "Deaths while 1k+ ahead", l.deaths_ahead > 1 ? "down" : ""),
+      tile(l.used == null ? "—" : l.used.toFixed(2) + "×", "Damage for your gold", l.used >= 1.1 ? "up" : l.used <= 0.85 ? "down" : "")));
 }
 
 /** How each death happened, when Riftclips has read the game's timeline. */
@@ -1192,7 +1230,7 @@ function matchRow(m) {
       h("div", { class: "meta num" }, [shortQueue(queueKey(m)), timeOfDay(m.started_at), m.dur ? minutes(m.dur) : ""].filter(Boolean).join(" · "))),
     h("div", { class: "kda num" },
       h("b", {}, `${m.k ?? 0} / `, h("span", { class: "down" }, String(m.d ?? 0)), ` / ${m.a ?? 0}`),
-      h("div", {}, kdaText(m.k || 0, m.d || 0, m.a || 0) + " KDA")),
+      h("div", {}, kdaText(m.k || 0, m.d || 0, m.a || 0) + " KDA"), rowScore(m)),
     h("div", { class: "teams", "aria-hidden": "true" }, ...(teams.length === 2 ? teams.map(team) : [])));
 }
 
@@ -1245,6 +1283,7 @@ function sbRow(m) {
   const kda = h("div", { class: "sb-kda" },
     h("b", { class: "num" }, `${k} / `, h("span", { class: "sb-d" }, String(d)), ` / ${a}`),
     h("span", { class: "num" }, `${kdaText(k, d, a)}:1 KDA`),
+    rowScore(m),
     multi ? h("em", { class: "sb-multi" }, multi) : null);
   const stats = h("div", { class: "sb-stats num" },
     n?.kp != null ? h("span", { class: "sb-kpv" }, `P/Kill ${n.kp}%`) : null,
@@ -1385,6 +1424,9 @@ function withScores(d) {
   players.forEach((p, i) => { p.score = (d.scores && d.scores[i]) || null; });
   return players;
 }
+
+/** A match row's score chip, from the match's uploaded facts. */
+const rowScore = (m) => (typeof m.sc === "number" ? scoreChip({ score: m.sc, place: m.sp || 0, badge: m.sb || "" }) : "");
 
 /** A 0-10 score as a small chip, with MVP / ACE. */
 function scoreChip(sc) {

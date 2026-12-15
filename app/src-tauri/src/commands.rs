@@ -21,10 +21,30 @@ pub fn list_matches(state: State<AppState>) -> Result<Vec<MatchSummary>, String>
     lib(&state)?.list_matches().map_err(|e| e.to_string())
 }
 
-/// The players of a batch of matches, for the match history page.
+/// A player with their Riftclips score in that match (when it has one).
+#[derive(Serialize)]
+pub struct ScoredPlayer {
+    #[serde(flatten)]
+    player: PlayerRow,
+    score: Option<library::score::Score>,
+}
+
+/// The players of a batch of matches, for the match history page, each with
+/// their score.
 #[tauri::command]
-pub fn match_players(state: State<AppState>, ids: Vec<i64>) -> Result<Vec<(i64, Vec<PlayerRow>)>, String> {
-    lib(&state)?.players_for(&ids).map_err(|e| e.to_string())
+pub fn match_players(state: State<AppState>, ids: Vec<i64>) -> Result<Vec<(i64, Vec<ScoredPlayer>)>, String> {
+    let lib = lib(&state)?;
+    let e = |e: library::Error| e.to_string();
+    let batches = lib.players_for(&ids).map_err(e)?;
+    let mut out = Vec::with_capacity(batches.len());
+    for (id, players) in batches {
+        let scores = match lib.get_match(id) {
+            Ok(row) => library::score::for_match(&row, &players, lib.timeline(id).ok().flatten().as_ref()),
+            Err(_) => vec![None; players.len()],
+        };
+        out.push((id, players.into_iter().zip(scores).map(|(player, score)| ScoredPlayer { player, score }).collect()));
+    }
+    Ok(out)
 }
 
 #[derive(Serialize)]
@@ -41,6 +61,9 @@ pub struct MatchDetails {
     /// Each player's 0-10 score (in the order of `players`), when the game
     /// can be scored.
     scores: Vec<Option<library::score::Score>>,
+    /// What I did with a lead or deficit on my lane opponent (from the
+    /// timeline, once read).
+    lead: Option<library::lead::Lead>,
 }
 
 #[tauri::command]
@@ -49,11 +72,17 @@ pub fn match_details(state: State<AppState>, id: i64) -> Result<MatchDetails, St
     let e = |e: library::Error| e.to_string();
     let row = lib.get_match(id).map_err(e)?;
     let players = lib.players(id).map_err(e)?;
-    let scores = library::score::for_match(&row, &players);
+    let timeline = lib.timeline(id).map_err(e)?;
+    let scores = library::score::for_match(&row, &players, timeline.as_ref());
+    let lead = match (timeline.as_ref(), players.iter().position(|p| p.is_me)) {
+        (Some(t), Some(i)) => library::lead::leads(&players, t).swap_remove(i),
+        _ => None,
+    };
     Ok(MatchDetails {
         row,
         players,
         scores,
+        lead,
         events: lib.events(id).map_err(e)?,
         clips: lib.clips(Some(id)).map_err(e)?,
         teams: lib.match_teams(id).map_err(e)?,

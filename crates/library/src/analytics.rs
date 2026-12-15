@@ -65,6 +65,12 @@ pub struct Facts {
     pub sp: Option<usize>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub sb: String,
+    /// What became of my lead or deficit on my lane opponent (see
+    /// `lead::Lead::verdict`), and my damage share for my gold share.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub lv: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lu: Option<f64>,
 }
 
 /// End-of-game numbers for the analytics: mine, my team's totals, and my
@@ -133,7 +139,7 @@ pub fn facts(lib: &Library, summary: &MatchSummary, players: &[PlayerRow]) -> Re
         f.g15 = at_minute(&team, 15.0);
         f.ge = team.last().map(|(_, v)| *v);
     }
-    if let Some(r) = timeline.and_then(|t| crate::deaths::report(players, &t)) {
+    if let Some(r) = timeline.as_ref().and_then(|t| crate::deaths::report(players, t)) {
         let mut dk = [0; 6];
         for d in &r.deaths {
             if let Some(i) = crate::deaths::KINDS.iter().position(|k| *k == d.kind) {
@@ -169,10 +175,16 @@ pub fn facts(lib: &Library, summary: &MatchSummary, players: &[PlayerRow]) -> Re
         }
     }
     if let Some(i) = players.iter().position(|p| p.is_me) {
-        if let Some(s) = crate::score::for_match(&summary.row, players).swap_remove(i) {
+        if let Some(s) = crate::score::for_match(&summary.row, players, timeline.as_ref()).swap_remove(i) {
             f.sc = Some(s.score);
             f.sp = Some(s.place);
             f.sb = s.badge;
+        }
+    }
+    if let (Some(t), Some(i)) = (timeline.as_ref(), players.iter().position(|p| p.is_me)) {
+        if let Some(l) = crate::lead::leads(players, t).swap_remove(i) {
+            f.lv = l.verdict.to_string();
+            f.lu = l.used;
         }
     }
     if let Some(c) = lib.lp_change(id)? {
