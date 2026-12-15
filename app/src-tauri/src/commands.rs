@@ -660,8 +660,16 @@ pub fn set_favorite(state: State<AppState>, id: i64, favorite: bool) -> Result<(
 }
 
 #[tauri::command]
-pub fn delete_clip(state: State<AppState>, id: i64, delete_file: Option<bool>) -> Result<(), String> {
+pub fn delete_clip(state: State<AppState>, id: i64, delete_file: Option<bool>, keep_moments: Option<bool>) -> Result<(), String> {
     let lib = lib(&state)?;
+    // A wrong clip of a moment found by sound or picture: the guessed moment goes too.
+    if !keep_moments.unwrap_or(false) {
+        if let Ok(c) = lib.get_clip(id) {
+            if let (Some(mid), true) = (c.match_id, c.source.is_empty()) {
+                let _ = lib.delete_guessed_events(mid, c.start, c.end);
+            }
+        }
+    }
     delete_one_clip(&lib, id, delete_file)?;
     state.cloud.kick();
     Ok(())

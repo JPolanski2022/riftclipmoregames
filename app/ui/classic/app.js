@@ -1732,6 +1732,7 @@ function startEditing() {
 }
 
 function stopEditing() {
+  state.replaceClip = null;
   state.editing = false;
   state.sel = null;
   if (state.zoom) { state.zoom = null; renderTimeline(); }
@@ -1834,7 +1835,11 @@ async function saveClip() {
   try {
     const audio = $("clip-audio") ? $("clip-audio").value : null;
     await invoke("create_clip", { matchId: state.details.match.id, start: s.start, end: s.end, title, audio });
-    toast(`Saved clip "${title}"`);
+    // Changing a clip's start and end: the new cut replaces it.
+    const old = state.replaceClip;
+    state.replaceClip = null;
+    if (old) await invoke("delete_clip", { id: old.id, deleteFile: true, keepMoments: true }).catch(fail);
+    toast(old ? `Updated clip "${title}"` : `Saved clip "${title}"`);
     state.sel = null;
     state.editing = false;
     state.zoom = null;
@@ -2371,6 +2376,7 @@ function clipMenu(e, c, o) {
       const name = await promptBox("Rename clip", c.title, "Rename");
       if (name) { try { await invoke("rename_clip", { id: c.id, title: name }); await o.after(); } catch (err) { fail(err); } }
     } },
+    !c.source && !c.file_offset && c.match_id != null ? { label: "Change start and end …", title: "Move the clip's start and end on the timeline, then save it again", run: () => editClipRange(c).catch(fail) } : null,
     tracks ? { label: `Sound: ${clipAudioLabel(c, m.audio_tracks) || "as recorded"} …`, run: () => clipAudioDialog(c, tracks, o.after) } : null,
     !c.source && !c.file_offset ? { label: "Audio sync …", run: () => clipSyncDialog(c, o.after) } : null,
     { label: `On the website: ${c.web === 1 ? "always" : c.web === -1 ? "never" : "by the rules"} …`, run: () => clipWebDialog(c, o.after) },
@@ -4690,4 +4696,32 @@ async function scanRecordings(ids) {
     await loadMatches();
     if (state.details) await refreshAfterClipChange();
   } catch (e) { busy.close(); fail(e); } finally { if (off) off(); }
+}
+
+/** Change a clip's start and end: the clip's stretch is selected on its
+ *  match's timeline (zoomed in), and saving cuts it again in its place. */
+async function editClipRange(c) {
+  if (!state.details || state.details.match.id !== c.match_id) {
+    showTab("matches");
+    await selectMatch(c.match_id);
+  }
+  if (!state.details.match.recording_path) { toast("The full recording of this match is gone, so the clip can't be cut again.", true); return; }
+  state.activeClip = null;
+  state.clipFile = false;
+  state.replaceClip = c;
+  state.zoom = null;
+  state.editing = true;
+  state.sel = { start: c.start, end: c.end };
+  seek(c.start, false);
+  renderClipBanner();
+  renderClipBar();
+  const title = $("clip-title");
+  if (title) title.value = c.title || "";
+  // Keep the clip's sound.
+  const sound = (c.audio_tracks && c.audio_tracks.length ? defaultPreset(c.audio_tracks) : "") || c.audio;
+  const pick = $("clip-audio");
+  if (pick && sound && [...pick.options].some((o) => o.value === sound)) pick.value = sound;
+  zoomToClip();
+  renderSelection();
+  toast("Drag the handles, then Save clip to replace it");
 }

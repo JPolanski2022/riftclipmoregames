@@ -1160,6 +1160,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.88", items: ["Clip ⋯ menu: Change start and end (pick them on the timeline, then Save clip replaces it). Deleting a clip of a moment found by sound or the grey screen removes that moment too."] },
   { v: "0.2.87", items: ["Old League recordings without moments: Riftclips can find them. Kills and turrets by their sound (learned from your own clips), deaths by the screen going grey, then it makes clips. Settings > Automatic clips > Find moments, or right-click a game > Find moments by sound."] },
   { v: "0.2.86", items: ["Delete … has \"Just its clips\": deletes a match's clips and keeps the match, its stats and moments."] },
   { v: "0.2.85", items: ["Insights > Rank: the Ranked 5s tab is called Ranked 5s, and a queue read once already shows its rank (the line starts when it changes)."] },
