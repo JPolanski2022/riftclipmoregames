@@ -87,6 +87,12 @@ pub const QUEUE_SOLO: &str = "RANKED_SOLO_5x5";
 pub const QUEUE_FLEX: &str = "RANKED_FLEX_SR";
 
 /// Extract one queue from a `/lol-ranked/v1/ranked-stats/{puuid}` response.
+/// Every ranked queue the client lists in `queueMap` (Ranked 5s and other
+/// new queues too), TFT and Arena left out.
+pub fn ranked_queues(stats: &Value) -> Vec<String> {
+    stats.get("queueMap").and_then(Value::as_object).map(|m| m.keys().filter(|k| !k.contains("TFT") && !k.contains("CHERRY")).cloned().collect()).unwrap_or_default()
+}
+
 pub fn rank_from_stats(stats: &Value, queue: &str) -> Rank {
     let q = match stats.pointer(&format!("/queueMap/{queue}")) {
         Some(q) => q,

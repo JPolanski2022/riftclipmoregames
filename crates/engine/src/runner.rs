@@ -187,10 +187,11 @@ fn watch_my_rank(db: PathBuf, stop: std::sync::Arc<std::sync::atomic::AtomicBool
                 let stats = client.get(&format!("/lol-ranked/v1/ranked-stats/{puuid}")).ok()?;
                 let lib = Library::open(&db).ok()?;
                 let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-                for queue in [league::lcu::QUEUE_SOLO, league::lcu::QUEUE_FLEX] {
-                    let r = league::lcu::rank_from_stats(&stats, queue);
+                // Every ranked queue (Solo/Duo, Flex, Ranked 5s, ...).
+                for queue in league::lcu::ranked_queues(&stats) {
+                    let r = league::lcu::rank_from_stats(&stats, &queue);
                     if r.is_ranked() {
-                        let _ = lib.add_rank(&library::RankSnapshot { at, account: account.clone(), queue: queue.into(), tier: r.tier, division: r.division, lp: r.lp, wins: r.wins, losses: r.losses });
+                        let _ = lib.add_rank(&library::RankSnapshot { at, account: account.clone(), queue, tier: r.tier, division: r.division, lp: r.lp, wins: r.wins, losses: r.losses });
                     }
                 }
                 Some(())

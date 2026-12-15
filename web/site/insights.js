@@ -348,8 +348,15 @@ window.RiftInsights = (() => {
   /** Rank over time per account: the rank at the start of each game, plus
    *  (in the desktop app) every change kept while the League client was open
    *  (`snaps`: [{ at, account, queue, tier, division, lp }]). */
+  /** A ranked queue's name ("RANKED_FLEX_SR" -> "Flex"; newer queues such as
+   *  Ranked 5s by their own name). */
+  const RANKED_NAMES = { RANKED_SOLO_5x5: "Solo/Duo", RANKED_FLEX_SR: "Flex" };
+  const rankedName = (q) => RANKED_NAMES[q] || (/5S|5V5|TEAM/i.test(q) ? "Ranked 5s"
+    : q.replace(/^RANKED_/, "").replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()));
   function rankCard(all, snaps = [], queue = "RANKED_SOLO_5x5") {
-    if (!snaps.some((r) => r.queue === "RANKED_FLEX_SR")) queue = "RANKED_SOLO_5x5";
+    const queues = ["RANKED_SOLO_5x5", ...[...new Set(snaps.map((r) => r.queue))].filter((q) => q !== "RANKED_SOLO_5x5")
+      .sort((a, b) => (a === "RANKED_FLEX_SR" ? -1 : b === "RANKED_FLEX_SR" ? 1 : a.localeCompare(b)))];
+    if (!queues.includes(queue)) queue = "RANKED_SOLO_5x5";
     const byAcct = new Map();
     const add = (acct, x, v) => { const e = byAcct.get(acct || "") || []; e.push({ x, y: v }); byAcct.set(acct || "", e); };
     if (queue === "RANKED_SOLO_5x5") for (const m of all) {
@@ -361,13 +368,12 @@ window.RiftInsights = (() => {
       if (v !== null) add(r.account, r.at, v);
     }
     const accts = [...byAcct].filter(([, pts]) => pts.length >= 2).sort((a, b) => b[1].length - a[1].length);
-    const flex = snaps.some((r) => r.queue === "RANKED_FLEX_SR");
-    const switcher = flex ? segmented([["RANKED_SOLO_5x5", "Solo/Duo"], ["RANKED_FLEX_SR", "Flex"]], queue, (v) => {
+    const switcher = queues.length > 1 ? segmented(queues.map((q) => [q, rankedName(q)]), queue, (v) => {
       setPref("rankQueue", v);
       const next = rankCard(all, snaps, v);
       self.replaceWith(next);
     }) : null;
-    const sub = snaps.length ? (queue === "RANKED_FLEX_SR" ? "Flex" : "Solo/Duo") + ", each time it changed" : "Solo/Duo, at the start of each game";
+    const sub = snaps.length ? rankedName(queue) + ", each time it changed" : "Solo/Duo, at the start of each game";
     let self;
     if (!accts.length) {
       self = card("Rank", sub, switcher, h("div", { class: "dim ins-empty" }, snaps.length || queue !== "RANKED_SOLO_5x5"

@@ -26,6 +26,46 @@ pub fn account_routing(client_region: &str) -> &'static str {
     }
 }
 
+/// The platform host league-v4 uses for a client region ("NA" -> "na1").
+pub fn platform_routing(client_region: &str) -> &'static str {
+    match crate::opgg::region_code(client_region) {
+        "na" => "na1", "euw" => "euw1", "eune" => "eun1", "kr" => "kr", "jp" => "jp1", "br" => "br1",
+        "lan" => "la1", "las" => "la2", "oce" => "oc1", "tr" => "tr1", "ru" => "ru", "me" => "me1",
+        "sg" => "sg2", "tw" => "tw2", "vn" => "vn2", "ph" => "ph2", "th" => "th2",
+        _ => "na1",
+    }
+}
+
+/// One ranked queue's standing from league-v4.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LeagueEntry {
+    /// "RANKED_SOLO_5x5", "RANKED_FLEX_SR", or a newer queue's name.
+    pub queue: String,
+    pub tier: String,
+    pub division: String,
+    pub lp: i64,
+    pub wins: i64,
+    pub losses: i64,
+}
+
+/// league-v4 entries, TFT queues left out.
+pub fn parse_league_entries(v: &Value) -> Vec<LeagueEntry> {
+    v.as_array().into_iter().flatten().filter_map(|e| {
+        let queue = e.get("queueType")?.as_str()?.to_string();
+        if queue.contains("TFT") {
+            return None;
+        }
+        let s = |k: &str| e.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let n = |k: &str| e.get(k).and_then(Value::as_i64).unwrap_or(0);
+        let tier = s("tier");
+        if tier.is_empty() {
+            return None;
+        }
+        let high = matches!(tier.as_str(), "MASTER" | "GRANDMASTER" | "CHALLENGER");
+        Some(LeagueEntry { queue, division: if high { String::new() } else { s("rank") }, tier, lp: n("leaguePoints"), wins: n("wins"), losses: n("losses") })
+    }).collect()
+}
+
 /// Whether text looks like a Riot API key ("RGAPI-" and a UUID).
 pub fn looks_like_key(key: &str) -> bool {
     let k = key.trim();
@@ -219,6 +259,12 @@ mod web {
             v.get("puuid").and_then(Value::as_str).map(str::to_string).ok_or_else(|| RiotError::NoAccount(riot_id.to_string()))
         }
 
+        /// Every ranked queue's standing for a player (league-v4).
+        pub fn league_entries(&mut self, puuid: &str, client_region: &str) -> Result<Vec<LeagueEntry>, RiotError> {
+            let v = self.get(&format!("https://{}.api.riotgames.com/lol/league/v4/entries/by-puuid/{puuid}", platform_routing(client_region)))?;
+            Ok(parse_league_entries(&v))
+        }
+
         /// Queue names from Riot's public list (no key needed), by queue id.
         pub fn public_queue_names(&self) -> std::collections::HashMap<i64, String> {
             let v: Value = self.http.get("https://static.developer.riotgames.com/docs/lol/queues.json").send().and_then(|r| r.json()).unwrap_or(Value::Null);
@@ -315,5 +361,25 @@ mod tests {
         assert_eq!(g.players.len(), 2);
         assert_eq!((g.players[0].riot_id.as_str(), g.players[0].team.as_str(), g.players[0].is_me), ("Duo#NA1", "ORDER", false));
         assert!(g.players[1].is_me && g.players[1].riot_id.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod league_entry_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn league_entries_keep_every_lol_queue() {
+        let v = json!([
+            {"queueType": "RANKED_SOLO_5x5", "tier": "EMERALD", "rank": "II", "leaguePoints": 34, "wins": 40, "losses": 35},
+            {"queueType": "RANKED_FLEX_SR", "tier": "MASTER", "rank": "I", "leaguePoints": 12, "wins": 9, "losses": 4},
+            {"queueType": "RANKED_TFT", "tier": "GOLD", "rank": "I", "leaguePoints": 0, "wins": 1, "losses": 0},
+            {"queueType": "RANKED_TEAM_5x5", "tier": "PLATINUM", "rank": "III", "leaguePoints": 50, "wins": 3, "losses": 2}
+        ]);
+        let e = parse_league_entries(&v);
+        assert_eq!(e.iter().map(|x| x.queue.as_str()).collect::<Vec<_>>(), ["RANKED_SOLO_5x5", "RANKED_FLEX_SR", "RANKED_TEAM_5x5"]);
+        assert_eq!(e[1].division, "", "no division at Master and above");
+        assert_eq!(platform_routing("NA"), "na1");
     }
 }
