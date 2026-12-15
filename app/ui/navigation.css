@@ -1,4 +1,4 @@
-/* Desktop shell. Keep all four theme palettes and the chosen heading font. */
+/* Desktop shell. Keep all five theme palettes and the chosen heading font. */
 :root {
   --rail-width: clamp(210px, 16.5vw, 234px);
   --gutter: clamp(18px, 2vw, 34px);
