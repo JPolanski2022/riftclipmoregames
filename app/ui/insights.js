@@ -351,7 +351,7 @@ window.RiftInsights = (() => {
   /** A ranked queue's name ("RANKED_FLEX_SR" -> "Flex"; newer queues such as
    *  Ranked 5s by their own name). */
   const RANKED_NAMES = { RANKED_SOLO_5x5: "Solo/Duo", RANKED_FLEX_SR: "Flex" };
-  const rankedName = (q) => RANKED_NAMES[q] || (/5S|5V5|TEAM/i.test(q) ? "Ranked 5s"
+  const rankedName = (q) => RANKED_NAMES[q] || (/5S|5V5|5X5|TEAM|PREMADE/i.test(q) ? "Ranked 5s"
     : q.replace(/^RANKED_/, "").replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()));
   function rankCard(all, snaps = [], queue = "RANKED_SOLO_5x5", refresh = null) {
     const queues = ["RANKED_SOLO_5x5", ...[...new Set(snaps.map((r) => r.queue))].filter((q) => q !== "RANKED_SOLO_5x5")
@@ -367,7 +367,8 @@ window.RiftInsights = (() => {
       const v = r.queue === queue ? ladder([r.tier, r.division, r.lp]) : null;
       if (v !== null) add(r.account, r.at, v);
     }
-    const accts = [...byAcct].filter(([, pts]) => pts.length >= 2).sort((a, b) => b[1].length - a[1].length);
+    // One reading is enough to show the rank; a line needs two.
+    const accts = [...byAcct].filter(([, pts]) => pts.length >= 1).sort((a, b) => b[1].length - a[1].length);
     // The desktop app can read the rank again from the League client now.
     const again = refresh ? h("button", { class: "ghost ins-refresh", type: "button", title: "Read your rank from the League client now", onclick: (e) => refresh(e.currentTarget) }, "Refresh") : null;
     const seg = queues.length > 1 ? segmented(queues.map((q) => [q, rankedName(q)]), queue, (v) => {
@@ -391,9 +392,9 @@ window.RiftInsights = (() => {
       const bands = []; for (let b = lo; b <= hi; b += 400) bands.push(b);
       return h("div", { class: "ins-rank" },
         accts.length > 1 ? h("h4", {}, name(acct) || "Unknown account") : null,
-        h("div", { class: "ins-mhead" }, h("b", {}, rankName(last)), h("span", { class: "num " + (last > first ? "up" : last < first ? "down" : "dim") }, `${signed(last - first)} LP`), h("span", { class: "dim" }, `peak ${rankName(peak)}`)),
-        lineChart(pts, { bands, lo, hi, height: 110, label: "Rank over time" }),
-        h("div", { class: "ins-axis num" }, h("span", {}, fmtDate(pts[0].x)), h("span", {}, fmtDate(pts[pts.length - 1].x))));
+        h("div", { class: "ins-mhead" }, h("b", {}, rankName(last)), pts.length > 1 ? h("span", { class: "num " + (last > first ? "up" : last < first ? "down" : "dim") }, `${signed(last - first)} LP`) : null, pts.length > 1 ? h("span", { class: "dim" }, `peak ${rankName(peak)}`) : null),
+        pts.length > 1 ? lineChart(pts, { bands, lo, hi, height: 110, label: "Rank over time" }) : h("div", { class: "dim ins-empty" }, `Read ${fmtDate(pts[0].x)}. The line starts once the rank changes.`),
+        pts.length > 1 ? h("div", { class: "ins-axis num" }, h("span", {}, fmtDate(pts[0].x)), h("span", {}, fmtDate(pts[pts.length - 1].x))) : null);
     }));
     return self;
   }
