@@ -1160,6 +1160,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.89", items: ["Two new themes in Settings > Appearance > Theme: Keycap (soft grey panels and buttons like keys, one lime signal; light or dark follows Windows) and Coverdash (white cards on cream, teal-navy and green).", "Insights is split into sections: Overview, Performance, Laning & deaths, Matchups, Habits."] },
   { v: "0.2.88", items: ["Clip ⋯ menu: Change start and end (pick them on the timeline, then Save clip replaces it). Deleting a clip of a moment found by sound or the grey screen removes that moment too."] },
   { v: "0.2.87", items: ["Old League recordings without moments: Riftclips can find them. Kills and turrets by their sound (learned from your own clips), deaths by the screen going grey, then it makes clips. Settings > Automatic clips > Find moments, or right-click a game > Find moments by sound."] },
   { v: "0.2.86", items: ["Delete … has \"Just its clips\": deletes a match's clips and keeps the match, its stats and moments."] },

@@ -903,3 +903,399 @@ html[data-theme=night] .sb-lvl { box-shadow: 0 0 0 2px #000; }
 .ld-zero { stroke: var(--line); stroke-width: 1; }
 .ld-lane { stroke: var(--dim); stroke-width: 1; stroke-dasharray: 4 4; opacity: .6; }
 .ld-axis { display: flex; justify-content: space-between; font-size: 11px; margin-top: 4px; }
+
+/* ================================================================ Keycap
+   The colour theme chosen on the Me tab: soft grey panels lifted off a
+   cooler canvas; buttons, the chosen chip and the active tab look like
+   physical keys (porcelain), the primary button is a graphite key (a
+   porcelain one in dark), fields and chip tracks are pressed in. One lime
+   signal for wins and what needs you; losses in the danger red. Outfit,
+   with JetBrains Mono for upper-case labels. Light or dark follows the
+   phone. Works over either look. Tokens: the Keycap design system, as the
+   library window's keycap.css. */
+@font-face { font-family: "Outfit"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("fonts/keycap/outfit-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Outfit"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("fonts/keycap/outfit-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "JetBrains Mono"; font-style: normal; font-weight: 100 800; font-display: swap; src: url("fonts/keycap/jetbrains-mono-latin-wght-normal.woff2") format("woff2"); }
+html[data-theme=keycap], html[data-theme=keycap][data-look=scoreboard] {
+  --kc-canvas: #e4e5ea; --kc-surface: #f3f4f7; --kc-sunken: #eaebf0;
+  --kc-raised-top: #ffffff; --kc-raised-bottom: #eef0f3;
+  --kc-obsidian-top: #3a3b41; --kc-obsidian-bottom: #131418; --kc-on-obsidian: #f2f3f6;
+  --kc-primary-top: #34353b; --kc-primary-bottom: #121317; --kc-on-primary: #ffffff;
+  --kc-ink: #171b1f; --kc-ink-muted: #5f646b; --kc-ink-faint: #8a8e94;
+  --kc-line: rgba(23, 27, 31, .08); --kc-line-strong: rgba(23, 27, 31, .14);
+  --kc-accent: #d4e74a; --kc-on-accent: #171b1f; --kc-accent-text: #4f5a00; --kc-accent-glow: rgba(212, 231, 74, .55);
+  --kc-danger: #c2381c; --kc-focus: #171b1f;
+  --kc-shadow-raised: inset 0 1px 0 rgba(255, 255, 255, 1), 0 1px 2px rgba(16, 18, 24, .08), 0 4px 12px rgba(16, 18, 24, .08);
+  --kc-shadow-obsidian: inset 0 1px 0 rgba(255, 255, 255, .18), inset 0 -1px 0 rgba(0, 0, 0, .6), 0 2px 4px rgba(16, 18, 24, .25), 0 8px 18px rgba(16, 18, 24, .2);
+  --kc-shadow-sunken: inset 0 1px 2px rgba(16, 18, 24, .10), inset 0 0 0 1px rgba(16, 18, 24, .04);
+  --kc-shadow-panel: inset 0 1px 0 rgba(255, 255, 255, .9), 0 1px 1px rgba(16, 18, 24, .04), 0 12px 32px rgba(16, 18, 24, .06);
+  --kc-shadow-glow: 0 0 0 1px rgba(212, 231, 74, .6), 0 0 14px rgba(212, 231, 74, .55);
+  --kc-bar: rgba(228, 229, 234, .9);
+  --kc-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  html[data-theme=keycap], html[data-theme=keycap][data-look=scoreboard] {
+    --kc-canvas: #111217; --kc-surface: #1e1f24; --kc-sunken: #17181d;
+    --kc-raised-top: #34353c; --kc-raised-bottom: #24252b; --kc-obsidian-bottom: #0b0c0f;
+    --kc-primary-top: #ffffff; --kc-primary-bottom: #dcdde2; --kc-on-primary: #111217;
+    --kc-ink: #eeeff2; --kc-ink-muted: #9a9ba3; --kc-ink-faint: #6a6b73;
+    --kc-line: rgba(238, 239, 242, .07); --kc-line-strong: rgba(238, 239, 242, .13);
+    --kc-accent-text: #d4e74a; --kc-accent-glow: rgba(212, 231, 74, .45);
+    --kc-danger: #ff6a4a; --kc-focus: #d4e74a;
+    --kc-shadow-raised: inset 0 1px 0 rgba(255, 255, 255, .08), 0 1px 2px rgba(0, 0, 0, .5), 0 4px 12px rgba(0, 0, 0, .35);
+    --kc-shadow-obsidian: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 -1px 0 rgba(0, 0, 0, .6), 0 2px 4px rgba(0, 0, 0, .6), 0 8px 18px rgba(0, 0, 0, .45);
+    --kc-shadow-sunken: inset 0 1px 2px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .04);
+    --kc-shadow-panel: inset 0 1px 0 rgba(255, 255, 255, .05), 0 12px 32px rgba(0, 0, 0, .4);
+    --kc-bar: rgba(17, 18, 23, .9);
+    color-scheme: dark;
+  }
+}
+/* The page's own names, mapped onto the tokens (both looks). */
+html[data-theme=keycap], html[data-theme=keycap][data-look=scoreboard] {
+  --kc-porcelain: linear-gradient(180deg, var(--kc-raised-top), var(--kc-raised-bottom));
+  --kc-obsidian: linear-gradient(180deg, var(--kc-obsidian-top), var(--kc-obsidian-bottom));
+  --kc-primary: linear-gradient(180deg, var(--kc-primary-top), var(--kc-primary-bottom));
+  --ll-bg: var(--kc-canvas); --ll-surface: var(--kc-surface); --ll-surface-2: var(--kc-sunken); --ll-surface-3: var(--kc-sunken); --ll-window: var(--kc-surface);
+  --ll-ink: var(--kc-ink); --ll-ink-muted: var(--kc-ink-muted); --ll-ink-subtle: var(--kc-ink-faint); --ll-ink-faint: var(--kc-ink-faint);
+  --ll-line: var(--kc-line); --ll-line-strong: var(--kc-line-strong); --ll-on-ink: var(--kc-surface);
+  --ll-accent: var(--kc-accent-text); --ll-success: var(--kc-accent-text); --ll-danger: var(--kc-danger); --ll-info: #a9b4ff;
+  --ll-bar: var(--kc-bar);
+  --up-soft: rgba(212, 231, 74, .14); --down-soft: rgba(194, 56, 28, .1);
+  --sb-win: var(--kc-accent); --sb-win-bg: rgba(212, 231, 74, .12); --sb-win-hi: rgba(212, 231, 74, .22); --sb-win-ink: var(--kc-accent-text);
+  --sb-loss: var(--kc-danger); --sb-loss-bg: rgba(194, 56, 28, .08); --sb-loss-hi: rgba(194, 56, 28, .16); --sb-loss-ink: var(--kc-danger);
+  --sb-remake: var(--kc-ink-faint); --sb-remake-bg: var(--kc-sunken);
+  --sb-font: "Outfit", "Avenir Next", system-ui, sans-serif;
+  --gold: #ffc24a;
+  --r: 10px; --r-lg: 22px;
+}
+html[data-theme=keycap] body { font-family: "Outfit", "Avenir Next", system-ui, sans-serif; letter-spacing: 0; font-feature-settings: "tnum"; }
+html[data-theme=keycap] ::selection { background: rgba(212, 231, 74, .45); color: var(--kc-ink); }
+html[data-theme=keycap] :focus-visible, html[data-theme=keycap] input:focus, html[data-theme=keycap] select:focus { outline-color: var(--kc-focus); }
+html[data-theme=keycap] input[type=checkbox] { accent-color: var(--kc-ink); }
+html[data-theme=keycap] code, html[data-theme=keycap] .mono { font-family: var(--kc-mono); }
+
+/* surfaces: panels lifted off the canvas */
+html[data-theme=keycap] .card, html[data-theme=keycap] .mrow, html[data-theme=keycap] .crow,
+html[data-theme=keycap] .sb-id, html[data-theme=keycap] .sb-rank, html[data-theme=keycap] .sb-sum, html[data-theme=keycap] .sb-team { background-color: var(--kc-surface); border: 0; box-shadow: var(--kc-shadow-panel); border-radius: 22px; }
+html[data-theme=keycap] .mrow, html[data-theme=keycap] .crow { border-radius: 16px; }
+html[data-theme=keycap] .mrow.win { background-image: linear-gradient(90deg, var(--up-soft), transparent 35%); }
+html[data-theme=keycap] .mrow.loss { background-image: linear-gradient(90deg, var(--down-soft), transparent 35%); }
+html[data-theme=keycap] .rows, html[data-theme=keycap] .clist { gap: 8px; }
+html[data-theme=keycap] .tile { background: var(--kc-sunken); box-shadow: var(--kc-shadow-sunken); border: 0; border-radius: 14px; }
+html[data-theme=keycap] h1.large { font-weight: 400; font-size: 30px; letter-spacing: -.02em; }
+html[data-theme=keycap] .card > h3 { font-weight: 500; font-size: 16px; }
+html[data-theme=keycap] .mhead h1 { font-weight: 400; letter-spacing: -.02em; }
+html[data-theme=keycap] .tile b { font-weight: 300; letter-spacing: -.02em; }
+html[data-theme=keycap] .day, html[data-theme=keycap] .tile .l, html[data-theme=keycap] .tile > span, html[data-theme=keycap] .tile small,
+html[data-theme=keycap] .ins-card h4, html[data-theme=keycap] .gn-group h4, html[data-theme=keycap] .build-path h4 {
+  font-family: var(--kc-mono); font-size: 10.5px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--kc-ink-faint); }
+
+/* bars */
+html[data-theme=keycap] .top.titled, html[data-theme=keycap] .tabbar, html[data-theme=keycap] .sticky-chips { background: var(--kc-bar); border-color: var(--kc-line); }
+html[data-theme=keycap] .ptr { background: var(--kc-porcelain); box-shadow: var(--kc-shadow-raised); }
+html[data-theme=keycap] .screen:not(:only-child) { box-shadow: -12px 0 32px rgba(16, 18, 24, .12); }
+
+/* controls: keys you press */
+html[data-theme=keycap] button { border-radius: 999px; background: var(--kc-porcelain); border: 0; box-shadow: var(--kc-shadow-raised); color: var(--kc-ink); font-weight: 500; transition: transform .12s, box-shadow .12s; }
+html[data-theme=keycap] button:active:not(:disabled) { transform: translateY(1px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
+html[data-theme=keycap] button.primary { background: var(--kc-primary); color: var(--kc-on-primary); box-shadow: var(--kc-shadow-obsidian); }
+html[data-theme=keycap] button.ghost { background: transparent; box-shadow: none; color: var(--kc-ink-muted); }
+html[data-theme=keycap] button.danger { color: var(--kc-danger); }
+@media (hover: hover) {
+  html[data-theme=keycap] button:hover:not(:disabled) { background: var(--kc-porcelain); filter: brightness(1.02); }
+  html[data-theme=keycap] button.primary:hover:not(:disabled) { background: var(--kc-primary); filter: brightness(1.08); }
+  html[data-theme=keycap] button.ghost:hover:not(:disabled) { background: var(--kc-sunken); filter: none; }
+}
+html[data-theme=keycap] input, html[data-theme=keycap] select { background: var(--kc-sunken); border: 0; box-shadow: var(--kc-shadow-sunken); border-radius: 10px; }
+/* Chip tracks are pressed in; the chosen chip is a raised key. */
+html[data-theme=keycap] .chips, html[data-theme=keycap] .ins-seg { background: var(--kc-sunken); border: 0; box-shadow: var(--kc-shadow-sunken); border-radius: 999px; padding: 3px; }
+html[data-theme=keycap] .chips button, html[data-theme=keycap] .ins-seg button { border-radius: 999px; background: transparent; box-shadow: none; color: var(--kc-ink-muted); }
+html[data-theme=keycap] .chips button.on, html[data-theme=keycap] .ins-seg button.on { background: var(--kc-porcelain); box-shadow: var(--kc-shadow-raised); color: var(--kc-ink); }
+html[data-theme=keycap] .links a { border-radius: 999px; background: var(--kc-porcelain); border: 0; box-shadow: var(--kc-shadow-raised); }
+html[data-theme=keycap] .links a .dim { color: var(--kc-accent-text); }
+/* The tab bar: plain icons; the current tab's icon sits in an obsidian key. */
+html[data-theme=keycap] .tabbar button { background: transparent; box-shadow: none; border: 0; border-radius: 0; color: var(--kc-ink-muted); }
+html[data-theme=keycap] .tabbar button.on { color: var(--kc-ink); }
+html[data-theme=keycap] .tabbar button.on .ic { background: var(--kc-obsidian); box-shadow: var(--kc-shadow-obsidian); color: var(--kc-on-obsidian); border-radius: 10px; padding: 3px 12px; }
+html[data-theme=keycap] .tabbar button:active:not(:disabled) { transform: none; }
+
+/* lists and marks */
+html[data-theme=keycap] .prow.me { background: var(--kc-sunken); box-shadow: var(--kc-shadow-sunken); border-radius: 12px; }
+html[data-theme=keycap] .avatar { background: var(--kc-obsidian); color: var(--kc-on-obsidian); box-shadow: var(--kc-shadow-obsidian); }
+html[data-theme=keycap] .ins-bar i { background: var(--kc-ink); opacity: .45; }
+html[data-theme=keycap] .ins-chart polyline { stroke: var(--kc-ink); }
+html[data-theme=keycap] .cl-th { border-radius: 14px; box-shadow: var(--kc-shadow-raised); }
+html[data-theme=keycap] .cl-len { border-radius: 999px; background: rgba(10, 11, 14, .78); color: #f2f3f6; }
+html[data-theme=keycap] .cl-star { background: rgba(10, 11, 14, .66); color: #ffc24a; box-shadow: none; }
+html[data-theme=keycap] .lp-pill.up { background: var(--kc-accent); color: var(--kc-on-accent); }
+html[data-theme=keycap] .score-chip { background: var(--kc-porcelain); box-shadow: var(--kc-shadow-raised); }
+html[data-theme=keycap] .score-chip.hi { background: var(--kc-accent); box-shadow: var(--kc-shadow-glow); }
+html[data-theme=keycap] .score-chip.hi b { color: var(--kc-on-accent); }
+html[data-theme=keycap] .bp-k.k4 { background: var(--kc-obsidian); color: var(--kc-on-obsidian); }
+html[data-theme=keycap] .sb-tr + .sb-tr { border-top-color: var(--kc-line); }
+html[data-theme=keycap][data-look=scoreboard] .card, html[data-theme=keycap][data-look=scoreboard] .crow { border-radius: 16px; }
+html[data-theme=keycap][data-look=scoreboard] button { border-radius: 999px; }
+/* Scoreboard rows under Keycap: raised panels, no coloured edge; the result
+   stays in the word and a faint tint. */
+html[data-theme=keycap] .sb-item, html[data-theme=keycap] .sb-item.win, html[data-theme=keycap] .sb-item.loss { box-shadow: var(--kc-shadow-panel); border-radius: 16px; }
+html[data-theme=keycap] .sb-item { background: var(--kc-surface); }
+html[data-theme=keycap] .sb-item.win { background: linear-gradient(90deg, var(--sb-win-bg), transparent 45%), var(--kc-surface); }
+html[data-theme=keycap] .sb-item.loss { background: linear-gradient(90deg, var(--sb-loss-bg), transparent 45%), var(--kc-surface); }
+html[data-theme=keycap] .sb-chev, html[data-theme=keycap] .sb-item.win .sb-chev, html[data-theme=keycap] .sb-item.loss .sb-chev { background: transparent; box-shadow: none; color: var(--kc-ink-muted); }
+
+/* ================================================================ the Stream look
+   Chosen on the Me tab. A music-app style for the phone: near-black, bold
+   tight type, flat track-list rows with square art, round champion
+   "artist" pictures, pill chips (the chosen one green), pill buttons, a
+   colour wash at the top of each screen taken from the champion art, and a
+   tab bar that fades into the page. Always dark, whatever the theme; the
+   page sets data-theme="stream" so no other theme layer applies. */
+@font-face { font-family: "Figtree"; font-style: normal; font-weight: 300 900; font-display: swap; src: url("fonts/stream/figtree-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Figtree"; font-style: normal; font-weight: 300 900; font-display: swap; src: url("fonts/stream/figtree-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+html[data-look=stream], html[data-look=stream][data-theme] {
+  --st-bg: #121212; --st-elev: #1f1f1f; --st-elev-2: #2a2a2a; --st-press: #333333;
+  --st-ink: #ffffff; --st-sub: #b3b3b3; --st-faint: #7c7c7c;
+  --st-green: #1fd36b; --st-on-green: #000000; --st-red: #f3727f; --st-gold: #ffc864;
+  --st-font: "Figtree", -apple-system, "SF Pro Text", system-ui, sans-serif;
+  --tint: #3a4a63;
+  --ll-bg: var(--st-bg); --ll-surface: var(--st-elev); --ll-surface-2: var(--st-elev-2); --ll-surface-3: var(--st-elev-2); --ll-window: var(--st-elev);
+  --ll-ink: var(--st-ink); --ll-ink-muted: var(--st-sub); --ll-ink-subtle: var(--st-faint); --ll-ink-faint: var(--st-faint);
+  --ll-line: rgba(255, 255, 255, .1); --ll-line-strong: rgba(255, 255, 255, .18); --ll-on-ink: #000;
+  --ll-accent: var(--st-green); --ll-success: var(--st-green); --ll-danger: var(--st-red); --ll-info: #8fb3ff;
+  --ll-bar: rgba(18, 18, 18, .96);
+  --up-soft: rgba(31, 211, 107, .14); --down-soft: rgba(243, 114, 127, .14);
+  --sb-win: var(--st-green); --sb-win-bg: transparent; --sb-win-hi: var(--st-elev-2); --sb-win-ink: var(--st-green);
+  --sb-loss: var(--st-red); --sb-loss-bg: transparent; --sb-loss-hi: var(--st-elev-2); --sb-loss-ink: var(--st-red);
+  --sb-remake: var(--st-faint); --sb-remake-bg: transparent;
+  --sb-font: var(--st-font);
+  --gold: var(--st-gold);
+  --r: 8px; --r-lg: 8px; --gutter: 16px;
+  color-scheme: dark;
+}
+html[data-look=stream], html[data-look=stream] body { background: var(--st-bg); }
+html[data-look=stream] body { font-family: var(--st-font); letter-spacing: 0; font-feature-settings: "tnum"; color: var(--st-ink); }
+html[data-look=stream] ::selection { background: rgba(31, 211, 107, .35); color: #fff; }
+html[data-look=stream] :focus-visible, html[data-look=stream] input:focus, html[data-look=stream] select:focus { outline-color: #fff; }
+html[data-look=stream] input[type=checkbox] { accent-color: var(--st-green); }
+
+/* screens: a colour wash from the art at the top, fading into black */
+html[data-look=stream] .screen { background: linear-gradient(180deg, var(--tint) 0, color-mix(in srgb, var(--tint) 35%, var(--st-bg)) 140px, var(--st-bg) 330px) var(--st-bg); background-attachment: local; }
+html[data-look=stream] .screen:not(:only-child) { box-shadow: -12px 0 32px rgba(0, 0, 0, .5); }
+html[data-look=stream] .screen-body > * + * { margin-top: 16px; }
+html[data-look=stream] h1.large { font-size: 26px; font-weight: 800; letter-spacing: -.02em; padding: 8px 0 4px; }
+html[data-look=stream] .top.titled { background: color-mix(in srgb, var(--tint) 55%, var(--st-bg)); border-bottom-color: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-look=stream] .tb-title { font-weight: 700; }
+html[data-look=stream] .tb-back { color: #fff; }
+
+/* cards: flat dark panels, 8px corners, no borders or shadows */
+html[data-look=stream] .card, html[data-look=stream] .sb-id, html[data-look=stream] .sb-rank, html[data-look=stream] .sb-sum, html[data-look=stream] .sb-team {
+  background: var(--st-elev); border: 0; box-shadow: none; border-radius: 8px; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-look=stream] .card > h3 { font-size: 20px; font-weight: 800; letter-spacing: -.01em; }
+html[data-look=stream] .card > h3 .r { font-size: 13px; font-weight: 600; color: var(--st-sub); }
+html[data-look=stream] .tile { background: var(--st-elev-2); border: 0; border-radius: 6px; }
+html[data-look=stream] .tile b { font-weight: 800; font-size: 20px; letter-spacing: -.01em; }
+html[data-look=stream] .tile > span { color: var(--st-sub); font-size: 12px; font-weight: 500; }
+
+/* section titles, like "Recently played" */
+html[data-look=stream] .day { font-size: 20px; font-weight: 800; letter-spacing: -.01em; padding: 18px 0 6px; color: #fff; text-transform: none; }
+html[data-look=stream] .day .num { font-size: 13px; font-weight: 700; }
+
+/* chips: pills, the chosen one green */
+html[data-look=stream] .sticky-chips { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; padding-top: 6px; padding-bottom: 6px; }
+html[data-look=stream] .chips, html[data-look=stream] .ins-seg { background: transparent; border: 0; padding: 0; gap: 8px; border-radius: 0; }
+html[data-look=stream] .chips button, html[data-look=stream] .ins-seg button { min-height: 32px; padding: 0 14px; border-radius: 999px; background: var(--st-elev-2); border: 0; color: #fff; font-size: 13.5px; font-weight: 500; }
+html[data-look=stream] .chips button.on, html[data-look=stream] .ins-seg button.on { background: var(--st-green); color: var(--st-on-green); font-weight: 600; }
+
+/* buttons: pills; the primary green, others outlined */
+html[data-look=stream] button { border-radius: 999px; background: transparent; border: 1px solid var(--st-faint); color: #fff; font-weight: 700; box-shadow: none; }
+html[data-look=stream] button.primary { background: var(--st-green); color: var(--st-on-green); border-color: transparent; font-weight: 700; }
+html[data-look=stream] button.ghost { border-color: transparent; color: var(--st-sub); }
+html[data-look=stream] button:active:not(:disabled) { transform: scale(.96); }
+@media (hover: hover) {
+  html[data-look=stream] button:hover:not(:disabled) { background: transparent; border-color: #fff; transform: scale(1.03); }
+  html[data-look=stream] button.primary:hover:not(:disabled) { background: #3be57f; }
+  html[data-look=stream] .tabbar button:hover:not(:disabled) { transform: none; color: #fff; }
+}
+html[data-look=stream] input, html[data-look=stream] select { background: #fff; color: #121212; border: 0; border-radius: 6px; font-weight: 500; }
+html[data-look=stream] input::placeholder { color: #535353; }
+html[data-look=stream] .links a { border-radius: 999px; background: transparent; border: 1px solid var(--st-faint); font-weight: 700; }
+html[data-look=stream] .links a .dim { color: var(--st-green); }
+
+/* rows: a track list, flat, square art, white title and grey subtitle */
+html[data-look=stream] .rows, html[data-look=stream] .clist { gap: 0; margin-left: calc(-1 * var(--gutter)); margin-right: calc(-1 * var(--gutter)); }
+html[data-look=stream] .rows > .day { padding-left: var(--gutter); padding-right: var(--gutter); }
+html[data-look=stream] .mrow, html[data-look=stream] .crow { background: transparent; background-image: none; border: 0; border-radius: 0; box-shadow: none; min-height: 64px; padding: 8px var(--gutter); gap: 12px; }
+html[data-look=stream] .mrow:active, html[data-look=stream] .crow:active { background-color: rgba(255, 255, 255, .07); transform: none; }
+html[data-look=stream] .mrow .champ.md { width: 48px; height: 48px; border-radius: 4px; }
+/* Two lines, like a track: the champion, then "Victory · Solo/Duo · 8:53 PM · 28 min". */
+html[data-look=stream] .mrow .who { display: flex; flex-wrap: wrap; align-items: baseline; min-width: 0; }
+html[data-look=stream] .mrow .l1 { display: contents; }
+html[data-look=stream] .mrow .l1 b { flex: 0 0 100%; font-size: 16px; font-weight: 500; color: #fff; }
+html[data-look=stream] .mrow .res { font-size: 13.5px; font-weight: 600; white-space: pre; }
+html[data-look=stream] .mrow .res::after { content: " · "; color: var(--st-sub); font-weight: 500; }
+html[data-look=stream] .mrow .who > .meta { flex: 1 1 0; min-width: 0; margin-top: 0; }
+html[data-look=stream] .mrow .meta, html[data-look=stream] .crow .meta { font-size: 13.5px; color: var(--st-sub); }
+html[data-look=stream] .mrow .kda b { font-size: 14px; font-weight: 600; }
+html[data-look=stream] .mrow .kda div { font-size: 12px; color: var(--st-sub); }
+/* champions: round "artist" pictures */
+html[data-look=stream] .crow .champ.md { width: 56px; height: 56px; border-radius: 50%; }
+html[data-look=stream] .crow .who b { font-size: 16px; font-weight: 500; }
+html[data-look=stream] .crow .wr b { font-size: 15px; font-weight: 700; }
+html[data-look=stream] .count { padding: 0; color: var(--st-sub); font-size: 13px; font-weight: 500; }
+html[data-look=stream] .more { border-color: var(--st-faint); }
+
+/* the summary as a flat panel */
+html[data-look=stream] .summary { background: var(--st-elev); }
+html[data-look=stream] .s-v { font-weight: 800; }
+html[data-look=stream] .top3 { border-top-color: rgba(255, 255, 255, .08); }
+html[data-look=stream] .t3 .champ.xs { border-radius: 4px; }
+html[data-look=stream] .ring .track { stroke: var(--st-elev-2); }
+
+/* a match or champion page: the head sits on the wash, art beside a bold title */
+html[data-look=stream] .screen-body > .card:first-child:has(> .mhead) { background: transparent; padding: 8px 0 0; }
+html[data-look=stream] .mhead { gap: 14px; }
+html[data-look=stream] .mhead > .champ.lg { width: 72px; height: 72px; border-radius: 4px; box-shadow: 0 4px 16px rgba(0, 0, 0, .45); }
+html[data-look=stream] .mhead h1 { font-size: 24px; font-weight: 800; letter-spacing: -.02em; }
+html[data-look=stream] .mhead .meta, html[data-look=stream] .mh-res .dim { color: var(--st-sub); font-size: 13.5px; font-weight: 500; }
+html[data-look=stream] .mh-res .res { font-weight: 700; }
+html[data-look=stream] .form-row span { border-radius: 4px; }
+
+/* clips: square-cornered covers, title under */
+html[data-look=stream] .cl-th { border-radius: 4px; }
+html[data-look=stream] .cl-card b { font-weight: 600; font-size: 14px; color: #fff; }
+html[data-look=stream] .cl-card .dim { color: var(--st-sub); }
+
+/* the tab bar fades into the page */
+html[data-look=stream] .tabbar { background: #121212; border-top: 1px solid rgba(255, 255, 255, .06); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-look=stream] .tabbar button { color: var(--st-sub); font-size: 10.5px; font-weight: 500; border: 0; background: transparent; }
+html[data-look=stream] .tabbar button.on { color: #fff; font-weight: 600; }
+html[data-look=stream] .tabbar button .ic svg { width: 24px; height: 24px; }
+@media (min-width: 700px) { html[data-look=stream] .tabbar { border: 1px solid rgba(255, 255, 255, .08); box-shadow: none; background: #121212; } }
+
+/* scores and small marks */
+html[data-look=stream] .score-chip { background: var(--st-elev-2); }
+html[data-look=stream] .score-chip.hi { background: var(--st-green); }
+html[data-look=stream] .score-chip.hi b { color: #000; }
+html[data-look=stream] .lp-pill.up { background: var(--st-green); color: #000; }
+html[data-look=stream] .ptr { background: var(--st-elev-2); box-shadow: none; }
+html[data-look=stream] .avatar { background: var(--st-elev-2); }
+html[data-look=stream] .prow.me { background: rgba(255, 255, 255, .07); border-radius: 6px; }
+html[data-look=stream] .ins-bar i { background: var(--st-green); opacity: .8; }
+html[data-look=stream] .ins-chart polyline { stroke: var(--st-green); }
+html[data-look=stream] .mrow .kda > div { display: none; }
+html[data-look=stream] .mrow .kda { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+html[data-look=stream] .mrow .kda .score-chip { margin: 0; }
+
+/* ================================================================ Coverdash
+   The colour theme chosen on the Me tab: the Coverdash design system. A
+   cream page with white cards (a light border and a small shadow), deep
+   teal-navy ink in Plus Jakarta Sans, navy primary buttons, chips that turn
+   brand green (navy text on it), wins in dark green and losses in the
+   destructive red, generous rounded-xl corners. Light only, as the system
+   is. Works over the classic and scoreboard looks. */
+@font-face { font-family: "Plus Jakarta Sans"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("fonts/coverdash/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Plus Jakarta Sans"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("fonts/coverdash/plus-jakarta-sans-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+html[data-theme=coverdash], html[data-theme=coverdash][data-look=scoreboard] {
+  --cd-primary: #1e3138; --cd-green: #59ca86; --cd-dark-green: #047857; --cd-amber: #e8b830;
+  --cd-cream: #e9e6e3; --cd-white: #ffffff; --cd-muted: #d4d1ce; --cd-muted-fg: #6b7280; --cd-destructive: #ef4444;
+  --cd-border: #e5e5e5;
+  --cd-shadow-sm: 0 1px 3px 0 rgb(0 0 0 / .10), 0 1px 2px -1px rgb(0 0 0 / .10);
+  --cd-shadow-md: 0 4px 6px -1px rgb(0 0 0 / .10), 0 2px 4px -2px rgb(0 0 0 / .10);
+  --cd-font: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --ll-bg: var(--cd-cream); --ll-surface: var(--cd-white); --ll-surface-2: #f4f2f0; --ll-surface-3: #f1efec; --ll-window: var(--cd-white);
+  --ll-ink: var(--cd-primary); --ll-ink-muted: var(--cd-muted-fg); --ll-ink-subtle: var(--cd-muted-fg); --ll-ink-faint: #9ca3af;
+  --ll-line: var(--cd-border); --ll-line-strong: var(--cd-muted); --ll-on-ink: var(--cd-white);
+  --ll-accent: var(--cd-dark-green); --ll-success: var(--cd-dark-green); --ll-danger: #dc2626; --ll-info: var(--cd-dark-green);
+  --ll-bar: rgba(233, 230, 227, .9);
+  --up-soft: rgba(89, 202, 134, .16); --down-soft: rgba(239, 68, 68, .10);
+  --sb-win: var(--cd-green); --sb-win-bg: #eef9f2; --sb-win-hi: #dcf3e5; --sb-win-ink: var(--cd-dark-green);
+  --sb-loss: var(--cd-destructive); --sb-loss-bg: #fdf0f0; --sb-loss-hi: #fbdede; --sb-loss-ink: #dc2626;
+  --sb-remake: var(--cd-muted-fg); --sb-remake-bg: #f4f2f0;
+  --sb-font: var(--cd-font);
+  --gold: var(--cd-amber);
+  --r: 16px; --r-lg: 12px;
+  color-scheme: light;
+}
+html[data-theme=coverdash] body { font-family: var(--cd-font); letter-spacing: 0; font-feature-settings: "tnum"; }
+html[data-theme=coverdash] ::selection { background: rgba(89, 202, 134, .35); color: var(--cd-primary); }
+html[data-theme=coverdash] :focus-visible, html[data-theme=coverdash] input:focus, html[data-theme=coverdash] select:focus { outline: 3px solid rgba(30, 49, 56, .5); outline-offset: 2px; }
+html[data-theme=coverdash] input[type=checkbox] { accent-color: var(--cd-primary); }
+
+/* surfaces: white cards on cream, a light border and a small shadow */
+html[data-theme=coverdash] .card, html[data-theme=coverdash] .mrow, html[data-theme=coverdash] .crow,
+html[data-theme=coverdash] .sb-id, html[data-theme=coverdash] .sb-rank, html[data-theme=coverdash] .sb-sum, html[data-theme=coverdash] .sb-team {
+  background-color: var(--cd-white); border: 1px solid var(--cd-border); box-shadow: var(--cd-shadow-sm); border-radius: 12px; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-theme=coverdash] .mrow.win { background-image: linear-gradient(90deg, var(--up-soft), transparent 40%); }
+html[data-theme=coverdash] .mrow.loss { background-image: linear-gradient(90deg, var(--down-soft), transparent 40%); }
+html[data-theme=coverdash] .rows, html[data-theme=coverdash] .clist { gap: 8px; }
+html[data-theme=coverdash] .tile { background: #f6f4f2; border: 0; border-radius: 12px; }
+html[data-theme=coverdash] h1.large { font-weight: 700; font-size: 30px; letter-spacing: -.02em; }
+html[data-theme=coverdash] .card > h3 { font-weight: 600; font-size: 18px; }
+html[data-theme=coverdash] .mhead h1 { font-weight: 700; letter-spacing: -.015em; }
+html[data-theme=coverdash] .tile b { font-weight: 700; }
+/* eyebrows: small upper-case labels in dark green */
+html[data-theme=coverdash] .day { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--cd-dark-green); }
+html[data-theme=coverdash] .day .num { letter-spacing: .02em; }
+
+/* bars */
+html[data-theme=coverdash] .top.titled, html[data-theme=coverdash] .sticky-chips { background: var(--ll-bar); border-color: var(--cd-border); }
+html[data-theme=coverdash] .tabbar { background: var(--cd-white); border-top: 1px solid var(--cd-border); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-theme=coverdash] .tabbar button { background: transparent; border: 0; color: var(--cd-muted-fg); }
+html[data-theme=coverdash] .tabbar button.on { color: var(--cd-primary); font-weight: 700; }
+html[data-theme=coverdash] .ptr { background: var(--cd-white); box-shadow: var(--cd-shadow-md); }
+
+/* controls: rounded-xl buttons, navy primary; outline buttons tint on hover */
+html[data-theme=coverdash] button { border-radius: 16px; background: var(--cd-white); border: 1px solid var(--cd-muted); color: var(--cd-primary); font-weight: 600; box-shadow: none; transition: background-color .2s ease-out; }
+html[data-theme=coverdash] button.primary { background: var(--cd-primary); color: var(--cd-white); border-color: transparent; }
+html[data-theme=coverdash] button.ghost { background: transparent; border-color: transparent; color: var(--cd-muted-fg); }
+html[data-theme=coverdash] button.danger { color: #dc2626; }
+html[data-theme=coverdash] button:active:not(:disabled) { transform: none; }
+@media (hover: hover) {
+  html[data-theme=coverdash] button:hover:not(:disabled) { background: rgba(30, 49, 56, .05); }
+  html[data-theme=coverdash] button.primary:hover:not(:disabled) { background: rgba(30, 49, 56, .9); }
+  html[data-theme=coverdash] .tabbar button:hover:not(:disabled) { background: transparent; color: var(--cd-primary); }
+}
+html[data-theme=coverdash] input, html[data-theme=coverdash] select { background: var(--cd-white); border: 1px solid rgba(209, 213, 219, .7); border-radius: 16px; color: var(--cd-primary); }
+html[data-theme=coverdash] input::placeholder { color: var(--cd-muted-fg); }
+/* chips: a white track; the chosen chip brand green with navy text */
+html[data-theme=coverdash] .chips, html[data-theme=coverdash] .ins-seg { background: var(--cd-white); border: 1px solid var(--cd-border); border-radius: 999px; padding: 3px; box-shadow: var(--cd-shadow-sm); }
+html[data-theme=coverdash] .chips button, html[data-theme=coverdash] .ins-seg button { border-radius: 999px; border: 0; background: transparent; color: var(--cd-muted-fg); font-weight: 600; }
+html[data-theme=coverdash] .chips button.on, html[data-theme=coverdash] .ins-seg button.on { background: var(--cd-green); color: var(--cd-primary); }
+html[data-theme=coverdash] .links a { border-radius: 16px; background: var(--cd-white); border: 1px solid var(--cd-muted); font-weight: 600; }
+html[data-theme=coverdash] .links a .dim { color: var(--cd-dark-green); }
+
+/* lists and marks */
+html[data-theme=coverdash] .prow.me { background: #f6f4f2; border-radius: 12px; }
+html[data-theme=coverdash] .avatar { background: var(--cd-primary); color: var(--cd-white); }
+html[data-theme=coverdash] .ins-bar i { background: var(--cd-green); opacity: 1; }
+html[data-theme=coverdash] .ins-chart polyline { stroke: var(--cd-dark-green); }
+html[data-theme=coverdash] .cl-th { border-radius: 12px; }
+html[data-theme=coverdash] .cl-len { border-radius: 999px; background: rgba(30, 49, 56, .85); color: #fff; }
+html[data-theme=coverdash] .cl-star { color: var(--cd-amber); }
+html[data-theme=coverdash] .lp-pill { border-radius: 999px; }
+html[data-theme=coverdash] .lp-pill.up { background: var(--cd-green); color: var(--cd-primary); }
+html[data-theme=coverdash] .lp-pill.down { background: #fde2e2; color: #b91c1c; }
+html[data-theme=coverdash] .score-chip { background: #f1efec; border-radius: 999px; }
+html[data-theme=coverdash] .score-chip.hi { background: var(--cd-green); }
+html[data-theme=coverdash] .score-chip.hi b { color: var(--cd-primary); }
+html[data-theme=coverdash] .score-chip i.mvp { background: var(--cd-amber); color: var(--cd-primary); }
+html[data-theme=coverdash] .bp-k.k4 { background: var(--cd-primary); color: var(--cd-white); }
+html[data-theme=coverdash] .form-row .w { background: #dcf3e5; color: var(--cd-dark-green); }
+html[data-theme=coverdash] .form-row .l { background: #fde2e2; color: #b91c1c; }
+html[data-theme=coverdash] .res.up, html[data-theme=coverdash] .up { color: var(--cd-dark-green); }
+html[data-theme=coverdash] .down { color: #dc2626; }
+html[data-theme=coverdash] .ring .win { stroke: var(--cd-green); }
+html[data-theme=coverdash] .ring .loss { stroke: var(--cd-destructive); opacity: .8; }
+html[data-theme=coverdash] .sb-tr + .sb-tr { border-top-color: var(--cd-border); }
+html[data-theme=coverdash][data-look=scoreboard] .card, html[data-theme=coverdash][data-look=scoreboard] .crow { border-radius: 12px; }
+html[data-theme=coverdash][data-look=scoreboard] button { border-radius: 16px; }
+/* scoreboard rows: no coloured edge, a light tint */
+html[data-theme=coverdash] .sb-item, html[data-theme=coverdash] .sb-item.win, html[data-theme=coverdash] .sb-item.loss { box-shadow: var(--cd-shadow-sm); border: 1px solid var(--cd-border); border-radius: 12px; }
+html[data-theme=coverdash] .sb-chev, html[data-theme=coverdash] .sb-item.win .sb-chev, html[data-theme=coverdash] .sb-item.loss .sb-chev { background: transparent; color: var(--cd-muted-fg); }

@@ -1,0 +1,97 @@
+/* Keycap for the classic look (Settings > Appearance > Theme): soft grey
+   panels lifted off a cooler canvas, buttons that look like physical keys
+   (a lit top edge, a shadow below, pressing drops them 1px), fields pressed
+   in, one lime signal. Light or dark follows Windows. The Keycap tokens, as
+   in ../keycap.css, mapped onto the classic look's names. Everything here
+   applies only while <html data-theme="keycap">. */
+
+@font-face { font-family: "Outfit"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("../fonts/keycap/outfit-latin-wght-normal.woff2") format("woff2"); }
+@font-face { font-family: "Outfit"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("../fonts/keycap/outfit-latin-ext-wght-normal.woff2") format("woff2"); unicode-range: U+0100-02BA, U+1E00-1EFF; }
+@font-face { font-family: "Keycap Mono"; font-style: normal; font-weight: 100 800; font-display: swap; src: url("../fonts/keycap/jetbrains-mono-latin-wght-normal.woff2") format("woff2"); }
+
+html[data-theme="keycap"] {
+  --kc-canvas: #e4e5ea; --kc-surface: #f3f4f7; --kc-sunken: #eaebf0;
+  --kc-raised-top: #ffffff; --kc-raised-bottom: #eef0f3;
+  --kc-primary-top: #34353b; --kc-primary-bottom: #121317; --kc-on-primary: #ffffff;
+  --kc-ink: #171b1f; --kc-ink-muted: #5f646b; --kc-ink-faint: #8a8e94;
+  --kc-line: rgba(23, 27, 31, .08); --kc-line-strong: rgba(23, 27, 31, .14);
+  --kc-accent: #d4e74a; --kc-accent-text: #4f5a00;
+  --kc-shadow-raised: inset 0 1px 0 rgba(255, 255, 255, 1), 0 1px 2px rgba(16, 18, 24, .08), 0 4px 12px rgba(16, 18, 24, .08);
+  --kc-shadow-sunken: inset 0 1px 2px rgba(16, 18, 24, .10), inset 0 0 0 1px rgba(16, 18, 24, .04);
+  --kc-shadow-panel: inset 0 1px 0 rgba(255, 255, 255, .9), 0 1px 1px rgba(16, 18, 24, .04), 0 12px 32px rgba(16, 18, 24, .06);
+
+  --bg: var(--kc-canvas); --nav: var(--kc-surface);
+  --s1: var(--kc-surface); --s2: var(--kc-sunken); --s3: var(--kc-raised-bottom);
+  --line: var(--kc-line); --line2: var(--kc-line-strong);
+  --text: var(--kc-ink); --dim: var(--kc-ink-muted); --faint: var(--kc-ink-faint);
+  --up: #3f8f1f; --down: #c2381c; --gold: #b07a00; --blue: #4c5fd5; --mark: var(--kc-ink);
+  --accent: var(--kc-accent); --accent-hi: var(--kc-accent); --accent-ink: #171b1f; --accent-soft: rgba(212, 231, 74, .28);
+  --up-soft: rgba(63, 143, 31, .12); --down-soft: rgba(194, 56, 28, .1);
+  --display: "Outfit", "Inter", system-ui, sans-serif;
+  --mono: "Keycap Mono", "JetBrains Mono", ui-monospace, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  html[data-theme="keycap"] {
+    --kc-canvas: #111217; --kc-surface: #1e1f24; --kc-sunken: #17181d;
+    --kc-raised-top: #34353c; --kc-raised-bottom: #24252b;
+    --kc-primary-top: #ffffff; --kc-primary-bottom: #dcdde2; --kc-on-primary: #111217;
+    --kc-ink: #eeeff2; --kc-ink-muted: #9a9ba3; --kc-ink-faint: #6a6b73;
+    --kc-line: rgba(238, 239, 242, .07); --kc-line-strong: rgba(238, 239, 242, .13);
+    --kc-accent-text: #d4e74a;
+    --kc-shadow-raised: inset 0 1px 0 rgba(255, 255, 255, .08), 0 1px 2px rgba(0, 0, 0, .5), 0 4px 12px rgba(0, 0, 0, .35);
+    --kc-shadow-sunken: inset 0 1px 2px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .04);
+    --kc-shadow-panel: inset 0 1px 0 rgba(255, 255, 255, .05), 0 12px 32px rgba(0, 0, 0, .4);
+    --up: #7ee05a; --down: #ff6a4a; --gold: #ffc24a; --blue: #a9b4ff;
+    --up-soft: rgba(126, 224, 90, .12); --down-soft: rgba(255, 106, 74, .14);
+    color-scheme: dark;
+  }
+}
+
+html[data-theme="keycap"] body { background: var(--kc-canvas); font-family: "Outfit", "Inter", system-ui, sans-serif; }
+html[data-theme="keycap"] ::selection { background: rgba(212, 231, 74, .5); color: #171b1f; }
+html[data-theme="keycap"] :focus-visible { outline: 2px solid var(--kc-accent-text); outline-offset: 2px; }
+html[data-theme="keycap"] input[type=checkbox], html[data-theme="keycap"] input[type=radio], html[data-theme="keycap"] input[type=range] { accent-color: var(--kc-ink); }
+
+/* surfaces: panels lifted off the canvas */
+html[data-theme="keycap"] .nav { background: var(--kc-surface); border-right: 1px solid var(--kc-line); }
+html[data-theme="keycap"] .card { background: var(--kc-surface); border: 0; border-radius: 18px; box-shadow: var(--kc-shadow-panel); }
+html[data-theme="keycap"] .card > h3 { color: var(--kc-ink-muted); font-family: var(--mono); font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .08em; }
+html[data-theme="keycap"] .site-menu, html[data-theme="keycap"] .modal-box, html[data-theme="keycap"] .toast, html[data-theme="keycap"] .clip-pill {
+  background: var(--kc-surface); border-radius: 16px; box-shadow: var(--kc-shadow-panel), 0 0 0 1px var(--kc-line-strong); }
+html[data-theme="keycap"] .status { background: var(--kc-sunken); box-shadow: var(--kc-shadow-sunken); border: 0; }
+html[data-theme="keycap"] .status .dot { background: var(--kc-accent); box-shadow: 0 0 0 1px rgba(212, 231, 74, .6), 0 0 10px rgba(212, 231, 74, .55); }
+
+/* keys: raised, lit from above; pressing drops them */
+html[data-theme="keycap"] button { background: linear-gradient(var(--kc-raised-top), var(--kc-raised-bottom)); box-shadow: var(--kc-shadow-raised); color: var(--kc-ink); border-radius: 10px; font-weight: 500; }
+html[data-theme="keycap"] button:hover:not(:disabled) { filter: brightness(1.03); }
+html[data-theme="keycap"] button:active:not(:disabled) { transform: translateY(1px); box-shadow: var(--kc-shadow-sunken); }
+html[data-theme="keycap"] button.primary { background: linear-gradient(var(--kc-primary-top), var(--kc-primary-bottom)); color: var(--kc-on-primary); }
+html[data-theme="keycap"] button.danger { color: var(--down); }
+html[data-theme="keycap"] button.ghost, html[data-theme="keycap"] .tabs button { background: transparent; box-shadow: none; }
+html[data-theme="keycap"] .tabs button:hover { background: var(--kc-sunken); }
+html[data-theme="keycap"] .tabs button.active { background: linear-gradient(var(--kc-raised-top), var(--kc-raised-bottom)); box-shadow: var(--kc-shadow-raised); color: var(--kc-ink); }
+html[data-theme="keycap"] .tabs button.active::before { content: ""; position: absolute; left: 4px; top: 50%; width: 3px; height: 14px; margin-top: -7px; border-radius: 2px; background: var(--kc-accent); }
+html[data-theme="keycap"] .tabs button { position: relative; }
+html[data-theme="keycap"] .seg { background: var(--kc-sunken); box-shadow: var(--kc-shadow-sunken); }
+html[data-theme="keycap"] .seg button { background: transparent; box-shadow: none; }
+html[data-theme="keycap"] .seg button.active { background: linear-gradient(var(--kc-raised-top), var(--kc-raised-bottom)); box-shadow: var(--kc-shadow-raised); }
+html[data-theme="keycap"] .chip { background: var(--kc-sunken); box-shadow: var(--kc-shadow-sunken); }
+
+/* fields: pressed in */
+html[data-theme="keycap"] input[type=text], html[data-theme="keycap"] input[type=number], html[data-theme="keycap"] input[type=search], html[data-theme="keycap"] select {
+  background: var(--kc-sunken); border: 0; box-shadow: var(--kc-shadow-sunken); color: var(--kc-ink); border-radius: 10px; }
+
+/* lists */
+html[data-theme="keycap"] .wl:hover { background: var(--kc-sunken); }
+html[data-theme="keycap"] .wl.selected { background: linear-gradient(var(--kc-raised-top), var(--kc-raised-bottom)); box-shadow: var(--kc-shadow-raised); }
+
+/* over the video: dark keys stay readable */
+html[data-theme="keycap"] .hero-acts button { background: rgba(10, 11, 14, .66); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); color: #f2f3f6; }
+
+html[data-theme="keycap"] .num, html[data-theme="keycap"] .mono { font-family: var(--mono); }
+
+/* the match header sits over the dark video: light text there */
+html[data-theme="keycap"] .hero { --text: #f4f5f7; --dim: rgba(244, 245, 247, .74); --faint: rgba(244, 245, 247, .52); color: var(--text); }
+html[data-theme="keycap"] .hero-info .hbtns button:first-child { background: rgba(255, 255, 255, .92); color: #171b1f; box-shadow: none; }
+html[data-theme="keycap"] .hero button.ghost { color: var(--dim); }

@@ -1,0 +1,71 @@
+/* Coverdash for the classic look (Settings > Appearance > Theme): white
+   cards on cream, teal-navy ink, a brand green for wins and highlights,
+   rounded corners and soft shadows. Always light. The Coverdash tokens, as
+   in ../coverdash.css, mapped onto the classic look's names. Everything
+   here applies only while <html data-theme="coverdash">. */
+
+@font-face { font-family: "Plus Jakarta Sans"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("../fonts/coverdash/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2"); }
+@font-face { font-family: "Plus Jakarta Sans"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("../fonts/coverdash/plus-jakarta-sans-latin-ext-wght-normal.woff2") format("woff2"); unicode-range: U+0100-02BA, U+1E00-1EFF; }
+
+html[data-theme="coverdash"] {
+  --cd-primary: #1e3138; --cd-green: #59ca86; --cd-dark-green: #047857; --cd-amber: #e8b830;
+  --cd-cream: #e9e6e3; --cd-white: #ffffff; --cd-muted: #d4d1ce; --cd-muted-fg: #6b7280;
+  --cd-border: #e5e5e5; --cd-soft: #f6f4f2; --cd-soft-2: #f1efec;
+  --cd-shadow-sm: 0 1px 3px 0 rgb(0 0 0 / .10), 0 1px 2px -1px rgb(0 0 0 / .10);
+  --cd-shadow-md: 0 4px 6px -1px rgb(0 0 0 / .10), 0 2px 4px -2px rgb(0 0 0 / .10);
+  --cd-font: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+
+  --bg: var(--cd-cream); --nav: var(--cd-white);
+  --s1: var(--cd-white); --s2: var(--cd-soft); --s3: var(--cd-soft-2);
+  --line: var(--cd-border); --line2: var(--cd-muted);
+  --text: var(--cd-primary); --dim: var(--cd-muted-fg); --faint: #9ca3af;
+  --up: var(--cd-dark-green); --down: #dc2626; --gold: #b7860b; --blue: #3b82f6; --mark: var(--cd-primary);
+  --accent: var(--cd-primary); --accent-hi: var(--cd-primary); --accent-ink: #ffffff; --accent-soft: rgba(89, 202, 134, .18);
+  --up-soft: rgba(89, 202, 134, .16); --down-soft: rgba(239, 68, 68, .10);
+  --display: var(--cd-font);
+  color-scheme: light;
+}
+
+html[data-theme="coverdash"] body { background: var(--cd-cream); color: var(--cd-primary); font-family: var(--cd-font); font-feature-settings: "tnum"; }
+html[data-theme="coverdash"] ::selection { background: rgba(89, 202, 134, .35); color: var(--cd-primary); }
+html[data-theme="coverdash"] :focus-visible { outline: 3px solid rgba(30, 49, 56, .5); outline-offset: 2px; }
+html[data-theme="coverdash"] input[type=checkbox], html[data-theme="coverdash"] input[type=radio], html[data-theme="coverdash"] input[type=range] { accent-color: var(--cd-primary); }
+
+/* surfaces: white cards on cream */
+html[data-theme="coverdash"] .nav { background: var(--cd-white); border-right: 1px solid var(--cd-border); }
+html[data-theme="coverdash"] .card { background: var(--cd-white); border: 1px solid var(--cd-border); box-shadow: var(--cd-shadow-sm); border-radius: 12px; }
+html[data-theme="coverdash"] .card > h3 { color: var(--cd-primary); font-weight: 700; }
+html[data-theme="coverdash"] .site-menu, html[data-theme="coverdash"] .modal-box, html[data-theme="coverdash"] .toast, html[data-theme="coverdash"] .clip-pill {
+  background: var(--cd-white); border: 1px solid var(--cd-border); box-shadow: var(--cd-shadow-md); border-radius: 16px; }
+html[data-theme="coverdash"] .site-menu button:hover:not(:disabled) { background: var(--cd-soft); }
+html[data-theme="coverdash"] .status { background: var(--cd-soft); border: 1px solid var(--cd-border); }
+html[data-theme="coverdash"] .status .dot { background: var(--cd-green); box-shadow: none; }
+
+/* buttons: rounded pills, one teal-navy primary */
+html[data-theme="coverdash"] button { background: var(--cd-white); box-shadow: inset 0 0 0 1px var(--cd-border); color: var(--cd-primary); border-radius: 999px; font-weight: 600; }
+html[data-theme="coverdash"] button:hover:not(:disabled) { background: var(--cd-soft); }
+html[data-theme="coverdash"] button.primary { background: var(--cd-primary); color: #fff; box-shadow: none; }
+html[data-theme="coverdash"] button.primary:hover:not(:disabled) { background: #2a434c; }
+html[data-theme="coverdash"] button.danger { color: #dc2626; }
+html[data-theme="coverdash"] button.ghost, html[data-theme="coverdash"] .tabs button { background: transparent; box-shadow: none; }
+html[data-theme="coverdash"] .tabs button { border-radius: 10px; }
+html[data-theme="coverdash"] .tabs button:hover { background: var(--cd-soft); }
+html[data-theme="coverdash"] .tabs button.active { background: rgba(89, 202, 134, .18); color: var(--cd-primary); }
+html[data-theme="coverdash"] .seg { background: var(--cd-soft-2); box-shadow: none; border-radius: 999px; }
+html[data-theme="coverdash"] .seg button { background: transparent; box-shadow: none; }
+html[data-theme="coverdash"] .seg button.active { background: var(--cd-white); box-shadow: var(--cd-shadow-sm); }
+html[data-theme="coverdash"] .chip { background: var(--cd-soft); box-shadow: inset 0 0 0 1px var(--cd-border); }
+html[data-theme="coverdash"] input[type=text], html[data-theme="coverdash"] input[type=number], html[data-theme="coverdash"] input[type=search], html[data-theme="coverdash"] select {
+  background: var(--cd-white); border: 1px solid var(--cd-border); color: var(--cd-primary); border-radius: 10px; }
+
+/* lists */
+html[data-theme="coverdash"] .wl:hover { background: var(--cd-soft); }
+html[data-theme="coverdash"] .wl.selected { background: var(--cd-white); box-shadow: var(--cd-shadow-sm), inset 0 0 0 1px var(--cd-border); }
+
+/* over the video: dark glass buttons stay readable */
+html[data-theme="coverdash"] .hero-acts button { background: rgba(20, 30, 34, .7); box-shadow: none; color: #fff; }
+
+/* the match header sits over the dark video: light text there */
+html[data-theme="coverdash"] .hero { --text: #f4f5f7; --dim: rgba(244, 245, 247, .74); --faint: rgba(244, 245, 247, .52); color: var(--text); }
+html[data-theme="coverdash"] .hero-info .hbtns button:first-child { background: rgba(255, 255, 255, .92); color: #171b1f; box-shadow: none; }
+html[data-theme="coverdash"] .hero button.ghost { color: var(--dim); }

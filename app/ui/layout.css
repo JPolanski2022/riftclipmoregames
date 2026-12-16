@@ -128,6 +128,8 @@ body.large .side, body.large .mode-tabs, body.large .crumbs { display: none; }
 /* Each look's own ground, surface and accent (fixed colours: they show that look, not this one). */
 .sw-linen i:nth-child(1) { background: #f7f7f4; } .sw-linen i:nth-child(2) { background: #26251e; } .sw-linen i:nth-child(3) { background: #f54e00; flex: .3; }
 .sw-frost i:nth-child(1) { background: linear-gradient(135deg, #1b3a52, #0b1218); } .sw-frost i:nth-child(2) { background: #24303c; } .sw-frost i:nth-child(3) { background: #9edffb; flex: .3; }
+.sw-keycap i:nth-child(1) { background: #e4e5ea; box-shadow: inset 0 1px 0 #fff; } .sw-keycap i:nth-child(2) { background: linear-gradient(180deg, #3a3b41, #131418); flex: .6; } .sw-keycap i:nth-child(3) { background: #d4e74a; flex: .3; }
+.sw-coverdash i:nth-child(1) { background: #e9e6e3; } .sw-coverdash i:nth-child(2) { background: #1e3138; flex: .6; } .sw-coverdash i:nth-child(3) { background: #59ca86; flex: .3; }
 .sw-night i:nth-child(1) { background: #000; box-shadow: inset 0 0 0 1px rgba(217, 237, 254, .145); } .sw-night i:nth-child(2) { background: #edeef0; flex: .5; } .sw-night i:nth-child(3) { background: linear-gradient(90deg, rgba(70, 254, 165, .83) 50%, #ff9592 50%); flex: .3; }
 .sw-original i:nth-child(1) { background: #0e0f13; } .sw-original i:nth-child(2) { background: #252932; } .sw-original i:nth-child(3) { background: #6170f5; flex: .3; }
 

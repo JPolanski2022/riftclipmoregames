@@ -92,17 +92,57 @@ const TIERS = ["IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMO
 const pref = (k, d) => { try { return localStorage.getItem("rc." + k) ?? d; } catch { return d; } };
 const setPref = (k, v) => { try { localStorage.setItem("rc." + k, v); } catch { /* private mode */ } };
 
-// Two looks: "classic" (cards) and "scoreboard" (dense rows tinted by
-// result, a rank header and full scoreboards). Chosen on the Me tab.
-let look = pref("look", "classic") === "scoreboard" ? "scoreboard" : "classic";
+// Three looks: "classic" (cards), "scoreboard" (dense rows tinted by
+// result, a rank header and full scoreboards) and "stream" (a music-app
+// style: black, flat track-list rows, big art). Chosen on the Me tab.
+let look = ["scoreboard", "stream"].includes(pref("look", "classic")) ? pref("look", "classic") : "classic";
 document.documentElement.dataset.look = look;
+const stream = () => look === "stream";
 const scoreboard = () => look === "scoreboard";
 
-// Two colour themes, over either look: "night" (Night Relay, the default:
-// black and hairlines) and "linen" (Linen & Ink: paper and ink, following
-// the phone's light or dark). index.html sets it before the first paint.
-const theme = pref("theme", "night") === "linen" ? "linen" : "night";
-document.documentElement.dataset.theme = theme;
+// Three colour themes, over either look: "night" (Night Relay, the default:
+// black and hairlines), "linen" (Linen & Ink: paper and ink) and "keycap"
+// (Keycap: grey panels and physical keys); the last two follow the phone's
+// light or dark. index.html sets it before the first paint.
+const theme = ["linen", "keycap", "coverdash"].includes(pref("theme", "night")) ? pref("theme", "night") : "night";
+// The Stream look has its own colours: no theme layer applies under it.
+document.documentElement.dataset.theme = stream() ? "stream" : theme;
+
+/** Stream look: the colour wash at the top of a screen, from a champion's
+ *  picture (its most vivid colours, darkened), else from its name. */
+const tints = new Map();
+function setTint(scr, name) {
+  if (!stream() || !name) return;
+  const apply = (c) => { scr.el.style.setProperty("--tint", c); };
+  if (tints.has(name)) return apply(tints.get(name));
+  let hash = 0;
+  for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  apply(`hsl(${hash % 360} 35% 28%)`);
+  const url = !stealth && champUrl(name);
+  if (!url) return;
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.onload = () => {
+    try {
+      const c = document.createElement("canvas");
+      c.width = c.height = 24;
+      const g = c.getContext("2d", { willReadFrequently: true });
+      g.drawImage(img, 0, 0, 24, 24);
+      const px = g.getImageData(0, 0, 24, 24).data;
+      let r = 0, gr = 0, b = 0, wsum = 0;
+      for (let i = 0; i < px.length; i += 4) {
+        const mx = Math.max(px[i], px[i + 1], px[i + 2]), mn = Math.min(px[i], px[i + 1], px[i + 2]);
+        const w = (mx - mn) / 255 + .05; // vivid pixels count most
+        r += px[i] * w; gr += px[i + 1] * w; b += px[i + 2] * w; wsum += w;
+      }
+      const k = .62 / wsum; // darkened for white text over it
+      const col = `rgb(${Math.round(r * k)} ${Math.round(gr * k)} ${Math.round(b * k)})`;
+      tints.set(name, col);
+      apply(col);
+    } catch { /* the picture could not be read: keep the name's colour */ }
+  };
+  img.src = url;
+}
 
 // Stealth mode: no pictures at all (none are even downloaded), grey icons,
 // clips that show nothing until played, and a plain tab title. For looking
@@ -718,6 +758,7 @@ async function buildMatches(scr) {
   if (queueFilter === "ranked" && !anyRanked) queueFilter = "all";
   if (queueFilter !== "all" && queueFilter !== "ranked" && !queues.includes(queueFilter)) queues.push(queueFilter);
   const list = index.filter((m) => inQueueFilter(m, queueFilter));
+  setTint(scr, (list[0] || index[0]).c);
   const chips = h("div", { class: "chips", role: "tablist", "aria-label": "Queue" }, ...["all", ...(anyRanked ? ["ranked"] : []), ...queues].map((q) =>
     h("button", { class: q === queueFilter ? "on" : "", role: "tab", "aria-selected": String(q === queueFilter), type: "button", onclick: () => {
       queueFilter = q; setPref("queue", q); scr.el.scrollTop = 0; buildMatches(scr);
@@ -748,6 +789,7 @@ async function buildChampions(scr) {
   if (!data.index) put(scr.body, title, skeletonRows(8));
   const index = await loadIndex();
   const all = champStats(index.filter((m) => !isPractice(m)));
+  if (all.length) setTint(scr, [...all].sort((a, b) => b.n - a.n)[0].name);
   const sorts = { games: ["Games", (a, b) => b.n - a.n], winrate: ["Win rate", (a, b) => ((winPct(b.w, b.l) ?? -1) - (winPct(a.w, a.l) ?? -1)) || b.n - a.n], kda: ["KDA", (a, b) => (b.k + b.a) / Math.max(1, b.d) - (a.k + a.a) / Math.max(1, a.d)], recent: ["Recent", (a, b) => b.last - a.last] };
   const list = h("div", { class: "clist" });
   const draw = () => {
@@ -784,6 +826,7 @@ async function buildChampion(scr, name) {
   const [c] = champStats(games.filter((m) => !isPractice(m)).length ? games.filter((m) => !isPractice(m)) : games);
   if (!c) { put(scr.body, h("div", { class: "card empty" }, h("h2", {}, "No games"), h("p", {}, `No matches on ${name} online.`))); return; }
   const pct = winPct(c.w, c.l);
+  setTint(scr, name);
   const queues = [...games.reduce((n, m) => n.set(queueKey(m), (n.get(queueKey(m)) || { w: 0, l: 0, n: 0 })), new Map())];
   for (const m of games) { const e = queues.find(([q]) => q === queueKey(m))[1]; e.n++; e.w += m.r === "win"; e.l += m.r === "loss"; }
   queues.sort((a, b) => b[1].n - a[1].n);
@@ -1015,13 +1058,13 @@ async function buildMe(scr) {
         h("button", { class: on === stealth ? "on" : "", role: "tab", "aria-selected": String(on === stealth), type: "button", onclick: () => { if (on !== stealth) { setPref("stealth", on ? "1" : "0"); location.reload(); } } }, label))),
       h("p", { class: "dim note" }, "No pictures: champions, icons, ranks, items and clip thumbnails are left out (and not even downloaded), clips stay blank until you press play, icons turn grey and the tab is titled \"Stats\". Just on this device.")),
     h("div", { class: "card" }, h("h3", {}, "Theme"),
-      h("div", { class: "chips", role: "tablist", "aria-label": "Theme" }, ...[["night", "Night Relay"], ["linen", "Linen & Ink"]].map(([k, label]) =>
+      h("div", { class: "chips", role: "tablist", "aria-label": "Theme" }, ...[["night", "Night Relay"], ["linen", "Linen & Ink"], ["keycap", "Keycap"], ["coverdash", "Coverdash"]].map(([k, label]) =>
         h("button", { class: k === theme ? "on" : "", role: "tab", "aria-selected": String(k === theme), type: "button", onclick: () => { if (k !== theme) { setPref("theme", k); location.reload(); } } }, label))),
-      h("p", { class: "dim note" }, "Night Relay: black, hairlines and white text, colour only for results. Linen & Ink: warm paper and ink, light or dark with your phone. Just on this device.")),
+      h("p", { class: "dim note" }, "Night Relay: black, hairlines and white text, colour only for results. Linen & Ink: warm paper and ink. Keycap: soft grey panels and buttons like physical keys, with one lime signal. Coverdash: white cards on cream, teal-navy ink and brand green (always light). Linen and Keycap go light or dark with your phone. Just on this device." + (stream() ? " The Stream look has its own colours, so the theme shows with Classic and Scoreboard." : ""))),
     h("div", { class: "card" }, h("h3", {}, "Look"),
-      h("div", { class: "chips", role: "tablist", "aria-label": "Look" }, ...[["classic", "Classic"], ["scoreboard", "Scoreboard"]].map(([k, label]) =>
+      h("div", { class: "chips", role: "tablist", "aria-label": "Look" }, ...[["classic", "Classic"], ["scoreboard", "Scoreboard"], ["stream", "Stream"]].map(([k, label]) =>
         h("button", { class: k === look ? "on" : "", role: "tab", "aria-selected": String(k === look), type: "button", onclick: () => { if (k !== look) { setPref("look", k); location.reload(); } } }, label))),
-      h("p", { class: "dim note" }, "Scoreboard: dense match rows tinted by result, your rank on top, and full scoreboards on each match.")),
+      h("p", { class: "dim note" }, "Scoreboard: dense match rows tinted by result, your rank on top, and full scoreboards on each match. Stream: a music-app style, always dark: flat rows with square art, big champion art on each match, pill buttons.")),
     storageCard(index),
     passwordCard(),
     h("div", { class: "card" }, h("h3", {}, "Online history"),
@@ -1088,6 +1131,7 @@ async function buildMatch(scr, id, selectedClip) {
   }
   const m = d.match, s = d.stats || {}, players = withScores(d), opgg = d.opgg || {};
   scr.title = m.champion || "Match";
+  setTint(scr, m.champion);
   const me = players.find((p) => p.is_me);
   const win = m.result === "win", loss = m.result === "loss";
   const queue = m.queue || (m.game_mode === "ARAM" ? "ARAM" : m.game_mode === "OUTPLAYED" ? "Imported" : "");

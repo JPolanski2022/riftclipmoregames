@@ -3262,6 +3262,7 @@ const validHex = (s) => /^#[0-9a-fA-F]{6}$/.test(s || "");
  *  "classic" (its own palette, or the colors set below). Kept in
  *  localStorage too so index.html can set it before the first paint. */
 let skinPreview = null; // chosen in Settings, not saved yet
+const OWN_COLOR_SKINS = ["nightrelay", "keycap", "coverdash"];
 const classicSkin = () => skinPreview || (state.settings && state.settings.classic_theme) || "nightrelay";
 function applySkin(skin) {
   document.documentElement.dataset.theme = skin;
@@ -3270,8 +3271,9 @@ function applySkin(skin) {
 
 function applyTheme(theme) {
   applySkin(classicSkin());
-  // Night Relay has its own colors: the picked ones wait until it is off.
-  if (classicSkin() === "nightrelay") {
+  // Night Relay, Keycap and Coverdash have their own colors: the picked
+  // ones wait until it is off.
+  if (OWN_COLOR_SKINS.includes(classicSkin())) {
     for (const k of ["--bg", "--nav", "--s1", "--s2", "--s3", "--line", "--line2", "--text", "--dim", "--faint", "--mark", "--accent", "--accent-hi", "--accent-ink", "--accent-soft"]) document.documentElement.style.removeProperty(k);
     document.documentElement.dataset.light = "";
     return;
@@ -3383,14 +3385,16 @@ function renderSettings(info) {
       field("Look", "Classic is the only look for now.",
         h("select", { id: "s-look", onchange: (e) => invoke("set_look", { look: e.target.value }).catch(fail) },
           h("option", { value: "classic", selected: true }, "Classic"))),
-      field("Theme", "Night Relay: pure black, hairline borders, white text, colour only for results. Classic: the original palette, or your own colors below. Shown right away; Save keeps it.",
-        h("select", { id: "s-classic-theme", onchange: (e) => { skinPreview = e.target.value; applyTheme(state.theme || s.theme); const box = $("classic-colors"); if (box) box.hidden = skinPreview === "nightrelay"; } },
+      field("Theme", "Night Relay: pure black, hairlines, white text. Keycap: soft grey panels and buttons like keys, one lime signal; light or dark follows Windows. Coverdash: white cards on cream, teal-navy and green. Classic: the original palette, or your own colors below. Shown right away; Save keeps it.", "Night Relay: pure black, hairline borders, white text, colour only for results. Classic: the original palette, or your own colors below. Shown right away; Save keeps it.",
+        h("select", { id: "s-classic-theme", onchange: (e) => { skinPreview = e.target.value; applyTheme(state.theme || s.theme); const box = $("classic-colors"); if (box) box.hidden = OWN_COLOR_SKINS.includes(skinPreview); } },
           h("option", { value: "nightrelay", selected: classicSkin() === "nightrelay" }, "Night Relay"),
+          h("option", { value: "keycap", selected: classicSkin() === "keycap" }, "Keycap"),
+          h("option", { value: "coverdash", selected: classicSkin() === "coverdash" }, "Coverdash"),
           h("option", { value: "classic", selected: classicSkin() === "classic" }, "Classic colors"))),
       field("Heading font", "Used for the champion name, page titles and section headings. Shown right away; Save keeps it.",
         h("select", { id: "s-font", onchange: (e) => applyHeadingFont(e.target.value) },
           ...HEADING_FONTS.map(([v, l]) => h("option", { value: v, selected: (s.heading_font || "inter") === v }, l)))),
-      h("div", { id: "classic-colors", hidden: classicSkin() === "nightrelay" }, ...colorFields(field))),
+      h("div", { id: "classic-colors", hidden: OWN_COLOR_SKINS.includes(classicSkin()) }, ...colorFields(field))),
     insightsCard(card, field, check),
     otherGamesCard(card, field, check),
     card("Discord",
