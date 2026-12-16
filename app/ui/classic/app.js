@@ -1633,6 +1633,11 @@ function renderTimeline() {
     mk.addEventListener("mouseenter", () => { const r = mk.getBoundingClientRect(); showTip(`${clock(e.rec_time)}  ${e.detail}${note}`, r.left + r.width / 2, r.top); });
     mk.addEventListener("mouseleave", hideTip);
     mk.addEventListener("click", (ev) => { ev.stopPropagation(); seekToEvent(e); });
+    // A moment found by sound or the grey screen can be wrong: right-click removes it.
+    if (isFoundMoment(e)) {
+      mk.classList.add("found");
+      mk.addEventListener("contextmenu", (ev) => { ev.preventDefault(); ev.stopPropagation(); hideTip(); foundMomentMenu(ev, e); });
+    }
     return mk;
   });
 
@@ -4728,4 +4733,34 @@ async function editClipRange(c) {
   zoomToClip();
   renderSelection();
   toast("Drag the handles, then Save clip to replace it");
+}
+
+/** A moment Riftclips guessed (Find moments by sound), not one the game reported. */
+function isFoundMoment(e) {
+  return e.game_event_id == null && /\((found by its sound|the screen went grey)\)$/.test(e.detail || "");
+}
+function foundMomentMenu(ev, e) {
+  const d = state.details;
+  const clip = d.clips.find((c) => c.auto && !c.source && e.rec_time >= c.start && e.rec_time <= c.end);
+  actionMenu(ev, e.detail, [
+    { label: "Remove this moment", danger: true, run: async () => {
+      try { await invoke("delete_found_moment", { eventId: e.id }); await selectMatch(d.match.id); } catch (err) { fail(err); }
+    } },
+    clip ? { label: `Remove it and its clip "${clip.title || "Clip"}"`, danger: true, run: async () => {
+      try {
+        await invoke("delete_found_moment", { eventId: e.id });
+        await invoke("delete_clip", { id: clip.id, deleteFile: true });
+        await selectMatch(d.match.id);
+      } catch (err) { fail(err); }
+    } } : null,
+    "-",
+    { label: "Undo all found moments of this game …", run: () => undoFoundMoments(d.match.id).catch(fail) },
+  ].filter(Boolean));
+}
+async function undoFoundMoments(id) {
+  if (!(await confirmBox("Undo the found moments?", "The moments found by sound or the grey screen are removed, with the clips made only from them. Moments the game reported and your own clips stay.", "Undo"))) return;
+  const [moments, clips] = await invoke("undo_found_moments", { matchId: id });
+  toast(`Removed ${moments} moment${moments === 1 ? "" : "s"} and ${clips} clip${clips === 1 ? "" : "s"}`);
+  await loadMatches();
+  if (state.details && state.details.match.id === id) await selectMatch(id);
 }

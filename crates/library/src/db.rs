@@ -1318,6 +1318,16 @@ impl Library {
 
     /// Insert moments in one transaction; those already stored (same game
     /// event id) are skipped. Returns how many were new.
+    /// Remove one moment Riftclips guessed (by sound or picture). Moments
+    /// from the game itself stay. Returns whether one was removed.
+    pub fn delete_guessed_event(&self, event_id: i64) -> Result<bool> {
+        Ok(self.conn.execute(
+            "DELETE FROM events WHERE id = ?1 AND game_event_id IS NULL
+             AND (detail LIKE '%(found by its sound)' OR detail LIKE '%(the screen went grey)')",
+            rusqlite::params![event_id],
+        )? > 0)
+    }
+
     /// Remove the moments Riftclips guessed (by sound or picture, see
     /// `engine::soundscan`) between `start` and `end` of a match.
     pub fn delete_guessed_events(&self, match_id: i64, start: f64, end: f64) -> Result<usize> {

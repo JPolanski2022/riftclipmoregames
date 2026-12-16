@@ -1158,6 +1158,33 @@ pub fn scan_recordings(app: AppHandle, state: State<AppState>, match_ids: Option
     Ok(report)
 }
 
+/// Remove a moment found by sound or picture that was wrong.
+#[tauri::command]
+pub fn delete_found_moment(state: State<AppState>, event_id: i64) -> Result<bool, String> {
+    lib(&state)?.delete_guessed_event(event_id).map_err(|e| e.to_string())
+}
+
+/// Undo "Find moments by sound" for a match: its guessed moments go, with
+/// the automatic clips made only from them. Returns (moments, clips) removed.
+#[tauri::command]
+pub fn undo_found_moments(state: State<AppState>, match_id: i64) -> Result<(usize, usize), String> {
+    let lib = lib(&state)?;
+    let guessed = |e: &library::EventRow| e.game_event_id.is_none() && (e.detail.ends_with("(found by its sound)") || e.detail.ends_with("(the screen went grey)"));
+    let events = lib.events(match_id).map_err(|e| e.to_string())?;
+    let found: Vec<f64> = events.iter().filter(|e| guessed(e)).map(|e| e.rec_time).collect();
+    let real: Vec<f64> = events.iter().filter(|e| !guessed(e) && !matches!(e.ty, league::EventType::GameStart | league::EventType::GameEnd)).map(|e| e.rec_time).collect();
+    let mut clips = 0;
+    for c in lib.clips(Some(match_id)).map_err(|e| e.to_string())? {
+        let within = |t: &f64| *t >= c.start && *t <= c.end;
+        if c.auto && c.source.is_empty() && found.iter().any(within) && !real.iter().any(within) && delete_one_clip(&lib, c.id, Some(true)).is_ok() {
+            clips += 1;
+        }
+    }
+    let moments = lib.delete_guessed_events(match_id, f64::MIN, f64::MAX).map_err(|e| e.to_string())?;
+    state.cloud.kick();
+    Ok((moments, clips))
+}
+
 /// Insights > Rank > Refresh: read the rank from the League client now.
 #[tauri::command(async)]
 pub fn refresh_ranks(state: State<AppState>) -> Result<usize, String> {

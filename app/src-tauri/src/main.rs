@@ -653,6 +653,8 @@ fn main() {
             commands::refresh_ranks,
             commands::scan_candidates,
             commands::scan_recordings,
+            commands::delete_found_moment,
+            commands::undo_found_moments,
             commands::clip_counts,
             commands::clip_page,
             commands::create_clip,

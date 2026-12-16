@@ -113,6 +113,8 @@ async function matchActions(e, m) {
       run: () => clipsSoundDialog(), disabled: live || !clipsWithTracks(d).length, why: live ? "Still being recorded." : "No clips with separate sound tracks." } : null,
     league && typeof scanRecordings === "function" && row.recording_path && !d.events.some((e) => ["champion_kill", "turret"].includes(e.type))
       ? { label: "Find moments by sound", title: "An old recording without moments: find kills and turrets by their sound and deaths by the grey screen, then make clips", run: () => scanRecordings([row.id]).catch(fail), disabled: live, why: "Still being recorded." } : null,
+    typeof undoFoundMoments === "function" && d.events.some((e) => isFoundMoment(e))
+      ? { label: "Undo found moments …", title: "Remove the moments found by sound or the grey screen, with the clips made only from them", run: () => undoFoundMoments(row.id).catch(fail) } : null,
     league ? { label: "Read the game's details again", title: "Ask the League client for this game's deaths, build path and gold now",
       run: () => { invoke("fetch_details").catch(fail); toast("Checking the League client for game details …"); }, disabled: live, why: "Still being played." } : null,
     "-",
@@ -1160,6 +1162,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.90", items: ["Moments found by sound or the grey screen: right-click one on the timeline to remove it (or it and its clip), and right-click a game > Undo found moments removes them all with the clips made from them."] },
   { v: "0.2.89", items: ["Two new themes in Settings > Appearance > Theme: Keycap (soft grey panels and buttons like keys, one lime signal; light or dark follows Windows) and Coverdash (white cards on cream, teal-navy and green).", "Insights is split into sections: Overview, Performance, Laning & deaths, Matchups, Habits."] },
   { v: "0.2.88", items: ["Clip ⋯ menu: Change start and end (pick them on the timeline, then Save clip replaces it). Deleting a clip of a moment found by sound or the grey screen removes that moment too."] },
   { v: "0.2.87", items: ["Old League recordings without moments: Riftclips can find them. Kills and turrets by their sound (learned from your own clips), deaths by the screen going grey, then it makes clips. Settings > Automatic clips > Find moments, or right-click a game > Find moments by sound."] },
