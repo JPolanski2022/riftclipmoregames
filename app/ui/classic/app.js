@@ -3425,6 +3425,8 @@ function renderSettings(info) {
       field("Objectives my team takes", "Dragon, Baron, Herald, turrets, inhibitors.", check("s-objectives", a.objectives), true),
       field("Seconds before the moment", null, num("s-before", a.pad_before, 0, 120)),
       field("Seconds after the moment", null, num("s-after", a.pad_after, 0, 120)),
+      field("Games without clips", "Older games with a full recording and moments but no clips: makes their highlight clips by the rules above.",
+        h("span", { "data-nosave": "" }, h("button", { type: "button", onclick: () => makeClipsFromMoments(null).catch(fail) }, "Make clips"))),
       field("Old League recordings", "Recordings made before Riftclips knew their moments: finds kills and turrets by their sound and deaths by the screen going grey, then makes clips by the rules above. Assists can't be told apart from your team's kills, so those count as assists.",
         h("span", { "data-nosave": "" }, h("button", { type: "button", onclick: () => scanRecordings(null).catch(fail) }, "Find moments")))),
     card("Instant replay",
@@ -4763,4 +4765,27 @@ async function undoFoundMoments(id) {
   toast(`Removed ${moments} moment${moments === 1 ? "" : "s"} and ${clips} clip${clips === 1 ? "" : "s"}`);
   await loadMatches();
   if (state.details && state.details.match.id === id) await selectMatch(id);
+}
+
+/** Make highlight clips from the moments of games (`ids`), or of every game
+ *  with a recording and moments but no clips. */
+async function makeClipsFromMoments(ids) {
+  const list = ids || await invoke("clipless_matches");
+  if (!list.length) { toast("Every game with moments already has its clips"); return; }
+  if (!ids && !(await confirmBox(`Make clips for ${list.length} game${list.length === 1 ? "" : "s"}?`,
+    "Each game's moments become clips by your Automatic clips rules. It takes a few seconds a clip; you can keep using Riftclips.", "Make clips"))) return;
+  const busy = busyBox("Making clips", list.length > 1 ? `Game 1 of ${list.length} …` : "Cutting the highlights …");
+  const line = $("modal").querySelector(".sub");
+  const tauri = window.__TAURI__;
+  const off = tauri.event ? await tauri.event.listen("clips-progress", (e) => {
+    const [done, total] = e.payload;
+    if (line && total > 1) line.textContent = `Game ${Math.min(done + 1, total)} of ${total} …`;
+  }) : null;
+  try {
+    const n = await invoke("make_clips_from_moments", { matchIds: list });
+    busy.close();
+    toast(n ? `Made ${n} clip${n === 1 ? "" : "s"}` : "No new clips: the moments don't match your Automatic clips rules (Settings)", !n);
+    await loadMatches();
+    if (state.details && list.includes(state.details.match.id)) await selectMatch(state.details.match.id);
+  } catch (e) { busy.close(); fail(e); } finally { if (off) off(); }
 }

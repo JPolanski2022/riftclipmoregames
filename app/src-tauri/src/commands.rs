@@ -1158,6 +1158,54 @@ pub fn scan_recordings(app: AppHandle, state: State<AppState>, match_ids: Option
     Ok(report)
 }
 
+/// Matches with a recording and moments but no clips (older games): ids.
+#[tauri::command(async)]
+pub fn clipless_matches(state: State<AppState>) -> Result<Vec<i64>, String> {
+    let lib = lib(&state)?;
+    let recording = state.status.lock().unwrap().match_id;
+    let with_clips: std::collections::HashSet<i64> = lib.clips(None).map_err(|e| e.to_string())?.into_iter().filter_map(|c| c.match_id).collect();
+    Ok(lib.list_matches().map_err(|e| e.to_string())?.into_iter().map(|m| m.row)
+        .filter(|m| Some(m.id) != recording && !with_clips.contains(&m.id) && m.recording_path.as_deref().is_some_and(|p| std::path::Path::new(p).is_file()))
+        .filter(|m| lib.events(m.id).map(|e| e.iter().any(|e| !matches!(e.ty, league::EventType::GameStart | league::EventType::GameEnd))).unwrap_or(false))
+        .map(|m| m.id).collect())
+}
+
+/// Make the clips of these matches' moments, by the Automatic clips rules
+/// (even when automatic clips are switched off: this was asked for). Only
+/// clips not made yet are cut. Reports "clips-progress" (done, total).
+/// Returns how many clips were made.
+#[tauri::command(async)]
+pub fn make_clips_from_moments(app: AppHandle, state: State<AppState>, match_ids: Vec<i64>) -> Result<usize, String> {
+    let mut lib = lib(&state)?;
+    let settings = lib.settings().map_err(|e| e.to_string())?;
+    let ffmpeg = Ffmpeg::locate(settings.ffmpeg_path.as_deref());
+    if !ffmpeg.is_available() {
+        return Err("ffmpeg was not found (see Settings › Hotkey and tools).".into());
+    }
+    let mut rules = settings.auto_clips.clone();
+    rules.enabled = true;
+    let recording = state.status.lock().unwrap().match_id;
+    let total = match_ids.len();
+    let mut made = 0;
+    let mut warnings = Vec::new();
+    for (done, id) in match_ids.into_iter().enumerate() {
+        let _ = app.emit("clips-progress", (done, total));
+        if Some(id) == recording {
+            continue;
+        }
+        match engine::post::resume(&mut lib, &ffmpeg, id, &state.base_dir, &rules, now_unix()) {
+            Ok(r) => made += r.clips.len(),
+            Err(e) => warnings.push(e.to_string()),
+        }
+    }
+    let _ = app.emit("clips-progress", (total, total));
+    state.cloud.kick();
+    if made == 0 && !warnings.is_empty() {
+        return Err(warnings.join("; "));
+    }
+    Ok(made)
+}
+
 /// Remove a moment found by sound or picture that was wrong.
 #[tauri::command]
 pub fn delete_found_moment(state: State<AppState>, event_id: i64) -> Result<bool, String> {

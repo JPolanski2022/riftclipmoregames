@@ -111,6 +111,8 @@ async function matchActions(e, m) {
       disabled: live || !row.recording_path || !d.clips.some((c) => !c.source), why: live ? "Still being recorded." : !row.recording_path ? "The full recording is gone." : "No clips Riftclips made." } : null,
     typeof changeAllClipsSound === "function" ? { label: "Clips' sound …", title: "Give every clip of this match the same sound",
       run: () => clipsSoundDialog(), disabled: live || !clipsWithTracks(d).length, why: live ? "Still being recorded." : "No clips with separate sound tracks." } : null,
+    typeof makeClipsFromMoments === "function" && row.recording_path && d.events.some((e) => !["game_start", "game_end"].includes(e.type))
+      ? { label: d.clips.length ? "Make clips of missing moments" : "Make clips from its moments", title: "Cut highlight clips from this game's moments (by your Automatic clips rules)", run: () => makeClipsFromMoments([row.id]).catch(fail), disabled: live, why: "Still being recorded." } : null,
     league && typeof scanRecordings === "function" && row.recording_path && !d.events.some((e) => ["champion_kill", "turret"].includes(e.type))
       ? { label: "Find moments by sound", title: "An old recording without moments: find kills and turrets by their sound and deaths by the grey screen, then make clips", run: () => scanRecordings([row.id]).catch(fail), disabled: live, why: "Still being recorded." } : null,
     typeof undoFoundMoments === "function" && d.events.some((e) => isFoundMoment(e))
@@ -1162,6 +1164,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.91", items: ["Older games with a full recording and moments but no clips: right-click > Make clips from its moments, or Settings > Automatic clips > Games without clips > Make clips for all of them."] },
   { v: "0.2.90", items: ["Moments found by sound or the grey screen: right-click one on the timeline to remove it (or it and its clip), and right-click a game > Undo found moments removes them all with the clips made from them."] },
   { v: "0.2.89", items: ["Two new themes in Settings > Appearance > Theme: Keycap (soft grey panels and buttons like keys, one lime signal; light or dark follows Windows) and Coverdash (white cards on cream, teal-navy and green).", "Insights is split into sections: Overview, Performance, Laning & deaths, Matchups, Habits."] },
   { v: "0.2.88", items: ["Clip ⋯ menu: Change start and end (pick them on the timeline, then Save clip replaces it). Deleting a clip of a moment found by sound or the grey screen removes that moment too."] },
