@@ -1607,8 +1607,21 @@ pub struct SpaceRow {
     clips: Space,
 }
 
+/// One owner's files: Riftclips' own, or Insights Capture's.
+#[derive(Serialize, Default)]
+pub struct StoragePart {
+    recordings: Space,
+    clips: Space,
+    by_game: Vec<SpaceRow>,
+    by_month: Vec<SpaceRow>,
+}
+
 #[derive(Serialize)]
 pub struct StorageReport {
+    /// Riftclips' own files and Insights Capture's, apart (the fields
+    /// below are both together).
+    riftclips: StoragePart,
+    insights: StoragePart,
     recordings: Space,
     clips: Space,
     trash: Space,
@@ -1652,6 +1665,10 @@ pub fn storage_report(state: State<AppState>) -> Result<StorageReport, String> {
         other => other.to_string(),
     };
     let mut seen = HashSet::new();
+    // Per owner (0 Riftclips, 1 Insights): recordings, clips, by game, by month.
+    type Parts = [(Space, Space, BTreeMap<String, SpaceRow>, BTreeMap<String, SpaceRow>); 2];
+    let mut parts: Parts = Default::default();
+    let mut insights_match: HashSet<i64> = HashSet::new();
     let (mut recordings, mut all_clips) = (Space::default(), Space::default());
     let mut by_game: BTreeMap<String, SpaceRow> = BTreeMap::new();
     let mut by_month: BTreeMap<String, SpaceRow> = BTreeMap::new();
@@ -1659,6 +1676,10 @@ pub fn storage_report(state: State<AppState>) -> Result<StorageReport, String> {
     for m in &matches {
         let r = &m.row;
         match_info.insert(r.id, (game_name(&r.game), r.started_at));
+        let owner = usize::from(!r.source.is_empty());
+        if owner == 1 {
+            insights_match.insert(r.id);
+        }
         let Some(p) = r.recording_path.as_deref() else { continue };
         if !seen.insert(p.to_string()) {
             continue;
@@ -1667,6 +1688,10 @@ pub fn storage_report(state: State<AppState>) -> Result<StorageReport, String> {
         recordings.add(b);
         by_game.entry(game_name(&r.game)).or_default().recordings.add(b);
         by_month.entry(month(r.started_at)).or_default().recordings.add(b);
+        let part = &mut parts[owner];
+        part.0.add(b);
+        part.2.entry(game_name(&r.game)).or_default().recordings.add(b);
+        part.3.entry(month(r.started_at)).or_default().recordings.add(b);
     }
     for c in &clips {
         if !seen.insert(c.path.clone()) {
@@ -1675,6 +1700,13 @@ pub fn storage_report(state: State<AppState>) -> Result<StorageReport, String> {
         let Some(b) = size(&c.path) else { continue };
         all_clips.add(b);
         let (game, when) = c.match_id.and_then(|id| match_info.get(&id).cloned()).unwrap_or_else(|| ("Not linked to a match".into(), c.created_at));
+        // A piece of an Insights video is Insights' file; a clip Riftclips
+        // cut is its own, whichever video it came from.
+        let owner = usize::from(!c.source.is_empty() && c.match_id.is_none_or(|id| insights_match.contains(&id)));
+        let part = &mut parts[owner];
+        part.1.add(b);
+        part.2.entry(game.clone()).or_default().clips.add(b);
+        part.3.entry(month(when)).or_default().clips.add(b);
         by_game.entry(game).or_default().clips.add(b);
         by_month.entry(month(when)).or_default().clips.add(b);
     }
@@ -1693,8 +1725,17 @@ pub fn storage_report(state: State<AppState>) -> Result<StorageReport, String> {
     by_game.sort_by_key(|r| std::cmp::Reverse(r.recordings.bytes + r.clips.bytes));
     let mut by_month = rows(by_month);
     by_month.reverse();
+    let [ours, theirs] = parts.map(|(recordings, clips, games, months)| {
+        let mut by_game = rows(games);
+        by_game.sort_by_key(|r| std::cmp::Reverse(r.recordings.bytes + r.clips.bytes));
+        let mut by_month = rows(months);
+        by_month.reverse();
+        StoragePart { recordings, clips, by_game, by_month }
+    });
     let folder = settings.video_dir(&state.base_dir);
     Ok(StorageReport {
+        riftclips: ours,
+        insights: theirs,
         recordings,
         clips: all_clips,
         trash: in_trash,

@@ -23,6 +23,11 @@ pub struct RecordingItem {
     clips: i64,
     /// Being recorded now: can't be deleted.
     live: bool,
+    /// For Insights Capture videos: "full", "highlight" or "clip"; its path.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    kind: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    path: String,
 }
 
 #[derive(Serialize)]
@@ -103,6 +108,8 @@ fn measure(drives: &mut Drives, path: &str, clip: bool) -> i64 {
 
 #[derive(Serialize)]
 pub struct Storage {
+    /// Insights Capture's videos, largest first.
+    insights_videos: Vec<RecordingItem>,
     /// Full recordings, largest first.
     recordings: Vec<RecordingItem>,
     recordings_bytes: i64,
@@ -195,10 +202,39 @@ pub fn storage_overview(state: State<AppState>) -> Result<Storage, String> {
                 bytes,
                 clips: m.clip_count,
                 live: Some(m.row.id) == live,
+                kind: String::new(),
+                path: String::new(),
             })
         })
         .collect();
     recordings.sort_by_key(|r| std::cmp::Reverse(r.bytes));
+    // Insights Capture's videos, largest first: listed apart (they are its
+    // files, so they are only shown, never deleted from here).
+    let mut seen_insights = std::collections::HashSet::new();
+    let mut insights_videos: Vec<RecordingItem> = matches
+        .iter()
+        .filter(|m| !m.row.source.is_empty())
+        .filter_map(|m| {
+            let path = m.row.recording_path.clone()?;
+            if !seen_insights.insert(path.clone()) {
+                return None;
+            }
+            let bytes = file_len(&path);
+            (bytes > 0).then(|| RecordingItem {
+                match_id: m.row.id,
+                champion: m.row.champion.clone(),
+                queue: m.row.queue.clone(),
+                result: m.row.result.clone(),
+                started_at: m.row.started_at,
+                bytes,
+                clips: m.clip_count,
+                live: false,
+                kind: if m.row.video_kind.is_empty() { "full".into() } else { m.row.video_kind.clone() },
+                path,
+            })
+        })
+        .collect();
+    insights_videos.sort_by_key(|r| std::cmp::Reverse(r.bytes));
     let recordings_bytes = recordings.iter().map(|r| r.bytes).sum();
 
     let clips = lib.clips(None).map_err(|e| e.to_string())?;
@@ -242,6 +278,7 @@ pub fn storage_overview(state: State<AppState>) -> Result<Storage, String> {
     let kept_off = clips.iter().filter(|c| c.web == -1).map(|c| item(c, 0)).collect();
 
     Ok(Storage {
+        insights_videos,
         recordings,
         recordings_bytes,
         clips: clips.len(),

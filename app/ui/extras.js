@@ -503,9 +503,16 @@ const bytesText = (n) => {
 async function renderStorage() {
   const box = $("storage");
   box.replaceChildren(h("div", { class: "page-head" }, h("h1", {}, "Storage")), h("div", { class: "dim" }, "Adding up your files …"));
-  let r;
-  try { r = await invoke("storage_report"); } catch (e) { fail(e); return; }
-  const total = r.recordings.bytes + r.clips.bytes + r.trash.bytes;
+  let all;
+  try { all = await invoke("storage_report"); } catch (e) { fail(e); return; }
+  // Whose files: Riftclips' own, Insights Capture's, or both together.
+  const view = ["riftclips", "insights", "both"].includes(loadPref("storageView", "riftclips")) ? loadPref("storageView", "riftclips") : "riftclips";
+  const ours = view !== "insights";
+  const r = view === "both" || !all[view] ? all : { ...all[view], trash: all.trash, free_bytes: all.free_bytes, folder: all.folder };
+  const total = r.recordings.bytes + r.clips.bytes + (ours ? r.trash.bytes : 0);
+  const partTotal = (p) => p ? p.recordings.bytes + p.clips.bytes : 0;
+  const switcher = h("div", { class: "seg st-view" }, ...[["riftclips", "Riftclips", partTotal(all.riftclips) + all.trash.bytes], ["insights", "Insights Capture", partTotal(all.insights)], ["both", "Both", partTotal(all.riftclips) + partTotal(all.insights) + all.trash.bytes]]
+    .map(([v, label, bytes]) => h("button", { class: v === view ? "active" : "", onclick: () => { savePref("storageView", v); renderStorage(); } }, label, h("span", { class: "n num" }, bytesText(bytes)))));
   const tile = (label, space, note) => h("div", { class: "card st-tile" },
     h("div", { class: "dim" }, label), h("div", { class: "st-big num" }, bytesText(space.bytes)),
     h("div", { class: "dim" }, note || `${space.files.toLocaleString()} file${space.files === 1 ? "" : "s"}`));
@@ -546,29 +553,35 @@ async function renderStorage() {
     };
   };
   days.addEventListener("change", () => check().catch(fail));
-  box.replaceChildren(
-    h("div", { class: "page-head" }, h("h1", {}, "Storage"), h("span", { class: "dim" }, r.folder)),
+  const recLabel = view === "insights" ? "Videos" : view === "both" ? "Recordings and videos" : "Full recordings";
+  box.replaceChildren(...[
+    h("div", { class: "page-head" }, h("h1", {}, "Storage"), h("span", { class: "dim" }, view === "insights" ? "Insights Capture's own files" : r.folder)),
+    switcher,
     h("div", { class: "st-tiles" },
-      tile("Everything", { bytes: total, files: r.recordings.files + r.clips.files + r.trash.files }),
-      tile("Full recordings", r.recordings),
-      tile("Clips", r.clips),
-      tile("In the Trash", r.trash, r.trash.files ? `${r.trash.files} file${r.trash.files === 1 ? "" : "s"} · deleted for good later` : "Empty"),
-      r.free_bytes !== null && r.free_bytes !== undefined ? tile("Free on this drive", { bytes: r.free_bytes, files: 0 }, "Where new recordings go") : null),
-    h("div", { class: "st-legend dim" }, h("i", { class: "rec" }), "Full recordings", h("i", { class: "clp" }), "Clips"),
+      tile(view === "insights" ? "All of Insights" : "Everything", { bytes: total, files: r.recordings.files + r.clips.files + (ours ? r.trash.files : 0) }),
+      tile(recLabel, r.recordings),
+      tile(view === "insights" ? "Clips from its videos" : "Clips", r.clips),
+      ours ? tile("In the Trash", r.trash, r.trash.files ? `${r.trash.files} file${r.trash.files === 1 ? "" : "s"} · deleted for good later` : "Empty") : null,
+      ours && r.free_bytes !== null && r.free_bytes !== undefined ? tile("Free on this drive", { bytes: r.free_bytes, files: 0 }, "Where new recordings go") : null),
+    h("div", { class: "st-legend dim" }, h("i", { class: "rec" }), recLabel, h("i", { class: "clp" }), "Clips"),
     h("div", { class: "row2 st-tables" }, table("By game", r.by_game), table("By month", r.by_month)),
-    h("div", { class: "card st-clean" },
+    !ours ? null : h("div", { class: "card st-clean" },
       h("h3", {}, "Clean up"),
       h("p", { class: "dim" }, "Delete the full recordings of older matches. The matches, their moments and their clips stay, so you keep your best plays and free most of the space."),
       h("div", { class: "st-clean-row" }, h("span", {}, "Full recordings older than"), days, run),
       result,
       r.trash.files ? h("p", { class: "dim" }, "Deleted files wait in the Trash before they are gone. ",
         h("a", { href: "#", onclick: (e) => { e.preventDefault(); showTab("trash"); } }, "Open the Trash"), " to empty it now.") : null),
-    driftCard(),
-    h("div", { class: "home-look", id: "st-more" }, h("div", { class: "dim" }, "Looking at recordings and what is online …")));
-  check().catch(fail);
+    ours ? driftCard() : null,
+    h("div", { class: "home-look", id: "st-more" }, h("div", { class: "dim" }, "Looking at recordings and what is online …"))].filter(Boolean));
+  if (ours) check().catch(fail);
   invoke("storage_overview").then((st) => {
     const more = $("st-more");
-    if (more) more.replaceChildren(h("div", { class: "st-grid" }, largestRecordingsCard(st, renderStorage), clipTracksCard(st, renderStorage), onlineStorageCard(st.online, renderStorage)));
+    if (more) more.replaceChildren(h("div", { class: "st-grid" }, ...[
+      ours ? largestRecordingsCard(st, renderStorage) : null,
+      view !== "riftclips" ? insightsVideosCard(st.insights_videos || []) : null,
+      ours ? clipTracksCard(st, renderStorage) : null,
+      ours ? onlineStorageCard(st.online, renderStorage) : null].filter(Boolean)));
   }).catch((e) => { const more = $("st-more"); if (more) more.replaceChildren(h("div", { class: "dim" }, String(e))); });
 }
 
@@ -615,6 +628,40 @@ function largestRecordingsCard(st, rerender) {
     recs.length > 25 ? h("button", { class: "ghost st-more", onclick: () => { fxStorageAll = !fxStorageAll; rerender(); } }, fxStorageAll ? "Show the 25 largest" : `Show all ${recs.length}`) : null,
     st.cache_bytes > 0 ? h("p", { class: "dim st-rule" }, `Web copies left over from uploads: ${bytesText(st.cache_bytes)}. `,
       h("button", { class: "ghost", onclick: async () => { const n = await invoke("clear_web_cache").catch(fail); if (n !== undefined) { toast(`Freed ${bytesText(n)}`); rerender(); } } }, "Clear")) : null);
+}
+
+let fxInsightsAll = false;
+let fxInsightsKind = "all";
+
+/** Insights Capture's videos, largest first. They are that app's files, so
+ *  they are only shown here (open the game, or the file in Explorer). */
+function insightsVideosCard(list) {
+  const kindName = { full: "Full game", highlight: "Highlight", clip: "Clip" };
+  const counts = { all: list.length };
+  for (const v of list) counts[v.kind] = (counts[v.kind] || 0) + 1;
+  const pick = list.filter((v) => fxInsightsKind === "all" || v.kind === fxInsightsKind);
+  const shown = fxInsightsAll ? pick : pick.slice(0, 25);
+  const biggest = Math.max(1, ...pick.map((v) => v.bytes));
+  const rerender = () => { const c = $("st-insights"); if (c) c.replaceWith(insightsVideosCard(list)); };
+  const kinds = h("div", { class: "seg" }, ...["all", "full", "highlight", "clip"].filter((k) => counts[k]).map((k) =>
+    h("button", { class: k === fxInsightsKind ? "active" : "", onclick: () => { fxInsightsKind = k; fxInsightsAll = false; rerender(); } },
+      k === "all" ? "All" : kindName[k] + "s", h("span", { class: "n num" }, String(counts[k])))));
+  const rows = shown.map((v) => {
+    const bar = h("i"); bar.style.width = `${Math.round((100 * v.bytes) / biggest)}%`;
+    return h("div", { class: "st-row ins" },
+      h("span", { class: "st-what", onclick: () => openMatch(v.match_id) }, champIcon(v.champion), h("span", {}, h("b", {}, v.champion || "Unknown"),
+        h("span", { class: "dim num" }, [kindName[v.kind] || v.kind, v.queue, shortDate(v.started_at)].filter(Boolean).join(" · ")))),
+      h("span", { class: "dim num" }, `${v.clips} clip${v.clips === 1 ? "" : "s"}`),
+      h("span", { class: "st-size" }, h("span", { class: "st-mini" }, bar), h("b", { class: "num" }, bytesText(v.bytes))),
+      h("button", { class: "ghost", onclick: () => invoke("show_in_folder", { path: v.path }).catch(fail) }, "Show file"));
+  });
+  wantIcons(shown.map((v) => v.champion));
+  return h("div", { class: "card st-card", id: "st-insights" },
+    h("h3", {}, "Insights Capture videos", h("span", { class: "r dim" }, `Largest first · ${bytesText(pick.reduce((n, v) => n + v.bytes, 0))}`)),
+    list.length ? h("div", { class: "st-tools" }, kinds) : null,
+    pick.length ? h("div", { class: "st-list" }, ...rows) : h("div", { class: "empty" }, "No Insights Capture videos found."),
+    pick.length > 25 ? h("button", { class: "ghost st-more", onclick: () => { fxInsightsAll = !fxInsightsAll; rerender(); } }, fxInsightsAll ? "Show the 25 largest" : `Show all ${pick.length}`) : null,
+    h("p", { class: "dim st-rule" }, "These are Insights Capture's files, so Riftclips doesn't delete them from here. Delete them in Insights Capture or Explorer."));
 }
 
 /** Each source's separate tracks kept in clips, with removing a source from
@@ -1164,6 +1211,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.94", items: ["Storage: switch between Riftclips, Insights Capture and Both. Insights Capture shows its videos largest first, by type."] },
   { v: "0.2.93", items: ["Make clips from moments now only cuts full-game recordings. It had also copied Insights highlight and clip videos; Riftclips offers to delete those copies once."] },
   { v: "0.2.92", items: ["Settings: the Theme menu shows again."] },
   { v: "0.2.91", items: ["Older games with a full recording and moments but no clips: right-click > Make clips from its moments, or Settings > Automatic clips > Games without clips > Make clips for all of them."] },

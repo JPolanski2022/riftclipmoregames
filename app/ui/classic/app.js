@@ -3850,7 +3850,7 @@ window.addEventListener("focus", () => {
   await pollChampSelect();
   showWhatsNew().catch(() => {}).finally(() => {
     // After the What's new window is closed.
-    const wait = setInterval(() => { if ($("modal").hidden) { clearInterval(wait); offerRemoveHighlightCopies(); } }, 1000);
+    const wait = setInterval(() => { if (!$("modal") || $("modal").hidden) { clearInterval(wait); offerRemoveHighlightCopies(); } }, 1000);
   });
   // Opened for champ select, or switched to it while open.
   try {
@@ -4798,7 +4798,7 @@ async function makeClipsFromMoments(ids) {
 async function offerRemoveHighlightCopies() {
   let ids;
   try { ids = await invoke("highlight_copies"); } catch { return; }
-  if (!ids.length) return;
+  if (!ids || !ids.length) return;
   if (!(await confirmBox(`Delete ${ids.length} duplicate clip${ids.length === 1 ? "" : "s"}?`,
     "\"Make clips\" also copied Insights highlight and clip videos that were already in your list. This deletes only those copies; your Insights videos and other clips stay.", "Delete copies"))) return;
   try {
