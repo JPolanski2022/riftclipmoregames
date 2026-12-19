@@ -3848,7 +3848,10 @@ window.addEventListener("focus", () => {
   await pollStatus();
   await loadMatches().catch(fail);
   await pollChampSelect();
-  showWhatsNew().catch(() => {});
+  showWhatsNew().catch(() => {}).finally(() => {
+    // After the What's new window is closed.
+    const wait = setInterval(() => { if ($("modal").hidden) { clearInterval(wait); offerRemoveHighlightCopies(); } }, 1000);
+  });
   // Opened for champ select, or switched to it while open.
   try {
     const tab = await invoke("take_start_tab");
@@ -4788,4 +4791,19 @@ async function makeClipsFromMoments(ids) {
     await loadMatches();
     if (state.details && list.includes(state.details.match.id)) await selectMatch(state.details.match.id);
   } catch (e) { busy.close(); fail(e); } finally { if (off) off(); }
+}
+
+/** 0.2.91's "Make clips" also cut Insights highlight and clip videos, making
+ *  a copy of each. Offer once to delete those copies (the originals stay). */
+async function offerRemoveHighlightCopies() {
+  let ids;
+  try { ids = await invoke("highlight_copies"); } catch { return; }
+  if (!ids.length) return;
+  if (!(await confirmBox(`Delete ${ids.length} duplicate clip${ids.length === 1 ? "" : "s"}?`,
+    "\"Make clips\" also copied Insights highlight and clip videos that were already in your list. This deletes only those copies; your Insights videos and other clips stay.", "Delete copies"))) return;
+  try {
+    const n = await invoke("delete_clips", { ids });
+    toast(`Deleted ${n} duplicate clip${n === 1 ? "" : "s"}`);
+    await loadMatches();
+  } catch (e) { fail(e); }
 }

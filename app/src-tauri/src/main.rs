@@ -656,6 +656,7 @@ fn main() {
             commands::delete_found_moment,
             commands::undo_found_moments,
             commands::clipless_matches,
+            commands::highlight_copies,
             commands::make_clips_from_moments,
             commands::clip_counts,
             commands::clip_page,

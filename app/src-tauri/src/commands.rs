@@ -1158,6 +1158,26 @@ pub fn scan_recordings(app: AppHandle, state: State<AppState>, match_ids: Option
     Ok(report)
 }
 
+/// A whole game's recording, not a highlight or clip video (Insights
+/// Capture makes those): only these are cut into clips.
+fn full_video(m: &MatchRow) -> bool {
+    matches!(m.video_kind.as_str(), "" | "full")
+}
+
+/// Clips that "Make clips" (0.2.91) cut out of Insights highlight and
+/// clip videos: copies of a video already in the list. Ids.
+#[tauri::command(async)]
+pub fn highlight_copies(state: State<AppState>) -> Result<Vec<i64>, String> {
+    let lib = lib(&state)?;
+    let ours = state.base_dir.join("clips");
+    let kinds: std::collections::HashMap<i64, (String, Option<String>)> = lib.list_matches().map_err(|e| e.to_string())?.into_iter()
+        .map(|m| (m.row.id, (m.row.video_kind, m.row.recording_path))).collect();
+    Ok(lib.clips(None).map_err(|e| e.to_string())?.into_iter()
+        .filter(|c| c.auto && c.source.is_empty() && Path::new(&c.path).starts_with(&ours))
+        .filter(|c| c.match_id.and_then(|id| kinds.get(&id)).is_some_and(|(kind, rec)| matches!(kind.as_str(), "highlight" | "clip") && rec.as_deref() != Some(c.path.as_str())))
+        .map(|c| c.id).collect())
+}
+
 /// Matches with a recording and moments but no clips (older games): ids.
 #[tauri::command(async)]
 pub fn clipless_matches(state: State<AppState>) -> Result<Vec<i64>, String> {
@@ -1165,7 +1185,7 @@ pub fn clipless_matches(state: State<AppState>) -> Result<Vec<i64>, String> {
     let recording = state.status.lock().unwrap().match_id;
     let with_clips: std::collections::HashSet<i64> = lib.clips(None).map_err(|e| e.to_string())?.into_iter().filter_map(|c| c.match_id).collect();
     Ok(lib.list_matches().map_err(|e| e.to_string())?.into_iter().map(|m| m.row)
-        .filter(|m| Some(m.id) != recording && !with_clips.contains(&m.id) && m.recording_path.as_deref().is_some_and(|p| std::path::Path::new(p).is_file()))
+        .filter(|m| Some(m.id) != recording && !with_clips.contains(&m.id) && full_video(m) && m.recording_path.as_deref().is_some_and(|p| std::path::Path::new(p).is_file()))
         .filter(|m| lib.events(m.id).map(|e| e.iter().any(|e| !matches!(e.ty, league::EventType::GameStart | league::EventType::GameEnd))).unwrap_or(false))
         .map(|m| m.id).collect())
 }
@@ -1190,7 +1210,7 @@ pub fn make_clips_from_moments(app: AppHandle, state: State<AppState>, match_ids
     let mut warnings = Vec::new();
     for (done, id) in match_ids.into_iter().enumerate() {
         let _ = app.emit("clips-progress", (done, total));
-        if Some(id) == recording {
+        if Some(id) == recording || !lib.get_match(id).map(|m| full_video(&m)).unwrap_or(false) {
             continue;
         }
         match engine::post::resume(&mut lib, &ffmpeg, id, &state.base_dir, &rules, now_unix()) {
