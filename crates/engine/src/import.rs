@@ -319,7 +319,7 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 /// Move a clip and its thumbnail into `dir`, returning their new paths.
-fn move_with_thumb(from: &Path, thumb: Option<&Path>, dir: &Path) -> std::io::Result<(PathBuf, Option<PathBuf>)> {
+pub(crate) fn move_with_thumb(from: &Path, thumb: Option<&Path>, dir: &Path) -> std::io::Result<(PathBuf, Option<PathBuf>)> {
     std::fs::create_dir_all(dir)?;
     let dest = dir.join(from.file_name().unwrap_or_default());
     move_file(from, &dest)?;

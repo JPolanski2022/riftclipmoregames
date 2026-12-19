@@ -572,9 +572,11 @@ async function renderStorage() {
       result,
       r.trash.files ? h("p", { class: "dim" }, "Deleted files wait in the Trash before they are gone. ",
         h("a", { href: "#", onclick: (e) => { e.preventDefault(); showTab("trash"); } }, "Open the Trash"), " to empty it now.") : null),
+    ours ? h("div", { id: "st-stray" }) : null,
     ours ? driftCard() : null,
     h("div", { class: "home-look", id: "st-more" }, h("div", { class: "dim" }, "Looking at recordings and what is online …"))].filter(Boolean));
   if (ours) check().catch(fail);
+  if (ours) strayClipsCard(r.folder).catch(() => {});
   invoke("storage_overview").then((st) => {
     const more = $("st-more");
     if (more) more.replaceChildren(h("div", { class: "st-grid" }, ...[
@@ -628,6 +630,28 @@ function largestRecordingsCard(st, rerender) {
     recs.length > 25 ? h("button", { class: "ghost st-more", onclick: () => { fxStorageAll = !fxStorageAll; rerender(); } }, fxStorageAll ? "Show the 25 largest" : `Show all ${recs.length}`) : null,
     st.cache_bytes > 0 ? h("p", { class: "dim st-rule" }, `Web copies left over from uploads: ${bytesText(st.cache_bytes)}. `,
       h("button", { class: "ghost", onclick: async () => { const n = await invoke("clear_web_cache").catch(fail); if (n !== undefined) { toast(`Freed ${bytesText(n)}`); rerender(); } } }, "Clear")) : null);
+}
+
+/** Clips kept somewhere else than the recordings folder: offer to move
+ *  them next to the recordings. */
+async function strayClipsCard(folder) {
+  const s = await invoke("stray_clips", { apply: false });
+  const box = $("st-stray");
+  if (!box || !s || !s.count) return;
+  const move = h("button", { onclick: async () => {
+    if (!(await confirmBox(`Move ${s.count} clip${s.count === 1 ? "" : "s"}?`, `They move into ${folder}\\clips, next to your recordings (${bytesText(s.bytes)}). Moving to another drive takes a while; keep Riftclips open.`, "Move clips"))) return;
+    const busy = busyBox("Moving clips", `${s.count} clip${s.count === 1 ? "" : "s"}, ${bytesText(s.bytes)} …`);
+    try {
+      const r = await invoke("stray_clips", { apply: true });
+      busy.close();
+      toast(`Moved ${r.moved} clip${r.moved === 1 ? "" : "s"}` + (r.failed.length ? `; ${r.failed.length} could not be moved (see riftclip.log)` : ""), r.failed.length > 0);
+    } catch (e) { busy.close(); fail(e); }
+    renderStorage();
+  } }, "Move them");
+  box.replaceChildren(h("div", { class: "card st-clean" },
+    h("h3", {}, "Clips in another folder"),
+    h("p", { class: "dim" }, `${s.count} clip${s.count === 1 ? " is" : "s are"} not in ${folder}\\clips with your recordings (${bytesText(s.bytes)}).`),
+    move));
 }
 
 let fxInsightsAll = false;
@@ -1211,6 +1235,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.95", items: ["Clips are kept with your recordings: Make clips and Find moments saved theirs in the app's data folder. Storage offers to move clips from elsewhere into the recordings folder."] },
   { v: "0.2.94", items: ["Storage: switch between Riftclips, Insights Capture and Both. Insights Capture shows its videos largest first, by type."] },
   { v: "0.2.93", items: ["Make clips from moments now only cuts full-game recordings. It had also copied Insights highlight and clip videos; Riftclips offers to delete those copies once."] },
   { v: "0.2.92", items: ["Settings: the Theme menu shows again."] },

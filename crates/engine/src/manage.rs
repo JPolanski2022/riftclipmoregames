@@ -452,3 +452,88 @@ pub fn mark_main_sound_in_clips(lib: &Library, ffmpeg: &Ffmpeg) -> usize {
     }
     fixed
 }
+
+/// Riftclips' own clip files kept outside `video_dir`'s clips folder (made
+/// before by tools that used the app's data folder): how many, how big.
+#[derive(Debug, Default, serde::Serialize)]
+pub struct StrayClips {
+    pub count: usize,
+    pub bytes: u64,
+    pub moved: usize,
+    pub failed: Vec<String>,
+}
+
+/// Find (or with `apply`, move) every clip of Riftclips' own that is not in
+/// `video_dir`'s clips folder into it, keeping each game's subfolder, with
+/// its thumbnail. Insights Capture's files are never touched. `skip_match`:
+/// the match being recorded now.
+pub fn stray_clips(lib: &Library, video_dir: &Path, skip_match: Option<i64>, apply: bool) -> Result<StrayClips, String> {
+    let home = video_dir.join("clips");
+    let mut out = StrayClips::default();
+    for c in lib.clips(None).map_err(|e| e.to_string())? {
+        let path = Path::new(&c.path);
+        if !c.source.is_empty() || c.file_offset.is_some() || path.starts_with(&home) || (skip_match.is_some() && c.match_id == skip_match) {
+            continue;
+        }
+        let Ok(meta) = std::fs::metadata(path) else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        out.count += 1;
+        out.bytes += meta.len();
+        if !apply {
+            continue;
+        }
+        let folder = path.parent().and_then(|p| p.file_name()).map(|n| home.join(n)).unwrap_or_else(|| home.clone());
+        match crate::import::move_with_thumb(path, c.thumbnail_path.as_deref().map(Path::new), &folder) {
+            Ok((to, thumb)) => {
+                let thumb = thumb.map(|t| path_string(&t)).or(c.thumbnail_path.clone());
+                match lib.set_clip_paths(c.id, &path_string(&to), thumb.as_deref()) {
+                    Ok(()) => out.moved += 1,
+                    Err(e) => out.failed.push(format!("{}: {e}", c.path)),
+                }
+            }
+            Err(e) => out.failed.push(format!("{}: {e}", c.path)),
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod stray_tests {
+    use super::*;
+    use library::NewMatch;
+
+    #[test]
+    fn clips_move_next_to_the_recordings() {
+        let root = std::env::temp_dir().join(format!("rc-stray-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (data, videos) = (root.join("data"), root.join("videos"));
+        let game = data.join("clips").join("2026-12-01_Ahri");
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::create_dir_all(videos.join("clips")).unwrap();
+        std::fs::write(game.join("a.mp4"), b"clip").unwrap();
+        std::fs::write(game.join("a.jpg"), b"jpg").unwrap();
+        std::fs::write(videos.join("clips").join("b.mp4"), b"home").unwrap();
+        std::fs::write(root.join("insights.mp4"), b"theirs").unwrap();
+        let lib = Library::open_in_memory().unwrap();
+        let m = lib.insert_match(&NewMatch { started_at: 1, champion: "Ahri".into(), game_mode: "CLASSIC".into(), recording_path: None }).unwrap();
+        let clip = |p: &Path, thumb: Option<&Path>| lib.insert_clip(&NewClip { match_id: Some(m), start: 0.0, end: 5.0, path: path_string(p), thumbnail_path: thumb.map(path_string), title: "x".into(), auto: true, created_at: 1 }).unwrap();
+        let stray = clip(&game.join("a.mp4"), Some(&game.join("a.jpg")));
+        clip(&videos.join("clips").join("b.mp4"), None);
+        let theirs = clip(&root.join("insights.mp4"), None);
+        lib.set_clip_source(theirs, "insights:x").unwrap();
+
+        let found = stray_clips(&lib, &videos, None, false).unwrap();
+        assert_eq!((found.count, found.bytes, found.moved), (1, 4, 0));
+        let done = stray_clips(&lib, &videos, None, true).unwrap();
+        assert_eq!((done.moved, done.failed.len()), (1, 0));
+        let moved = lib.get_clip(stray).unwrap();
+        assert_eq!(moved.path, path_string(&videos.join("clips").join("2026-12-01_Ahri").join("a.mp4")));
+        assert!(Path::new(&moved.path).is_file() && !game.join("a.mp4").exists());
+        assert_eq!(moved.thumbnail_path.as_deref(), Some(path_string(&videos.join("clips").join("2026-12-01_Ahri").join("a.jpg")).as_str()));
+        assert!(root.join("insights.mp4").is_file());
+        assert_eq!(stray_clips(&lib, &videos, None, false).unwrap().count, 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

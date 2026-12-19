@@ -1146,7 +1146,7 @@ pub fn scan_recordings(app: AppHandle, state: State<AppState>, match_ids: Option
         let _ = app.emit("scan-progress", (done, total));
         match engine::soundscan::scan(&mut lib, &ffmpeg, id, &sounds, &mut report) {
             Ok(0) => {}
-            Ok(_) => match engine::post::resume(&mut lib, &ffmpeg, id, &base_dir, &settings.auto_clips, now_unix()) {
+            Ok(_) => match engine::post::resume(&mut lib, &ffmpeg, id, &settings.video_dir(&base_dir), &settings.auto_clips, now_unix()) {
                 Ok(r) => report.clips += r.clips.len(),
                 Err(e) => report.warnings.push(e.to_string()),
             },
@@ -1162,6 +1162,23 @@ pub fn scan_recordings(app: AppHandle, state: State<AppState>, match_ids: Option
 /// Capture makes those): only these are cut into clips.
 fn full_video(m: &MatchRow) -> bool {
     matches!(m.video_kind.as_str(), "" | "full")
+}
+
+/// Clips kept outside the recordings folder's clips folder: count and size,
+/// or (with `apply`) move them there. Reports "move-progress" when moving.
+#[tauri::command(async)]
+pub fn stray_clips(state: State<AppState>, apply: bool) -> Result<manage::StrayClips, String> {
+    let lib = lib(&state)?;
+    let settings = lib.settings().map_err(|e| e.to_string())?;
+    let recording = state.status.lock().unwrap().match_id;
+    let report = manage::stray_clips(&lib, &settings.video_dir(&state.base_dir), recording, apply)?;
+    if apply {
+        crate::log(&state.base_dir, &format!("storage: moved {} clips next to the recordings, {} failed", report.moved, report.failed.len()));
+        for f in report.failed.iter().take(20) {
+            crate::log(&state.base_dir, &format!("storage: could not move {f}"));
+        }
+    }
+    Ok(report)
 }
 
 /// Clips that "Make clips" (0.2.91) cut out of Insights highlight and
@@ -1213,7 +1230,7 @@ pub fn make_clips_from_moments(app: AppHandle, state: State<AppState>, match_ids
         if Some(id) == recording || !lib.get_match(id).map(|m| full_video(&m)).unwrap_or(false) {
             continue;
         }
-        match engine::post::resume(&mut lib, &ffmpeg, id, &state.base_dir, &rules, now_unix()) {
+        match engine::post::resume(&mut lib, &ffmpeg, id, &settings.video_dir(&state.base_dir), &rules, now_unix()) {
             Ok(r) => made += r.clips.len(),
             Err(e) => warnings.push(e.to_string()),
         }
