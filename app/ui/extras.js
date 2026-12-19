@@ -1164,6 +1164,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.92", items: ["Settings: the Theme menu shows again."] },
   { v: "0.2.91", items: ["Older games with a full recording and moments but no clips: right-click > Make clips from its moments, or Settings > Automatic clips > Games without clips > Make clips for all of them."] },
   { v: "0.2.90", items: ["Moments found by sound or the grey screen: right-click one on the timeline to remove it (or it and its clip), and right-click a game > Undo found moments removes them all with the clips made from them."] },
   { v: "0.2.89", items: ["Two new themes in Settings > Appearance > Theme: Keycap (soft grey panels and buttons like keys, one lime signal; light or dark follows Windows) and Coverdash (white cards on cream, teal-navy and green).", "Insights is split into sections: Overview, Performance, Laning & deaths, Matchups, Habits."] },

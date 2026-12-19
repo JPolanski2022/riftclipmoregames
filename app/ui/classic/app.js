@@ -3390,7 +3390,7 @@ function renderSettings(info) {
       field("Look", "Classic is the only look for now.",
         h("select", { id: "s-look", onchange: (e) => invoke("set_look", { look: e.target.value }).catch(fail) },
           h("option", { value: "classic", selected: true }, "Classic"))),
-      field("Theme", "Night Relay: pure black, hairlines, white text. Keycap: soft grey panels and buttons like keys, one lime signal; light or dark follows Windows. Coverdash: white cards on cream, teal-navy and green. Classic: the original palette, or your own colors below. Shown right away; Save keeps it.", "Night Relay: pure black, hairline borders, white text, colour only for results. Classic: the original palette, or your own colors below. Shown right away; Save keeps it.",
+      field("Theme", "Night Relay: black. Keycap: grey keys, lime accent (light or dark follows Windows). Coverdash: cream and teal. Classic: original or your own colors.",
         h("select", { id: "s-classic-theme", onchange: (e) => { skinPreview = e.target.value; applyTheme(state.theme || s.theme); const box = $("classic-colors"); if (box) box.hidden = OWN_COLOR_SKINS.includes(skinPreview); } },
           h("option", { value: "nightrelay", selected: classicSkin() === "nightrelay" }, "Night Relay"),
           h("option", { value: "keycap", selected: classicSkin() === "keycap" }, "Keycap"),
