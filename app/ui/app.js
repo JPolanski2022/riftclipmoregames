@@ -1048,9 +1048,10 @@ async function renderHome() {
     return;
   }
   const last = ms[0];
-  const [details, stats] = await Promise.all([
+  const [details, stats, goldline] = await Promise.all([
     invoke("match_details", { id: last.id }),
     invoke("match_stats", { matchId: last.id }).catch(() => null),
+    invoke("match_goldline", { matchId: last.id }).catch(() => null),
   ]);
   wantIcons([last.champion, ...ms.slice(0, 8).map((m) => m.champion)]);
 
@@ -1065,12 +1066,16 @@ async function renderHome() {
   })();
   const s = stats && stats.stats, hist = (stats && stats.history) || [];
   const pct = (v) => (v === null || v === undefined ? "—" : Math.round(v * 100) + "%");
+  // Gold earned when the game's timeline has been read, as on the match page; the value of items otherwise.
+  const earned = (goldline?.points || []).map((p) => p.team).filter(Number.isFinite);
+  const goldEnd = earned.length ? earned.at(-1) : s?.gold_final ?? null;
+  const goldPeak = earned.length ? Math.max(...earned) : s?.gold_peak ?? 0;
   const kpis = s ? h("div", { class: "kpis" },
     kpi("K / D / A", `${s.kills} / ${s.deaths} / ${s.assists}`, s.kda_ratio, hist.map((x) => x.kda_ratio), true, (d) => d.toFixed(2) + " KDA"),
     kpi("CS / min", s.cs_per_min === null ? "—" : s.cs_per_min.toFixed(1), s.cs_per_min, hist.map((x) => x.cs_per_min), true, (d) => d.toFixed(1)),
     kpi("Kill participation", pct(s.kill_share), s.kill_share, hist.map((x) => x.kill_share), true, (d) => Math.round(d * 100) + " pts"),
-    s.gold_final !== null && s.gold_final !== undefined
-      ? h("div", { class: "kpi" }, h("div", { class: "l" }, "Gold lead at the end"), h("div", { class: "v num " + sideClass(s.gold_final) }, signed(s.gold_final)), h("div", { class: "d dim" }, s.gold_peak > 0 ? `peak ${signed(s.gold_peak)}` : ""))
+    goldEnd !== null
+      ? h("div", { class: "kpi" }, h("div", { class: "l" }, earned.length ? "Team gold lead" : "Item gold lead"), h("div", { class: "v num " + sideClass(goldEnd) }, signed(goldEnd)), h("div", { class: "d dim" }, goldPeak > 0 ? `peak ${signed(goldPeak)}` : ""))
       : null) : null;
   const moments = keyMoments(details.events);
   const canWatch = last.id !== st.match_id && !!(details.match.recording_path || details.clips.length);
@@ -2702,7 +2707,8 @@ function clipCard(c, o) {
   const th = h("div", { class: "th" },
     ev ? h("span", { class: "ty" }, eventBadge(ev)) : null,
     starButton(c, o.onStar || o.after),
-    c.auto && h("span", { class: "auto" }, "auto"),
+    // Most clips are cut automatically: only the ones you made are marked.
+    c.auto ? null : h("span", { class: "own" }, "Saved by you"),
     audioPresets(c.audio_tracks).length ? h("span", { class: "sounds", title: `Carries ${trackSources(c.audio_tracks).length} sounds: change them with Sound` }, icon("sound"), String(trackSources(c.audio_tracks).length)) : null,
     h("span", { class: "len num" }, clock(c.end - c.start)));
   if (c.thumbnail_path) th.style.backgroundImage = `url("${fileUrl(c.thumbnail_path)}")`;
@@ -3962,7 +3968,7 @@ function renderHistory(startAt = 0, restoreThrough = 0) {
   addBatch();
 }
 
-/** Ask for the players of the rows just drawn, then add teams, CS and kill share to them. */
+/** Ask for the players of the rows just drawn, then add teams, CS and kill participation to them. */
 async function fillPlayers(matches, rows) {
   const want = matches.filter((m) => !hist.players.has(m.id)).map((m) => m.id);
   if (want.length) {
@@ -4015,7 +4021,7 @@ function historyRow(m) {
       me && multiBadge(me.build)),
     h("div", { class: "hr-stats" },
       me && me.cs ? h("span", { class: "num" }, `${me.cs} CS (${(me.cs / Math.max(1, mins)).toFixed(1)})`) : null,
-      kp !== null ? h("span", { class: "num" }, `${kp}% kill share`) : null,
+      kp !== null ? h("span", { class: "num" }, `${kp}% kill participation`) : null,
       me && me.build && me.build.damage ? h("span", { class: "num" }, `${shortNum(me.build.damage)} damage`) : null,
       m.clip_count ? h("span", { class: "num" }, `${m.clip_count} clip${m.clip_count === 1 ? "" : "s"}`) : null),
     h("div", { class: "hr-teams" }, ...(sides.length === 2 ? sides.map(team) : [])));
@@ -4100,7 +4106,7 @@ async function loadClips() {
           events: null, champion,
           open: () => { state.gridFocus = card; openClipPlayer(c); },
           after: loadClips, onStar: () => gridStar(c),
-          sub: [champion, shortDate(c.created_at), "Rec " + clock(c.start)].filter(Boolean).join(" · "),
+          sub: [champion, shortDate(c.created_at), "at " + clock(c.start)].filter(Boolean).join(" · "),
         });
         more.before(card);
       }

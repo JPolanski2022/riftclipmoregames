@@ -189,6 +189,9 @@ h1.large { font-size: 32px; line-height: 1.1; letter-spacing: -.01em; padding: 4
 .mhead + .tiles + .form + .qlist, .form + .qlist { margin-top: 10px; }
 
 /* me */
+.chips + .note { margin-top: 10px; }
+.crow.me-link { grid-template-columns: minmax(0, 1fr) auto; padding: 12px 14px 12px 16px; }
+.crow.me-link .who { display: grid; gap: 2px; }
 .profile { display: flex; align-items: center; gap: 14px; }
 .profile h2 { font-size: 20px; }
 .profile .meta { font-size: 13px; word-break: break-all; }
@@ -577,10 +580,10 @@ html[data-look=scoreboard] .score-chip.hi b { color: var(--ll-ink); }
 .sb-top-r { text-align: right; font-size: 12px; }
 
 /* one match in the list */
-.sb-item { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 28px; border-radius: 4px; overflow: hidden; background: var(--sb-remake-bg); box-shadow: inset 6px 0 0 var(--sb-remake); }
-.sb-item.win { background: var(--sb-win-bg); box-shadow: inset 6px 0 0 var(--sb-win); }
-.sb-item.loss { background: var(--sb-loss-bg); box-shadow: inset 6px 0 0 var(--sb-loss); }
-.sb-row { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "champ meta" "champ kda" "items items" "stats stats"; gap: 4px 12px; align-items: center; padding: 10px 8px 10px 16px; color: var(--ll-ink); min-width: 0; }
+.sb-item { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 28px; border-radius: 4px; overflow: hidden; background: var(--sb-remake-bg); }
+.sb-item.win { background: var(--sb-win-bg); }
+.sb-item.loss { background: var(--sb-loss-bg); }
+.sb-row { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "champ meta" "champ kda" "items items" "stats stats"; gap: 4px 12px; align-items: center; padding: 10px 8px 10px 12px; color: var(--ll-ink); min-width: 0; }
 .sb-meta { grid-area: meta; display: flex; align-items: baseline; gap: 6px; font-size: 12px; color: var(--ll-ink-muted); min-width: 0; white-space: nowrap; overflow: hidden; }
 .sb-meta .sb-q { order: 2; font-weight: 600; color: var(--ll-ink-muted); }
 .sb-meta .sb-res { order: 1; font-size: 13px; font-weight: 700; }
@@ -606,7 +609,7 @@ html[data-look=scoreboard] .score-chip.hi b { color: var(--ll-ink); }
 .sb-chev .ic { display: inline-flex; transform: rotate(90deg); transition: transform .18s var(--ease); }
 .sb-item.open .sb-chev .ic { transform: rotate(-90deg); }
 .sb-row:active { background: rgba(127, 127, 127, .08); }
-.sb-panel { grid-column: 1 / -1; padding: 8px; background: var(--ll-surface-2); box-shadow: inset 6px 0 0 var(--ll-line-strong); }
+.sb-panel { grid-column: 1 / -1; padding: 8px; background: var(--ll-surface-2); }
 .sb-panel .sb-board { gap: 6px; }
 .sb-wait { padding: 16px; text-align: center; font-size: 13px; }
 .sb-more { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: var(--tap); margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--sb-win-ink); }
@@ -1025,6 +1028,8 @@ html[data-theme=keycap] .chips button.on, html[data-theme=keycap] .ins-seg butto
 html[data-theme=keycap] .links a { border-radius: 999px; background: var(--kc-porcelain); border: 0; box-shadow: var(--kc-shadow-raised); }
 html[data-theme=keycap] .links a .dim { color: var(--kc-accent-text); }
 /* The tab bar: plain icons; the current tab's icon sits in an obsidian key. */
+/* The bottom bar is solid: the bar colour over the page colour. */
+html[data-theme] .tabbar { background: linear-gradient(var(--ll-bar), var(--ll-bar)), var(--ll-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
 html[data-theme=keycap] .tabbar button { background: transparent; box-shadow: none; border: 0; border-radius: 0; color: var(--kc-ink-muted); }
 html[data-theme=keycap] .tabbar button.on { color: var(--kc-ink); }
 html[data-theme=keycap] .tabbar button.on .ic { background: var(--kc-obsidian); box-shadow: var(--kc-shadow-obsidian); color: var(--kc-on-obsidian); border-radius: 10px; padding: 3px 12px; }

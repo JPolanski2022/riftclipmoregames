@@ -176,7 +176,7 @@ a.opgg:hover { color: var(--cd-dark-green); border-bottom-color: var(--cd-dark-g
 /* ---------- clip cards: pictures keep dark labels */
 .cc .th { border-radius: 12px; box-shadow: var(--cd-shadow-sm); }
 .cc.on .th { box-shadow: 0 0 0 2px var(--cd-primary); }
-.cc .th .len, .cc .th .auto { border-radius: 999px; background: rgba(30, 49, 56, .85); color: #fff; }
+.cc .th .len, .cc .th .own { border-radius: 999px; background: rgba(30, 49, 56, .85); color: #fff; }
 .star { background: rgba(30, 49, 56, .7); }
 .cc .acts > button { background: rgba(30, 49, 56, .85); color: #fff; border-color: transparent; }
 .cc .th.empty { background: var(--cd-soft-2); }

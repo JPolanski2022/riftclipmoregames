@@ -456,3 +456,9 @@ test("a death report that arrives late refreshes the match once", async () => {
   // Known now: no more asking.
   assert.equal(run("var again = 0; withDeathReport(() => again++); again"), 1);
 });
+
+test("the phone's settings screen has its own address under Me", () => {
+  const parse = vm.runInNewContext(mobile.slice(mobile.indexOf("function parse(hash)"), mobile.indexOf("const curScreen")) + ";parse");
+  assert.equal(parse("#/me/settings").kind, "settings");
+  assert.equal(parse("#/me").tab, "me");
+});

@@ -181,7 +181,7 @@ a.opgg:hover { color: var(--nr-blue); border-bottom-color: var(--nr-blue); }
 .cc .th { border-radius: 12px; box-shadow: inset 0 0 0 1px var(--nr-border); }
 .cc:hover .th { box-shadow: inset 0 0 0 1px var(--nr-border-strong); }
 .cc.on .th { box-shadow: 0 0 0 2px var(--nr-ink); }
-.cc .th .len, .cc .th .auto { border-radius: 6px; background: rgba(0, 0, 0, .78); color: var(--nr-ink); }
+.cc .th .len, .cc .th .own { border-radius: 6px; background: rgba(0, 0, 0, .78); color: var(--nr-ink); }
 .star { background: rgba(0, 0, 0, .66); }
 .cc .acts > button { background: rgba(0, 0, 0, .82); color: var(--nr-ink); border-color: var(--nr-border); }
 .cc .th.empty { background: var(--nr-solid-strong); }

@@ -306,6 +306,7 @@ function parse(hash) {
   let m;
   if ((m = hash.match(/^#\/m\/(\d+)(?:\?clip=(\d+))?$/))) return { kind: "match", id: Number(m[1]), clip: m[2] ? Number(m[2]) : null };
   if ((m = hash.match(/^#\/c\/(.+)$/))) return { kind: "champion", name: decodeURIComponent(m[1]) };
+  if (hash === "#/me/settings") return { kind: "settings" };
   if ((m = hash.match(/^#\/clip\/(\d+)$/))) return { kind: "clip", id: Number(m[1]) };
   const tab = (hash.match(/^#\/(matches|clips|champions|insights|me)$/) || [])[1];
   return { kind: "root", tab: tab || "matches" };
@@ -326,6 +327,9 @@ function makeScreen(hash) {
   } else if (r.kind === "clip") {
     scr.title = "Clip";
     scr.build = (s) => buildClip(s, r.id);
+  } else if (r.kind === "settings") {
+    scr.title = "Settings";
+    scr.build = buildSettings;
   } else if (r.kind === "champion") {
     scr.title = r.name;
     scr.build = (s) => buildChampion(s, r.name);
@@ -560,7 +564,7 @@ function start(hash) {
   shell.views.replaceChildren();
   drawTabbar();
   const r = parse(hash);
-  curTab = r.kind === "root" ? r.tab : r.kind === "champion" ? "champions" : r.kind === "clip" ? "clips" : (hash ? "matches" : curTab);
+  curTab = r.kind === "root" ? r.tab : r.kind === "champion" ? "champions" : r.kind === "clip" ? "clips" : r.kind === "settings" ? "me" : (hash ? "matches" : curTab);
   const root = makeScreen(TABS[curTab].root);
   stacks[curTab].push(root);
   shell.views.append(root.el);
@@ -894,7 +898,7 @@ function clipCard(c, thumbs) {
   setPicture(th, url);
   const champ = clipChampion(c);
   return h("a", { class: "cl-card", href: `#/clip/${c.id}`, onclick: (e) => { e.preventDefault(); go(`#/clip/${c.id}`); } },
-    th, h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, [champ, "Rec " + clock(c.start), dayLabel(c.created_at)].filter(Boolean).join(" · ")));
+    th, h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, [champ, "at " + clock(c.start), dayLabel(c.created_at)].filter(Boolean).join(" · ")));
 }
 
 /** The clips of one match, on its page. */
@@ -1040,7 +1044,6 @@ async function buildMe(scr) {
   const axis = h("div", { class: "axis num" }, h("span", {}, new Date(weeks[0].from * 1000).toLocaleDateString([], { month: "short", day: "numeric" })), h("span", {}, "This week"));
 
   const queues = [...index.reduce((n, m) => { const e = n.get(queueKey(m)) || { w: 0, l: 0, n: 0 }; e.n++; e.w += m.r === "win"; e.l += m.r === "loss"; return n.set(queueKey(m), e); }, new Map())].sort((a, b) => b[1].n - a[1].n);
-  const newest = index[0];
 
   put(scr.body, title,
     h("div", { class: "card profile" },
@@ -1053,18 +1056,27 @@ async function buildMe(scr) {
       h("div", { class: "qlist" }, ...queues.map(([q, e]) => h("div", {}, h("span", {}, q), h("span", { class: "num dim" }, `${plural(e.n, "game")} · `, h("span", { class: (e.pct = winPct(e.w, e.l)) === null ? "dim" : e.pct >= 50 ? "up" : "down" }, e.pct === null ? "—" : `${e.pct}%`)))))),
     accounts.length > 1 ? h("div", { class: "card" }, h("h3", {}, "Accounts"),
       h("div", { class: "qlist" }, ...accounts.map(([a, n]) => h("div", {}, h("span", {}, a), h("span", { class: "num dim" }, plural(n, "game")))))) : null,
-    h("div", { class: "card" }, h("h3", {}, "Stealth mode"),
-      h("div", { class: "chips", role: "tablist", "aria-label": "Stealth mode" }, ...[[false, "Off"], [true, "On"]].map(([on, label]) =>
-        h("button", { class: on === stealth ? "on" : "", role: "tab", "aria-selected": String(on === stealth), type: "button", onclick: () => { if (on !== stealth) { setPref("stealth", on ? "1" : "0"); location.reload(); } } }, label))),
-      h("p", { class: "dim note" }, "No pictures: champions, icons, ranks, items and clip thumbnails are left out (and not even downloaded), clips stay blank until you press play, icons turn grey and the tab is titled \"Stats\". Just on this device.")),
-    h("div", { class: "card" }, h("h3", {}, "Theme"),
-      h("div", { class: "chips", role: "tablist", "aria-label": "Theme" }, ...[["night", "Night Relay"], ["linen", "Linen & Ink"], ["keycap", "Keycap"], ["coverdash", "Coverdash"]].map(([k, label]) =>
-        h("button", { class: k === theme ? "on" : "", role: "tab", "aria-selected": String(k === theme), type: "button", onclick: () => { if (k !== theme) { setPref("theme", k); location.reload(); } } }, label))),
-      h("p", { class: "dim note" }, "Night Relay: black, hairlines and white text, colour only for results. Linen & Ink: warm paper and ink. Keycap: soft grey panels and buttons like physical keys, with one lime signal. Coverdash: white cards on cream, teal-navy ink and brand green (always light). Linen and Keycap go light or dark with your phone. Just on this device." + (stream() ? " The Stream look has its own colours, so the theme shows with Classic and Scoreboard." : ""))),
+    h("a", { class: "crow me-link", href: "#/me/settings", onclick: (e) => { e.preventDefault(); go("#/me/settings"); } },
+      h("span", { class: "who" }, h("b", {}, "Settings"), h("span", { class: "meta" }, "Look, theme, stealth mode, storage, password")), icon("chev")));
+}
+
+/** Everything on Me that is a setting, on its own screen. */
+async function buildSettings(scr) {
+  const index = await loadIndex();
+  const newest = index[0];
+  put(scr.body,
     h("div", { class: "card" }, h("h3", {}, "Look"),
       h("div", { class: "chips", role: "tablist", "aria-label": "Look" }, ...[["classic", "Classic"], ["scoreboard", "Scoreboard"], ["stream", "Stream"]].map(([k, label]) =>
         h("button", { class: k === look ? "on" : "", role: "tab", "aria-selected": String(k === look), type: "button", onclick: () => { if (k !== look) { setPref("look", k); location.reload(); } } }, label))),
       h("p", { class: "dim note" }, "Scoreboard: dense match rows tinted by result, your rank on top, and full scoreboards on each match. Stream: a music-app style, always dark: flat rows with square art and pill buttons.")),
+    h("div", { class: "card" }, h("h3", {}, "Theme"),
+      h("div", { class: "chips", role: "tablist", "aria-label": "Theme" }, ...[["night", "Night Relay"], ["linen", "Linen & Ink"], ["keycap", "Keycap"], ["coverdash", "Coverdash"]].map(([k, label]) =>
+        h("button", { class: k === theme ? "on" : "", role: "tab", "aria-selected": String(k === theme), type: "button", onclick: () => { if (k !== theme) { setPref("theme", k); location.reload(); } } }, label))),
+      h("p", { class: "dim note" }, "Night Relay: black, hairlines and white text, colour only for results. Linen & Ink: warm paper and ink. Keycap: soft grey panels and buttons like physical keys, with one lime signal. Coverdash: white cards on cream, teal-navy ink and brand green (always light). Linen and Keycap go light or dark with your phone. Just on this device." + (stream() ? " The Stream look has its own colours, so the theme shows with Classic and Scoreboard." : ""))),
+    h("div", { class: "card" }, h("h3", {}, "Stealth mode"),
+      h("div", { class: "chips", role: "tablist", "aria-label": "Stealth mode" }, ...[[false, "Off"], [true, "On"]].map(([on, label]) =>
+        h("button", { class: on === stealth ? "on" : "", role: "tab", "aria-selected": String(on === stealth), type: "button", onclick: () => { if (on !== stealth) { setPref("stealth", on ? "1" : "0"); location.reload(); } } }, label))),
+      h("p", { class: "dim note" }, "No pictures: champions, icons, ranks, items and clip thumbnails are left out (and not even downloaded), clips stay blank until you press play, icons turn grey and the tab is titled \"Stats\". Just on this device.")),
     storageCard(index),
     passwordCard(),
     h("div", { class: "card" }, h("h3", {}, "Online history"),
@@ -1397,7 +1409,7 @@ function sbRow(m) {
     rowScore(m),
     multi ? h("em", { class: "sb-multi" }, multi) : null);
   const stats = h("div", { class: "sb-stats num" },
-    n?.kp != null ? h("span", { class: "sb-kpv" }, `P/Kill ${n.kp}%`) : null,
+    n?.kp != null ? h("span", { class: "sb-kpv" }, `${n.kp}% kill participation`) : null,
     n?.me?.cs ? h("span", {}, `CS ${n.me.cs}${n.csm ? ` (${n.csm})` : ""}`) : null,
     b?.damage ? h("span", {}, `${shortNum(b.damage)} dmg`) : null,
     n && shortRank(n.me) ? h("span", { class: "sb-tier" }, tierName(n.me.rank_tier) + (APEX.includes(n.me.rank_tier) ? "" : " " + (n.me.rank_division || ""))) : null);
@@ -1478,7 +1490,7 @@ function sbProfile(index) {
 const ROLE_ORDER = [["TOP", "Top"], ["JUNGLE", "Jg"], ["MIDDLE", "Mid"], ["BOTTOM", "Bot"], ["UTILITY", "Sup"]];
 const roleKey = (pos) => ({ MID: "MIDDLE", ADC: "BOTTOM", SUPPORT: "UTILITY" })[pos] || pos;
 
-/** The last 20 games: record ring, average K/D/A and kill share, top champions, roles. */
+/** The last 20 games: record ring, average K/D/A and kill participation, top champions, roles. */
 function sbSummary(list) {
   const recent = list.slice(0, 20);
   if (!recent.length) return null;
@@ -1514,7 +1526,7 @@ function sbSummary(list) {
         h("div", { class: "sb-avg" },
           h("div", { class: "num" }, `${(k / n).toFixed(1)} / `, h("span", { class: "sb-d" }, (d / n).toFixed(1)), ` / ${(a / n).toFixed(1)}`),
           h("b", { class: "num" }, `${kdaText(k, d, a)}:1`),
-          kpN ? h("div", { class: "sb-kp num" }, `P/Kill ${Math.round(kpSum / kpN)}%`) : null),
+          kpN ? h("div", { class: "sb-kp num" }, `${Math.round(kpSum / kpN)}% kill participation`) : null),
         roleBox,
         h("div", { class: "sb-top" }, ...top.map(([name, e]) => h("div", {},
           champ(name, "xs"),
@@ -1575,7 +1587,7 @@ function sbMatchHead(m, s, me, players, opgg) {
         h("span", { class: "num" }, `${kdaText(k, d, a)}:1 KDA`),
         multi ? h("em", { class: "sb-multi" }, multi) : null),
       h("div", { class: "sb-stats num" },
-        n?.kp != null ? h("span", { class: "sb-kpv" }, `P/Kill ${n.kp}%`) : null,
+        n?.kp != null ? h("span", { class: "sb-kpv" }, `${n.kp}% kill participation`) : null,
         me?.cs ? h("span", {}, `CS ${me.cs}${n?.csm ? ` (${n.csm})` : ""}`) : null,
         b?.damage ? h("span", {}, `Damage ${b.damage.toLocaleString()}`) : null,
         opgg.gold != null ? h("span", { class: opgg.gold >= 0 ? "sb-good" : "sb-bad" }, `Team gold lead ${signedShort(opgg.gold)}`) : null),
@@ -1586,7 +1598,7 @@ function sbMatchHead(m, s, me, players, opgg) {
 }
 
 /** Both teams as tables: champion with spells and runes, player and rank,
- *  K/D/A with kill share, damage to champions, CS, items. */
+ *  K/D/A with kill participation, damage to champions, CS, items. */
 function sbScoreboard(players, links, m) {
   if (!players.length) return h("div", { class: "card" }, h("h3", {}, "Players"), h("div", { class: "dim" }, "No player information for this match (imported from Outplayed)."));
   const me = players.find((p) => p.is_me);

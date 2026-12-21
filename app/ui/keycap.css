@@ -149,12 +149,10 @@ input::placeholder { color: var(--kc-ink-faint); }
 .chip.on .n { color: var(--kc-on-obsidian); opacity: .7; }
 
 /* ---------- rail: a recessed sidebar; icons in obsidian key tiles; the
-   active row is a porcelain key with a lime marker */
+   active row is a porcelain key */
 .nav .tabs button, .nav .rail-toggle { background: transparent; box-shadow: none; border-radius: 12px; color: var(--kc-ink-muted); }
 .nav .tabs button:hover:not(:disabled) { background: var(--hover); color: var(--kc-ink); filter: none; }
 .nav .tabs button.active, .nav .tabs button.active:hover:not(:disabled) { background: var(--kc-porcelain); box-shadow: var(--kc-shadow-raised); color: var(--kc-ink); position: relative; }
-/* The lime marker sits inside the key's left edge (the row clips anything outside it). */
-.nav .tabs button.active::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--kc-accent); box-shadow: 0 0 8px var(--kc-accent-glow); }
 .nav .tabs .ti { width: 28px; height: 28px; margin: -4px 0; border-radius: 10px; background: var(--kc-obsidian); box-shadow: var(--kc-shadow-obsidian); color: var(--kc-on-obsidian) !important; }
 .nav .tabs .ti .nav-symbol { width: 16px; height: 16px; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .6)); }
 .nav .tabs button:not(.active) .ti { opacity: .9; }
@@ -226,7 +224,7 @@ a.opgg:hover { color: var(--kc-accent-text); border-bottom-color: var(--kc-accen
 /* ---------- clip cards: pictures keep dark labels */
 .cc .th { border-radius: 14px; box-shadow: var(--kc-shadow-raised); }
 .cc.on .th { box-shadow: 0 0 0 2px var(--kc-ink); }
-.cc .th .len, .cc .th .auto { border-radius: 999px; background: rgba(10, 11, 14, .78); color: #f2f3f6; }
+.cc .th .len, .cc .th .own { border-radius: 999px; background: rgba(10, 11, 14, .78); color: #f2f3f6; }
 .star { background: rgba(10, 11, 14, .66); box-shadow: none; }
 .cc .acts > button { background: rgba(10, 11, 14, .82); color: #f2f3f6; box-shadow: none; }
 .cc .th.empty { background: var(--kc-sunken); }
