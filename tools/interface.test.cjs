@@ -501,3 +501,22 @@ test("the queue filter offers every queue, and forgets one that is gone", () => 
   run('state.matches = games.slice(1, 2); renderHistoryFilters();');
   assert.equal(run("hist.queue"), "all");
 });
+
+test("a pressed key gets the name the hotkey reader knows", () => {
+  const run = desktopApp({});
+  const name = (e) => run(`keyName(${JSON.stringify({ key: "", code: "", ...e })})`);
+  assert.equal(name({ code: "F10", key: "F10" }), "F10");
+  assert.equal(name({ code: "KeyQ", key: "a" }), "A"); // AZERTY
+  assert.equal(name({ code: "Digit7", key: "&" }), "7");
+  assert.equal(name({ code: "Numpad3", key: "3" }), "Numpad3");
+  assert.equal(name({ code: "ArrowUp", key: "ArrowUp" }), "Up");
+  assert.equal(name({ code: "Tab", key: "Tab" }), null); // the scoreboard
+  assert.equal(name({ code: "Enter", key: "Enter" }), null);
+  assert.equal(run('keyMods({ ctrlKey: true, shiftKey: true }).join("+")'), "Ctrl+Shift");
+  assert.equal(run('keyClash(["F9", "F7", " f9 "])'), " f9 ");
+  assert.equal(run('keyClash(["F9", "F7", "Ctrl+F9"])'), null);
+  // Every name it can give is one engine/hotkey.rs reads.
+  const rust = read("crates/engine/src/hotkey.rs");
+  for (const code of ["Space", "Insert", "Delete", "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Pause", "ScrollLock"])
+    assert.ok(rust.includes(`"${name({ code }).toLowerCase()}" =>`), code);
+});

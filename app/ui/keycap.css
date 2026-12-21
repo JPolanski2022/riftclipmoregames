@@ -243,11 +243,6 @@ a.opgg:hover { color: var(--kc-accent-text); border-bottom-color: var(--kc-accen
 .champ.xl { border-radius: 14px; }
 
 /* ---------- settings */
-.set-nav { margin-top: 12px; padding: 12px; border-radius: 22px; background: var(--kc-sunken); border: 0; box-shadow: var(--kc-shadow-sunken); top: 0; }
-.set-nav nav button { border-radius: 12px; background: transparent; box-shadow: none; color: var(--kc-ink-muted); }
-.set-nav nav button:hover:not(:disabled) { background: var(--hover); color: var(--kc-ink); filter: none; }
-.set-nav nav button.active { background: var(--kc-porcelain); box-shadow: var(--kc-shadow-raised); color: var(--kc-ink); }
-.set-back { margin: 0 0 12px; }
 .theme-card { background: var(--kc-surface); box-shadow: var(--kc-shadow-raised); border: 0; border-radius: 14px; }
 .theme-card.on { box-shadow: var(--kc-shadow-raised), 0 0 0 2px var(--kc-ink); }
 

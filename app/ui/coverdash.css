@@ -194,11 +194,6 @@ a.opgg:hover { color: var(--cd-dark-green); border-bottom-color: var(--cd-dark-g
 .champ.xl { border-radius: 12px; }
 
 /* ---------- settings */
-.set-nav { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--cd-white); border: 1px solid var(--cd-border); box-shadow: var(--cd-shadow-sm); top: 0; }
-.set-nav nav button { border-radius: 12px; background: transparent; border: 0; color: var(--cd-muted-fg); }
-.set-nav nav button:hover:not(:disabled) { background: var(--hover); color: var(--cd-primary); }
-.set-nav nav button.active { background: rgba(89, 202, 134, .18); color: var(--cd-primary); }
-.set-back { margin: 0 0 12px; }
 .theme-card { background: var(--cd-white); border: 1px solid var(--cd-border); border-radius: 12px; }
 .theme-card.on { border-color: var(--cd-primary); box-shadow: 0 0 0 1px var(--cd-primary); }
 

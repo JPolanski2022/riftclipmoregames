@@ -141,7 +141,7 @@ const Nav = (() => {
   }
 
   function open() {
-    if (!$("modal").hidden || state.tab === "settings") return;
+    if (!$("modal").hidden) return;
     const dialog = $("quick-find");
     $("find-input").value = "";
     if (!dialog.open) dialog.showModal();

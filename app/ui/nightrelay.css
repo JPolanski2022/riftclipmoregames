@@ -192,11 +192,6 @@ a.opgg:hover { color: var(--nr-blue); border-bottom-color: var(--nr-blue); }
 .champ.xl { border-radius: 12px; }
 
 /* ---------- settings */
-.set-nav { margin-top: 12px; padding: 12px; border-radius: 16px; background: var(--nr-surface); border: 1px solid var(--nr-border); box-shadow: none; top: 0; }
-.set-nav nav button { border-radius: 8px; background: transparent; border-color: transparent; color: var(--nr-ink-muted); }
-.set-nav nav button:hover:not(:disabled) { background: var(--nr-surface-hover); color: var(--nr-ink); }
-.set-nav nav button.active { background: var(--nr-surface-hover); color: var(--nr-ink); }
-.set-back { margin: 0 0 12px; }
 
 /* ---------- Watch / Review: plain tabs, the active one a wash */
 .mode-tabs { background: transparent; border: 1px solid var(--nr-border); border-radius: 10px; padding: 3px; }

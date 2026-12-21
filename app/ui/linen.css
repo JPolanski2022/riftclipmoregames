@@ -184,11 +184,6 @@ a.opgg:hover { color: var(--ll-accent); border-bottom-color: var(--ll-accent); }
 .champ.xl { border-radius: 8px; }
 
 /* ---------- settings */
-.set-nav { margin-top: 12px; padding: 12px; border-radius: 4px; background: var(--ll-surface); border: 0; box-shadow: none; top: 0; }
-.set-nav nav button { border-radius: 8px; background: transparent; color: var(--ll-ink-muted); }
-.set-nav nav button:hover:not(:disabled) { background: var(--ll-hover); color: var(--ll-ink); }
-.set-nav nav button.active { background: var(--ll-surface-3); color: var(--ll-ink); }
-.set-back { margin: 0 0 12px; }
 
 /* ---------- sub tabs, search */
 .subtabs { border-bottom: 0; gap: 4px; padding: 3px; background: var(--ll-surface-3); border: 0; border-radius: 999px; align-self: flex-start; }

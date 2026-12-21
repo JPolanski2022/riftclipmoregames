@@ -231,7 +231,7 @@ async function clipAudioDialog(c, tracks, after) {
       h("input", { type: "radio", name: "clip-audio", value: k, checked: k === current, onchange: () => { chosen = k; } }),
       h("span", {}, audioLabel(k))));
     openModal(false, h("h3", {}, "Clip sound"),
-      h("div", { class: "sub" }, fromClip ? "The clip carries each sound on its own track, so its sound is made again from those, with or without the full recording. Volumes come from Settings › Audio." : "The clip is cut again from the match's full recording with the sound you pick. Volumes come from Settings › Audio."),
+      h("div", { class: "sub" }, fromClip ? "The clip carries each sound on its own track, so its sound is made again from those, with or without the full recording. Volumes come from Settings › Recording." : "The clip is cut again from the match's full recording with the sound you pick. Volumes come from Settings › Recording."),
       h("div", { class: "radio-list" }, ...opts),
       h("div", { class: "btns" },
         h("button", { onclick: () => done(null) }, "Cancel"),
@@ -776,9 +776,7 @@ function showTab(tab) {
     return;
   }
   if (view !== "normal") setView("normal");
-  // Settings is a page of its own, without the sidebar; Back returns to where you were.
   if (tab === "settings" && state.tab !== "settings") { state.backTab = state.tab || "matches"; $("view-settings").scrollTop = 0; }
-  document.body.classList.toggle("settings-open", tab === "settings");
   const returningToInsights = tab === "insights" && state.tab === "matches" && state.matchFrom === "insights" && state.reviewIndex != null;
   const returningToHistory = tab === "history" && (state.tab === "matches" || state.tab === "settings");
   if (state.tab === "history") {
@@ -839,8 +837,9 @@ const bytesText = (n) => {
 const storageSel = new Set();
 let storageAll = false;
 
-function openSettingsSection(name) {
-  savePref("settingsSection", name);
+function openSettingsPage(key) {
+  if (state.tab === "settings") return showSettingsPage(key);
+  savePref("settingsPage", key);
   showTab("settings");
 }
 
@@ -881,7 +880,7 @@ async function renderStorage(snapshot) {
         st.cache_bytes > 0 ? h("button", { class: "ghost", onclick: async () => { const n = await invoke("clear_web_cache").catch(fail); if (n !== undefined) { toast(`Freed ${bytesText(n)}`); renderStorage(); } } }, "Clear") : null),
       tile("App data", bytesText(st.data_bytes), "Library and game icons")),
     h("p", { class: "dim st-rule" }, rules.length ? `Full recordings are kept: ${rules.join(", ")}; older ones are deleted by themselves. Clips always stay.` : "Full recordings are kept until you delete them.",
-      " ", h("a", { href: "#", onclick: (e) => { e.preventDefault(); openSettingsSection("Storage"); } }, "Change")));
+      " ", h("a", { href: "#", onclick: (e) => { e.preventDefault(); openSettingsPage("recording"); } }, "Change")));
 
   // ---- full recordings
   const recs = st.recordings;
@@ -931,7 +930,7 @@ async function renderStorage(snapshot) {
   let online;
   if (!o.signed_in) {
     online = h("div", { class: "card st-card" }, h("h3", {}, "Online"),
-      h("p", { class: "dim st-rule" }, "Nothing is online: Riftclips isn't signed in to an online history. ", h("a", { href: "#", onclick: (e) => { e.preventDefault(); openSettingsSection("Online history"); } }, "Set it up")));
+      h("p", { class: "dim st-rule" }, "Nothing is online: Riftclips isn't signed in to an online history. ", h("a", { href: "#", onclick: (e) => { e.preventDefault(); openSettingsPage("online"); } }, "Set it up")));
   } else {
     const pct = Math.min(100, (100 * o.clips_bytes) / o.quota_bytes);
     const reason = (c) => (c.web === 1 ? "Kept online by you" : c.favorite && o.favorites ? "Favorite" : "Recent");
@@ -949,7 +948,7 @@ async function renderStorage(snapshot) {
       h("div", { class: "st-legend" }, h("span", {}, h("i", { class: "clips" }), `Clips' web copies ${bytesText(o.clips_bytes)}`), h("span", {}, h("i", { class: "free" }), `${bytesText(Math.max(0, o.quota_bytes - o.clips_bytes))} left of the free ${bytesText(o.quota_bytes)}`)),
       h("p", { class: "dim st-rule" },
         o.auto_upload ? `Matches upload after each game. Clips go online when they are ${[o.favorites ? "favorites" : "", o.recent_days ? `made in the last ${o.recent_days} days` : ""].filter(Boolean).join(" or ") || "kept online by you"}${o.budget_bytes ? `, up to ${bytesText(o.budget_bytes)} in all` : ""}, and leave when they no longer are.` : "Automatic uploads are off: nothing new goes online.",
-        " ", h("a", { href: "#", onclick: (e) => { e.preventDefault(); openSettingsSection("Online history"); } }, "Change")),
+        " ", h("a", { href: "#", onclick: (e) => { e.preventDefault(); openSettingsPage("online"); } }, "Change")),
       o.clips.length ? h("div", { class: "st-list" }, ...o.clips.map(clipRow)) : h("div", { class: "empty" }, "No clips online."),
       o.kept_off.length ? h("div", { class: "st-sub" }, h("h4", {}, "Kept off the web by you"),
         h("div", { class: "st-list" }, ...o.kept_off.map((c) => h("div", { class: "st-row" },
@@ -1044,7 +1043,7 @@ async function renderHome() {
     box.replaceChildren(...[heading, statusLine,
       h("div", { class: "card home-empty" }, h("h2", {}, "Your games will show up here."),
         h("p", { class: "dim" }, "Riftclips records each League match by itself, marks your kills, deaths and objectives, and makes clips of them. Play a game with Riftclips running in the tray, and it opens here afterwards with the moments to rewatch and how it went."),
-        h("p", { class: "dim" }, "Have old Outplayed clips? Import them in Settings › Import from Outplayed."))].filter(Boolean));
+        h("p", { class: "dim" }, "Have old Outplayed clips? Import them in Settings › Clips."))].filter(Boolean));
     return;
   }
   const last = ms[0];
@@ -1283,7 +1282,6 @@ async function loadInsights() {
   RiftInsights.render(root, matches, { tabsClass: "review-tabs", reviewQueue, champIcon: (name, cls) => { wantIcons([name]); return champIcon(name, cls); } });
 }
 $("logo-mark").append(h("img", { src: "img/icon-64.png", alt: "" }));
-$("settings-back").querySelector(".ti").append(icon("chevl"));
 
 // Window controls: the window has no system frame, so the title bar is ours.
 (function titleBar() {
@@ -1299,24 +1297,25 @@ $("settings-back").querySelector(".ti").append(icon("chevl"));
   win.onResized(sync);
   sync();
 })();
-$("settings-back").addEventListener("click", closeSettings);
 function closeSettings() { showTab(state.backTab && state.backTab !== "settings" ? state.backTab : "home"); }
 
-/** Settings show one section at a time, chosen from the list beside them. */
-function buildSettingsNav() {
-  const cards = [...$("settings-form").querySelectorAll(".settings-grid > .card")];
-  const names = cards.map((c) => (c.querySelector("h3") ? c.querySelector("h3").firstChild.textContent : "Section"));
-  let on = Math.max(0, names.indexOf(loadPref("settingsSection", names[0])));
-  const links = names.map((name, i) => h("button", { type: "button", onclick: () => show(i) }, name));
-  function show(i) {
-    on = i;
-    savePref("settingsSection", names[i]);
-    cards.forEach((c, j) => { c.hidden = j !== i; });
-    links.forEach((l, j) => { l.classList.toggle("active", j === i); l.setAttribute("aria-current", j === i ? "page" : "false"); });
-    $("view-settings").scrollTop = 0;
-  }
-  $("settings-sections").replaceChildren(...links);
-  show(on);
+const SETTINGS_TABS = [["recording", "Recording"], ["clips", "Clips"], ["ingame", "In game"], ["hotkeys", "Hotkeys"], ["appearance", "Appearance"], ["online", "Online history"], ["app", "App"]];
+/** Settings show one page at a time. All of them stay in the form, so Save
+ *  takes everything that changed, whichever page is open. */
+function showSettingsPage(key, focus) {
+  const open = SETTINGS_TABS.some(([k]) => k === key) ? key : "recording";
+  savePref("settingsPage", open);
+  for (const page of $("settings-form").querySelectorAll(".set-page")) page.hidden = page.dataset.page !== open;
+  $("settings-tabs").replaceChildren(...SETTINGS_TABS.map(([k, label], i) => h("button", { type: "button", role: "tab", id: "set-tab-" + k, class: k === open ? "active" : "",
+    "aria-selected": String(k === open), "aria-controls": "settings-form", tabindex: k === open ? 0 : -1,
+    onclick: () => { showSettingsPage(k); $("view-settings").scrollTop = 0; },
+    onkeydown: (e) => {
+      const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: SETTINGS_TABS.length - 1 }[e.key];
+      if (to === undefined || !SETTINGS_TABS[to]) return;
+      e.preventDefault();
+      showSettingsPage(SETTINGS_TABS[to][0], true);
+    } }, label)));
+  if (focus) $("set-tab-" + open).focus();
 }
 
 function renderCounts() {
@@ -3796,7 +3795,7 @@ async function deleteMatch() {
 
 document.addEventListener("keydown", (e) => {
   if ($("quick-find").open || e.defaultPrevented || e.isComposing) return;
-  if ($("modal").hidden && state.tab !== "settings" && e.ctrlKey && !e.altKey && !e.shiftKey) {
+  if ($("modal").hidden && e.ctrlKey && !e.altKey && !e.shiftKey) {
     if (e.key.toLowerCase() === "k") { e.preventDefault(); Nav.open(); return; }
     if (e.key === "\\" && view === "normal") { e.preventDefault(); if (!e.repeat) Nav.toggle(); return; }
   }
@@ -4272,7 +4271,7 @@ function renderChampSelect() {
       h("div", { class: "cs-empty" },
         h("h3", {}, "Not in champ select right now"),
         h("p", { class: "dim" }, "When a champ select starts, this page fills in with both teams' picks, the ranks and op.gg profiles of every player the League client shows, and build and matchup links for your champion against each enemy pick."),
-        h("p", { class: "dim" }, "Riftclips can open on this page automatically when champ select starts (Settings > Champ select).")));
+        h("p", { class: "dim" }, "Riftclips can open on this page automatically when champ select starts (Settings > In game).")));
     return;
   }
   wantIcons([...cs.allies, ...cs.enemies].map((s) => s.champion));
@@ -4452,7 +4451,7 @@ async function loadSettings() {
   showUpdate(lastUpdate);
 }
 
-/** Settings › Audio: which sounds are recorded (each on its own track, so
+/** Settings › Recording: which sounds are recorded (each on its own track, so
  *  every clip can pick its sound), their volumes, and the default sound. */
 function audioCard(s, field, check, card) {
   const a = { whole_computer: false, discord: false, mic: false, game_volume: 100, discord_volume: 100, mic_volume: 100, system_volume: 100, clip_default: "game_discord", ...(s.audio || {}) };
@@ -4484,12 +4483,12 @@ function audioCard(s, field, check, card) {
     wholeVol.hidden = !whole.checked;
   };
   for (const c of [discord, mic, whole]) c.addEventListener("change", sync);
-  const c = card("Audio",
-    h("p", { class: "dim" }, "The game is always recorded. Each sound switched on here is kept on its own track too, so each clip can use the game only, add Discord, add your voice, or everything: choose on the match player (Clips: …), or later with Sound on a clip."),
+  const c = card("Sound",
+    h("p", { class: "dim" }, "The game is always recorded. Everything else is kept on its own track, so each clip can use it or leave it out."),
     field("Game volume", null, vol("s-audio-game-vol", a.game_volume ?? 100)),
     field("Discord voice chat", "What Discord plays: your friends' voices, not yours. Discord must be open when the match starts.", discord),
     discordVol,
-    field("My microphone", "Your own voice, straight from your default microphone: it records whenever the mic hears you, even with push-to-talk or Discord mute, and without Discord's noise suppression. It is kept in the full recording even when a clip leaves it out.", mic),
+    field("My microphone", "Records whenever the mic hears you, even with push-to-talk or Discord mute, and without Discord's noise suppression.", mic),
     micDevField,
     micVol,
     field("Everything the computer plays", "Includes Discord, music and notifications too.", whole),
@@ -4504,33 +4503,30 @@ function renderSettings(info) {
   const check = (id, checked) => h("input", { type: "checkbox", id, checked });
   const num = (id, value, min, max, step) => h("input", { type: "number", id, value, min, max, step: step || 1 });
   const field = (label, hint, control, indent) => h("div", { class: "field" + (indent ? " indent" : "") },
-    h("label", { class: "name", htmlFor: control.id }, label, hint && h("span", { class: "hint" }, hint)), control);
-  const card = (title, ...fields) => h("div", { class: "card" }, h("h3", {}, title), ...fields);
+    h("label", { class: "name", htmlFor: control.id || control.querySelector("input")?.id }, label, hint && h("span", { class: "hint" }, hint)), control);
+  const card = (title, ...fields) => h("section", { class: "card" }, h("h3", {}, title), ...fields);
+  /** Cards in one or two columns. */
+  const page = (key, ...cols) => h("div", { class: "set-page" + (cols.length > 1 ? " two" : ""), "data-page": key }, ...cols.map((c) => h("div", {}, ...c)));
+  const keys = s.hotkeys;
 
   const fps = h("select", { id: "s-fps" }, h("option", { value: 60, selected: s.fps === 60 }, "60 fps"), h("option", { value: 30, selected: s.fps === 30 }, "30 fps"));
-  $("settings-form").replaceChildren(h("div", { class: "settings-grid" },
-    card("Recording",
-      field("Start Riftclips when I sign in to Windows", "It waits in the tray, so games are recorded without opening it.", check("s-autostart", s.start_with_windows)),
-      field("Record matches automatically", "Starts when the game has loaded and stops when it ends.", check("s-record", s.record_enabled)),
-      field("Ignore Practice Tool games", "Not recorded or kept at all, and earlier ones are left out of Home, Matches, Insights and the online history. Their clips stay in Clips.", check("s-ignore-practice", !!s.ignore_practice_tool)),
-      field("Frame rate", null, fps),
-      field("Video quality (Mbps)", "Higher looks better and uses more disk. 20 Mbps is about 9 GB per hour.", num("s-bitrate", s.bitrate_kbps / 1000, 1, 100, 1))),
-    audioCard(s, field, check, card),
-    card("Appearance",
-      field("Theme", "How the window looks. Shown right away; Save keeps it.",
-        h("select", { id: "s-theme", onchange: (e) => applyTheme(e.target.value) },
-          ...THEMES.map(([v, l]) => h("option", { value: v, selected: (s.theme || "linen") === v }, l)))),
-      h("div", { class: "theme-cards" }, ...THEMES.map(([v, l, d]) => h("button", { type: "button", class: "theme-card" + ((s.theme || "linen") === v ? " on" : ""), "data-theme-pick": v,
-        onclick: () => {
-          $("s-theme").value = v;
-          applyTheme(v);
-          for (const b of document.querySelectorAll(".theme-card")) b.classList.toggle("on", b.dataset.themePick === v);
-        } }, h("span", { class: "swatch sw-" + v }, h("i"), h("i"), h("i")), h("b", {}, l), h("span", { class: "dim" }, d)))),
-      field("Heading font", "Used for the champion name, page titles and section headings. Shown right away; Save keeps it.",
-        h("select", { id: "s-font", onchange: (e) => applyHeadingFont(e.target.value) },
-          ...HEADING_FONTS.map(([v, l]) => h("option", { value: v, selected: (s.heading_font || "inter") === v }, l))))),
-    card("Champ select",
-      field("Open Riftclips on the champ select page when champ select starts", "Shows both teams, ranks and op.gg profiles the client reveals, and build and matchup links.", check("s-cs-open", s.open_on_champ_select))),
+  $("settings-form").replaceChildren(
+    page("recording", [
+      card("Matches",
+        field("Record matches automatically", "Starts when the game has loaded and stops when it ends.", check("s-record", s.record_enabled)),
+        field("Ignore Practice Tool games", "Not recorded, and earlier ones are left out of Home, Matches, Insights and the online history. Their clips stay.", check("s-ignore-practice", !!s.ignore_practice_tool)),
+        field("Frame rate", null, fps),
+        field("Video quality (Mbps)", "Higher looks better and uses more disk: 20 is about 9 GB an hour. Changes apply from the next match.", num("s-bitrate", s.bitrate_kbps / 1000, 1, 100, 1))),
+      card("How long full recordings are kept",
+        h("p", { class: "dim" }, "Only the full recordings go; their clips, moments and stats stay."),
+        field("Newest matches to keep", "0 keeps every recording.", num("s-keep", s.keep_recent_recordings, 0, 1000)),
+        field("Delete after (days)", "0 turns this off.", num("s-days", s.retention_days, 0, 3650)),
+        field("Space to use at most (GB)", "The oldest go first. 0 means no limit.", num("s-gb", s.max_recordings_gb, 0, 100000)),
+        field("Folder", info.data_folder, h("span", { class: "set-btns" },
+          h("button", { type: "button", onclick: () => showTab("storage") }, "See what is stored"),
+          h("button", { type: "button", id: "s-folder", onclick: () => invoke("open_data_folder").catch(fail) }, "Open folder"))))],
+      [audioCard(s, field, check, card)]),
+    page("clips", [
     card("Automatic clips",
       field("Make clips automatically after each match", null, check("s-auto", a.enabled)),
       field("My kills", "Multikills become one clip.", check("s-kills", a.kills), true),
@@ -4539,78 +4535,167 @@ function renderSettings(info) {
       field("Objectives my team takes", "Dragon, Baron, Herald, turrets, inhibitors.", check("s-objectives", a.objectives), true),
       field("Seconds before the moment", null, num("s-before", a.pad_before, 0, 120)),
       field("Seconds after the moment", null, num("s-after", a.pad_after, 0, 120))),
-    card("Instant replay",
-      field("Show a replay when I die", "Plays muted over the game, without taking focus. The game must be in Borderless mode.", check("s-replay", s.replay.enabled)),
-      field("Replay length (seconds)", "Ends 2 seconds after the death. 3 to 30.", num("s-replay-len", s.replay.length_secs, 3, 30)),
-      field("Corner", null, h("select", { id: "s-replay-corner" }, ...[["top-left", "Top left"], ["top-right", "Top right"], ["bottom-left", "Bottom left"], ["bottom-right", "Bottom right"]].map(([v, l]) =>
-        h("option", { value: v, selected: s.replay.corner === v }, l)))),
-      field("Size", null, h("select", { id: "s-replay-size" }, ...[[22, "Small"], [30, "Medium"], [40, "Large"]].map(([v, l]) =>
-        h("option", { value: v, selected: s.replay.size_pct === v }, l)))),
-      field("Full screen / corner hotkey", "During a match; with no replay showing it plays the last one again.", h("input", { type: "text", id: "s-replay-full", value: s.hotkeys.replay_fullscreen })),
-      field("Close replay hotkey", null, h("input", { type: "text", id: "s-replay-close", value: s.hotkeys.replay_close }))),
-    card("In-game overlay",
-      field("Rank panel", "Everyone's rank and wins, on the loading screen and while the key below is held.", check("s-ov-ranks", s.overlay.ranks_enabled)),
-      field("Hold to show ranks", null, h("input", { type: "text", id: "s-ov-ranks-key", value: s.hotkeys.show_ranks }), true),
-      field("Gold difference on the scoreboard", "While you hold Tab: item gold difference between each pair of lane opponents, and the team total.", check("s-ov-gold", s.overlay.gold_enabled)),
-      field("Full in-game page", "A bigger view of both teams with rank, mastery, scores and items. Opens and closes with the key below during a match; you can click around it while it's open.", check("s-ov-page", s.overlay.page_enabled !== false)),
-      field("Open or close the page", null, h("input", { type: "text", id: "s-ov-page-key", value: s.hotkeys.toggle_page || "Ctrl+X" }), true),
-      field("Panel size", null, h("select", { id: "s-ov-scale" }, ...[[0.85, "Small"], [1, "Normal"], [1.25, "Large"], [1.5, "Extra large"]].map(([v, l]) =>
-        h("option", { value: v, selected: Math.abs(s.overlay.scale - v) < 0.01 }, l)))),
+      card("Older clips",
+        field("Re-cut clips in sync", "Clips made before the December 2026 update can have their sound up to a second early. This cuts them again, where the full recording is still kept.",
+          h("button", { type: "button", id: "recut", onclick: () => recutClips().catch(fail) }, "Re-cut clips")),
+        h("div", { class: "card-note", id: "recut-result" }))],
+      [
+    card("Import from Outplayed",
+      h("p", { class: "dim card-note" }, "Moves every League clip Outplayed saved, on any drive, into one folder, one match per game, so you can uninstall it. Clips imported earlier move there too. Other games' clips stay where they are."),
+      field("Archive folder", "Where they go. Leave empty for the Riftclips folder.",
+        h("input", { type: "text", id: "s-archive", value: s.archive_dir || "", placeholder: (info.data_folder || "") + "\\clips" })),
+      field("Also look in", "A folder Outplayed's records may not know about. Its usual one is always searched.", h("input", { type: "text", id: "s-op-folder", placeholder: "e.g. D:\\Old clips" })),
+      h("div", { class: "import-row" }, h("button", { type: "button", id: "op-scan", onclick: () => outplayedScan().catch(fail) }, "Look for clips"), h("span", { id: "op-summary", class: "dim" })),
+      field("Champions for imported matches", "Fills in the champion, K/D/A and timeline from Outplayed's records, so keep it installed until this is done. The rest is looked up in your League match history while the client is open.",
+        h("button", { type: "button", id: "op-fill", onclick: () => fillChampions().catch(fail) }, "Fill in champions")),
+      h("div", { class: "card-note", id: "op-fill-result" }),
+      field("Recognise champions from video", "For matches still without a champion: reads the ability icons in a few frames of each clip. Uses the whole processor, so run it when you aren't playing.",
+        h("button", { type: "button", id: "op-detect", onclick: () => detectChampions().catch(fail) }, "Recognise from video")))]),
+    page("ingame", [
+      card("Instant replay",
+        field("Show a replay when I die", "Plays muted over the game, without taking focus. The game must be in Borderless mode.", check("s-replay", s.replay.enabled)),
+        field("Length (seconds)", "Ends 2 seconds after the death. 3 to 30.", num("s-replay-len", s.replay.length_secs, 3, 30)),
+        field("Corner", null, h("select", { id: "s-replay-corner" }, ...[["top-left", "Top left"], ["top-right", "Top right"], ["bottom-left", "Bottom left"], ["bottom-right", "Bottom right"]].map(([v, l]) =>
+          h("option", { value: v, selected: s.replay.corner === v }, l)))),
+        field("Size", null, h("select", { id: "s-replay-size" }, ...[[22, "Small"], [30, "Medium"], [40, "Large"]].map(([v, l]) =>
+          h("option", { value: v, selected: s.replay.size_pct === v }, l))))),
+      card("Champ select",
+        field("Open Riftclips when champ select starts", "On its champ select page: your lane, both teams and your games on the champion.", check("s-cs-open", s.open_on_champ_select)))],
+      [card("In-game overlay",
+        field("Rank panel", `Everyone's rank and wins, on the loading screen and while ${keys.show_ranks} is held.`, check("s-ov-ranks", s.overlay.ranks_enabled)),
+        field("Gold difference on the scoreboard", "While you hold Tab: item gold between each pair of lane opponents, and the team total.", check("s-ov-gold", s.overlay.gold_enabled)),
+        field("Full in-game page", `Both teams with rank, mastery, scores and items. ${keys.toggle_page || "Ctrl+X"} opens and closes it, and you can click around it.`, check("s-ov-page", s.overlay.page_enabled !== false)),
+        field("Panel size", null, h("select", { id: "s-ov-scale" }, ...[[0.85, "Small"], [1, "Normal"], [1.25, "Large"], [1.5, "Extra large"]].map(([v, l]) =>
+          h("option", { value: v, selected: Math.abs(s.overlay.scale - v) < 0.01 }, l)))),
       h("details", { class: "more" }, h("summary", {}, "Gold number positions"),
         field("Across (%)", "Horizontal centre between the two teams.", num("s-sb-x", +(s.overlay.scoreboard.x * 100).toFixed(1), 0, 100, 0.1)),
         field("First row (%)", "Height of the top-lane row, from the top of the screen.", num("s-sb-first", +(s.overlay.scoreboard.first_row * 100).toFixed(1), 0, 100, 0.1)),
         field("Row spacing (%)", null, num("s-sb-step", +(s.overlay.scoreboard.row_step * 100).toFixed(2), 0, 30, 0.01)),
-        field("Team total (%)", "Height of the team total.", num("s-sb-total", +(s.overlay.scoreboard.total_y * 100).toFixed(1), 0, 100, 0.1)))),
-    card("Import from Outplayed",
-      h("p", { class: "dim card-note" }, "Finds every League clip Outplayed saved, on any drive, through Outplayed's own records, and moves them all into one archive folder, one match per game, so you can uninstall Outplayed. Clips imported earlier are moved there too. Other games' clips are left where they are."),
-      field("Archive folder", "Where imported clips are kept, e.g. E:\\RiftclipArchive. Leave empty to keep them in the Riftclips data folder.",
-        h("input", { type: "text", id: "s-archive", value: s.archive_dir || "", placeholder: (info.data_folder || "") + "\\clips", style: "width:260px" })),
-      field("Also look in", "Optional: a folder with Outplayed clips its records may not know about (Outplayed's usual folder is always searched).", h("input", { type: "text", id: "s-op-folder", placeholder: "e.g. D:\\Old clips", style: "width:260px" })),
-      h("div", { class: "import-row" }, h("button", { type: "button", id: "op-scan", onclick: () => outplayedScan().catch(fail) }, "Look for clips"), h("span", { id: "op-summary", class: "dim" })),
-      field("Champions for imported matches", "Fills in the champion, K/D/A and the kills, deaths and assists on each timeline from Outplayed's own records (keep Outplayed installed until this is done). Anything Outplayed has no record of is looked up in your League match history if the client is open.",
-        h("button", { type: "button", id: "op-fill", onclick: () => fillChampions().catch(fail) }, "Fill in champions")),
-      h("div", { class: "card-note", id: "op-fill-result" }),
-      field("Recognise champions from video", "For imported matches still without a champion: looks at a few frames of each match's clips and recognises the champion from its ability icons. The first run spends a minute finding where your HUD shows them. Uses the whole processor, so run it when you are not playing.",
-        h("button", { type: "button", id: "op-detect", onclick: () => detectChampions().catch(fail) }, "Recognise from video"))),
-    card("Online history",
-      h("p", { class: "dim card-note" }, "Full match videos stay on this PC. Signing in can upload your match history and selected clips to your Supabase project. Clips include their saved audio, which can contain voice chat or microphone audio. Review and save the rules below before signing in."),
-      field("Project URL", "From Supabase: Project Settings > API.", h("input", { type: "text", id: "s-cloud-url", value: s.cloud?.url || "", placeholder: "https://abcd.supabase.co", style: "width:260px" })),
-      field("Public key", "The anon or publishable key from Project Settings > API Keys (never the service role or secret key).", h("input", { type: "text", id: "s-cloud-key", value: s.cloud?.anon_key || "", style: "width:260px" })),
-      field("Upload new matches automatically", "After each match, and every 15 minutes if anything changed. Never during a game.", check("s-cloud-auto", s.cloud?.auto_upload !== false)),
-      field("Put favorite clips online", "As 720p60 copies (about 7 MB for 15 seconds) that play on your phone. A clip can stay online after you unstar it if it is recent or set to Always.", check("s-cloud-favs", s.cloud?.clips_favorites !== false)),
-      field("Days of recent clips to upload", "Every clip made in these days, whether starred or not; older ones come down by themselves. 0 turns this off.", num("s-cloud-days", s.cloud?.clips_recent_days ?? 7, 0, 365)),
-      field("Space for clips online (MB)", "Supabase's free plan holds 1 GB; going over is billed or blocked. Clips you keep online come first, then favorites, then the newest, until this is full; the rest stay off. 0 means no limit.", num("s-cloud-budget", s.cloud?.clips_budget_mb ?? 900, 0, 100000, 50)),
-      h("div", { class: "upload-preview" },
-        h("button", { type: "button", onclick: previewUpload }, "Preview clip uploads"),
-        h("button", { type: "button", onclick: () => {
-          $("s-cloud-favs").checked = false;
-          $("s-cloud-days").value = 0;
-          checkSettings();
-          $("upload-estimate").textContent = "Only clips individually set to Always can upload. Saving may remove other clips from the website.";
-        } }, "Turn off automatic clip selection"),
-        h("p", { id: "upload-estimate", class: "card-note", role: "status" })),
-      h("div", { id: "cloud-box", class: "cloud-box" })),
-    card("Updates",
-      field("Version", info.version ? `${info.version}${info.version_date ? " · " + new Date(info.version_date).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" }) : ""}` : "Unknown (built without git)",
-        h("button", { type: "button", id: "upd-check", disabled: !info.can_update, onclick: () => checkUpdates(true).catch(fail) }, "Check for updates")),
-      h("div", { class: "card-note", id: "upd-result" }, info.can_update ? "" : "Updating from here needs the Riftclips source folder this was built from.")),
-    card("Storage",
-      field("Recordings folder", info.data_folder, h("button", { type: "button", id: "s-folder", onclick: () => invoke("open_data_folder").catch(fail) }, "Open folder")),
-      field("Keep full recordings of the last … matches", "Older full recordings are deleted; their clips, moments and players stay. 0 keeps every recording.", num("s-keep", s.keep_recent_recordings, 0, 1000)),
-      field("Also delete full recordings after (days)", "0 turns this off.", num("s-days", s.retention_days, 0, 3650)),
-      field("Also keep at most (GB) of full recordings", "0 means no limit. The oldest go first.", num("s-gb", s.max_recordings_gb, 0, 100000)),
-      field("Re-cut clips in sync", "Clips made before the December 2026 update can have their sound up to a second ahead of the picture. This cuts them again from their match's full recording; clips whose recording is no longer kept can't be fixed.",
-        h("button", { type: "button", id: "recut", onclick: () => recutClips().catch(fail) }, "Re-cut clips")),
-      h("div", { class: "card-note", id: "recut-result" })),
-    card("Hotkey and tools",
-      field("Mark a moment while playing", "Adds a marker to the timeline. Examples: F9, Ctrl+F8, Alt+M.", h("input", { type: "text", id: "s-mark", value: s.hotkeys.mark })),
-      field("ffmpeg location", info.ffmpeg_found ? "ffmpeg was found. Leave empty to find it automatically." : "ffmpeg was NOT found: recordings cannot be finalized or cut. Install it or enter the path to ffmpeg.exe.",
-        h("input", { type: "text", id: "s-ffmpeg", value: s.ffmpeg_path || "", placeholder: "automatic" }))),
-    h("div", { class: "save-bar" }, h("span", { class: "dim" }, "Recording settings apply from the next match."), h("button", { class: "primary", id: "save-settings", type: "submit", disabled: true }, "Save settings"))));
+        field("Team total (%)", "Height of the team total.", num("s-sb-total", +(s.overlay.scoreboard.total_y * 100).toFixed(1), 0, 100, 0.1))))]),
+    page("hotkeys", [
+      card("Hotkeys",
+        h("p", { class: "dim" }, "Choose a key, then press the new one. They work while you play, so pick ones League doesn't use."),
+        ...HOTKEYS.map(([id, name, label, hint]) => keyField(id, name, label, hint, keys[name] || KEY_DEFAULTS[name])),
+        h("p", { class: "card-note down", id: "key-clash", role: "status" }))]),
+    page("appearance", [
+      card("Theme",
+        h("p", { class: "dim" }, "Shown right away; Save keeps it."),
+        h("input", { type: "hidden", id: "s-theme", value: s.theme || "linen" }),
+        h("div", { class: "theme-cards", role: "group", "aria-label": "Theme" }, ...THEMES.map(([v, l, d]) => h("button", { type: "button", class: "theme-card", "data-theme-pick": v,
+          onclick: () => { $("s-theme").value = v; applyTheme(v); markTheme(); checkSettings(); } }, h("span", { class: "swatch sw-" + v }, h("i"), h("i"), h("i")), h("b", {}, l), h("span", { class: "dim" }, d)))),
+        field("Heading font", "For champion names, page titles and section headings.",
+          h("select", { id: "s-font", onchange: (e) => applyHeadingFont(e.target.value) },
+            ...HEADING_FONTS.map(([v, l]) => h("option", { value: v, selected: (s.heading_font || "inter") === v }, l)))))]),
+    page("online", [
+      card("Account",
+        h("p", { class: "dim" }, "Your match history and chosen clips, on your phone, through your own Supabase project. Full recordings never leave this PC."),
+        field("Project URL", "In Supabase: Project Settings > API.", h("input", { type: "text", id: "s-cloud-url", value: s.cloud?.url || "", placeholder: "https://abcd.supabase.co" })),
+        field("Public key", "The anon or publishable key, never the service role or secret key.", h("input", { type: "text", id: "s-cloud-key", value: s.cloud?.anon_key || "" })),
+        h("div", { id: "cloud-box", class: "cloud-box" }))],
+      [card("What goes online",
+        h("p", { class: "dim" }, "Clips carry their sound, which can include voice chat or your microphone."),
+        field("Upload new matches automatically", "After each match, and every 15 minutes if anything changed. Never during a game.", check("s-cloud-auto", s.cloud?.auto_upload !== false)),
+        field("Favorite clips", "As 720p60 copies, about 7 MB for 15 seconds. A clip can stay online after you unstar it if it is recent or set to Always.", check("s-cloud-favs", s.cloud?.clips_favorites !== false)),
+        field("Clips from the last … days", "Starred or not; older ones come down by themselves. 0 turns this off.", num("s-cloud-days", s.cloud?.clips_recent_days ?? 7, 0, 365)),
+        field("Space for clips (MB)", "Supabase's free plan holds 1 GB. Clips you keep online come first, then favorites, then the newest. 0 means no limit.", num("s-cloud-budget", s.cloud?.clips_budget_mb ?? 900, 0, 100000, 50)),
+        h("div", { class: "upload-preview" },
+          h("button", { type: "button", onclick: previewUpload }, "Preview clip uploads"),
+          h("button", { type: "button", onclick: () => {
+            $("s-cloud-favs").checked = false;
+            $("s-cloud-days").value = 0;
+            checkSettings();
+            $("upload-estimate").textContent = "Only clips individually set to Always can upload. Saving may remove other clips from the website.";
+          } }, "Turn off automatic clips"),
+          h("p", { id: "upload-estimate", class: "dim", role: "status" })))]),
+    page("app", [
+      card("Riftclips",
+        field("Start when I sign in to Windows", "It waits in the tray, so games are recorded without opening it.", check("s-autostart", s.start_with_windows)),
+        field("Version", info.version ? `${info.version}${info.version_date ? " · " + new Date(info.version_date).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" }) : ""}` : "Unknown (built without git)",
+          h("button", { type: "button", id: "upd-check", disabled: !info.can_update, onclick: () => checkUpdates(true).catch(fail) }, "Check for updates")),
+        h("div", { class: "card-note", id: "upd-result" }, info.can_update ? "" : "Updating from here needs the Riftclips source folder this was built from."),
+        field("ffmpeg location", info.ffmpeg_found ? "Found. Leave empty to find it automatically." : "NOT found: recordings cannot be finalized or cut. Install ffmpeg or enter the path to ffmpeg.exe.",
+          h("input", { type: "text", id: "s-ffmpeg", value: s.ffmpeg_path || "", placeholder: "automatic" })))]),
+    h("div", { class: "save-bar", id: "save-bar", hidden: true }, h("span", { role: "status" }, "Unsaved changes"),
+      h("button", { type: "button", onclick: () => { settingsDirty = false; loadSettings().catch(fail); } }, "Discard"),
+      h("button", { class: "primary", id: "save-settings", type: "submit" }, "Save")));
+  markTheme();
   savedForm = settingsValues();
   settingsDirty = false;
-  buildSettingsNav();
+  showSettingsPage(loadPref("settingsPage", "recording"));
   cloudRefresh();
+}
+
+function markTheme() {
+  for (const b of document.querySelectorAll(".theme-card")) {
+    const on = b.dataset.themePick === $("s-theme").value;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", String(on));
+  }
+}
+
+// ---------------------------------------------------------------- hotkeys
+
+const KEY_DEFAULTS = { mark: "F9", show_ranks: "F7", toggle_page: "Ctrl+X", replay_fullscreen: "F10", replay_close: "F11" };
+const HOTKEYS = [ // [input, name in the settings, label, hint]
+  ["s-mark", "mark", "Mark this moment", "Adds a marker to the timeline."],
+  ["s-ov-ranks-key", "show_ranks", "Show ranks", "While held."],
+  ["s-ov-page-key", "toggle_page", "Open or close the in-game page", "During a match."],
+  ["s-replay-full", "replay_fullscreen", "Replay: full screen or corner", "During a match; with no replay showing it plays the last one again."],
+  ["s-replay-close", "replay_close", "Replay: close", null],
+];
+
+/** The name of a pressed key as the recorder knows it (engine/hotkey.rs), or
+ *  null for one it can't use. */
+function keyName(e) {
+  const code = e.code || "";
+  if (/^[a-z]$/i.test(e.key)) return e.key.toUpperCase(); // the letter on this keyboard's key
+  if (/^F([1-9]|1\d|2[0-4])$/.test(code) || /^Numpad\d$/.test(code)) return code;
+  if (/^(Key[A-Z]|Digit\d)$/.test(code)) return code.slice(-1);
+  return { Backquote: "`", Space: "Space", Insert: "Insert", Delete: "Delete", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown",
+    ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Pause: "Pause", ScrollLock: "ScrollLock" }[code] || null;
+}
+const keyMods = (e) => [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Win"].filter(Boolean);
+
+/** A hotkey, set by pressing it. The value lives in a hidden input. */
+function keyField(id, name, label, hint, value) {
+  const input = h("input", { type: "hidden", id, value });
+  const button = h("button", { type: "button", class: "key-in" });
+  const reset = h("button", { type: "button", class: "ghost", title: `Back to ${KEY_DEFAULTS[name]}`, onclick: () => set(KEY_DEFAULTS[name]) }, "Reset");
+  let listening = false, refused = false;
+  const draw = (text) => {
+    button.textContent = text || (listening ? "Press a key …" : input.value);
+    button.classList.toggle("listening", listening);
+    button.setAttribute("aria-label", `${label}: ${button.textContent}`);
+    reset.hidden = listening || input.value === KEY_DEFAULTS[name];
+  };
+  const stop = () => { listening = false; draw(); };
+  const set = (v) => { input.value = v; stop(); checkSettings(); };
+  button.addEventListener("click", () => { listening = true; refused = false; draw(); });
+  button.addEventListener("blur", stop);
+  button.addEventListener("keydown", (e) => {
+    if (!listening) return; // Enter and Space start it, like any button
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.repeat) return;
+    refused = false;
+    const mods = keyMods(e);
+    if (e.key === "Escape" && !mods.length) return stop();
+    if (["Control", "Alt", "AltGraph", "Shift", "Meta"].includes(e.key)) return draw([...mods, "…"].join("+"));
+    const key = keyName(e);
+    if (!key) { refused = true; return draw("Can't use that key"); }
+    set([...mods, key].join("+"));
+  });
+  // Let go of Ctrl alone: back to waiting. The click a held Space ends with is not a new start.
+  button.addEventListener("keyup", (e) => { if (listening) { e.stopPropagation(); if (!refused && !keyMods(e).length) draw(); } else if (e.key === " ") e.preventDefault(); });
+  draw();
+  return h("div", { class: "field" }, h("div", { class: "name" }, label, hint && h("span", { class: "hint" }, hint)), h("span", { class: "set-btns" }, reset, button), input);
+}
+
+/** The first key used for two things, as it is written, or null. */
+function keyClash(values) {
+  const seen = new Set();
+  for (const v of values) { const k = v.trim().toLowerCase(); if (seen.has(k)) return v; seen.add(k); }
+  return null;
 }
 
 let previewVersion = 0;
@@ -4641,7 +4726,10 @@ function checkSettings() {
   previewVersion++;
   $("upload-estimate").textContent = "";
   settingsDirty = [...settingsValues()].some(([key, value]) => savedForm.get(key) !== value);
-  $("save-settings").disabled = !settingsDirty;
+  const clash = keyClash(HOTKEYS.map(([id]) => $(id).value));
+  $("key-clash").textContent = clash ? `${clash} is used for two things. Give each its own key.` : "";
+  $("save-bar").hidden = !settingsDirty;
+  $("save-settings").disabled = !!clash;
 }
 for (const event of ["change", "input"]) $("settings-form").addEventListener(event, checkSettings);
 
@@ -4983,7 +5071,7 @@ async function installUpdate() {
 }
 
 $("update-pill").addEventListener("click", () => {
-  openSettingsSection("Updates");
+  openSettingsPage("app");
   setTimeout(() => { const el = $("upd-result"); if (el) { el.scrollIntoView({ block: "center", behavior: "smooth" }); showUpdate(lastUpdate); } }, 300);
 });
 // The app checks in the background; pick up its result now and then.

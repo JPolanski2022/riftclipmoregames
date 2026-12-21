@@ -117,7 +117,7 @@ pub struct Storage {
     /// The library database and downloaded game data (icons, names).
     data_bytes: i64,
     drives: Vec<Drive>,
-    /// Kept for the policy in Settings › Storage.
+    /// Kept for the policy in Settings › Recording.
     keep_recent: u32,
     retention_days: u32,
     max_gb: u32,
@@ -316,7 +316,7 @@ pub fn remove_clip_tracks(app: tauri::AppHandle, state: State<AppState>, source:
     let settings = lib.settings().map_err(|e| e.to_string())?;
     let ffmpeg = library::Ffmpeg::locate(settings.ffmpeg_path.as_deref());
     if !ffmpeg.is_available() {
-        return Err("ffmpeg was not found (see Settings › Hotkey and tools).".into());
+        return Err("ffmpeg was not found (see Settings › App).".into());
     }
     let which = (!source.is_empty()).then_some(source.as_str());
     let report = engine::manage::remove_clip_tracks(&lib, &ffmpeg, which, &settings.audio, &mut |done, total| {

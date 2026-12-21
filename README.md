@@ -29,12 +29,12 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 It quits a running Riftclips (finishing any recording first; it refuses while a game is running),
 builds everything (if that fails, the version you had is started again), copies the programs to `%LOCALAPPDATA%\Programs\Riftclip`, adds a Start menu
 shortcut and starts it. Riftclips then starts by itself when you sign in to Windows (Settings >
-Recording turns this off). A scissors icon appears in the system tray (it may be under the ^
+App turns this off). A scissors icon appears in the system tray (it may be under the ^
 arrow). Matches are recorded automatically; "Open library" in the tray menu opens the library window.
 
 **Updates from inside Riftclips:** it checks for new code a minute after starting and every six
 hours (with `git fetch` in the repository it was built from, using your own git login). When there is
-some, "Update available" shows in the sidebar; Settings > Updates lists what changed and **Update now**
+some, "Update available" shows in the sidebar; Settings > App lists what changed and **Update now**
 opens a PowerShell window that runs `install.ps1 -Pull`: it quits Riftclips (finishing any recording),
 pulls, builds, installs and starts it again. It refuses while a game is running.
 
@@ -130,7 +130,7 @@ Stepping to an older or newer match keeps the tab. The website's match page has 
 
 ## Importing from Outplayed
 
-Settings > Import from Outplayed finds every League clip Outplayed saved through Outplayed's own
+Settings > Clips finds every League clip Outplayed saved through Outplayed's own
 records (its library backups in `%APPDATA%\Overwolf\<Outplayed>\media-db-backup`), on any drive,
 plus any clips in Outplayed's usual folder (or the "Also look in" folder) its records miss. They are
 moved into one **archive folder** (setting, e.g. `E:\RiftclipArchive`; empty means the data folder's
@@ -193,8 +193,7 @@ signed. The game must be in **Borderless** mode.
   these details. Select a linked player name to open OP.GG. The F7 and Tab panels stay click-through.
 - **Gold difference:** while **Tab** is held (the scoreboard), between each pair of lane
   opponents, plus the team total. Green means your side has more item gold.
-- Settings > In-game overlay turns each part on or off, sets the ranks key and panel size,
-  and moves the gold numbers if they do not line up with the scoreboard.
+- Settings > In game turns each part on or off, sets the panel size and moves the gold numbers if they do not line up with the scoreboard. Its keys are in Settings > Hotkeys.
 
 To check the panels without the app:
 
@@ -216,7 +215,7 @@ when it has played or when you respawn.
   border so the live game shows around it), or with no replay showing, plays the
   last one again; **F11** closes it. Riftclips reads these keys without taking them, so the game
   still receives them.
-- Length, corner, size, keys and on/off are in Settings > Instant replay.
+- Length, corner, size and on/off are in Settings > In game, the keys in Settings > Hotkeys.
 - The game must be in **Borderless** mode; nothing can show over exclusive Fullscreen.
 
 ## Command-line tool (same engine, no tray or window)
