@@ -1018,7 +1018,7 @@ async function buildInsights(scr) {
   const box = h("div", { class: "ins-host" });
   put(scr.body, title, box,
     matches.some((m) => !m.f) ? h("p", { class: "dim note" }, "Some matches have no matchup or teammate details yet. Riftclips on your PC adds them with its next upload.") : null);
-  RiftInsights.render(box, matches, { champIcon: champ });
+  RiftInsights.render(box, matches, { tabsClass: "chips", champIcon: champ });
 }
 
 // ================================================================ Me tab

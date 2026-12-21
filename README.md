@@ -93,8 +93,9 @@ Stepping to an older or newer match keeps the tab. The website's match page has 
 - **Your lane** (Laning): from the game's timeline, whether a lead over your lane opponent was
   pressed, held or given back (or a deficit made up), and what you did after laning. It counts a
   little towards the score.
-- **Insights** has five sections: Overview, Performance, Laning & deaths, Matchups and Habits, for
-  one queue, all ranked queues together (**Ranked**) or everything.
+- **Insights** has five pages: Overview, Performance, Laning & deaths, Matchups and Habits. The row
+  under them picks the queue (one, all ranked queues together as **Ranked**, or every queue), the
+  period, a champion and an account, for all five at once.
 - **Moments** shows recording time, matching the player and timeline. Hover for the game clock too.
   A jump starts up to five seconds early, within the available footage. The timeline uses recording time.
 - **Multikills** appear as a single fight. Expand the arrow to jump to a specific kill.

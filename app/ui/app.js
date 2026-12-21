@@ -1279,7 +1279,7 @@ async function loadInsights() {
     root.replaceChildren(h("div", { class: "empty" }, "No matches yet. Play a game and its stats show up here."));
     return;
   }
-  RiftInsights.render(root, matches, { reviewQueue, champIcon: (name, cls) => { wantIcons([name]); return champIcon(name, cls); } });
+  RiftInsights.render(root, matches, { tabsClass: "review-tabs", reviewQueue, champIcon: (name, cls) => { wantIcons([name]); return champIcon(name, cls); } });
 }
 $("logo-mark").append(h("img", { src: "img/icon-64.png", alt: "" }));
 $("settings-back").querySelector(".ti").append(icon("chevl"));

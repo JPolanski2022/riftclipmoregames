@@ -471,3 +471,23 @@ test("champ select sums up a record and links to counters", () => {
   assert.equal(run(`wrText(champRecord([{ r: "" }]))`), "1 game");
   assert.equal(run('uggCounters("Kai\'Sa")'), "https://u.gg/lol/champions/kaisa/counter");
 });
+
+test("Insights opens on a page it has, and its findings point to one", () => {
+  const nodes = [];
+  const el = () => Object.assign(element(), { nodeType: 1, style: { cssText: "" }, contains: () => false, focus() {}, scrollIntoView() {} });
+  const stored = { "rc.ins.section": "gone" };
+  const run = vm.createContext({ window: {}, localStorage: { getItem: (k) => stored[k] ?? null, setItem: (k, v) => { stored[k] = v; } },
+    document: { head: el(), createElement: (tag) => { const n = Object.assign(el(), { tag }); nodes.push(n); return n; }, createTextNode: String } });
+  vm.runInContext(read("app/ui/insights.js"), run);
+  const { RiftInsights } = run.window;
+  const game = (i) => ({ id: i, started_at: 1.7e9 + i * 86400, c: "Gwen", q: "Ranked Solo/Duo", r: i % 3 ? "loss" : "win", k: 3, d: 5, a: 4, dur: 1800,
+    f: { opp: "Darius", pos: "TOP", cs: 180, l10: -400, dk: [1, 1, 0, 0, 0, 0], dg: [[8, "top"]], ov: 1, al: [], en: [], rk: ["GOLD", "II", 20] } });
+  const games = Array.from({ length: 24 }, (_, i) => game(i));
+  const root = el();
+  RiftInsights.render(root, games, { tabsClass: "review-tabs" });
+  assert.equal(root.children.length, 3); // tabs, filters, page
+  assert.deepEqual(root.children[0].children.map((b) => b.className), ["on active", "", "", "", ""]);
+  const notes = RiftInsights.highlights(games);
+  assert.ok(notes.length >= 2);
+  assert.ok(notes.every((n) => ["", "overview", "performance", "laning", "matchups", "habits"].includes(n.sec)));
+});
