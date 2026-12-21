@@ -3257,7 +3257,10 @@ function clipYSeg(a, b) {
  *  (depth), one portrait per player, and the lobby's fitted plane of the
  *  gold that damage dealt and taken go with. Drawn by hand (no library): the box,
  *  floor grid and drop lines in SVG, portraits as positioned elements;
- *  dragging turns it, the wheel zooms, a double-click resets. */
+ *  dragging turns it, Ctrl and the wheel (or + and −) zoom, a double-click
+ *  resets. The wheel alone zooms only in the bigger view, so the page still
+ *  scrolls with the pointer over the chart. Nothing is drawn while the chart
+ *  is out of sight. */
 function scatter3d(pts, o) {
   // x, y (up), z.
   const AX = [
@@ -3277,20 +3280,38 @@ function scatter3d(pts, o) {
   const svg = document.createElementNS(svgNS, "svg");
   svg.setAttribute("class", "s3-svg");
   const dotsLayer = h("div", { class: "s3-dots" });
-  const box = h("div", { class: "s3", tabIndex: 0, role: "img", "aria-label": "3D chart of each player's gold (up) against damage dealt and taken, with the lobby's fitted plane. Drag or use the arrow keys to turn it." }, svg, dotsLayer);
+  const box = h("div", { class: "s3", tabIndex: 0, role: "group", "aria-label": "3D chart of each player's gold (up) against damage dealt and taken, with the lobby's fitted plane. Drag or use the arrow keys to turn it, plus and minus to zoom, 0 to reset." }, svg, dotsLayer);
   // A bigger view: the chart over the whole window until closed.
   const expandBtn = h("button", { type: "button", class: "ghost s3-expand", title: "Bigger view (Esc closes it)" }, "Expand");
   const backdrop = h("div", { class: "s3-backdrop", hidden: true });
+  // Moved to the top of the page while open: some themes' cards would keep
+  // it inside themselves. An empty box holds its place.
+  const place = h("div", { class: "s3-place", hidden: true });
+  const isFull = () => box.classList.contains("s3-full");
   const setFull = (on) => {
+    if (on === isFull()) return;
     box.classList.toggle("s3-full", on);
     backdrop.hidden = !on;
     expandBtn.textContent = on ? "Close" : "Expand";
     hideTip();
-    if (on) { document.body.append(backdrop); box.focus(); } else backdrop.remove();
+    place.hidden = !on;
+    if (on) {
+      box.before(place);
+      document.body.append(backdrop, box);
+      gone.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+      box.focus();
+    } else {
+      gone.disconnect();
+      if (place.isConnected) place.replaceWith(box); else box.remove(); // the page behind it was redrawn or left
+      backdrop.remove();
+      if (box.isConnected) expandBtn.focus();
+    }
     draw();
   };
+  // Closed along with the page it belongs to.
+  const gone = new MutationObserver(() => { if (!place.isConnected || !place.getClientRects().length) setFull(false); });
   expandBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-  expandBtn.addEventListener("click", (e) => { e.stopPropagation(); setFull(!box.classList.contains("s3-full")); });
+  expandBtn.addEventListener("click", (e) => { e.stopPropagation(); setFull(!isFull()); });
   backdrop.addEventListener("click", () => setFull(false));
   box.append(expandBtn);
   const dots = pts.map((q) => {
@@ -3366,15 +3387,15 @@ function scatter3d(pts, o) {
     }
   };
   // Turning: drag, arrow keys; a slow drift until the first touch.
-  let drift = true, frame = 0, dragging = null;
+  let drift = !matchMedia("(prefers-reduced-motion: reduce)").matches, visible = false, ticking = false, dragging = null;
   const clampPitch = () => { view.pitch = Math.max(-0.2, Math.min(1.45, view.pitch)); };
   const tick = () => {
-    if (!box.isConnected && frame > 1) return; // left the page
-    frame++;
-    if (drift) view.yaw += 0.0025;
+    if (!drift || !visible || !box.isConnected) { ticking = false; return; }
+    view.yaw += 0.0025;
     draw();
-    if (drift || frame < 3) requestAnimationFrame(tick);
+    requestAnimationFrame(tick);
   };
+  const run = () => { if (!ticking) { ticking = true; requestAnimationFrame(tick); } };
   const stopDrift = () => { drift = false; };
   box.addEventListener("pointerdown", (e) => { stopDrift(); dragging = { x: e.clientX, y: e.clientY }; box.setPointerCapture(e.pointerId); box.classList.add("grabbing"); hideTip(); });
   box.addEventListener("pointermove", (e) => {
@@ -3388,17 +3409,29 @@ function scatter3d(pts, o) {
   const endDrag = () => { dragging = null; box.classList.remove("grabbing"); };
   box.addEventListener("pointerup", endDrag);
   box.addEventListener("pointercancel", endDrag);
-  box.addEventListener("wheel", (e) => { e.preventDefault(); stopDrift(); view.zoom = Math.max(0.6, Math.min(2.2, view.zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08))); draw(); }, { passive: false });
-  box.addEventListener("dblclick", () => { stopDrift(); Object.assign(view, START); draw(); });
+  const zoom = (by) => { stopDrift(); view.zoom = Math.max(0.6, Math.min(2.2, view.zoom * by)); draw(); };
+  const reset = () => { stopDrift(); Object.assign(view, START); draw(); };
+  box.addEventListener("wheel", (e) => {
+    if (!e.ctrlKey && !isFull()) return; // the page scrolls
+    e.preventDefault();
+    zoom(e.deltaY < 0 ? 1.08 : 1 / 1.08);
+  }, { passive: false });
+  box.addEventListener("dblclick", reset);
   box.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && box.classList.contains("s3-full")) { e.preventDefault(); e.stopPropagation(); setFull(false); return; }
+    if (e.key === "Escape" && isFull()) { e.preventDefault(); e.stopPropagation(); setFull(false); return; }
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key === "+" || e.key === "=" || e.key === "-" || e.key === "0") {
+      e.preventDefault(); e.stopPropagation();
+      if (e.key === "0") reset(); else zoom(e.key === "-" ? 1 / 1.15 : 1.15);
+      return;
+    }
     const turn = { ArrowLeft: [-0.12, 0], ArrowRight: [0.12, 0], ArrowUp: [0, -0.1], ArrowDown: [0, 0.1] }[e.key];
     if (!turn) return;
     e.preventDefault(); stopDrift();
     view.yaw += turn[0]; view.pitch += turn[1]; clampPitch(); draw();
   });
-  if (window.ResizeObserver) new ResizeObserver(() => draw()).observe(box);
-  requestAnimationFrame(tick);
+  new ResizeObserver(() => draw()).observe(box); // also draws it the first time
+  new IntersectionObserver((seen) => { visible = seen[seen.length - 1].isIntersecting; if (visible) run(); }).observe(box);
   return box;
 }
 
@@ -3555,7 +3588,7 @@ function lobbyCharts(redraw) {
     both: { tab: "Dealt + taken vs gold", x: (p) => b(p).gold || 0, xName: "Gold earned", y: (p) => dealt(p) + taken(p), yName: `Damage dealt + ${full ? "taken + blocked" : "taken"}`, perGold: true,
       note: "Everything each player put into fights, dealing it or soaking it, for their gold: carries and tanks on one scale. Above the dashed line (the lobby's average) did more with their gold." },
     d3: { tab: "3D", x: (p) => b(p).gold || 0, xName: "Gold earned", y: dealt, yName: "Damage to champions", three: true,
-      note: "Experimental. Gold goes up; damage dealt and taken lie on the floor. The plane is the gold the lobby's damage dealt and taken usually go with: below it did more fighting for their gold, above it less. Drag to turn, scroll to zoom, double-click to reset." },
+      note: "Experimental. Gold goes up; damage dealt and taken lie on the floor. The plane is the gold the lobby's damage dealt and taken usually go with: below it did more fighting for their gold, above it less. Drag to turn, Ctrl and scroll to zoom (just scroll in the bigger view), double-click to reset." },
   };
   const sc = SCATTERS[scatterView] || SCATTERS.taken;
   const pts = players.filter((p) => p.build).map((p) => ({ p, x: sc.x(p), y: sc.y(p) }));

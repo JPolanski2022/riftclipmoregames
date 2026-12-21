@@ -114,6 +114,8 @@ pub struct Engine {
     /// After a match ends, wait for the game process to exit before starting
     /// another one (the API keeps answering on the end-of-game screen).
     await_exit: bool,
+    /// The game running now is one to ignore (Practice Tool, by the setting).
+    ignoring: bool,
     /// Ranks and queue from the League client for the current (or upcoming) match.
     ranks: Vec<RankedPlayer>,
     queue: String,
@@ -123,7 +125,7 @@ pub struct Engine {
 impl Engine {
     pub fn new(lib: Library, backend: Box<dyn RecorderBackend>, base_dir: PathBuf) -> library::Result<Self> {
         let settings = lib.settings()?;
-        Ok(Engine { lib, backend, base_dir, settings, session: None, await_exit: false, ranks: Vec::new(), queue: String::new(), region: String::new() })
+        Ok(Engine { lib, backend, base_dir, settings, session: None, await_exit: false, ignoring: false, ranks: Vec::new(), queue: String::new(), region: String::new() })
     }
 
     pub fn library(&self) -> &Library {
@@ -153,6 +155,12 @@ impl Engine {
                 elapsed: s.now(),
             },
         }
+    }
+
+    /// Whether the game running now is being ignored: nothing is recorded or
+    /// shown for it.
+    pub fn ignoring(&self) -> bool {
+        self.ignoring
     }
 
     /// Hand over what the League client reported for this game: ranks and the
@@ -221,6 +229,7 @@ impl Engine {
         let mut notices = Vec::new();
         if !game_running {
             self.await_exit = false;
+            self.ignoring = false;
         }
 
         if self.session.is_none() {
@@ -228,6 +237,11 @@ impl Engine {
                 if self.settings.ignore_practice_tool && data.game_data.game_mode == "PRACTICETOOL" {
                     // Not tracked at all; looked at again once this game closes.
                     self.await_exit = true;
+                    self.ignoring = true;
+                    // What the client said about it is not the next game's.
+                    self.ranks.clear();
+                    self.queue.clear();
+                    self.region.clear();
                 } else if data.me().is_some() {
                     if let Err(e) = self.begin(data, now_unix, &mut notices) {
                         notices.push(Notice::Error(format!("could not start tracking the match: {e}")));

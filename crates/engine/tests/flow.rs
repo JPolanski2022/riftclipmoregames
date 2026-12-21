@@ -275,8 +275,10 @@ fn practice_tool_games_can_be_ignored_entirely() {
     assert!(engine.tick(true, Some(&data), NOW + 1).is_empty(), "not looked at again while it runs");
     assert_eq!((engine.status(), fake.starts.get()), (Status::Idle, 0));
     assert!(engine.library().list_matches().unwrap().is_empty(), "nothing stored");
+    assert!(engine.ignoring(), "so nothing is shown over it either");
     // The game closed; a normal game afterwards is tracked as usual.
     engine.tick(false, None, NOW + 2);
+    assert!(!engine.ignoring());
     let notices = engine.tick(true, Some(&game_at(1.0)), NOW + 3);
     assert!(matches!(notices[0], Notice::MatchStarted { .. }));
 }

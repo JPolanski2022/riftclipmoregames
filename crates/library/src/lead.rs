@@ -94,11 +94,14 @@ pub fn leads(players: &[PlayerRow], t: &MatchTimeline) -> Vec<Option<Lead>> {
                 (low, low_f) = (v, f);
             }
         }
-        let verdict = if low <= -BIG && low_f < peak_f && end >= 0 {
-            // Behind first, level or ahead at the end.
+        let (ahead, behind) = (peak >= BIG, low <= -BIG);
+        let verdict = if behind && end >= 0 && (!ahead || low_f > peak_f || end >= peak * 2 / 5) {
+            // Well behind at some point, level or ahead at the end (and not
+            // by letting go of a lead won since).
             "came_back"
-        } else if peak >= BIG && (low > -BIG || peak_f > low_f) {
-            // Ahead (most recently, if both): what became of the peak.
+        } else if ahead {
+            // What became of the biggest lead; one that turned into a
+            // deficit was given back too, however far behind it ended.
             if end >= peak * 4 / 5 {
                 "pressed"
             } else if end >= peak * 2 / 5 {
@@ -106,8 +109,8 @@ pub fn leads(players: &[PlayerRow], t: &MatchTimeline) -> Vec<Option<Lead>> {
             } else {
                 "gave_back"
             }
-        } else if low <= -BIG {
-            if end >= 0 { "came_back" } else { "stayed_behind" }
+        } else if behind {
+            "stayed_behind"
         } else {
             "even"
         };
@@ -210,6 +213,12 @@ mod tests {
         let thrown = |m: usize| if m <= 15 { m as i32 * 200 } else { 3000 - (m as i32 - 15) * 400 };
         let l = leads(&ps, &timeline(25, thrown, vec![]))[0].clone().unwrap();
         assert_eq!((l.verdict, l.peak, l.peak_t), ("gave_back", 3000, 900.0));
+        // Thrown so far that it ended as a big deficit: still a lead given back.
+        let l = leads(&ps, &timeline(30, |m| if m <= 15 { m as i32 * 250 } else { 3750 - (m as i32 - 15) * 350 }, vec![]))[0].clone().unwrap();
+        assert_eq!((l.end, l.verdict), (-1500, "gave_back"));
+        // A dip early on doesn't turn a big lead let go later into a comeback.
+        let dip = |m: usize| if m == 5 { -1250 } else if m <= 20 { m as i32 * 250 } else { 5000 - (m as i32 - 20) * 490 };
+        assert_eq!(leads(&ps, &timeline(30, dip, vec![]))[0].as_ref().unwrap().verdict, "gave_back");
         // The opponent's story is the mirror.
         assert_eq!(leads(&ps, &timeline(28, |m| (m as i32 * 150).min(4000), vec![]))[2].as_ref().unwrap().verdict, "stayed_behind");
     }

@@ -459,6 +459,15 @@ impl Library {
         Ok(())
     }
 
+    /// Forget what was read about a match from the client's records after the
+    /// game (builds, teams, timeline) and its result.
+    pub fn clear_game_details(&self, match_id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM timelines WHERE match_id = ?1", [match_id])?;
+        self.conn.execute("DELETE FROM match_teams WHERE match_id = ?1", [match_id])?;
+        self.conn.execute("UPDATE players SET build = '' WHERE match_id = ?1", [match_id])?;
+        self.changed(self.conn.execute("UPDATE matches SET result = '' WHERE id = ?1", [match_id])?)
+    }
+
     pub fn match_teams(&self, match_id: i64) -> Result<Vec<league::lcu::TeamStats>> {
         let text: Option<String> = self.conn.query_row("SELECT data FROM match_teams WHERE match_id = ?1", [match_id], |r| r.get(0)).optional()?;
         Ok(text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default())

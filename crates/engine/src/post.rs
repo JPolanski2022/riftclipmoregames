@@ -266,8 +266,11 @@ pub fn resume(lib: &mut Library, ffmpeg: &Ffmpeg, match_id: i64, base_dir: &std:
     if raw {
         let final_path = matches_dir(base_dir).join(format!("{stem}.mp4"));
         std::fs::create_dir_all(matches_dir(base_dir))?;
-        match ffmpeg.remux(&recording, &final_path) {
+        // The same sound adjustment a match that ended normally gets.
+        let shift = lib.settings()?.audio_shift_ms;
+        match ffmpeg.remux_synced(&recording, &final_path, shift) {
             Ok(()) => {
+                lib.set_audio_shift(match_id, shift)?;
                 let bytes = std::fs::metadata(&final_path)?.len();
                 if bytes == 0 { return Err(std::io::Error::other("Empty recording").into()); }
                 lib.set_recording(match_id, Some(&path_string(&final_path)), bytes)?;

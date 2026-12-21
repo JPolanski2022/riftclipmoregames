@@ -128,43 +128,37 @@ window.RiftInsights = (() => {
     return `${tier[0]}${tier.slice(1).toLowerCase()} ${["IV", "III", "II", "I"][d]} · ${Math.round(rest - d * 100)} LP`;
   }
 
-  /** LP over the ranked games whose change was recorded: rank now, net LP
-   *  lately, average win and loss, and net LP by champion. */
-  function lpCard(games) {
-    const tracked = games.filter((m) => m.f && m.f.lp !== undefined && m.f.lp !== null);
-    if (!tracked.length) return null;
-    const byQueue = new Map();
-    for (const m of tracked) byQueue.set(m.q, [...(byQueue.get(m.q) || []), m]);
-    const [queue, list] = [...byQueue].sort((a, b) => b[1].length - a[1].length)[0];
-    list.sort((a, b) => a.started_at - b.started_at);
-    const net = (xs) => xs.reduce((n, m) => n + m.f.lp, 0);
-    const signedLp = (n) => (n > 0 ? "+" : n < 0 ? "−" : "±") + Math.abs(n) + " LP";
+  /** The games whose LP change was recorded, by queue, most played first. */
+  function lpByQueue(games) {
+    const by = new Map();
+    for (const m of [...games].sort((a, b) => a.started_at - b.started_at)) {
+      if (!m.f || m.f.lp === undefined || m.f.lp === null) continue;
+      by.set(queueOf(m), [...(by.get(queueOf(m)) || []), m]);
+    }
+    return [...by].sort((a, b) => b[1].length - a[1].length);
+  }
+  const netLp = (xs) => xs.reduce((n, m) => n + m.f.lp, 0);
+  const signedLp = (n) => (n > 0 ? "+" : n < 0 ? "−" : "±") + Math.abs(n) + " LP";
+  /** One queue's LP: rank now, net LP lately, average win and loss. */
+  function lpTiles(list) {
     const wins = list.filter((m) => m.f.lp > 0), losses = list.filter((m) => m.f.lp < 0);
-    const avg = (xs) => (xs.length ? Math.round(net(xs) / xs.length) : null);
+    const avg = (xs) => (xs.length ? Math.round(netLp(xs) / xs.length) : null);
     const last = list.slice(-10);
     const tile = (value, label, cls) => h("div", { class: "tile" }, h("b", { class: "num " + (cls || "") }, value), h("span", {}, label));
     const now = list[list.length - 1].f.lpv;
-    // The rank after each game, as a line.
-    const vals = list.map((m) => m.f.lpv).filter((v) => v !== null && v !== undefined);
-    let chart = null;
-    if (vals.length >= 2) {
-      const W = 400, H = 70, lo = Math.min(...vals), hi = Math.max(...vals), pad = Math.max(20, (hi - lo) * 0.15);
-      const X = (i) => (i / (vals.length - 1)) * W, Y = (v) => H - ((v - (lo - pad)) / ((hi + pad) - (lo - pad))) * H;
-      chart = h("div", { class: "lp-chart", title: `${rankName(vals[0])} → ${rankName(vals[vals.length - 1])}` });
-      chart.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><polyline points="${vals.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ")}" fill="none" style="stroke:var(--accent-text, currentColor)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
-    }
+    return h("div", { class: "ins-tiles" },
+      now !== null && now !== undefined ? tile(rankName(now).split(" · ")[0], "Now" + (rankName(now).split(" · ")[1] ? " · " + rankName(now).split(" · ")[1] : "")) : null,
+      tile(signedLp(netLp(last)), last.length === 1 ? "Last game" : `Last ${last.length} games`, netLp(last) >= 0 ? "up" : "down"),
+      avg(wins) !== null ? tile(signedLp(avg(wins)), "Average win", "up") : null,
+      avg(losses) !== null ? tile(signedLp(avg(losses)), "Average loss", "down") : null);
+  }
+  /** One queue's net LP by champion, most played first. */
+  function lpChampions(list) {
     const champs = new Map();
     for (const m of list) { const e = champs.get(m.c) || { n: 0, lp: 0 }; e.n++; e.lp += m.f.lp; champs.set(m.c, e); }
     const top = [...champs].sort((a, b) => b[1].n - a[1].n).slice(0, 5);
-    return card("LP", `${queue} · ${list.length} game${list.length === 1 ? "" : "s"} tracked`,
-      h("div", { class: "ins-tiles" },
-        now !== null && now !== undefined ? tile(rankName(now).split(" · ")[0], "Now" + (rankName(now).split(" · ")[1] ? " · " + rankName(now).split(" · ")[1] : "")) : null,
-        tile(signedLp(net(last)), `Last ${last.length} games`, net(last) >= 0 ? "up" : "down"),
-        avg(wins) !== null ? tile(signedLp(avg(wins)), "Average win", "up") : null,
-        avg(losses) !== null ? tile(signedLp(avg(losses)), "Average loss", "down") : null),
-      chart,
-      top.length ? h("div", { class: "lp-champs" }, ...top.map(([c, e]) => h("div", {}, h("span", {}, c), h("span", { class: "dim num" }, `${e.n} game${e.n === 1 ? "" : "s"}`),
-        h("b", { class: "num " + (e.lp >= 0 ? "up" : "down") }, signedLp(e.lp))))) : null);
+    return h("div", { class: "lp-champs" }, ...top.map(([c, e]) => h("div", {}, h("span", {}, c), h("span", { class: "dim num" }, `${e.n} game${e.n === 1 ? "" : "s"}`),
+      h("b", { class: "num " + (e.lp >= 0 ? "up" : "down") }, signedLp(e.lp)))));
   }
 
   // ------------------------------------------------------------ sections
@@ -229,7 +223,7 @@ window.RiftInsights = (() => {
     if (parts.length >= 2) {
       parts.sort((a, b) => b.r.wr - a.r.wr);
       const best = parts[0], worst = parts[parts.length - 1];
-      if (best.r.wr - worst.r.wr >= 0.1) say(`You win ${pct(best.r.wr)} in the ${best.label.toLowerCase()} and ${pct(worst.r.wr)} at ${worst.label === "Night" ? "night" : "in the " + worst.label.toLowerCase()}.`, "", "habits");
+      if (best.r.wr - worst.r.wr >= 0.1) say(`You win ${pct(best.r.wr)} ${best.when} and ${pct(worst.r.wr)} ${worst.when}.`, "", "habits");
     }
     // Duo.
     const mates = teammates(games).filter((t) => t.r.n >= 6);
@@ -288,7 +282,7 @@ window.RiftInsights = (() => {
 
   function dayParts(games) {
     const parts = [["Morning", 6, 12], ["Afternoon", 12, 18], ["Evening", 18, 24], ["Night", 0, 6]];
-    return parts.map(([label, from, to]) => ({ label, r: rec(games.filter((m) => { const hr = new Date(m.started_at * 1000).getHours(); return hr >= from && hr < to; })) }));
+    return parts.map(([label, from, to]) => ({ label, when: label === "Night" ? "at night" : "in the " + label.toLowerCase(), r: rec(games.filter((m) => { const hr = new Date(m.started_at * 1000).getHours(); return hr >= from && hr < to; })) }));
   }
 
   /** Rows of label · games · win rate bar · win rate. */
@@ -356,17 +350,12 @@ window.RiftInsights = (() => {
 
   const fmtDate = (t) => new Date(t * 1000).toLocaleDateString([], { month: "short", day: "numeric", year: "2-digit" });
 
-  function rankCard(all) {
+  /** Rank over time, one line per account. `rows`: { acct, x (time), y (ladder) }. */
+  function rankLines(rows) {
     const byAcct = new Map();
-    for (const m of all) {
-      const v = m.f ? ladder(m.f.rk) : null;
-      if (v === null) continue;
-      const e = byAcct.get(m.acct || "") || [];
-      e.push({ x: m.started_at, y: v }); byAcct.set(m.acct || "", e);
-    }
+    for (const r of rows) byAcct.set(r.acct || "", [...(byAcct.get(r.acct || "") || []), r]);
     const accts = [...byAcct].filter(([, pts]) => pts.length >= 2).sort((a, b) => b[1].length - a[1].length);
-    if (!accts.length) return card("Rank", null, h("div", { class: "dim ins-empty" }, "Ranks are recorded from the League client at the start of each game; none yet for this selection."));
-    return card("Rank", "Solo/Duo, at the start of each game", ...accts.map(([acct, pts]) => {
+    return accts.map(([acct, pts]) => {
       pts.sort((a, b) => a.x - b.x);
       const first = pts[0].y, last = pts[pts.length - 1].y, peak = Math.max(...pts.map((p) => p.y));
       const lo = Math.floor(Math.min(...pts.map((p) => p.y)) / 400) * 400, hi = Math.ceil((peak + 1) / 400) * 400;
@@ -376,17 +365,28 @@ window.RiftInsights = (() => {
         h("div", { class: "ins-mhead" }, h("b", {}, rankName(last)), h("span", { class: "num " + (last > first ? "up" : last < first ? "down" : "dim") }, `${signed(last - first)} LP`), h("span", { class: "dim" }, `peak ${rankName(peak)}`)),
         lineChart(pts, { bands, lo, hi, height: 110, label: "Rank over time" }),
         h("div", { class: "ins-axis num" }, h("span", {}, fmtDate(pts[0].x)), h("span", {}, fmtDate(pts[pts.length - 1].x))));
-    }));
+    });
   }
 
-  /** Rank over time and the LP of the games whose change was recorded, in one card. */
-  function rankLpCard(games, all) {
-    const lp = lpCard(games), rank = rankCard(all);
-    const kids = (c) => (c ? [...c.children].slice(1) : []);
-    const lpBits = kids(lp).filter((el) => !el.classList.contains("lp-chart"));
-    const rankBits = kids(rank);
-    const sub = [rank && rank.querySelector("h3 .r") ? rank.querySelector("h3 .r").textContent : "", lp && lp.querySelector("h3 .r") ? lp.querySelector("h3 .r").textContent : ""].filter(Boolean)[0] || null;
-    return card("Rank & LP", sub, ...lpBits.slice(0, 1), ...rankBits, ...lpBits.slice(1).map((el) => { el.classList.add("ins-lp-champs"); return el; }));
+  const SOLO = "Ranked Solo/Duo";
+  /** Rank and LP, each queue on its own: Solo/Duo and Flex are separate
+   *  ladders. The Solo/Duo rank is known at the start of every game (`all`),
+   *  other queues' only from the games whose LP was recorded. */
+  function rankLpCard(games, all, queue) {
+    const lp = new Map(lpByQueue(games));
+    // Another ranked queue was chosen: the Solo/Duo rank isn't about it.
+    const otherRanked = queue !== SOLO && queue !== "ranked" && /ranked/i.test(queue || "");
+    const solo = otherRanked ? [] : rankLines(all.map((m) => ({ acct: m.acct, x: m.started_at, y: m.f ? ladder(m.f.rk) : null })).filter((r) => r.y !== null));
+    const names = [...(solo.length || lp.has(SOLO) ? [SOLO] : []), ...[...lp.keys()].filter((q) => q !== SOLO)];
+    if (!names.length) return card("Rank & LP", null, h("div", { class: "dim ins-empty" }, "Ranks are recorded from the League client at the start of each game; none yet for this selection."));
+    const parts = names.map((q) => {
+      const list = lp.get(q);
+      const lines = q === SOLO ? solo : rankLines(list.map((m) => ({ acct: m.acct, x: m.started_at, y: m.f.lpv })).filter((r) => r.y !== null && r.y !== undefined));
+      const note = [list ? `LP from ${plural(list.length, "game")}` : "", q === SOLO && lines.length ? (list ? "rank" : "Rank") + " at the start of each game" : ""].filter(Boolean).join(" · ");
+      return { title: QUEUE_SHORT[q] || q, note, body: [list ? lpTiles(list) : null, ...lines, list ? lpChampions(list) : null] };
+    });
+    if (parts.length === 1) return card("Rank & LP", [parts[0].title, parts[0].note].filter(Boolean).join(" · "), ...parts[0].body);
+    return card("Rank & LP", null, ...parts.map((p) => h("div", { class: "ins-ladder" }, h("h4", {}, p.title, h("span", { class: "ins-h4r" }, p.note)), ...p.body)));
   }
 
   function matchupCard(games, opts) {
@@ -648,7 +648,7 @@ window.RiftInsights = (() => {
       const tabs = h("div", { class: "ins-sections" }, segmented(SECTIONS, state.section, goTo));
       const rankGames = scoped.filter((m) => !state.champ || m.c === state.champ);
       const SECTION_BODY = {
-        overview: () => [overview(games), notes.length ? findingsCard(notes, goTo) : null, ...cols([rankLpCard(games, rankGames)], [formCard(games)])],
+        overview: () => [overview(games), notes.length ? findingsCard(notes, goTo) : null, ...cols([rankLpCard(games, rankGames, state.queue)], [formCard(games)])],
         performance: () => [performanceCard(games, o), ...cols([trends(games)], [leadsCard(games)])],
         laning: () => [opts.reviewQueue?.(games), lanePhaseCard(games), deathsInsight(games)],
         matchups: () => cols([matchupCard(games, o)], [teammatesCard(games)]),
@@ -680,7 +680,7 @@ window.RiftInsights = (() => {
     const sx = (x) => (x / MAPSIZE) * 100, sy = (y) => 100 - (y / MAPSIZE) * 100;
     const dots = deaths.map((d, i) => `<g class="dm-dot" data-i="${i}" tabindex="0" role="button" aria-label="${clockOf(d.t)} ${kindOf(d.kind)[1]}"><circle cx="${sx(d.x).toFixed(1)}" cy="${sy(d.y).toFixed(1)}" r="3.4" style="fill:${kindOf(d.kind)[2]}"/><text x="${sx(d.x).toFixed(1)}" y="${(sy(d.y) + 1.3).toFixed(1)}">${i + 1}</text><title>${clockOf(d.t)} · ${kindOf(d.kind)[1]}${d.by.length ? " by " + d.by.join(" + ") : ""}</title></g>`).join("");
     const box = h("div", { class: "dm-map" });
-    box.innerHTML = `<svg viewBox="0 0 100 100" role="img" aria-label="Where you died">
+    box.innerHTML = `<svg viewBox="0 0 100 100" role="group" aria-label="Where you died">
       <rect x="0" y="0" width="100" height="100" rx="4" class="dm-bg"/>
       <path d="M0 0 L100 100" class="dm-river"/>
       <path d="M8 92 L92 8" class="dm-lane"/>
@@ -820,7 +820,7 @@ window.RiftInsights = (() => {
 .ins-tiles .tile { background: var(--track); border-radius: 12px; padding: 10px 12px; min-width: 0; }
 .ins-tiles .tile b { display: block; font-size: 20px; font-weight: 550; white-space: nowrap; }
 .ins-tiles .tile > span { color: var(--dim); font-size: 12px; }
-.ins-tile-sub { display: block; margin-top: 2px; color: var(--gold, #e8b34b); font-size: 11.5px; font-weight: 600; }
+.ins-tile-sub { display: block; margin-top: 2px; color: var(--gold-text, var(--gold, #e8b34b)); font-size: 11.5px; font-weight: 600; }
 .ins-grid { display: grid; gap: 12px; }
 .ins-tiles.pf-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 420px) { .ins-tiles.pf-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -874,8 +874,6 @@ window.RiftInsights = (() => {
 .ins-empty { font-size: 13px; padding: 4px 0; }
 .ins-more { margin-top: 6px; }
 .ins-card { container-type: inline-size; }
-.lp-chart { height: 70px; margin: 12px 0 4px; }
-.lp-chart svg { width: 100%; height: 100%; display: block; }
 .lp-champs { display: grid; gap: 4px; margin-top: 10px; font-size: 13px; }
 .lp-champs > div { display: grid; grid-template-columns: minmax(0, 1fr) auto 80px; gap: 10px; align-items: baseline; padding: 3px 0; border-top: 1px solid var(--line); }
 .lp-champs b { text-align: right; }
@@ -896,7 +894,7 @@ window.RiftInsights = (() => {
 @container (min-width: 960px) { .ins-finds { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .ins-find { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 12px; background: var(--track); min-width: 0; }
 .ins-find p { margin: 0; font-size: 14px; line-height: 1.45; }
-.ins-find-k { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--dim); }
+.ins-find-k { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--dim); }
 .ins-find-k i { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
 .ins-find.tone-up .ins-find-k i { background: var(--up); } .ins-find.tone-down .ins-find-k i { background: var(--down); }
 .ins-find-go { align-self: flex-start; margin-top: auto; padding: 2px 0; min-height: 0; font-size: 13px; }
@@ -904,7 +902,7 @@ window.RiftInsights = (() => {
 .ins-results i { width: 14px; height: 22px; border-radius: 3px; background: var(--track); }
 .ins-results i.w { background: var(--up); } .ins-results i.l { background: var(--down); opacity: .8; }
 .ins-h4r { float: right; font-weight: 500; }
-.ins-lp-champs { margin-top: 14px; }
+.ins-ladder + .ins-ladder { margin-top: 22px; padding-top: 6px; border-top: 1px solid var(--line); }
 .ins-card .ins-tiles:not(.pf-tiles) { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
 .ins-card .ins-tiles + .ins-rank { margin-top: 16px; }
 .ins-results i { flex: 1 1 10px; max-width: 22px; }
@@ -929,5 +927,5 @@ window.RiftInsights = (() => {
     return "all";
   }
 
-  return { render, ladder, rankName, rec, sessionsOf, highlights, deathsCard, DEATH_KINDS, lpCard, queueName };
+  return { render, ladder, rankName, rec, sessionsOf, highlights, deathsCard, DEATH_KINDS, rankLpCard, findings, queueName };
 })();

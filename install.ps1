@@ -16,7 +16,25 @@ param(
     [switch]$FromApp
 )
 
+# Whether Riftclips was open before this script quit it.
+$wasRunning = $false
+
+# An update that failed must not leave Riftclips closed (the next game would
+# go unrecorded): open the installed version again.
+function Restore-App {
+    $app = Join-Path $env:LOCALAPPDATA "Programs\Riftclip\riftclip-app.exe"
+    if (-not ($script:wasRunning -or $FromApp) -or -not (Test-Path $app)) { return }
+    if (Get-Process "riftclip-app" -ErrorAction SilentlyContinue) { return }
+    try {
+        Start-Process $app
+        Write-Host "Riftclips is running again, in the version you had." -ForegroundColor Yellow
+    } catch {
+        Write-Host "Riftclips could not be started again ($_). Open it from the Start menu." -ForegroundColor Yellow
+    }
+}
+
 function Stop-Install([int]$code) {
+    if ($code -ne 0) { Restore-App }
     if ($FromApp -and $code -ne 0) {
         Read-Host "The update did not finish (see above). Press Enter to close this window"
     }
@@ -42,6 +60,7 @@ if (Get-Process "League of Legends" -ErrorAction SilentlyContinue) {
 # and the build would fail on the copy in target\release.
 $running = Get-Process "riftclip-app" -ErrorAction SilentlyContinue
 if ($running) {
+    $wasRunning = $true
     Write-Host "Quitting the running Riftclips (it finishes any recording first) ..."
     $exe = ($running | Where-Object { $_.Path } | Select-Object -First 1).Path
     if ($exe) { & $exe --quit }
@@ -62,7 +81,6 @@ if ($Pull) {
     $ErrorActionPreference = "Stop"
     if (-not $pulled) {
         Write-Host "Could not pull the latest code (see above). If you changed files in $repo, commit or undo those changes and try again." -ForegroundColor Yellow
-        Start-Process (Join-Path $dest "riftclip-app.exe") -ErrorAction SilentlyContinue
         Stop-Install 1
     }
 }

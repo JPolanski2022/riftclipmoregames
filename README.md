@@ -27,7 +27,7 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
 It quits a running Riftclips (finishing any recording first; it refuses while a game is running),
-builds everything, copies the programs to `%LOCALAPPDATA%\Programs\Riftclip`, adds a Start menu
+builds everything (if that fails, the version you had is started again), copies the programs to `%LOCALAPPDATA%\Programs\Riftclip`, adds a Start menu
 shortcut and starts it. Riftclips then starts by itself when you sign in to Windows (Settings >
 Recording turns this off). A scissors icon appears in the system tray (it may be under the ^
 arrow). Matches are recorded automatically; "Open library" in the tray menu opens the library window.
@@ -71,9 +71,22 @@ shows performance, gold, deaths, players and builds where the match data is avai
   **Objectives and bans** for both teams, more stats in the team comparison, and a **Build path**:
   items by trip to the shop and your skill order (logged during the game, or from the timeline).
 - **LP:** after each ranked game Riftclips compares your rank with the one after your previous game
-  and shows the change on the match ("+20 LP · up to Gold I"), in an **LP** card in Insights (rank
-  now, net LP lately, average win and loss, LP by champion) and in the champ select panel. Games it
+  and shows the change on the match ("+20 LP · up to Gold I"), in the **Rank & LP** card in Insights
+  (rank now, net LP lately, average win and loss, LP by champion; Solo/Duo and Flex each on their
+  own) and in the champ select panel. Games it
   cannot tell apart (several since it last looked, or played on another PC) get none.
+- **Lobby stats** in Review compares all ten players: who did the damage, damage against what it
+  cost, and lane against lane, or every number in a table. The experimental **3D** chart plots damage
+  dealt, damage taken and gold: drag or use the arrow keys to turn it, Ctrl and the wheel (or + and −)
+  to zoom, 0 or a double-click to reset, **Expand** for a bigger view.
+- **Riftclips score:** 0 to 10 for each player, on the match list and in Review. It measures you
+  against the rest of the lobby in KDA, kill participation, damage, gold, CS, vision and more,
+  weighed for the role. The best on the winning side is the MVP, on the losing side the ACE.
+- **Lead and follow-through:** from the game's timeline, whether a lead over your lane opponent was
+  pressed, held or given back (or a deficit made up), and what you did after laning. It counts a
+  little towards the score.
+- **Insights** has five sections: Overview, Performance, Laning & deaths, Matchups and Habits, for
+  one queue, all ranked queues together (**Ranked**) or everything.
 - **Moments** shows recording time, matching the player and timeline. Hover for the game clock too.
   A jump starts up to five seconds early, within the available footage. The timeline uses recording time.
 - **Multikills** appear as a single fight. Expand the arrow to jump to a specific kill.
@@ -97,6 +110,10 @@ shows performance, gold, deaths, players and builds where the match data is avai
   hover. In game, the Tab scoreboard shows par and that win chance under your lane's gold number.
   Par data is downloaded at most once a day and cached in the data folder (`par`).
 - **Clips:** every clip, automatic or saved by you; click one to play it, rename, delete or show its file.
+- **Themes:** Settings > Appearance has Linen & Ink, Frost Glass, Night Relay, Keycap, Coverdash and Original.
+  The website's Me tab has its own choice of theme and look (Classic, Scoreboard or Stream).
+- **Practice Tool games** are left out of your stats. **Ignore Practice Tool games** in Settings also
+  stops recording them and shows nothing over them.
 - **Settings:** the heading font (Inter by default, 15 others bundled under the SIL Open Font License), recording quality, which moments become automatic clips and their padding, how many full recordings are kept, and the hotkeys.
 - **Storage:** full recordings of only the **3 most recent matches** are kept (changeable in Settings). Clips are never deleted, and older matches keep their timeline and players.
 
@@ -142,7 +159,7 @@ When a champ select starts, Riftclips opens its library window on the **Champ se
   on it, its five latest games (each opens in Review), and **Review by pattern** for its deaths.
   Practice Tool games are left out. The sidebar entry then follows the game: Game loading, Live game.
 - **Both teams:** champion (dimmed while only hovered), role, Riot ID linked to op.gg, and solo rank. **Your team on op.gg** / **Enemy team on op.gg** open a multisearch.
-- **Enemy picks** each get an **op.gg matchup** link (counters page for your champion against theirs) and an **onetricks matchup** link (your champion's build against theirs, in your role, e.g. `onetricks.gg/champions/builds/Viktor?matchup=Jinx&role=bot`). The enemy in your lane is marked **Lane opponent**.
+- **Enemy picks** each get an **op.gg matchup** link (counters page for your champion against theirs) and an **onetricks matchup** link (your champion's build against theirs, in your role, e.g. `onetricks.gg/champions/builds/Viktor?matchup=Jinx&role=bot`). The enemy in your lane is marked **Lane opponent**. Enemies also get a **u.gg counters** link.
 - **Hidden names:** when Riot hides players' names (usually allies and enemies in ranked solo/duo), Riftclips shows "Hidden by Riot" and never tries to look them up. Picks still appear.
 
 To check what the League client reports, run `cargo run -p league --example lcu_probe` during a champ select and paste the output.

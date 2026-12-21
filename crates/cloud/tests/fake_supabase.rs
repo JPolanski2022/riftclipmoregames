@@ -263,6 +263,33 @@ fn sign_in_upload_change_and_delete() {
     assert!(lib.cloud_synced().unwrap().is_empty());
 }
 
+/// A clip that ages out while the app sits idle: the matches have nothing to
+/// send, so nothing else has renewed the hour-old sign-in by then.
+#[test]
+fn an_old_sign_in_is_renewed_before_clips_leave() {
+    let (url, fake) = serve();
+    let client = Client::new(Config::new(&url, "anon").unwrap()).unwrap();
+    let mut session = client.verify("me@example.com", "123456").unwrap();
+    let mut lib = library_with_matches(2);
+    cloud::save_session(&lib, &session).unwrap();
+    let then = session.expires_at - 3000;
+    let clip = lib
+        .insert_clip(&library::NewClip { match_id: Some(1), start: 1.0, end: 5.0, path: "/gone.mp4".into(), thumbnail_path: None, title: "x".into(), auto: true, created_at: then - 8 * 86_400 })
+        .unwrap();
+    lib.set_cloud_clip(clip, "file", "meta", 1000).unwrap();
+    run(&mut lib, &client, &mut session, false, then).unwrap();
+
+    // Overnight the server stops taking the old token.
+    let now = session.expires_at + 8 * 3600;
+    fake.lock().unwrap().access = "run out".into();
+    assert_eq!(run(&mut lib, &client, &mut session, false, now).unwrap().describe(), "Up to date");
+    let opts = cloud::ClipOptions { favorites: true, recent_days: 7, budget_bytes: 0 };
+    let dir = tempfile::tempdir().unwrap();
+    let r = cloud::sync_clips(&mut lib, &client, &mut session, &library::Ffmpeg::new("ffmpeg"), dir.path(), opts, &|| now, &mut |_, _| {}, &|| false).expect("still signed in");
+    assert_eq!((r.removed, r.online), (1, 0));
+    assert_eq!(cloud::load_session(&lib).unwrap().access_token, "access-1", "the new sign-in is stored");
+}
+
 #[test]
 fn clips_go_online_and_leave_again() {
     let have_ffmpeg = std::process::Command::new("ffmpeg").arg("-version").output().is_ok_and(|o| o.status.success());
@@ -296,7 +323,7 @@ fn clips_go_online_and_leave_again() {
     let opts = cloud::ClipOptions { favorites: true, recent_days: 7, budget_bytes: 0 };
     let work = dir.path().join("web-cache");
     let ff = library::Ffmpeg::new("ffmpeg");
-    let run = |lib: &mut Library, session: &mut Session| cloud::sync_clips(lib, &client, session, &ff, &work, opts, now, &mut |_, _| {}, &|| false).unwrap();
+    let run = |lib: &mut Library, session: &mut Session| cloud::sync_clips(lib, &client, session, &ff, &work, opts, &|| now, &mut |_, _| {}, &|| false).unwrap();
 
     let r = run(&mut lib, &mut session);
     assert_eq!((r.uploaded, r.unchanged, r.removed, r.failed.len(), r.online), (2, 0, 0, 0, 2), "{r:?}");
@@ -336,9 +363,19 @@ fn clips_go_online_and_leave_again() {
     let r = run(&mut lib, &mut session);
     assert_eq!((r.uploaded, r.online), (1, 1), "{r:?}");
 
+    // Making web copies can outlast the sign-in: it is renewed on the way.
+    let more = [add(&lib, "One", now - 60), add(&lib, "Two", now - 50)];
+    let clock = std::cell::Cell::new(session.expires_at - 3000);
+    let before = fake.lock().unwrap().refreshes;
+    let r = cloud::sync_clips(&mut lib, &client, &mut session, &ff, &work, cloud::ClipOptions { recent_days: 40_000, ..opts }, &|| clock.replace(clock.get() + 2000), &mut |_, _| {}, &|| false).unwrap();
+    assert!(r.failed.is_empty() && fake.lock().unwrap().refreshes > before, "{r:?}");
+    for id in more {
+        lib.delete_clip(id).unwrap();
+    }
+
     // A deleted clip leaves too.
     lib.delete_clip(recent).unwrap();
     let r = run(&mut lib, &mut session);
-    assert_eq!((r.removed, r.online), (1, 0));
+    assert_eq!(r.online, 0);
     assert!(fake.lock().unwrap().files.is_empty());
 }

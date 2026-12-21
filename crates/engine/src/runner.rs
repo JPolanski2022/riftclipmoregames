@@ -358,6 +358,8 @@ impl Runner {
                         on_update(Update::Info(format!("Loaded game data for patch {}", data.version)));
                         statics = *data;
                     }
+                    // About a game that is being ignored (it can arrive late).
+                    Internal::Client { .. } if self.engine.ignoring() => {}
                     Internal::Client { players, my_puuid: me, queue: q, region: r } => {
                         client_players = players;
                         my_puuid = me;
@@ -470,7 +472,7 @@ impl Runner {
                 // ---- phase
                 let phase = match (game_running, self.engine.status()) {
                     (_, Status::InGame { .. }) => Phase::InGame,
-                    (true, Status::Idle) if !match_over => Phase::Loading,
+                    (true, Status::Idle) if !match_over && !self.engine.ignoring() => Phase::Loading,
                     _ => Phase::Idle,
                 };
                 if phase != overlay.phase() {

@@ -95,6 +95,9 @@ pub fn assign_players(players: &[PlayerRow], game: &[GamePlayer], champs: &Champ
     out
 }
 
+/// Practice Tool games are never in the client's match history.
+const PRACTICE_MODE: &str = "PRACTICETOOL";
+
 /// How far back builds are looked for: the client's history rarely keeps more.
 const BUILD_DAYS: i64 = 60;
 /// Matches looked at per run, newest first.
@@ -124,6 +127,7 @@ pub fn details_unavailable(lib: &Library, match_id: i64, now: i64) -> library::R
     let list = |key: &str| -> library::Result<Vec<i64>> { Ok(lib.value(key)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()) };
     let m = lib.get_match(match_id)?;
     Ok(now - m.started_at > BUILD_DAYS * 86_400
+        || m.game_mode == PRACTICE_MODE
         || lib.players(match_id)?.len() < 2
         || list(NO_BUILD_KEY)?.contains(&match_id)
         || gave_up_on_timeline(&timeline_tries(lib)?, match_id, now))
@@ -154,6 +158,14 @@ pub fn fill_builds(
         if now - m.started_at > BUILD_DAYS * 86_400 || skip.contains(&m.id) {
             continue;
         }
+        if m.game_mode == PRACTICE_MODE {
+            // Earlier versions could give one the record of a real game
+            // played within minutes of it: take that back.
+            if have_teams.contains(&m.id) || have_timeline.contains(&m.id) {
+                lib.clear_game_details(m.id)?;
+            }
+            continue;
+        }
         let players = lib.players(m.id)?;
         let needs_timeline = !have_timeline.contains(&m.id) && !gave_up_on_timeline(&tries, m.id, now);
         let needs_record = players.iter().all(|p| p.build.is_none()) || !have_teams.contains(&m.id);
@@ -171,7 +183,9 @@ pub fn fill_builds(
     let newest = games.iter().map(|g| g.created).max().unwrap_or(0);
     let mut filled = 0;
     for (m, players) in wanted {
-        let best = games.iter().filter(|g| (g.created - m.started_at).abs() <= WINDOW_SECS).min_by_key(|g| (g.created - m.started_at).abs());
+        // The game started closest to it, on the champion I played.
+        let same_champion = |g: &HistoryGame| m.champion.is_empty() || champs.get(g.champion_id).is_none_or(|c| c.eq_ignore_ascii_case(&m.champion));
+        let best = games.iter().filter(|g| (g.created - m.started_at).abs() <= WINDOW_SECS && same_champion(g)).min_by_key(|g| (g.created - m.started_at).abs());
         match best {
             Some(g) => {
                 if m.result.is_empty() && m.game_mode != crate::import::MODE {
@@ -317,6 +331,38 @@ mod tests {
         assert_eq!((t.players[0], t.players[1]), (0, 1), "participant 1 is me (player 0), 2 the other");
         let n = fill_builds(&mut lib, |_| panic!("nothing left to look for"), |_| None, |_| None, &champs(), now).unwrap();
         assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_practice_game_never_takes_the_record_of_the_real_one_after_it() {
+        let mut lib = Library::open_in_memory().unwrap();
+        let now = 1_000_000;
+        let add = |lib: &mut Library, at: i64, champion: &str, mode: &str| {
+            let id = lib.insert_match(&NewMatch { started_at: at, champion: champion.into(), game_mode: mode.into(), recording_path: None }).unwrap();
+            lib.finish_match(id, 200.0, "").unwrap();
+            lib.set_players(id, &[
+                PlayerRow { team: "ORDER".into(), riot_id: "Me#NA1".into(), is_me: true, champion: champion.into(), ..Default::default() },
+                PlayerRow { team: "CHAOS".into(), champion: "Zed".into(), ..Default::default() },
+            ]).unwrap();
+            id
+        };
+        let practice = add(&mut lib, now - 3000, "Ahri", "PRACTICETOOL");
+        let custom = add(&mut lib, now - 2850, "Zed", "CLASSIC");
+        let real = add(&mut lib, now - 2700, "Ahri", "CLASSIC");
+        // As an earlier version could have left it.
+        lib.set_match_result(practice, "win").unwrap();
+        lib.set_match_teams(practice, &[]).unwrap();
+        let record = serde_json::json!({
+            "participantIdentities": [{"participantId": 1, "player": {"gameName": "Me", "tagLine": "NA1"}}],
+            "participants": [{"participantId": 1, "teamId": 100, "championId": 103, "stats": {"totalDamageDealtToChampions": 21000}}]
+        });
+        fill_builds(&mut lib, |_| vec![game(9, now - 2760, 103, true)], |_| Some(record.clone()), |_| None, &champs(), now).unwrap();
+        assert_eq!(lib.get_match(real).unwrap().result, "win");
+        for id in [practice, custom] {
+            assert_eq!(lib.get_match(id).unwrap().result, "", "no result of another game's");
+            assert!(lib.players(id).unwrap().iter().all(|p| p.build.is_none()));
+        }
+        assert!(details_unavailable(&lib, practice, now).unwrap(), "nothing to wait for");
     }
 
     #[test]

@@ -5,7 +5,7 @@
    a lit top edge, a shadow below; pressing a key drops it 1px and takes its
    shadow away. One lime signal, used where something needs you (an update,
    a live game, the rail's marker) and for wins; failures and losses are
-   the danger red. Upper-case mono labels carry the data's names.
+   the danger red. Labels are small, muted and in sentence case.
    Light or dark follows Windows' setting.
    Loaded after style.css and layout.css, in place of the other looks.
    Tokens: the Keycap design system (tokens.json), mapped onto the window's
@@ -25,10 +25,10 @@
   --kc-obsidian-top: #3a3b41; --kc-obsidian-bottom: #131418;
   --kc-primary-top: #34353b; --kc-primary-bottom: #121317; --kc-on-primary: #ffffff;
   --kc-on-obsidian: #f2f3f6;
-  --kc-ink: #171b1f; --kc-ink-muted: #5f646b; --kc-ink-faint: #8a8e94;
+  --kc-ink: #171b1f; --kc-ink-muted: #5a5f66; --kc-ink-faint: #66696f;
   --kc-line: rgba(23, 27, 31, .08); --kc-line-strong: rgba(23, 27, 31, .14);
   --kc-accent: #d4e74a; --kc-on-accent: #171b1f; --kc-accent-text: #4f5a00; --kc-accent-glow: rgba(212, 231, 74, .55);
-  --kc-danger: #c2381c;
+  --kc-danger: #ae3219; --gold-text: #8f5f00; --on-down: #fff;
   --kc-amber: #ffc24a; --kc-periwinkle: #a9b4ff; --kc-mint: #5ee6b0;
   --kc-focus: #171b1f;
   --kc-shadow-raised: inset 0 1px 0 rgba(255, 255, 255, 1), 0 1px 2px rgba(16, 18, 24, .08), 0 4px 12px rgba(16, 18, 24, .08);
@@ -45,10 +45,10 @@
     --kc-raised-top: #34353c; --kc-raised-bottom: #24252b;
     --kc-obsidian-bottom: #0b0c0f;
     --kc-primary-top: #ffffff; --kc-primary-bottom: #dcdde2; --kc-on-primary: #111217;
-    --kc-ink: #eeeff2; --kc-ink-muted: #9a9ba3; --kc-ink-faint: #6a6b73;
+    --kc-ink: #eeeff2; --kc-ink-muted: #9a9ba3; --kc-ink-faint: #86878f;
     --kc-line: rgba(238, 239, 242, .07); --kc-line-strong: rgba(238, 239, 242, .13);
     --kc-accent-text: #d4e74a; --kc-accent-glow: rgba(212, 231, 74, .45);
-    --kc-danger: #ff6a4a;
+    --kc-danger: #ff6a4a; --gold-text: #ffc24a; --on-down: #1a0508;
     --kc-focus: #d4e74a;
     --kc-shadow-raised: inset 0 1px 0 rgba(255, 255, 255, .08), 0 1px 2px rgba(0, 0, 0, .5), 0 4px 12px rgba(0, 0, 0, .35);
     --kc-shadow-obsidian: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 -1px 0 rgba(0, 0, 0, .6), 0 2px 4px rgba(0, 0, 0, .6), 0 8px 18px rgba(0, 0, 0, .45);
@@ -103,7 +103,7 @@ code, kbd, .mono { font-family: var(--kc-mono); }
 .modal { background: rgba(10, 11, 14, .5); }
 .save-bar { border-radius: 0; background: var(--kc-canvas); border: 0; border-top: 1px solid var(--kc-line); box-shadow: none; }
 
-/* ---------- type: thin big numbers, mono overlines */
+/* ---------- type: thin big numbers, small quiet labels */
 h1, h2, .page-head h1, .sec h2, .mhead h1, .cs-mine h2 { font-weight: 400; letter-spacing: -.02em; }
 .page-head h1 { font-size: 30px; line-height: 36px; }
 .sec h2 { font-size: 18px; font-weight: 500; }
@@ -111,9 +111,8 @@ h1, h2, .page-head h1, .sec h2, .mhead h1, .cs-mine h2 { font-weight: 400; lette
 .logo i { background: var(--kc-obsidian); border-radius: 10px; box-shadow: var(--kc-shadow-obsidian); }
 .logo i .ico { fill: var(--kc-on-obsidian); }
 .kpi .l, .par-pt .l, .hstats small, .rail-recent h5, table.players th, table.scoreboard .sb-group th, .lc > h4, .axis, .pbars-h, .ins-card h4, .gn-legend, .dk-legend {
-  font-family: var(--kc-mono); font-size: 10.5px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--kc-ink-faint);
+  font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--kc-ink-muted);
 }
-.axis { letter-spacing: .04em; }
 .kpi .v { font-weight: 250; font-size: 34px; letter-spacing: -.03em; }
 .hstats .v { font-weight: 300; font-size: 28px; letter-spacing: -.02em; }
 .par-pt .v { font-weight: 300; font-size: 26px; }

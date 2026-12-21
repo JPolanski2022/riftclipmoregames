@@ -1064,7 +1064,7 @@ async function buildMe(scr) {
     h("div", { class: "card" }, h("h3", {}, "Look"),
       h("div", { class: "chips", role: "tablist", "aria-label": "Look" }, ...[["classic", "Classic"], ["scoreboard", "Scoreboard"], ["stream", "Stream"]].map(([k, label]) =>
         h("button", { class: k === look ? "on" : "", role: "tab", "aria-selected": String(k === look), type: "button", onclick: () => { if (k !== look) { setPref("look", k); location.reload(); } } }, label))),
-      h("p", { class: "dim note" }, "Scoreboard: dense match rows tinted by result, your rank on top, and full scoreboards on each match. Stream: a music-app style, always dark: flat rows with square art, big champion art on each match, pill buttons.")),
+      h("p", { class: "dim note" }, "Scoreboard: dense match rows tinted by result, your rank on top, and full scoreboards on each match. Stream: a music-app style, always dark: flat rows with square art and pill buttons.")),
     storageCard(index),
     passwordCard(),
     h("div", { class: "card" }, h("h3", {}, "Online history"),
