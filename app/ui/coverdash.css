@@ -63,7 +63,7 @@ body { background: var(--cd-cream); color: var(--cd-primary); font-family: var(-
 .save-bar { border-radius: 0; background: var(--cd-cream); border: 0; border-top: 1px solid var(--cd-muted); box-shadow: none; }
 
 /* ---------- type: bold headlines, semibold card titles, dark-green eyebrows */
-h1, h2, .page-head h1, .sec h2, .mhead h1, .cs-mine h2 { font-weight: 700; letter-spacing: -.015em; }
+h1, h2, .page-head h1, .sec h2, .mhead h1, .cs-who h2 { font-weight: 700; letter-spacing: -.015em; }
 .page-head h1 { font-size: 30px; line-height: 1.15; }
 .sec h2 { font-size: 20px; font-weight: 600; }
 .logo { font-weight: 700; }

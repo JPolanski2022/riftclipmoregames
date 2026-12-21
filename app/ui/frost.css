@@ -129,7 +129,7 @@ details.more { border-top-color: var(--line); }
 /* champ select */
 .seat { border-top-color: var(--line); }
 .seat.me { border-radius: var(--r); }
-.cs-mine h2 { font-weight: 500; }
+.cs-who h2 { font-weight: 500; }
 .champ.xl { border-radius: var(--r); }
 
 /* full screen keeps a plain black stage */

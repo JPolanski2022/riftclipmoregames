@@ -72,7 +72,7 @@ body { grid-template-columns: 252px 1fr; }
 .save-bar { border-radius: 4px 4px 0 0; padding-left: 16px; padding-right: 16px; background: var(--ll-bg); border-top: 1px solid var(--ll-line); }
 
 /* ---------- type: regular weight and small; importance from ink opacity */
-h1, h2, .page-head h1, .sec h2, .mhead h1, .cs-mine h2 { font-weight: 400; letter-spacing: -.01em; }
+h1, h2, .page-head h1, .sec h2, .mhead h1, .cs-who h2 { font-weight: 400; letter-spacing: -.01em; }
 .page-head h1 { font-size: 22px; }
 .sec h2 { font-size: 16px; font-weight: 500; }
 .logo { font-weight: 600; font-size: 16px; }

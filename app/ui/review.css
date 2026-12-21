@@ -82,20 +82,15 @@
   .review-performance .kpi:nth-child(odd) { border-left: 0; padding-left: 0; }
 }
 
-/* Champ select: your locked-in champion's record and games to review. */
-.champ-block { display: grid; gap: 12px; margin-bottom: 16px; }
+/* Champ select: your history on the locked-in champion, under the teams. */
+.champ-block { display: grid; gap: 12px; margin: 12px 0 32px; }
 .champ-block .card { margin: 0; }
-.champ-panel .champ.md { width: 52px; height: 52px; font-size: 19px; background-size: 112%; border-radius: 10px; flex: none; }
 .champ-panel .champ.sm { width: 22px; height: 22px; font-size: 11px; background-size: 112%; border-radius: 6px; flex: none; }
-.cp-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
-.cp-head h3 { margin: 0 0 2px; font-size: 20px; }
-.cp-title { flex: 1; min-width: 0; }
-.cp-head .links { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-.cp-head .dim { font-size: 13px; }
 .cp-body { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 22px; }
 @media (max-width: 1100px) { .cp-body { grid-template-columns: 1fr; } }
-.cp-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-bottom: 12px; }
-.cp-tile { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.cp-tiles { display: flex; flex-wrap: wrap; gap: 12px 0; margin-bottom: 14px; }
+.cp-tile { display: flex; flex-direction: column; gap: 3px; padding: 0 20px; border-left: 1px solid var(--line2); }
+.cp-tile:first-child { padding-left: 0; border-left: 0; }
 .cp-tile span { font-size: 12px; }
 .cp-tile b { font-size: 20px; font-weight: 500; }
 .cp-matchup { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; font-size: 13.5px; margin: 4px 0 8px; }
@@ -105,6 +100,7 @@
 .cp-recent h4 { margin: 0 0 6px; font-size: 12px; font-weight: 550; color: var(--dim); }
 .cp-game { display: grid; grid-template-columns: 22px 64px minmax(0, 1fr) auto 16px; align-items: center; gap: 10px; width: 100%;
   padding: 7px 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; font-weight: 400; font-size: 13px; color: var(--text); }
+.champ-panel button.cp-game { box-shadow: none; }
 .cp-game:hover:not(:disabled) { background: var(--hover); }
 .cp-game > span:nth-child(3) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-game .ico { width: 14px; height: 14px; color: var(--dim); }

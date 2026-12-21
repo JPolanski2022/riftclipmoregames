@@ -462,3 +462,12 @@ test("the phone's settings screen has its own address under Me", () => {
   assert.equal(parse("#/me/settings").kind, "settings");
   assert.equal(parse("#/me").tab, "me");
 });
+
+test("champ select sums up a record and links to counters", () => {
+  const run = desktopApp({});
+  const games = [{ r: "loss", f: { opp: "Camille" } }, { r: "win", f: { opp: "Darius" } }, { r: "loss", f: { opp: "Darius" } }, { r: "" }];
+  assert.deepEqual({ ...run(`champRecord(${JSON.stringify(games)})`) }, { w: 1, l: 2, n: 4, wr: 33 });
+  assert.equal(run(`wrText(champRecord(${JSON.stringify(games.slice(1, 3))}))`), "50% · 1W 1L");
+  assert.equal(run(`wrText(champRecord([{ r: "" }]))`), "1 game");
+  assert.equal(run('uggCounters("Kai\'Sa")'), "https://u.gg/lol/champions/kaisa/counter");
+});

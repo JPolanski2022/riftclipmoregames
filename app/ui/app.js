@@ -4206,8 +4206,12 @@ async function pollChampSelect() {
 }
 setInterval(() => { if (!document.hidden) pollChampSelect(); }, 1500);
 
-function linkButton(url, label, cls) {
-  return url && h("button", { class: cls || "ghost", onclick: () => invoke("open_opgg", { url }).catch(fail) }, icon("link"), label);
+function linkButton(url, label, cls, title) {
+  return url && h("button", { class: cls || "ghost", title: title || "", onclick: () => invoke("open_opgg", { url }).catch(fail) }, icon("link"), label);
+}
+/** The same as a small text link, for rows with several. */
+function linkText(url, label, title) {
+  return url && h("button", { class: "ghost cs-link", type: "button", title, "aria-label": title, onclick: () => invoke("open_opgg", { url }).catch(fail) }, label);
 }
 
 /** u.gg's page of champions that counter `champion`. */
@@ -4218,27 +4222,56 @@ function uggCounters(champion) {
   return slug ? `https://u.gg/lol/champions/${slug}/counter` : null;
 }
 
-function seatRow(seat, enemy) {
+/** One player on one line. Your own links and the lane opponent's are in the
+ *  matchup above, so those two rows go without. */
+function seatRow(seat, enemy, my) {
   const pos = POSITION_NAMES[seat.position] || "";
+  // Riot hides enemies' names: said once under the teams, not on every row.
   const who = seat.hidden
-    ? h("span", { class: "dim" }, "Hidden by Riot")
+    ? (enemy ? null : h("span", { class: "dim" }, "Hidden by Riot"))
     : seat.opgg
       ? h("a", { href: "#", class: "opgg", onclick: (e) => { e.preventDefault(); invoke("open_opgg", { url: seat.opgg }).catch(fail); } }, seat.name)
-      : h("span", { class: "dim" }, seat.name || "—");
+      : seat.name ? h("span", { class: "dim" }, seat.name) : null;
   const portrait = champIcon(seat.champion, "cs");
   if (!seat.locked) portrait.classList.add("hover");
+  const c = seat.champion, against = my ? `${my} against ${c}` : `Matchups against ${c}`;
+  const links = seat.is_me ? [h("span", { class: "pill" }, "You")]
+    : seat.lane_opponent ? [h("span", { class: "pill" }, "Your lane")]
+    : enemy ? [linkText(seat.matchup, "op.gg", against + " on op.gg"), linkText(seat.onetricks, "onetricks", against + " on onetricks.gg"), linkText(uggCounters(c), "u.gg", `Counters to ${c} on u.gg`)]
+    : [linkText(seat.build, "Build", `${c} build on op.gg`), linkText(seat.onetricks, "onetricks", `${c} on onetricks.gg`)];
   return h("div", { class: "seat" + (seat.is_me ? " me" : "") + (seat.lane_opponent ? " lane" : "") },
     portrait,
     h("div", { class: "who" },
-      h("div", { class: "champ-name" }, seat.champion || (enemy ? "Not picked yet" : "Picking …"), !seat.locked && seat.champion ? h("span", { class: "dim" }, " · hovering") : null),
-      h("div", { class: "sub" }, [pos, seat.is_me ? "You" : null].filter(Boolean).join(" · "), pos || seat.is_me ? " · " : "", who)),
-    h("div", { class: "rank" }, seat.rank ? rankCell(seat.tier, seat.rank) : h("span", { class: "dim" }, seat.hidden ? "" : "Unranked"),
-      seat.rank && seat.wins ? h("div", { class: "sub num" }, seat.losses ? `${seat.wins}W ${seat.losses}L` : `${seat.wins} wins`) : null),
-    h("div", { class: "links" },
-      seat.lane_opponent ? h("span", { class: "pill" }, "Lane opponent") : null,
-      enemy ? linkButton(seat.matchup, "op.gg matchup") : linkButton(seat.build, "Build"),
-      linkButton(seat.onetricks, enemy ? "onetricks matchup" : "onetricks"),
-      enemy ? linkButton(uggCounters(seat.champion), "u.gg counters") : null));
+      h("div", { class: "champ-name" }, c || h("span", { class: "dim" }, enemy ? "Not picked yet" : "Picking …"), !seat.locked && c ? h("span", { class: "dim" }, " · hovering") : null),
+      h("div", { class: "sub" }, pos, pos && who ? " · " : "", who)),
+    seat.rank ? h("div", { class: "rank" }, rankCell(seat.tier, seat.rank),
+      seat.wins ? h("div", { class: "sub num" }, seat.losses ? `${seat.wins}W ${seat.losses}L` : `${seat.wins} wins`) : null)
+      : seat.hidden || enemy ? null : h("div", { class: "rank dim" }, "Unranked"),
+    h("div", { class: "links" }, ...links));
+}
+
+/** You and your lane opponent, with every page worth opening before the game. */
+function matchupCard(cs) {
+  const foe = cs.enemies.find((s) => s.lane_opponent);
+  const mine = cs.my_champion, theirs = foe?.champion || "";
+  const locked = myLockedChampion(cs);
+  if (locked) loadChampGames(locked);
+  const games = locked && champGames.champion === locked ? champGames.games : null;
+  const role = POSITION_NAMES[cs.my_position] || "";
+  const known = (list) => (list.n ? `${wrText(list)}` : "");
+  const about = !locked ? (mine ? "Not locked in yet" : "") : !games ? "Looking through your games …" : games.length ? `${known(champRecord(games))} in ${games.length} game${games.length === 1 ? "" : "s"}` : "Your first recorded game on this champion";
+  const vs = games && theirs ? champRecord(games.filter((m) => m.f?.opp === theirs)) : null;
+  const versus = !theirs ? "Matchup links appear once they pick" : !vs ? (foe.locked ? "Your lane opponent" : "Hovering") : vs.n ? `You: ${wrText(vs)}` : `No games against ${theirs} yet`;
+  const side = (champion, title, sub, links, cls) => h("div", { class: "cs-side " + cls },
+    champIcon(champion, "xl"),
+    h("div", { class: "cs-who" }, h("h2", {}, title), h("div", { class: "dim num" }, sub),
+      links.some(Boolean) ? h("div", { class: "links" }, ...links) : null));
+  return h("section", { class: "card cs-matchup" },
+    side(mine, mine || "Pick a champion", [role, about].filter(Boolean).join(" · "),
+      [linkButton(cs.my_build, "Build on op.gg", "primary"), linkButton(cs.my_onetricks, "onetricks.gg", " ")], "mine"),
+    h("span", { class: "cs-vs dim", "aria-hidden": "true" }, "vs"),
+    side(theirs, theirs || "Lane opponent", versus,
+      theirs ? [linkButton(foe.matchup, "op.gg", " ", `${mine} against ${theirs} on op.gg`), linkButton(foe.onetricks, "onetricks", " ", `${mine} against ${theirs} on onetricks.gg`), linkButton(uggCounters(theirs), "u.gg counters", " ", `Counters to ${theirs} on u.gg`)] : [], "theirs" + (theirs ? "" : " waiting")));
 }
 
 function renderChampSelect() {
@@ -4258,32 +4291,31 @@ function renderChampSelect() {
   wantIcons([...cs.allies, ...cs.enemies].map((s) => s.champion));
   wantRanks([...cs.allies, ...cs.enemies].map((s) => s.tier));
   const phase = loading ? "Game loading" : { PLANNING: "Declaring picks", BAN_PICK: "Bans and picks", FINALIZATION: "Final moments" }[cs.phase] || cs.phase;
-  const mine = h("div", { class: "card cs-mine" },
-    champIcon(cs.my_champion, "xl"),
-    h("div", { class: "who" },
-      h("h2", {}, cs.my_champion || "Pick a champion"),
-      h("div", { class: "sub dim" }, [POSITION_NAMES[cs.my_position], "You"].filter(Boolean).join(" · "))),
-    h("div", { class: "links" },
-      linkButton(cs.my_build, "Build on op.gg", "primary"),
-      linkButton(cs.my_onetricks, "onetricks.gg")));
   const team = (title, seats, enemy, multi) => h("div", { class: "card cs-team" + (enemy ? " enemy" : "") },
-    h("h3", {}, title, h("span", { class: "r" }, linkButton(multi, enemy ? "Enemy team on op.gg" : "Your team on op.gg"))),
-    ...seats.map((s) => seatRow(s, enemy)));
+    h("h3", {}, title, h("span", { class: "r" }, linkButton(multi, "All on op.gg", "ghost", title + " on op.gg"))),
+    ...(seats.length ? seats.map((s) => seatRow(s, enemy, cs.my_champion)) : [h("p", { class: "dim cs-wait" }, "Picks show up here as they're made.")]));
   const anyHidden = [...cs.allies, ...cs.enemies].some((s) => s.hidden);
   box.replaceChildren(
     h("div", { class: "page-head" }, h("h1", {}, "Champ select"), h("span", { class: "pill" }, phase)),
-    // Once you lock in, the panel about your champion takes the banner's place.
-    championPanel(cs) || mine,
-    h("div", { class: "row2 cs-teams" },
+    // What the timer is running for comes first; your own history after it.
+    matchupCard(cs),
+    h("div", { class: "cs-teams" },
       team("Your team", cs.allies, false, cs.allies_opgg),
       team("Enemy team", cs.enemies, true, cs.enemies_opgg)),
-    anyHidden ? h("p", { class: "dim cs-note" }, "Riot hides some players' names in this champ select, so their profiles can't be shown. Enemy picks still appear as they're made, with matchup links.") : "");
+    anyHidden ? h("p", { class: "dim cs-note" }, "Riot hides some players' names in this champ select, so their ranks and profiles can't be shown.") : "",
+    championPanel(cs) || "");
 }
 
 // ---------------------------------------------------------------- your champion
 
 /** Your games on the champion you locked in, loaded once per champion. */
 let champGames = { champion: "", games: null, loading: false };
+
+function champRecord(list) {
+  const w = list.filter((m) => m.r === "win").length, l = list.filter((m) => m.r === "loss").length;
+  return { w, l, n: list.length, wr: w + l ? Math.round((100 * w) / (w + l)) : null };
+}
+const wrText = (r) => (r.wr === null ? r.n + (r.n === 1 ? " game" : " games") : `${r.wr}% · ${r.w}W ${r.l}L`);
 
 function myLockedChampion(cs) {
   const me = cs.allies.find((s) => s.is_me);
@@ -4311,27 +4343,16 @@ function championPanel(cs) {
   // Champ select redraws as others pick: keep the same panel (and a search
   // for examples running in it) until something it shows changes.
   const opp = cs.enemies.find((s) => s.lane_opponent && s.champion)?.champion || "";
-  const extra = { role: POSITION_NAMES[cs.my_position] || "", build: cs.my_build, onetricks: cs.my_onetricks };
-  const key = [champion, opp, games ? games.length : "loading", extra.role, extra.build, extra.onetricks].join("|");
+  if (!games?.length) return null; // the matchup says so
+  const key = [champion, opp, games.length].join("|");
   if (champPanel.key === key && champPanel.el) return champPanel.el;
-  const el = buildChampionPanel(champion, opp, games, extra);
+  const el = buildChampionPanel(champion, opp, games);
   champPanel = { key, el };
   return el;
 }
 
-function buildChampionPanel(champion, opp, games, extra) {
+function buildChampionPanel(champion, opp, games) {
   wantIcons([champion, opp, ...(games || []).map((m) => m.f?.opp)].filter(Boolean));
-  const head = (sub) => h("div", { class: "cp-head" }, champIcon(champion, "md"),
-    h("div", { class: "cp-title" }, h("h3", {}, "Your " + champion), h("div", { class: "dim" }, [extra.role, sub].filter(Boolean).join(" · "))),
-    h("div", { class: "links" }, linkButton(extra.build, "Build on op.gg", "primary"), linkButton(extra.onetricks, "onetricks.gg")));
-  if (!games) return h("section", { class: "card champ-panel" }, head("Looking through your games …"));
-  if (!games.length) return h("section", { class: "card champ-panel" }, head("Your first recorded game on " + champion + ". Good luck."));
-
-  const record = (list) => {
-    const w = list.filter((m) => m.r === "win").length, l = list.filter((m) => m.r === "loss").length;
-    return { w, l, n: list.length, wr: w + l ? Math.round((100 * w) / (w + l)) : null };
-  };
-  const all = record(games);
   const k = games.reduce((n, m) => n + m.k, 0), d = games.reduce((n, m) => n + m.d, 0), a = games.reduce((n, m) => n + m.a, 0);
   const withCs = games.filter((m) => m.f?.cs && m.dur);
   const csm = withCs.length ? withCs.reduce((n, m) => n + m.f.cs, 0) / withCs.reduce((n, m) => n + m.dur / 60, 0) : null;
@@ -4339,20 +4360,14 @@ function buildChampionPanel(champion, opp, games, extra) {
   const lead10 = leads.length ? leads.reduce((x, y) => x + y, 0) / leads.length : null;
   const lpGames = games.filter((m) => m.f?.lp !== undefined && m.f?.lp !== null);
   const lpNet = lpGames.length ? lpGames.reduce((n, m) => n + m.f.lp, 0) : null;
-  const wrText = (r) => (r.wr === null ? r.n + (r.n === 1 ? " game" : " games") : `${r.wr}% · ${r.w}W ${r.l}L`);
   const tile = (label, value, cls) => h("div", { class: "cp-tile" }, h("span", { class: "dim" }, label), h("b", { class: "num " + (cls || "") }, value));
 
-  // Against the lane opponent, once they have picked; else your most played matchups.
-  const vs = (c) => record(games.filter((m) => m.f?.opp === c));
-  let matchup;
-  if (opp) {
-    const r = vs(opp);
-    matchup = h("div", { class: "cp-matchup" }, champIcon(opp, "sm"),
-      h("span", {}, "Against ", h("b", {}, opp), ": ", r.n ? wrText(r) : "no games yet"));
-  } else {
-    const opps = [...new Set(games.map((m) => m.f?.opp).filter(Boolean))].map((c) => [c, vs(c)]).filter(([, r]) => r.n >= 2).sort((x, y) => y[1].n - x[1].n).slice(0, 3);
-    matchup = opps.length ? h("div", { class: "cp-matchup" }, h("span", { class: "dim" }, "Most played against:"),
-      ...opps.map(([c, r]) => h("span", { class: "cp-opp" }, champIcon(c, "sm"), c, h("span", { class: "dim num" }, " " + wrText(r))))) : null;
+  // Until the lane opponent has picked: the matchups you know best.
+  let matchup = null;
+  if (!opp) {
+    const opps = [...new Set(games.map((m) => m.f?.opp).filter(Boolean))].map((c) => [c, champRecord(games.filter((m) => m.f?.opp === c))]).filter(([, r]) => r.n >= 2).sort((x, y) => y[1].n - x[1].n).slice(0, 3);
+    if (opps.length) matchup = h("div", { class: "cp-matchup" }, h("span", { class: "dim" }, "Most played against:"),
+      ...opps.map(([c, r]) => h("span", { class: "cp-opp" }, champIcon(c, "sm"), c, h("span", { class: "dim num" }, " " + wrText(r)))));
   }
 
   // How you tend to die on it (games whose timeline was read).
@@ -4367,7 +4382,9 @@ function buildChampionPanel(champion, opp, games, extra) {
       ` (${totals[top]} of ${deaths} in ${tl.length} games with a timeline).`);
   }
 
-  const recent = games.slice(0, 5).map((m) => {
+  // Games against this opponent first: they say the most about this lane.
+  const met = opp ? games.filter((m) => m.f?.opp === opp) : [];
+  const recent = [...met, ...games.filter((m) => !met.includes(m))].slice(0, 5).map((m) => {
     const res = m.r === "win" ? ["W", "up"] : m.r === "loss" ? ["L", "down"] : ["–", "dim"];
     return h("button", { class: "cp-game", type: "button", title: "Review this game", onclick: () => openMatch(m.id, { mode: "review" }) },
       h("b", { class: res[1] }, res[0]),
@@ -4378,17 +4395,16 @@ function buildChampionPanel(champion, opp, games, extra) {
   });
 
   return h("div", { class: "champ-block" }, h("section", { class: "card champ-panel" },
-    head(`${all.n} game${all.n === 1 ? "" : "s"} recorded · ${wrText(all)}`),
+    h("h3", {}, "Your games on " + champion),
     h("div", { class: "cp-body" },
       h("div", { class: "cp-left" },
         h("div", { class: "cp-tiles" },
-          tile("Win rate", all.wr === null ? "—" : all.wr + "%", all.wr === null ? "" : all.wr >= 50 ? "up" : "down"),
           tile("KDA", ((k + a) / Math.max(1, d)).toFixed(2)),
           tile("CS / min", csm === null ? "—" : csm.toFixed(1)),
           lead10 === null ? null : tile("Lane gold at 10", signed(lead10), sideClass(lead10)),
           lpNet === null ? null : tile(`LP (${lpGames.length} game${lpGames.length === 1 ? "" : "s"})`, (lpNet > 0 ? "+" : lpNet < 0 ? "−" : "±") + Math.abs(lpNet), sideClass(lpNet))),
         matchup, habit),
-      h("div", { class: "cp-recent" }, h("h4", {}, "Recent games to review"), ...recent))),
+      h("div", { class: "cp-recent" }, h("h4", {}, met.length ? `Games to review, against ${opp} first` : "Recent games to review"), ...recent))),
     reviewQueue(games));
 }
 

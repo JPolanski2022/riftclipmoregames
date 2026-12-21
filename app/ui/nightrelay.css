@@ -78,7 +78,7 @@ body { grid-template-columns: 240px 1fr; }
 .save-bar { border-radius: 0; padding-left: 16px; padding-right: 16px; background: var(--nr-bg); border: 0; border-top: 1px solid var(--nr-border); box-shadow: none; }
 
 /* ---------- type: titles 600, everything else 400/500; labels are overlines */
-h1, h2, .page-head h1, .sec h2, .mhead h1, .cs-mine h2 { font-weight: 600; letter-spacing: -.01em; }
+h1, h2, .page-head h1, .sec h2, .mhead h1, .cs-who h2 { font-weight: 600; letter-spacing: -.01em; }
 .page-head h1 { font-size: 24px; line-height: 32px; }
 .sec h2 { font-size: 18px; }
 .logo { font-weight: 500; font-size: 14px; }

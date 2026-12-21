@@ -104,7 +104,7 @@ code, kbd, .mono { font-family: var(--kc-mono); }
 .save-bar { border-radius: 0; background: var(--kc-canvas); border: 0; border-top: 1px solid var(--kc-line); box-shadow: none; }
 
 /* ---------- type: thin big numbers, small quiet labels */
-h1, h2, .page-head h1, .sec h2, .mhead h1, .cs-mine h2 { font-weight: 400; letter-spacing: -.02em; }
+h1, h2, .page-head h1, .sec h2, .mhead h1, .cs-who h2 { font-weight: 400; letter-spacing: -.02em; }
 .page-head h1 { font-size: 30px; line-height: 36px; }
 .sec h2 { font-size: 18px; font-weight: 500; }
 .logo { font-weight: 500; }
