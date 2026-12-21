@@ -40,6 +40,14 @@ pub struct Facts {
     pub ov: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dp: Option<i32>,
+    /// Deaths during which the enemy took a tower or objective, the same
+    /// without towers, and deaths with my team already a player down; then
+    /// fights won after laning, and those we took something from. Only when
+    /// objectives were recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dc: Option<[i32; 3]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wf: Option<[i32; 2]>,
     /// Wards placed, CS lead at 10, minutes roaming while laning.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wp: Option<i32>,
@@ -139,7 +147,11 @@ pub fn facts(lib: &Library, summary: &MatchSummary, players: &[PlayerRow]) -> Re
         f.g15 = at_minute(&team, 15.0);
         f.ge = team.last().map(|(_, v)| *v);
     }
-    if let Some(r) = timeline.as_ref().and_then(|t| crate::deaths::report(players, t)) {
+    let report = match &timeline {
+        Some(t) => crate::deaths::report(players, t, &lib.events(id)?),
+        None => None,
+    };
+    if let Some(r) = report {
         let mut dk = [0; 6];
         for d in &r.deaths {
             if let Some(i) = crate::deaths::KINDS.iter().position(|k| *k == d.kind) {
@@ -152,6 +164,11 @@ pub fn facts(lib: &Library, summary: &MatchSummary, players: &[PlayerRow]) -> Re
         f.dk = Some(dk);
         f.ov = Some(r.deaths.iter().filter(|d| d.overstayed).count() as i32);
         f.dp = Some(r.deaths.iter().filter(|d| d.deep).count() as i32);
+        if r.objectives {
+            let n = |f: &dyn Fn(&crate::deaths::Death) -> bool| r.deaths.iter().filter(|d| f(d)).count() as i32;
+            f.dc = Some([n(&|d| !d.lost.is_empty()), n(&|d| d.lost.iter().any(|x| x != "turret")), n(&|d| d.down > 0)]);
+            f.wf = Some([r.fights.len() as i32, r.fights.iter().filter(|x| !x.took.is_empty()).count() as i32]);
+        }
         f.wp = r.habits.wards_placed;
         f.c10 = r.habits.cs_diff10;
         f.rm = Some(r.habits.roam_minutes);

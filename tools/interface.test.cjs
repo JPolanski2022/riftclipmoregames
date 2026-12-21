@@ -448,10 +448,18 @@ test("a death report that arrives late refreshes the match once", async () => {
     refreshDetails = () => { refreshed++; }; withDeathReport((r) => seen.push(r), () => waits++);`);
   await new Promise(setImmediate);
   assert.equal(run("waits"), 1);
+  // A second card on the page waits for the same report.
+  run("withDeathReport((r) => seen.push(r), () => waits++);");
+  await new Promise(setImmediate);
+  assert.equal(run("waits"), 2);
+  run("reportWaiting.load();");
+  await new Promise(setImmediate);
+  assert.equal(run("waits"), 4, "both hear how it is going");
   info = { report: { deaths: [] } };
-  run("reportWaiting.load(); reportWaiting.load();");
+  run("reportWaiting.load();");
   await new Promise(setImmediate);
   assert.equal(run("refreshed"), 1);
+  assert.equal(run("seen.length"), 2);
   assert.equal(run("reportWaiting"), null);
   // Known now: no more asking.
   assert.equal(run("var again = 0; withDeathReport(() => again++); again"), 1);
@@ -519,4 +527,25 @@ test("a pressed key gets the name the hotkey reader knows", () => {
   const rust = read("crates/engine/src/hotkey.rs");
   for (const code of ["Space", "Insert", "Delete", "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Pause", "ScrollLock"])
     assert.ok(rust.includes(`"${name({ code }).toLowerCase()}" =>`), code);
+});
+
+test("deaths that cost an objective lead the plays to review, and patterns skip games without records", () => {
+  const run = desktopApp({});
+  run('RiftInsights = { takenText: (l) => l.join("+") }; window.RiftInsights = RiftInsights;'.replace("RiftInsights = {", "var RiftInsights = {"));
+  const details = { match: { recording_path: "r.mp4", duration: 2000 }, clips: [], events: [{ type: "game_start", rec_time: 0, game_time: 0 }] };
+  const report = { deaths: [{ t: 300, kind: "lane", by: ["Zed"], lost: ["turret"] }, { t: 900, kind: "pick", by: ["Zed"], lost: ["turret", "baron"] }] };
+  const plays = run(`reviewPlays(${JSON.stringify(details)}, ${JSON.stringify(report)}).map((p) => p.title)`);
+  assert.deepEqual([...plays], ["Lane fight", "Died, then lost baron"]);
+  const games = [{ started_at: 2, f: { dk: [1, 0, 0, 0, 0, 0], ov: 0, dc: [1, 0, 0] } }, { started_at: 1, f: { dk: [1, 0, 0, 0, 0, 0], ov: 0 } }];
+  const row = run(`patternStats(${JSON.stringify(games)}).find((r) => r.pattern.label === "Gave something away")`);
+  assert.deepEqual([row.total, row.n], [1, 1]);
+});
+
+test("what was taken reads as a sentence", () => {
+  const run = vm.createContext({ window: {}, document: { head: element(), createElement: element, createTextNode: String } });
+  vm.runInContext(read("app/ui/insights.js"), run);
+  const { takenText } = run.window.RiftInsights;
+  assert.equal(takenText(["dragon"]), "a dragon");
+  assert.equal(takenText(["turret", "dragon", "turret", "baron"]), "2 towers, a dragon and Baron");
+  assert.equal(takenText([]), "");
 });

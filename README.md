@@ -83,6 +83,12 @@ Stepping to an older or newer match keeps the tab. The website's match page has 
   (rank now, net LP lately, average win and loss, LP by champion; Solo/Duo and Flex each on their
   own) and in the champ select panel. Games it
   cannot tell apart (several since it last looked, or played on another PC) get none.
+- **What a death cost** (Fights): what the enemy took while you were dead and what your team took,
+  whether a teammate was already dead when it began, and a gap of two levels or more. **Fights you
+  won after laning** lists the ones two or more kills ahead that you took part in, and what you took
+  in the minute after. Insights adds these up, and **Review by pattern** finds examples. It works for
+  any recorded game whose timeline has been read, old ones included. The timeline doesn't say when
+  players respawn, so that part goes by the respawn time for each level and minute, and is close, not exact.
 - **Damage for what it cost** (Fights) sets each player's damage against the damage they took, or
   the gold they had. The experimental **3D** chart plots damage dealt, damage taken and gold: drag or
   use the arrow keys to turn it, Ctrl and the wheel (or + and −) to zoom, 0 or a double-click to

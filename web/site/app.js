@@ -1174,7 +1174,7 @@ async function buildMatch(scr, id, selectedClip) {
   const timeline = timelineCard(d.events || [], clipsHere, m, selectedClip);
   const cards = (...list) => h("div", { class: "mt-cards" }, ...list.filter(Boolean));
   const laning = () => cards(laneCard(d), numbersCard(d, m));
-  const fights = () => cards(deathsOnline(d), damageCard(players));
+  const fights = () => cards(deathsOnline(d), window.RiftInsights?.fightsCard?.(d.deaths, { timeOf: (t) => recTime(d.events || [], t) }), damageCard(players));
   const build = () => cards(me?.build ? sbBuild(me) : null, buildPathCard(d));
   const hasLane = laneLead(d) || laneGold(d) || laneOpponent(d);
   const hasBuild = me?.build || d.build_path?.items?.length || d.build_path?.skills?.length;
@@ -1262,6 +1262,7 @@ function laneCard(d) {
     ...(plot ? plot.nodes : []),
     h("div", { class: "lane-facts" },
       ...atMin.map(([min, p]) => h("div", { class: "gn-row two" }, h("span", {}, `Lead at ${min} min`), h("span", { class: "lane-at" }, cell(p.gold, "gold"), cell(p.xp, "XP"), cell(p.cs, "CS")))),
+      hb.back != null ? row("First trip back", clock(recTime(events, hb.back)) + (hb.back_opp != null ? ` · ${(l || gl).opponent} ${clock(recTime(events, hb.back_opp))}` : "")) : null,
       hb.cs10 != null ? row("Your CS at 10 min", String(hb.cs10)) : null,
       hb.roam_minutes != null ? row("Minutes roaming while laning", String(hb.roam_minutes)) : null,
       l ? row("Lead change after laning", signed(l.end - l.at14), side(l.end - l.at14)) : null,

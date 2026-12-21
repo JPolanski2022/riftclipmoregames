@@ -1180,6 +1180,11 @@ const reviewPatterns = [
     lead: 15, prompt: "Three or more enemies joined in. When did your escape route close?" },
   { label: "Picks", count: f => f.dk[4], matches: d => d.kind === "pick",
     lead: 12, prompt: "One or two enemies caught you. How far away were your teammates?" },
+  // Unknown (left out) for games whose objectives weren't recorded.
+  { label: "Gave something away", count: f => f.dc?.[0], matches: d => d.lost?.length > 0,
+    lead: 15, prompt: "They took a tower or objective while you were dead. Was this fight worth it just then?" },
+  { label: "A player down", count: f => f.dc?.[2], matches: d => d.down > 0,
+    lead: 20, prompt: "A teammate was already dead when this began. Could it have waited?" },
 ];
 
 function patternStats(games) {
@@ -2302,7 +2307,7 @@ const REVIEW_TABS = [["summary", "Summary"], ["laning", "Laning"], ["fights", "F
 const REVIEW_CARDS = {
   summary: () => [performanceRow(), reviewOverview(), scoreCard()],
   laning: () => [laneCard(), h("div", { class: "review-cols" }, gameNumbersCard(), parCard())],
-  fights: () => [deathsReview(), h("div", { class: "review-cols" }, damageCard(), damageCostCard())],
+  fights: () => [deathsReview(), fightsReview(), h("div", { class: "review-cols" }, damageCard(), damageCostCard())],
   team: () => [playersCard(), teamStatsCard(), objectivesCard()],
   build: () => [h("div", { class: "review-cols build" }, h("div", {}, itemsCard(), skillsCard()), runesCard())],
 };
@@ -2418,7 +2423,10 @@ function reviewPlays(details, report) {
     const event = { type: "champion_kill", involvement: "victim", game_time: death.t,
       rec_time: Footage.recordingTime(details.events, death.t), detail: death.by?.join(" + ") || label };
     const note = kill ? "When could you have disengaged?" : pattern?.prompt || event.detail;
-    add(event, title, note, death.overstayed ? 0 : 2, pattern?.lead);
+    // A death that cost a dragon, Baron or more says the most about the game.
+    const cost = (death.lost || []).filter(x => x !== "turret");
+    if (cost.length) add(event, "Died, then lost " + RiftInsights.takenText(cost), "Was this fight worth it just then?", -1, pattern?.lead || 15);
+    else add(event, title, note, death.overstayed ? 0 : 2, pattern?.lead);
   }
   for (const { event, kills } of momentEntries(details.events)) {
     if (kills.length && event.involvement === "killer") {
@@ -3033,6 +3041,7 @@ function laneCard() {
   withDeathReport((report) => {
     const hb = report.habits || {};
     const rows = [
+      hb.back != null && row("First trip back", clock(rec(hb.back)) + (hb.back_opp != null ? ` · ${(l || gl).opponent} ${clock(rec(hb.back_opp))}` : ""), "", "When you first went back to buy (recording time)"),
       hb.cs10 != null && row("Your CS at 10 min", String(hb.cs10)),
       hb.roam_minutes != null && row("Minutes roaming", String(hb.roam_minutes), "", "Minutes 3 to 14 spent away from your lane"),
       report.deaths && row("Deaths before 14 min", String(report.deaths.filter((x) => x.t < LANE_ENDS).length)),
@@ -3061,7 +3070,7 @@ const DETAILS_TEXT = {
   client_closed: ["Open the League client and Riftclips will read this game's timeline by itself.", false],
   unavailable: ["Not available for this game: the League client doesn't keep a timeline for it (Practice Tool, custom games, or older than its recent history).", false],
 };
-let reportWaiting = null; // { id, load } while the open page waits for a report
+let reportWaiting = null; // { id, all, load() } while cards on the open page wait for a report
 
 /** Calls `onReport` with this match's death report, now or once it has been
  *  read; until then `onPending` with where reading it stands. */
@@ -3075,12 +3084,13 @@ function withDeathReport(onReport, onPending = () => {}) {
     if (!info || !info.report) return pending(info || { state: "waiting" });
     const known = deathReports.has(id);
     deathReports.set(id, info.report);
-    if (reportWaiting?.load === load) reportWaiting = null;
+    reportWaiting = null;
     onReport(info.report);
     // The timeline just arrived: lane, gold, score and build come with it.
     if (!known && (waited || !state.goldline)) return refreshDetails();
   }).catch(() => pending({ state: "waiting" }));
-  reportWaiting = { id, load };
+  if (reportWaiting?.id === id) reportWaiting.all.push(load);
+  else reportWaiting = { id, all: [load], load() { for (const f of [...this.all]) f(); } };
   load();
 }
 
@@ -3106,6 +3116,20 @@ function deathsReview() {
     available: (death) => !!video && Footage.available(d, toRec(death.t)),
     onWatch: (death) => watchReview(toRec(death.t), reviewPatterns.find(p => p.matches(death))?.lead || 8),
   })), (info) => holder.replaceChildren(RiftInsights.deathsCard(null, { pending: detailsPending(info) })));
+  return holder;
+}
+
+/** Fights won after laning, and whether anything came of them. */
+function fightsReview() {
+  const d = state.details;
+  if (!window.RiftInsights) return null;
+  const toRec = (t) => Footage.recordingTime(d.events, t);
+  const holder = h("div", { hidden: true });
+  withDeathReport((report) => {
+    const card = RiftInsights.fightsCard(report, { timeOf: toRec, available: (f) => !!video && Footage.available(d, toRec(f.t)), onWatch: (f) => watchReview(toRec(f.t), 8) });
+    holder.replaceChildren(...[card].filter(Boolean));
+    holder.hidden = !card;
+  });
   return holder;
 }
 // The background reader reports progress: look again if this page is waiting.

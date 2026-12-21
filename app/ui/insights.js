@@ -212,6 +212,13 @@ window.RiftInsights = (() => {
       const ov = tlGames.reduce((n, m) => n + (m.f.ov || 0), 0) / tlGames.length;
       if (ov >= 0.5) say(`You died within 20 seconds of a kill ${ov.toFixed(1)} times per game across ${tlGames.length} games with timelines.`, "down", "laning");
     }
+    // What deaths gave away, and won fights that led nowhere.
+    const macro = games.filter((m) => m.f && m.f.dc);
+    if (macro.length >= 8) {
+      const x = macroTotals(macro);
+      if (x.deaths >= 20 && x.cost / x.deaths >= 0.3) say(`${Math.round((100 * x.cost) / x.deaths)}% of your deaths gave them a tower or objective while you were dead (${x.cost} of ${x.deaths}).`, "down", "laning");
+      if (x.won >= 10 && x.used / x.won <= 0.5) say(`${x.won - x.used} of the ${x.won} fights you won after laning led to no tower or objective.`, "down", "laning");
+    }
     // Tilt: after two losses in a row.
     const after = { loss2: [], other: [] };
     for (const s of sessions) for (let i = 2; i < s.length; i++) (s[i - 1].r === "loss" && s[i - 2].r === "loss" ? after.loss2 : after.other).push(s[i]);
@@ -679,7 +686,7 @@ window.RiftInsights = (() => {
       const SECTION_BODY = {
         overview: () => [overview(games), ...cols([formCard(games)], [notes.length ? findingsCard(notes, goTo) : null]), rankLpCard(games, rankGames, state.queue)],
         performance: () => { const p = performanceCards(games, o); return [...cols([p.numbers, p.share], [trends(games), p.lane]), p.champions]; },
-        laning: () => [opts.reviewQueue?.(games), ...cols([leadsCard(games)], [lanePhaseCard(games)]), deathsInsight(games)],
+        laning: () => [opts.reviewQueue?.(games), macroCard(games), ...cols([leadsCard(games)], [lanePhaseCard(games)]), deathsInsight(games)],
         matchups: () => { const x = matchupCards(games, o), [mates, foes] = teammatesCards(games); return cols([x.lanes, x.roles, mates], [x.champions, foes]); },
         habits: () => cols([sessionsCard(habitGames), lengthCard(habitGames)], [whenCard(habitGames)]),
       };
@@ -723,6 +730,39 @@ window.RiftInsights = (() => {
 
   /** A match's deaths: the map, each death with who and where, and habits.
    *  `o.onWatch(death)` adds a Watch button; `o.myTeam` "ORDER" or "CHAOS". */
+  const TAKEN = { dragon: ["a dragon", "dragons"], baron: ["Baron", "Barons"], herald: ["the Herald", "Heralds"], voidgrubs: ["the Voidgrubs", "Voidgrubs"], atakhan: ["Atakhan", "Atakhan"],
+    turret: ["a tower", "towers"], inhibitor: ["an inhibitor", "inhibitors"], win: ["the game", "the game"] };
+  /** "a dragon, 2 towers and Baron", in the order they first fell. */
+  function takenText(list) {
+    const n = new Map();
+    for (const x of list || []) n.set(x, (n.get(x) || 0) + 1);
+    const parts = [...n].map(([x, c]) => { const [one, many] = TAKEN[x] || [x, x]; return c === 1 ? one : `${c} ${many}`; });
+    return parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+  }
+  /** The bigger picture of a death: what it gave away, and what it started from. */
+  function deathCost(d) {
+    const bits = [
+      d.lost?.length ? h("b", { class: "down" }, `They took ${takenText(d.lost)} while you were dead`) : null,
+      d.got?.length ? h("span", {}, `your team took ${takenText(d.got)}`) : null,
+      d.down > 0 ? h("span", {}, d.down === 1 ? "a teammate was already dead" : `${d.down} players down already`) : null,
+      d.levels >= 2 ? h("span", {}, `about ${d.levels} levels behind`) : null,
+    ].filter(Boolean);
+    return bits.length ? h("div", { class: "dm-cost dim" }, ...bits.flatMap((b, i) => (i ? [" · ", b] : [b]))) : null;
+  }
+
+  /** Fights won after laning, and what came of each. */
+  function fightsCard(report, o = {}) {
+    const fights = report?.objectives ? report.fights || [] : [];
+    if (!fights.length) return null;
+    const used = fights.filter((f) => f.took.length).length;
+    return card("Fights you won after laning", `${used} of ${fights.length} turned into something`,
+      h("ul", { class: "dm-list" }, ...fights.map((f) => h("li", { class: "dm-fight" },
+        h("span", { class: "dm-t num" }, clockOf(o.timeOf ? o.timeOf(f.t) : f.t)),
+        h("span", { class: "dm-what" }, h("b", { class: "num" }, `${f.ours} for ${f.theirs}`), " · ",
+          f.took.length ? h("span", { class: "up" }, f.took.includes("win") ? "ended the game" : `then ${takenText(f.took)}`) : h("span", { class: "dim" }, "nothing taken in the minute after")),
+        o.onWatch && (!o.available || o.available(f)) ? h("button", { class: "ghost", type: "button", onclick: () => o.onWatch(f) }, "Watch") : null))));
+  }
+
   function deathsCard(report, o = {}) {
     if (!report) return card("Deaths", null, typeof o.pending === "object" && o.pending ? o.pending : h("p", { class: "dim note" }, o.pending || "Appears once Riftclips has read this game's timeline from the League client (it does so by itself after the game, while the client is open)."));
     const deaths = report.deaths || [];
@@ -739,7 +779,7 @@ window.RiftInsights = (() => {
       return h("li", {},
         h("span", { class: "dm-n num", style: `background:${color}` }, String(i + 1)),
         h("span", { class: "dm-t num" }, clockOf(o.timeOf ? o.timeOf(d.t) : d.t)),
-        h("span", { class: "dm-what" }, h("b", { title: why }, label), d.by.length ? ` by ${d.by.join(" + ")}` : "", h("span", { class: "dim" }, notes.length ? ` · ${notes.join(" · ")}` : "")),
+        h("span", { class: "dm-what" }, h("b", { title: why }, label), d.by.length ? ` by ${d.by.join(" + ")}` : "", h("span", { class: "dim" }, notes.length ? ` · ${notes.join(" · ")}` : ""), deathCost(d)),
         o.available && !o.available(d) ? h("span", { class: "dim" }, "Footage unavailable") :
           o.onWatch ? h("button", { class: "ghost", type: "button", onclick: () => o.onWatch(d) }, "Watch") : null);
     }));
@@ -754,10 +794,29 @@ window.RiftInsights = (() => {
       hb.wards_placed != null ? tile("Wards placed", String(hb.wards_placed)) : null,
       hb.wards_killed != null ? tile("Wards killed", String(hb.wards_killed)) : null,
       hb.roam_minutes != null ? tile("Minutes roaming (3–14)", String(hb.roam_minutes)) : null);
-    return card("Deaths", deaths.length ? `${deaths.length} death${deaths.length === 1 ? "" : "s"}` : "No deaths",
+    const paid = deaths.filter((d) => d.lost?.length).length;
+    return card("Deaths", deaths.length ? `${deaths.length} death${deaths.length === 1 ? "" : "s"}` + (report.objectives ? ` · ${paid || "none"} gave something away` : "") : "No deaths",
       counts.length ? h("div", { class: "dm-counts" }, ...counts.map(([label, color, n]) => h("span", {}, h("i", { style: `background:${color}` }), `${label} ${n}`))) : null,
       deaths.length ? h("div", { class: "dm-body" }, minimap(deaths, pick), rows) : h("p", { class: "dim note" }, "You didn't die this game."),
       habits);
+  }
+
+  /** What deaths gave away and what won fights led to, over the games
+   *  whose objectives were recorded. */
+  function macroCard(games) {
+    const known = games.filter((m) => m.f && m.f.dc);
+    if (known.length < 5) return null;
+    const x = macroTotals(known);
+    return card("What your deaths and fights led to", plural(known.length, "game") + " with a timeline", strip([
+      x.deaths ? [pct(x.cost / x.deaths), "Deaths that gave something away", "", null, `${x.cost} of ${x.deaths}: a tower or objective taken while you were dead`] : null,
+      [(x.major / known.length).toFixed(1), "Costly deaths per game", "", null, "They took more than a tower while you were dead: a dragon, Baron, Herald, Voidgrubs, Atakhan or an inhibitor"],
+      x.deaths ? [pct(x.down / x.deaths), "Deaths with a teammate already dead", "", null, `${x.down} of ${x.deaths}: your team had fewer players alive than theirs when the fight began`] : null,
+      x.won ? [pct(x.used / x.won), "Won fights that led to something", "", null, `${x.used} of ${x.won}. Fights after laning, two or more kills ahead, with a tower or objective in the minute after`] : null,
+    ]));
+  }
+  function macroTotals(known) {
+    const sum = (f) => known.reduce((n, m) => n + f(m.f), 0);
+    return { deaths: sum((f) => (f.dk || []).reduce((a, b) => a + b, 0)), cost: sum((f) => f.dc[0]), major: sum((f) => f.dc[1]), down: sum((f) => f.dc[2]), won: sum((f) => f.wf?.[0] || 0), used: sum((f) => f.wf?.[1] || 0) };
   }
 
   /** Deaths and habits across the games that have a timeline. */
@@ -822,6 +881,9 @@ window.RiftInsights = (() => {
 .dm-n { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 700; }
 .dm-t { color: var(--dim); font-size: 12px; }
 .dm-what b { font-weight: 650; }
+.dm-cost { margin-top: 1px; font-size: 12.5px; }
+.dm-cost b { font-weight: 550; }
+.dm-list li.dm-fight { grid-template-columns: 44px minmax(0, 1fr) auto; }
 .dm-list button { padding: 2px 10px; min-height: 0; font-size: 12px; }
 .dm-habits { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 14px 16px; margin-top: 14px; }
 .dm-hb { display: grid; gap: 2px; }
@@ -951,5 +1013,5 @@ window.RiftInsights = (() => {
     return "all";
   }
 
-  return { render, ladder, rankName, rec, sessionsOf, highlights, deathsCard, DEATH_KINDS, rankLpCard, findings, queueName };
+  return { render, ladder, rankName, rec, sessionsOf, highlights, deathsCard, fightsCard, takenText, DEATH_KINDS, rankLpCard, findings, queueName };
 })();

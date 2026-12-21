@@ -9,7 +9,8 @@
 //! - "pick": one or two enemies, after laning;
 //! - "executed": a tower, minion or monster, with no enemy champion helping.
 
-use crate::db::{MatchTimeline, PlayerRow};
+use crate::db::{EventRow, MatchTimeline, PlayerRow};
+use crate::macroplay::{self, Fight};
 use league::timeline::Kill;
 use serde::{Deserialize, Serialize};
 
@@ -37,6 +38,22 @@ pub struct Death {
     pub by: Vec<String>,
     /// Within a few seconds of a kill of my own.
     pub overstayed: bool,
+    /// What the enemy took while I was dead, and what my team took
+    /// ("dragon", "turret", …), in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lost: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub got: Vec<String>,
+    /// How many players fewer my team had when the fight began (never below 0).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub down: i32,
+    /// How many levels the highest of them had on me (never below 0).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub levels: i32,
+}
+
+fn is_zero(n: &i32) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -54,18 +71,30 @@ pub struct Habits {
     pub wards_killed: Option<i32>,
     /// Minutes between 3:00 and 14:00 spent away from my lane (laners only).
     pub roam_minutes: i32,
+    /// When I and my lane opponent first went back to buy (seconds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back_opp: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Report {
     pub deaths: Vec<Death>,
     pub habits: Habits,
+    /// Fights after laning that my team won with me in them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fights: Vec<Fight>,
+    /// Whether objectives and towers were recorded, so that nothing in
+    /// `lost` or `took` means nothing was taken.
+    #[serde(default)]
+    pub objectives: bool,
 }
 
 /// A match's report, from its stored players and timeline.
 pub fn for_match(lib: &crate::Library, match_id: i64) -> crate::Result<Option<Report>> {
     let Some(t) = lib.timeline(match_id)? else { return Ok(None) };
-    Ok(report(&lib.players(match_id)?, &t))
+    Ok(report(&lib.players(match_id)?, &t, &lib.events(match_id)?))
 }
 
 /// Where on Summoner's Rift a spot is.
@@ -97,7 +126,7 @@ fn lane_of(position: &str) -> Option<&'static str> {
 
 /// Look back at my deaths and habits in a match. `None` without a timeline
 /// or without knowing which player I am in it.
-pub fn report(players: &[PlayerRow], t: &MatchTimeline) -> Option<Report> {
+pub fn report(players: &[PlayerRow], t: &MatchTimeline, events: &[EventRow]) -> Option<Report> {
     let me_idx = players.iter().position(|p| p.is_me)? as i64;
     let me_pid = t.players.iter().position(|&i| i == me_idx)? as i32 + 1;
     let me = &players[me_idx as usize];
@@ -106,6 +135,11 @@ pub fn report(players: &[PlayerRow], t: &MatchTimeline) -> Option<Report> {
         (pid >= 1 && i >= 0).then(|| players.get(i as usize)).flatten()
     };
     let enemy = |pid: i32| player(pid).is_some_and(|p| p.team != me.team);
+    // A participant's side: from the stored player, else the timeline's own order.
+    let mine = |pid: i32| match player(pid) {
+        Some(p) if !p.team.is_empty() => p.team == me.team,
+        _ => (pid <= 5) == (me_pid <= 5),
+    };
     let my_lane = lane_of(&me.position);
     let is_lane_opp = |p: &PlayerRow| match my_lane {
         Some("bot") => lane_of(&p.position) == Some("bot"),
@@ -117,7 +151,14 @@ pub fn report(players: &[PlayerRow], t: &MatchTimeline) -> Option<Report> {
 
     let mut deaths = Vec::new();
     for k in tl.kills.iter().filter(|k| k.victim == me_pid) {
-        deaths.push(classify(k, &|pid| enemy(pid), &|pid| player(pid), &is_lane_opp, my_lane.is_some(), &me.team, &my_kills));
+        let mut d = classify(k, &|pid| enemy(pid), &|pid| player(pid), &is_lane_opp, my_lane.is_some(), &me.team, &my_kills);
+        (d.lost, d.got) = macroplay::while_dead(tl, events, k);
+        d.down = macroplay::players_down(tl, k, &mine).max(0);
+        let theirs = std::iter::once(k.killer).chain(k.assisters.iter().copied()).filter(|&p| enemy(p)).filter_map(|p| macroplay::level_at(tl, p, k.t)).max();
+        if let (Some(m), Some(o)) = (macroplay::level_at(tl, me_pid, k.t), theirs) {
+            d.levels = (o - m).max(0);
+        }
+        deaths.push(d);
     }
 
     // Habits.
@@ -161,7 +202,10 @@ pub fn report(players: &[PlayerRow], t: &MatchTimeline) -> Option<Report> {
             }
         }
     }
-    Some(Report { deaths, habits: h })
+    h.back = macroplay::first_back(tl, me_pid);
+    h.back_opp = opp_pid.and_then(|o| macroplay::first_back(tl, o));
+    let fights = macroplay::won_fights(tl, events, me_pid, &mine, LANING_END);
+    Some(Report { deaths, habits: h, fights, objectives: macroplay::objectives_known(events) })
 }
 
 fn classify<'a>(
@@ -202,6 +246,7 @@ fn classify<'a>(
         deep: deep && zone(k.x, k.y) != "river",
         by: people.iter().map(|p| p.champion.clone()).collect(),
         overstayed: my_kills.iter().any(|&m| m <= k.t && k.t - m <= OVERSTAY_SECS),
+        ..Default::default()
     }
 }
 
@@ -254,7 +299,7 @@ mod tests {
     #[test]
     fn deaths_are_told_apart() {
         let (players, t) = game();
-        let r = report(&players, &t).unwrap();
+        let r = report(&players, &t, &[]).unwrap();
         let kinds: Vec<&str> = r.deaths.iter().map(|d| d.kind.as_str()).collect();
         assert_eq!(kinds, vec!["lane", "gank", "roam", "collapse", "pick", "executed"]);
         assert_eq!(r.deaths[1].by, vec!["Lee Sin", "Zed"], "killer first");
@@ -266,9 +311,29 @@ mod tests {
     }
 
     #[test]
+    fn deaths_know_what_they_cost() {
+        let (players, mut t) = game();
+        for (min, f) in t.timeline.frames.iter_mut().enumerate() {
+            for (i, s) in f.iter_mut().enumerate() {
+                s.level = min as i32 / 2 + if i == 2 { 3 } else { 1 }; // Zed two ahead
+            }
+        }
+        t.timeline.kills.insert(0, Kill { t: 185.0, killer: 3, victim: 2, ..Default::default() }); // Vi, 15 s before me
+        let ev = |t: f64, ty| EventRow { id: 0, match_id: 1, game_event_id: None, ty, involvement: league::events::Involvement::Enemy, rec_time: t, game_time: t, detail: String::new() };
+        let r = report(&players, &t, &[ev(330.0, league::events::EventType::Dragon), ev(700.0, league::events::EventType::Turret)]).unwrap();
+        assert_eq!((r.deaths[0].down, r.deaths[0].levels), (0, 2), "Vi was back after 10 s");
+        assert_eq!(r.deaths[1].lost, ["dragon"]);
+        assert!(r.deaths[2].lost.is_empty() && r.objectives);
+        assert!(!report(&players, &t, &[]).unwrap().objectives, "not recorded: no claim either way");
+        // Reports stored online by older versions still read.
+        let old: Report = serde_json::from_str(r#"{"deaths":[],"habits":{"cs10":null,"cs_diff10":null,"gold_diff10":null,"gold_diff15":null,"roam_minutes":0}}"#).unwrap();
+        assert!(!old.objectives);
+    }
+
+    #[test]
     fn habits_against_the_lane_opponent() {
         let (players, t) = game();
-        let h = report(&players, &t).unwrap().habits;
+        let h = report(&players, &t, &[]).unwrap().habits;
         assert_eq!(h.cs10, Some(80));
         assert_eq!(h.cs_diff10, Some(10));
         assert_eq!(h.gold_diff10, Some(500));
@@ -282,10 +347,10 @@ mod tests {
         let (mut players, mut t) = game();
         t.timeline.wards_placed = vec![0; 10];
         t.timeline.wards_killed = vec![0; 10];
-        let h = report(&players, &t).unwrap().habits;
+        let h = report(&players, &t, &[]).unwrap().habits;
         assert_eq!((h.wards_placed, h.wards_killed), (None, None), "unknown, not zero");
         players[0].build = Some(league::lcu::PlayerBuild { wards: 9, ..Default::default() });
-        let h = report(&players, &t).unwrap().habits;
+        let h = report(&players, &t, &[]).unwrap().habits;
         assert_eq!((h.wards_placed, h.wards_killed), (Some(9), None));
     }
 
