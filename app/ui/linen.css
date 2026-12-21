@@ -203,8 +203,8 @@ a.opgg:hover { color: var(--ll-accent); border-bottom-color: var(--ll-accent); }
 .hrow.win { background: linear-gradient(90deg, var(--up-soft), transparent 45%), var(--ll-surface); }
 .hrow.loss { background: linear-gradient(90deg, var(--down-soft), transparent 45%), var(--ll-surface); }
 .hrow:hover { background-color: var(--ll-surface-2); }
-.hs-v, .hr-k { font-weight: 400; }
-.hr-k { font-size: 18px; }
+.hs-v, .hr-k > span { font-weight: 400; }
+.hr-k > span { font-size: 17px; }
 .ring-track { stroke: var(--ll-surface-3); }
 .crumb { border-radius: 999px; }
 .toast.error { color: var(--ll-danger); border-color: var(--ll-line-strong); }

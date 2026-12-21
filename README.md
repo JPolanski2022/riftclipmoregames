@@ -111,7 +111,9 @@ Stepping to an older or newer match keeps the tab. The website's match page has 
 - **Cutting a clip** uses **Make a clip**, **Set start** / **Set end** (keys **I** / **O**), and **Save clip**. Drag the handles to adjust the selection.
 - **Bigger player:** **Larger** (key **L**) hides the side list and panels; **Full screen** (key **F**, or double-click the video) fills the screen. **Esc** returns.
 - **Keys:** Space plays and pauses, Left/Right skip 5 seconds (with Shift: 1 second).
-- **Matches** supports queue, champion and account filters. Jump to a date to load games from that point.
+- **Matches** shows a line per game: your champion and lane opponent, result, K/D/A, score, items, CS and
+  kill participation, and in a wider window your damage and both teams (hover a portrait for the name).
+  Filter by queue, champion and account, or jump to a date to load games from that point.
 - **Lane vs par:** for matches played from this version on, your lane gold lead (item gold, you
   against your lane opponent) is plotted against your champion's **par** for your role from
   [Summoner Select](https://summonerselect.com/par): the lane lead at which it wins half its games.

@@ -185,7 +185,7 @@ a.opgg:hover { color: var(--cd-dark-green); border-bottom-color: var(--cd-dark-g
 .hrow.win { background: linear-gradient(90deg, rgba(89, 202, 134, .14), transparent 30%), var(--cd-white); }
 .hrow.loss { background: linear-gradient(90deg, rgba(239, 68, 68, .08), transparent 30%), var(--cd-white); }
 .hrow:hover { box-shadow: var(--cd-shadow-md); }
-.hr-k { font-size: 18px; font-weight: 700; }
+.hr-k > span { font-size: 17px; font-weight: 700; }
 .ring-track { stroke: var(--cd-soft-2); }
 
 /* ---------- champ select */

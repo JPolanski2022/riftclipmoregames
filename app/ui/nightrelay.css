@@ -217,8 +217,8 @@ a.opgg:hover { color: var(--nr-blue); border-bottom-color: var(--nr-blue); }
 .hrow.win { background: linear-gradient(90deg, var(--nr-green-soft), transparent 40%), var(--nr-surface); }
 .hrow.loss { background: linear-gradient(90deg, var(--nr-red-soft), transparent 40%), var(--nr-surface); }
 .hrow:hover { border-color: var(--nr-border-strong); }
-.hs-v, .hr-k { font-weight: 400; }
-.hr-k { font-size: 18px; }
+.hs-v, .hr-k > span { font-weight: 400; }
+.hr-k > span { font-size: 17px; }
 .ring-track { stroke: var(--nr-surface-strong); }
 .crumb { border-radius: 8px; }
 .toast.error { color: var(--nr-red); border-color: var(--nr-border-strong); }

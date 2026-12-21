@@ -1132,7 +1132,8 @@ async function renderHome() {
 
   // ---- latest matches
   const more = ms.slice(1, 7);
-  const moreRows = more.map(historyRow);
+  const dated = (m) => historyRow(m, true);
+  const moreRows = more.map(dated);
   const recentList = h("section", { class: "home-recent" },
     h("div", { class: "sec-title" }, h("h2", {}, "Earlier games"), h("button", { class: "ghost link", onclick: () => showTab("history") }, "All matches", icon("chevr"))),
     h("div", { class: "hist-list" }, ...moreRows));
@@ -1142,7 +1143,7 @@ async function renderHome() {
     statusLine, lastCard,
     h("div", { class: "home-row" }, sessionCard, formCard, notesCard),
     more.length ? recentList : null].filter(Boolean));
-  fillPlayers(more, moreRows);
+  fillPlayers(more, moreRows, dated);
 
   // Rank over the session, from the ranks recorded at the start of each game.
   invoke("match_players", { ids: session.map((m) => m.id) }).then((rows) => {
@@ -3845,17 +3846,11 @@ function histMatches() {
 /** The filters above the list: queues by how often they were played, champions by name. */
 function renderHistoryFilters() {
   const count = (key) => state.matches.reduce((n, m) => (n.set(key(m), (n.get(key(m)) || 0) + 1), n), new Map());
-  const allQueues = [...count(queueKey)].sort((x, y) => y[1] - x[1]).map(([q]) => q);
-  const queues = allQueues.slice(0, 3);
-  const anyRanked = allQueues.some((q) => /ranked/i.test(q));
-  if (hist.queue === "ranked" && !anyRanked) hist.queue = "all";
-  if (hist.queue !== "all" && hist.queue !== "ranked" && !queues.includes(hist.queue)) queues.push(hist.queue);
-  $("hist-queue").replaceChildren(...["all", ...(anyRanked ? ["ranked"] : []), ...queues].map((q) => h("button", { class: q === hist.queue ? "active" : "", onclick: () => {
-    hist.queue = q; savePref("histQueue", q); renderHistory();
-  } }, q === "all" ? "All queues" : q === "ranked" ? "Ranked" : q)));
-  if (allQueues.length > 3) $("hist-queue").append(h("select", { "aria-label": "More queues", onchange: (e) => {
-    if (e.target.value) { hist.queue = e.target.value; savePref("histQueue", hist.queue); renderHistory(); }
-  } }, h("option", { value: "" }, "More queues"), ...allQueues.slice(3).map((q) => h("option", { value: q }, q))));
+  const queues = [...count(queueKey)].sort((x, y) => y[1] - x[1]);
+  const ranked = queues.reduce((n, [q, c]) => n + (/ranked/i.test(q) ? c : 0), 0);
+  if (hist.queue === "ranked" ? !ranked : hist.queue !== "all" && !queues.some(([q]) => q === hist.queue)) hist.queue = "all";
+  $("hist-queue").replaceChildren(...[["all", "All queues"], ...(ranked ? [["ranked", `Ranked (${ranked})`]] : []), ...queues.map(([q, n]) => [q, `${q} (${n})`])]
+    .map(([v, label]) => h("option", { value: v, selected: v === hist.queue }, label)));
   const champs = [...count((m) => m.champion || "")].filter(([c]) => c).sort((x, y) => x[0].localeCompare(y[0]));
   $("hist-champ").replaceChildren(h("option", { value: "" }, "All champions"),
     ...champs.map(([c, n]) => h("option", { value: c, selected: c === hist.champ }, `${c} (${n})`)));
@@ -3864,6 +3859,7 @@ function renderHistoryFilters() {
   $("hist-acct").replaceChildren(h("option", { value: "" }, "All accounts"),
     ...accts.map(([k, n]) => h("option", { value: k, selected: k === hist.acct }, `${state.matches.find((m) => accountKey(m) === k).account.split("#")[0]} (${n})`)));
 }
+$("hist-queue").addEventListener("change", (e) => { hist.queue = e.target.value; savePref("histQueue", hist.queue); renderHistory(); });
 $("hist-champ").addEventListener("change", (e) => { hist.champ = e.target.value; renderHistory(); });
 // Go to a day: show the list down to it and bring its first match into view.
 $("hist-date").addEventListener("change", (e) => {
@@ -3912,7 +3908,7 @@ function historySummary(list) {
       h("div", {},
         h("div", { class: "hs-l" }, `Last ${n} game${n === 1 ? "" : "s"}`),
         h("div", { class: "hs-v num" }, h("span", { class: "up" }, t.w + "W"), " ", h("span", { class: "down" }, t.l + "L")),
-        h("div", { class: "hs-s num" }, pct === null ? "Results unavailable" : decided < n ? `${pct}% · ${decided} of ${n} results known` : `${pct}% win rate`))),
+        h("div", { class: "hs-s num" }, pct === null ? "Results unavailable" : decided < n ? `${decided} of ${n} results known` : "win rate"))),
     h("div", { class: "hs-block hs-kda" },
       h("div", { class: "hs-l" }, "Average K / D / A"),
       h("div", { class: "hs-v num" }, `${(t.k / n).toFixed(1)} / `, h("span", { class: "down" }, (t.d / n).toFixed(1)), ` / ${(t.a / n).toFixed(1)}`),
@@ -3948,7 +3944,7 @@ function renderHistory(startAt = 0, restoreThrough = 0) {
   const addBatch = () => {
     const next = list.slice(hist.shown, Math.max(restoreThrough, hist.shown + HIST_BATCH));
     hist.shown += next.length;
-    const rows = next.map(historyRow);
+    const rows = next.map((m) => historyRow(m));
     const els = [];
     next.forEach((m, i) => {
       if (dayOf(m) !== lastDay) {
@@ -3969,7 +3965,7 @@ function renderHistory(startAt = 0, restoreThrough = 0) {
 }
 
 /** Ask for the players of the rows just drawn, then add teams, CS and kill participation to them. */
-async function fillPlayers(matches, rows) {
+async function fillPlayers(matches, rows, draw = historyRow) {
   const want = matches.filter((m) => !hist.players.has(m.id)).map((m) => m.id);
   if (want.length) {
     for (const id of want) hist.players.set(id, []);
@@ -3978,53 +3974,44 @@ async function fillPlayers(matches, rows) {
   wantIcons(matches.flatMap((m) => hist.players.get(m.id).map((p) => p.champion)));
   matches.forEach((m, i) => {
     const focused = document.activeElement === rows[i];
-    const r = historyRow(m);
+    const r = draw(m);
     rows[i].replaceWith(r);
     rows[i] = r;
     if (focused) r.focus({ preventScroll: true });
   });
 }
 
-function historyRow(m) {
+/** One match on one line of a fixed height. Lists without day headings
+ *  (Home) ask for the date (`dated`); the others show the time of day. */
+function historyRow(m, dated) {
   const players = hist.players.get(m.id) || [];
-  const me = players.find((p) => p.is_me);
-  const win = m.result === "win", loss = m.result === "loss";
-  const mins = m.duration / 60;
+  const me = players.find((p) => p.is_me), b = me?.build;
+  const win = m.result === "win", loss = m.result === "loss", live = state.status.match_id === m.id;
+  const result = live ? "Playing" : win ? "Victory" : loss ? "Defeat" : "No result";
   const kda = ((m.kills + m.assists) / Math.max(1, m.deaths)).toFixed(2);
   const teamKills = me ? players.filter((p) => p.team === me.team).reduce((a, p) => a + p.kills, 0) : 0;
-  const kp = me && teamKills ? Math.round(100 * (m.kills + m.assists) / teamKills) : null;
-  const ago = (() => {
-    const s = Date.now() / 1000 - m.started_at;
-    if (s < 3600) return Math.max(1, Math.round(s / 60)) + " min ago";
-    if (s < 86400) return Math.round(s / 3600) + " h ago";
-    return dayLabel(m.started_at);
-  })();
-  const team = (side) => h("div", { class: "hr-team" }, ...players.filter((p) => p.team === side).map((p) =>
-    h("div", { class: "hr-p" + (p.is_me ? " me" : "") }, champIcon(p.champion), h("span", {}, (p.riot_id || p.name || p.champion || "").split("#")[0]))));
-  const sides = [...new Set(players.map((p) => p.team))];
-  const live = state.status.match_id === m.id;
+  const kp = teamKills ? Math.round(100 * (m.kills + m.assists) / teamKills) : null;
+  const foe = me?.position ? players.find((p) => p.team !== me.team && p.position === me.position) : null;
+  const sides = [...new Set(players.map((p) => p.team))].sort((x, y) => (y === me?.team) - (x === me?.team));
+  const who = (p) => `${(p.riot_id || p.name || "").split("#")[0] || "?"} · ${p.champion}`;
+  const face = (p) => h("span", { class: p.is_me ? "me" : "", title: who(p) }, champIcon(p.champion));
+  const when = dated ? shortDate(m.started_at) : new Date(m.started_at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const two = (cls, top, below) => h("div", { class: "hr-two num " + cls }, h("span", {}, top), h("small", {}, below));
   return h("div", { class: "hrow" + (win ? " win" : loss ? " loss" : ""), role: "button", tabindex: 0, "data-match": m.id,
+    "aria-label": `${matchName(m)}${foe ? " against " + foe.champion : ""}, ${result}, ${m.kills} kills ${m.deaths} deaths ${m.assists} assists, ${queueKey(m)}, ${when}`,
     onclick: () => openMatch(m.id), onkeydown: (e) => { if (e.key === "Enter") openMatch(m.id); } },
-    h("div", { class: "hr-res" },
-      h("b", { class: win ? "up" : loss ? "down" : "" }, live ? "Playing" : win ? "Victory" : loss ? "Defeat" : "No result"),
-      h("span", {}, queueKey(m)),
-      h("span", { class: "num" }, ago),
-      h("span", { class: "num" }, clock(m.duration))),
-    h("div", { class: "hr-champ" + (me && me.build ? " built" : "") },
-      champLevel(m.champion, me && me.build && me.build.level, "hr"),
-      me && me.build ? loadout(me.build, "sm") : h("b", {}, matchName(m)),
-      me && me.build ? itemsRow(me.build, "hr-items") : null),
-    h("div", { class: "hr-kda" },
-      h("div", { class: "num hr-k" }, `${m.kills} / `, h("span", { class: "down" }, String(m.deaths)), ` / ${m.assists}`),
-      h("span", { class: "num" }, kda + " KDA"),
-      me && me.score ? scoreChip(me.score) : null,
-      me && multiBadge(me.build)),
-    h("div", { class: "hr-stats" },
-      me && me.cs ? h("span", { class: "num" }, `${me.cs} CS (${(me.cs / Math.max(1, mins)).toFixed(1)})`) : null,
-      kp !== null ? h("span", { class: "num" }, `${kp}% kill participation`) : null,
-      me && me.build && me.build.damage ? h("span", { class: "num" }, `${shortNum(me.build.damage)} damage`) : null,
-      m.clip_count ? h("span", { class: "num" }, `${m.clip_count} clip${m.clip_count === 1 ? "" : "s"}`) : null),
-    h("div", { class: "hr-teams" }, ...(sides.length === 2 ? sides.map(team) : [])));
+    champLevel(m.champion, b?.level, "hr"),
+    b ? loadout(b, "sm") : h("span"),
+    h("div", { class: "hr-two hr-name" },
+      h("span", {}, h("b", {}, matchName(m)), foe ? h("span", { class: "dim" }, " vs " + foe.champion) : null),
+      h("small", {}, h("b", { class: win ? "up" : loss ? "down" : "" }, result), " · " + queueKey(m))),
+    h("div", { class: "hr-two num hr-k" }, h("span", {}, `${m.kills} / `, h("span", { class: "down" }, String(m.deaths)), ` / ${m.assists}`), h("small", {}, kda + " KDA")),
+    h("div", { class: "hr-score" }, scoreChip(me?.score), multiBadge(b)),
+    h("div", { class: "hr-items" }, itemsRow(b)),
+    two("hr-stats", me?.cs ? `${me.cs} CS (${(me.cs / Math.max(1, m.duration / 60)).toFixed(1)})` : "", kp !== null ? `${kp}% kill participation` : ""),
+    two("hr-dmg", b?.damage ? shortNum(b.damage) : "", b?.damage ? "damage" : ""),
+    h("div", { class: "hr-teams" }, ...(sides.length === 2 ? sides.map((t) => h("div", {}, ...players.filter((p) => p.team === t).map(face))) : [])),
+    two("hr-when", when, [clock(m.duration), m.clip_count ? `${m.clip_count} clip${m.clip_count === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ")));
 }
 
 /** Open a match, from Home or Matches: in a mode, optionally at a moment or playing a clip. */

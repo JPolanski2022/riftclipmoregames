@@ -96,7 +96,7 @@ body:not(.large):not(.settings-open) .nav {
 .library-tools :is(input, select), #view-clips .page-head #clip-search { border-radius: 8px; }
 .library-tools input[type=date] { font: inherit; color: var(--text); }
 .library-tools #clip-champ { margin-left: auto; }
-.library-tools #hist-queue select { padding: 2px 6px; font-size: 12.5px; border-color: transparent; }
+.library-tools .date-jump { margin-left: auto; }
 #view-clips .page-head #clip-search { flex: 0 1 310px; width: min(310px, 100%); margin-left: auto; min-width: 0; }
 #view-clips #clip-date { background: var(--bg); border: 1px solid var(--line2); padding: 5px 7px; min-height: 34px; }
 @media (max-width: 1350px) {
@@ -108,7 +108,7 @@ body:not(.large):not(.settings-open) .nav {
   .library-tools { justify-content: flex-start; }
   .library-tools .seg { flex-basis: 100%; width: fit-content; background: transparent; padding: 0; border-color: transparent; }
   .library-tools .seg button.active { background: var(--s3); }
-  .library-tools #hist-champ, .library-tools #clip-champ { margin-left: 0; }
+  .library-tools #clip-champ { margin-left: 0; }
 }
 #view-settings .set-nav nav button { font-size: 13.5px; min-height: 34px; border-radius: 7px; }
 #view-settings .set-nav h5 { text-transform: none; font-size: 13px; letter-spacing: 0; }

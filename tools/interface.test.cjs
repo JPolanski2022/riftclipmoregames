@@ -491,3 +491,13 @@ test("Insights opens on a page it has, and its findings point to one", () => {
   assert.ok(notes.length >= 2);
   assert.ok(notes.every((n) => ["", "overview", "performance", "laning", "matchups", "habits"].includes(n.sec)));
 });
+
+test("the queue filter offers every queue, and forgets one that is gone", () => {
+  const run = desktopApp({ games: [{ queue: "Ranked Flex", champion: "Gwen" }, { queue: "ARAM", champion: "Ashe" }, { queue: "Ranked Solo/Duo", champion: "Gwen" }] });
+  run('state.matches = games; stdQueue = (q) => q; hist.queue = "Clash"; renderHistoryFilters();');
+  assert.equal(run("hist.queue"), "all");
+  run('hist.queue = "ranked"; renderHistoryFilters();');
+  assert.equal(run("hist.queue + histMatches().length"), "ranked2");
+  run('state.matches = games.slice(1, 2); renderHistoryFilters();');
+  assert.equal(run("hist.queue"), "all");
+});
