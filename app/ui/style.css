@@ -307,7 +307,7 @@ a.opgg:hover { color: var(--accent-text); border-bottom-color: var(--accent-text
 
 /* ---------- larger / full screen ---------- */
 body.large { grid-template-columns: 1fr; }
-body.large .nav, body.large .below, body.large .notice-line, body.large .mhead { display: none; }
+body.large .nav, body.large .below, body.large .review-tabs, body.large .notice-line, body.large .mhead { display: none; }
 body.large .match { max-width: none; padding-top: 14px; }
 body.large .player { width: min(100%, calc((100vh - 130px - var(--tb, 0px)) * 16 / 9)); }
 body.large .view { overflow: hidden; }
@@ -367,9 +367,11 @@ body.large .view { overflow: hidden; }
 .seat.me { background: var(--accent-soft); border-radius: var(--r); border-top-color: transparent; padding-left: 8px; padding-right: 8px; }
 .seat.me + .seat { border-top-color: transparent; }
 .cs-note { margin: 14px 2px 0; font-size: 12.5px; }
-.tier[data-tier=IRON] { color: #9a8f8c; } .tier[data-tier=BRONZE] { color: #c08a66; } .tier[data-tier=SILVER] { color: #b7c3cf; }
-.tier[data-tier=GOLD] { color: #e6b955; } .tier[data-tier=PLATINUM] { color: #4fc7c0; } .tier[data-tier=EMERALD] { color: #3fcf85; }
-.tier[data-tier=DIAMOND] { color: #8aa6ff; } .tier[data-tier=MASTER] { color: #c27cf0; } .tier[data-tier=GRANDMASTER] { color: #f06e6e; } .tier[data-tier=CHALLENGER] { color: #7fdcff; }
+/* Rank colours are made for dark pages; on light ones they are darkened to stay readable. */
+.tier[data-tier] { color: light-dark(color-mix(in srgb, var(--tier) 42%, #14120b), var(--tier)); }
+.tier[data-tier=IRON] { --tier: #9a8f8c; } .tier[data-tier=BRONZE] { --tier: #c08a66; } .tier[data-tier=SILVER] { --tier: #b7c3cf; }
+.tier[data-tier=GOLD] { --tier: #e6b955; } .tier[data-tier=PLATINUM] { --tier: #4fc7c0; } .tier[data-tier=EMERALD] { --tier: #3fcf85; }
+.tier[data-tier=DIAMOND] { --tier: #8aa6ff; } .tier[data-tier=MASTER] { --tier: #c27cf0; } .tier[data-tier=GRANDMASTER] { --tier: #f06e6e; } .tier[data-tier=CHALLENGER] { --tier: #7fdcff; }
 
 /* ranked emblems (the client's images have a lot of empty space around them) */
 .rank-cell { display: inline-flex; align-items: center; gap: 8px; }
@@ -591,7 +593,6 @@ input[type=search]::-webkit-search-cancel-button { filter: invert(.7); cursor: p
 .portrait-wrap .lvl { min-width: 20px; height: 20px; font-size: 11px; border-radius: 10px; }
 .multi-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--down); color: var(--on-down); font-size: 11px; font-weight: 650; white-space: nowrap; line-height: 17px; }
 .meta .multi-badge { margin-left: 10px; }
-.hbuild { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 
 /* players table */
 table.players .champ-cell { gap: 8px; }

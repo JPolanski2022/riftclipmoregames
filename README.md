@@ -49,7 +49,17 @@ says what happened (it is kept under 5 MB; the previous part is `riftclip.old.lo
 ## Using the library window
 
 The match page has two views. Watch puts playback and the timeline next to Moments. Review
-shows performance, gold, deaths, players and builds where the match data is available.
+has five tabs, and shows the ones the match has data for (ARAM has no Laning):
+
+| Tab | What is in it |
+| --- | --- |
+| Summary | your numbers against your last games, plays to review, the team's gold lead, your score |
+| Laning | your lead in gold, XP and CS, what you did with it, and you against your lane opponent |
+| Fights | each death on the map, who did the damage and of which kind, damage for what it cost |
+| Teams | all ten players, team against team (totals, lanes, every number), objectives and bans |
+| Build | items in the order you bought them, skill order, runes and spells |
+
+Stepping to an older or newer match keeps the tab. The website's match page has the same tabs.
 
 - **Plays to review** picks up to three distinct fights or objectives. Playback includes the
   setup when available. The death breakdown uses the League client's postgame timeline.
@@ -66,23 +76,21 @@ shows performance, gold, deaths, players and builds where the match data is avai
   Select a pattern and choose Review examples to check up to 20 recent matching games for footage.
 
 - **After the game** (while the League client is open) Riftclips reads the game's record and
-  timeline. Review then shows **Your game in numbers** (damage by kind and to objectives, damage
-  blocked, healing, crowd control, vision, gold, stolen jungle, against your lane opponent),
-  **Objectives and bans** for both teams, more stats in the team comparison, and a **Build path**:
-  items by trip to the shop and your skill order (logged during the game, or from the timeline).
+  timeline. Laning, Fights and Build fill in then; until it has, Summary and Fights say what it is
+  waiting for.
 - **LP:** after each ranked game Riftclips compares your rank with the one after your previous game
   and shows the change on the match ("+20 LP · up to Gold I"), in the **Rank & LP** card in Insights
   (rank now, net LP lately, average win and loss, LP by champion; Solo/Duo and Flex each on their
   own) and in the champ select panel. Games it
   cannot tell apart (several since it last looked, or played on another PC) get none.
-- **Lobby stats** in Review compares all ten players: who did the damage, damage against what it
-  cost, and lane against lane, or every number in a table. The experimental **3D** chart plots damage
-  dealt, damage taken and gold: drag or use the arrow keys to turn it, Ctrl and the wheel (or + and −)
-  to zoom, 0 or a double-click to reset, **Expand** for a bigger view.
+- **Damage for what it cost** (Fights) sets each player's damage against the damage they took, or
+  the gold they had. The experimental **3D** chart plots damage dealt, damage taken and gold: drag or
+  use the arrow keys to turn it, Ctrl and the wheel (or + and −) to zoom, 0 or a double-click to
+  reset, **Expand** for a bigger view.
 - **Riftclips score:** 0 to 10 for each player, on the match list and in Review. It measures you
   against the rest of the lobby in KDA, kill participation, damage, gold, CS, vision and more,
   weighed for the role. The best on the winning side is the MVP, on the losing side the ACE.
-- **Lead and follow-through:** from the game's timeline, whether a lead over your lane opponent was
+- **Your lane** (Laning): from the game's timeline, whether a lead over your lane opponent was
   pressed, held or given back (or a deficit made up), and what you did after laning. It counts a
   little towards the score.
 - **Insights** has five sections: Overview, Performance, Laning & deaths, Matchups and Habits, for

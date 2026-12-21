@@ -1,4 +1,4 @@
-/* Match navigation shares a row with Watch / Review. The expanded build stays in Review. */
+/* Match navigation shares a row with Watch / Review; both have the same header. */
 body:not(.large) .match { padding: 10px var(--gutter) 0; }
 .match .crumbs { margin: 0 0 10px; flex-wrap: wrap; }
 .match .crumbs .crumb { margin: 0; border-radius: 7px; gap: 4px; padding: 4px 8px; }
@@ -6,31 +6,29 @@ body:not(.large) .match { padding: 10px var(--gutter) 0; }
 .match .crumbs .mode-tabs { margin: 0 0 0 12px; border-radius: 9px; }
 .match .crumbs .mode-tabs button { border: 0; font-size: 13px; padding: 4px 16px; border-radius: 6px; }
 .match .crumbs .mode-tabs button.active { font-weight: 600; }
-.match:not(.watching) .mhead { margin-bottom: 14px; }
-.watching.match .mhead {
+body .match.match .mhead {
   padding: 9px 12px; margin: 0 0 12px; min-height: 0; gap: 12px; flex-wrap: nowrap;
   border-radius: 10px; border: 1px solid var(--line);
 }
-.watching .mhead .title { flex: 1 1 180px; }
-.watching .mhead .portrait { width: 40px; height: 40px; border-radius: 8px; }
-:root .watching .mhead h1 { font-size: calc(18px * var(--dsz, 1)); }
-.watching .mhead .meta { margin-top: 2px; flex-wrap: nowrap; gap: 6px; overflow: hidden; font-size: 12px; }
-.watching .mhead .meta .mi { gap: 6px; }
-.watching .mhead .hbuild, .watching #hero-play { display: none; }
-.watching .mhead :is(.hstats,.hbtns) { order: initial; padding-left: 0; flex-shrink: 0; }
-.watching .hstats > div { padding: 0 12px; }
-.watching .hstats .v { font-size: 15px; white-space: nowrap; }
-.watching .hstats small { font-size: 11.5px; }
-.watching .hbtns { gap: 5px; }
-.watching .hbtns button { border-radius: 7px; }
+.match .mhead .title { flex: 1 1 180px; }
+.match .mhead .portrait { width: 40px; height: 40px; border-radius: 8px; }
+:root .match .mhead h1 { font-size: calc(18px * var(--dsz, 1)); }
+.match .mhead .meta { margin-top: 2px; flex-wrap: nowrap; gap: 6px; overflow: hidden; font-size: 12px; }
+.match .mhead .meta .mi { gap: 6px; }
+.match .mhead :is(.hstats,.hbtns) { order: initial; padding-left: 0; flex-shrink: 0; }
+.match .hstats > div { padding: 0 12px; }
+.match .hstats .v { font-size: 15px; white-space: nowrap; }
+.match .hstats small { font-size: 11.5px; }
+.match .hbtns { gap: 5px; }
+.match .hbtns button { border-radius: 7px; }
 @media (max-width: 1000px) {
-  .watching .hstats > div:not(:first-child) { display: none; }
-  .watching .hstats > div { padding-inline: 0; }
+  .match .hstats > div:not(:first-child) { display: none; }
+  .match .hstats > div { padding-inline: 0; }
 }
 @media (max-width: 720px) {
-  .watching .mhead .hstats, .watching .mhead .meta .mi:not(:nth-child(2)) { display: none; }
+  .match .mhead .hstats, .match .mhead .meta .mi:not(:nth-child(2)) { display: none; }
   .match .crumbs .mode-tabs { margin-left: 0; }
-  .watching.match .mhead { flex-wrap: wrap; }
+  .match.match .mhead { flex-wrap: wrap; }
 }
 
 /* Reserve space for the timeline, sound and transport without shrinking the picture horizontally. */

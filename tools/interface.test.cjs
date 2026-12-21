@@ -426,3 +426,33 @@ test("example playback uses the setup before a saved clip and respects clip-only
   assert.equal(run("destination"), 101);
   assert.equal(run("state.details = details; watchReview(125, 24); destination"), 120);
 });
+
+test("Review shows only the tabs a match has something for", () => {
+  const run = desktopApp({});
+  const tabs = (details, more = "") => { run(`state.details = ${JSON.stringify(details)}; state.goldline = null; state.par = null; state.buildPath = null; ${more}`); return run("reviewTabs().map(([k]) => k).join()"); };
+  const build = { stats_v: 2 };
+  const me = { is_me: true, team: "ORDER", position: "TOP", build }, foe = { team: "CHAOS", position: "TOP", build };
+  assert.equal(tabs({ players: [me, foe] }), "summary,laning,fights,team,build");
+  // ARAM: no positions, and a gold line for the teams only.
+  assert.equal(tabs({ players: [{ ...me, position: "" }, { ...foe, position: "" }] }, "state.goldline = { points: [{ t: 0, team: 0 }, { t: 60, team: 5 }] };"), "summary,fights,team,build");
+  // Imported from Outplayed: nobody known.
+  assert.equal(tabs({ players: [] }), "summary,fights");
+  // Too short for a verdict, but the lane was measured.
+  assert.equal(tabs({ players: [], lead: null }, 'state.goldline = { opponent: "Zed", points: [{ t: 0, gold: 0 }, { t: 60, gold: 90 }] };'), "summary,laning,fights");
+});
+
+test("a death report that arrives late refreshes the match once", async () => {
+  let info = { state: "waiting" };
+  const run = desktopApp({ look: () => Promise.resolve(info) });
+  run(`tauri.core.invoke = look; state.details = { match: { id: 7 } }; state.goldline = {}; var refreshed = 0, seen = [], waits = 0;
+    refreshDetails = () => { refreshed++; }; withDeathReport((r) => seen.push(r), () => waits++);`);
+  await new Promise(setImmediate);
+  assert.equal(run("waits"), 1);
+  info = { report: { deaths: [] } };
+  run("reportWaiting.load(); reportWaiting.load();");
+  await new Promise(setImmediate);
+  assert.equal(run("refreshed"), 1);
+  assert.equal(run("reportWaiting"), null);
+  // Known now: no more asking.
+  assert.equal(run("var again = 0; withDeathReport(() => again++); again"), 1);
+});

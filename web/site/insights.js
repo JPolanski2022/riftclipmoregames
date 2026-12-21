@@ -709,14 +709,15 @@ window.RiftInsights = (() => {
       const notes = [d.zone, d.deep ? "on their side" : "", d.overstayed ? "right after your kill" : ""].filter(Boolean);
       return h("li", {},
         h("span", { class: "dm-n num", style: `background:${color}` }, String(i + 1)),
-        h("span", { class: "dm-t num" }, clockOf(d.t)),
+        h("span", { class: "dm-t num" }, clockOf(o.timeOf ? o.timeOf(d.t) : d.t)),
         h("span", { class: "dm-what" }, h("b", { title: why }, label), d.by.length ? ` by ${d.by.join(" + ")}` : "", h("span", { class: "dim" }, notes.length ? ` · ${notes.join(" · ")}` : "")),
         o.available && !o.available(d) ? h("span", { class: "dim" }, "Footage unavailable") :
           o.onWatch ? h("button", { class: "ghost", type: "button", onclick: () => o.onWatch(d) }, "Watch") : null);
     }));
     const tile = (label, value, cls) => h("div", { class: "dm-hb" }, h("b", { class: "num " + (cls || "") }, value), h("span", {}, label));
     const signedN = (n) => (n > 0 ? "+" : n < 0 ? "−" : "±") + Math.abs(n).toLocaleString("en-US");
-    const habits = h("div", { class: "dm-habits" },
+    // `habits: false` when the page shows these elsewhere.
+    const habits = o.habits === false ? null : h("div", { class: "dm-habits" },
       hb.cs10 != null ? tile("CS at 10", String(hb.cs10)) : null,
       hb.cs_diff10 != null ? tile("CS lead at 10", signedN(hb.cs_diff10), hb.cs_diff10 >= 0 ? "up" : "down") : null,
       hb.gold_diff10 != null ? tile("Gold lead at 10", signedN(hb.gold_diff10), hb.gold_diff10 >= 0 ? "up" : "down") : null,
