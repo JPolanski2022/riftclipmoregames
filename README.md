@@ -166,6 +166,18 @@ To check one clip or screenshot by hand (and see where it looked), run
 `cargo run --release -p engine --example champ_detect -- <clip.mp4|screenshot.png> [seconds]`;
 it saves `<input>.detect.png` with the matched icons boxed.
 
+## Trying out: what was still up when you died
+
+An experiment, not in the app yet. It reads the ability bar in your latest deaths that still have
+footage (R, both summoner spells, health) and makes a page to mark each answer right or wrong:
+
+```
+cargo run --release -p engine --example ready_check
+```
+
+It only reads your library, and writes the page to `ready-check` in the Riftclips folder. `--deaths 30`
+looks further back; `--dir` picks another Riftclips folder.
+
 ## Champ select
 
 When a champ select starts, Riftclips opens its library window on the **Champ select** page (turn this off in Settings). The page shows:

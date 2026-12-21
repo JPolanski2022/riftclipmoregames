@@ -883,7 +883,7 @@ pub fn detect_champions(app: AppHandle, state: State<AppState>) -> Result<Detect
     let mut lib = lib(&state)?;
     let ffmpeg = Ffmpeg::locate(lib.settings().map_err(|e| e.to_string())?.ffmpeg_path.as_deref());
     if !ffmpeg.is_available() {
-        return Err("ffmpeg was not found (see Settings → Hotkey and tools).".into());
+        return Err("ffmpeg was not found (see Settings › App).".into());
     }
     let _ = app.emit("detect-progress", ImportProgress { stage: "Getting the ability icons", done: 0, total: 1, game_start: 0 });
     let icons = league::ddragon::ability_icons(&state.base_dir.join("ddragon")).ok_or("Could not get the ability icons from Riot's Data Dragon (no internet connection?).")?;

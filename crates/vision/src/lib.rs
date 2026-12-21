@@ -9,6 +9,8 @@
 //! HUD scale, so it is searched for once ([`find_layout`]) and the layout is
 //! then reused for other frames ([`classify`]).
 
+pub mod hud;
+
 pub use image;
 use image::RgbImage;
 
