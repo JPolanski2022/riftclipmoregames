@@ -24,7 +24,6 @@
   .review-cols:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .below h4 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--dim); }
-.review-top { display: grid; grid-template-columns: minmax(0,1.08fr) minmax(0,1fr); gap: 14px; }
 .review-plays, .review-gold { display: flex; flex-direction: column; }
 .review-plays > h3, .review-gold > h3, .pattern-review > h3, .review-performance > h3 {
   font-size: 16px; margin: 0 0 8px; flex-wrap: wrap;
@@ -74,9 +73,8 @@
 .pattern-trend b { display: block; font-size: 16px; margin-top: 3px; }
 .pattern-trend b:not(.up,.down,.dim) { color: var(--text); }
 .pattern-body [role=status]:not(:empty) { display: block; margin-top: 5px; font-size: 12px; }
-:is(.pattern-review,.review-top,.review-plays) button:focus-visible { outline: 2px solid var(--nav-ink); outline-offset: 1px; }
+:is(.pattern-review,.review-gold,.review-plays) button:focus-visible { outline: 2px solid var(--nav-ink); outline-offset: 1px; }
 @container (max-width: 390px) { .swing-options { flex-direction: column; } }
-@media (max-width: 1050px) { .review-top { grid-template-columns: minmax(0,1fr); } }
 @media (max-width: 760px) {
   .review-performance .kpis { grid-template-columns: repeat(2, 1fr); row-gap: 16px; }
   .review-performance .kpi:nth-child(odd) { border-left: 0; padding-left: 0; }

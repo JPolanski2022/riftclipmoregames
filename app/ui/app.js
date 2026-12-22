@@ -1024,75 +1024,29 @@ function keyMoments(events) {
   return out.sort((a, b) => a.at.rec_time - b.at.rec_time);
 }
 
-let gameStrips = 0;
-let stripObserver = null;
-/** The whole game in one picture: the gold lead over time, with the champions
- *  I killed (and who killed me) standing under the moment it happened.
- *  `points` are {t, v} on the same clock as `x.t` of each moment. */
-function gameStrip({ points, length, moments, tick, onPick, covered }) {
-  const n = ++gameStrips, W = 1000, H = 100, len = Math.max(length, 1);
-  const X = (t) => clamp(t / len, 0, 1);
-  const plot = h("div", { class: "gs-plot" });
-  if (points.length > 1) {
-    const lo = Math.min(0, ...points.map((p) => p.v)), hi = Math.max(0, ...points.map((p) => p.v));
-    const pad = (hi - lo) * 0.1 || 500;
-    const Y = (v) => H - ((v - (lo - pad)) / ((hi + pad) - (lo - pad))) * H;
-    const zero = Y(0).toFixed(1), end = points.at(-1).v;
-    const line = points.map((p) => `${(X(p.t) * W).toFixed(1)},${Y(p.v).toFixed(1)}`).join(" ");
-    const area = `${(X(points[0].t) * W).toFixed(1)},${zero} ${line} ${(X(points.at(-1).t) * W).toFixed(1)},${zero}`;
-    const fade = (id, y1, y2, c) => `<linearGradient id="${id}" x1="0" x2="0" y1="${y1}" y2="${y2}"><stop offset="0" style="stop-color:var(${c})" stop-opacity=".32"/><stop offset="1" style="stop-color:var(${c})" stop-opacity=".03"/></linearGradient>`;
-    plot.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs>
-      <clipPath id="gs${n}a"><rect width="${W}" height="${zero}"/></clipPath><clipPath id="gs${n}b"><rect y="${zero}" width="${W}" height="${H}"/></clipPath>
-      ${fade(`gs${n}u`, 0, 1, "--up")}${fade(`gs${n}d`, 1, 0, "--down")}</defs>
-      <polygon points="${area}" fill="url(#gs${n}u)" clip-path="url(#gs${n}a)"/><polygon points="${area}" fill="url(#gs${n}d)" clip-path="url(#gs${n}b)"/>
-      <line x1="0" x2="${W}" y1="${zero}" y2="${zero}" class="gs-zero"/>
-      <polyline points="${line}" class="gs-up" clip-path="url(#gs${n}a)"/><polyline points="${line}" class="gs-down" clip-path="url(#gs${n}b)"/></svg>`;
-    const dot = h("i", { class: "gs-end " + sideClass(end) });
-    dot.style.left = 100 * X(points.at(-1).t) + "%";
-    dot.style.top = Y(end) + "%";
-    plot.append(dot);
-  }
-  const stems = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  stems.setAttribute("class", "gs-stems");
-  stems.setAttribute("aria-hidden", "true");
-  const faces = moments.map((x) => {
-    const death = x.ev.involvement === "victim", ok = covered(x);
-    const b = h("button", { class: "gs-face " + (death ? "death" : "kill"), disabled: !ok, "aria-label": `${clock(x.at.rec_time)} ${x.label}`, onclick: () => onPick(x) },
-      champIcon(x.who, ""), x.n ? h("b", { class: "gs-n num" }, "×" + x.n) : eventBadge(x.ev));
-    const tip = () => { const r = b.getBoundingClientRect(); showTip(`${clock(x.at.rec_time)} · ${x.label}${ok ? "" : " · no footage"}`, r.left + r.width / 2, r.top); };
-    b.addEventListener("mouseenter", tip); b.addEventListener("focus", tip);
-    b.addEventListener("mouseleave", hideTip); b.addEventListener("blur", hideTip);
-    return b;
-  });
-  const row = h("div", { class: "gs-faces" }, stems, ...faces);
-  // Faces keep their time where there is room, and spread evenly around it where there isn't.
-  const place = () => {
-    const w = row.clientWidth;
-    if (!w || !faces.length) return;
-    const size = faces[0].offsetWidth, gap = Math.min(size + 11, (w - size) / Math.max(1, faces.length - 1));
-    const want = moments.map((x) => X(x.t) * w), groups = [];
-    want.forEach((x) => {
-      groups.push({ sum: x, n: 1 });
-      for (;;) {
-        const b = groups.at(-1), a = groups.at(-2);
-        const start = (g) => clamp(g.sum / g.n - (g.n - 1) * gap / 2, size / 2, w - size / 2 - (g.n - 1) * gap);
-        b.start = start(b);
-        if (!a || a.start + a.n * gap <= b.start) break;
-        a.sum += b.sum; a.n += b.n; groups.pop();
-      }
-    });
-    const at = groups.flatMap((g) => Array.from({ length: g.n }, (_, i) => g.start + i * gap));
-    stems.replaceChildren(...at.map((x, i) => {
-      const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      p.setAttribute("d", `M${want[i].toFixed(1)} 0V5L${x.toFixed(1)} 15V20`);
-      return p;
-    }));
-    faces.forEach((f, i) => { f.style.left = at[i] + "px"; });
-  };
-  stripObserver?.disconnect();
-  stripObserver = new ResizeObserver(place);
-  stripObserver.observe(row);
-  return h("div", { class: "game-strip" }, plot, h("div", { class: "gs-axis num" }, ...[0, 1, 2, 3, 4].map((i) => h("span", {}, tick(len * i / 4)))), faces.length ? row : null);
+/** What the game's picture needs, for any match: the gold lead (earned gold
+ *  on the game's clock when its timeline has been read, else the value of
+ *  items on the recording's), my moments and the objectives, on one clock. */
+function gameLine(details, goldline, stats) {
+  const earned = (goldline?.points || []).filter((p) => Number.isFinite(p.team)), game = earned.length > 1;
+  const points = game ? earned.map((p) => ({ t: p.t, v: p.team, p })) : (stats?.gold || []).map((p) => ({ t: p.t, v: p.diff }));
+  const at = (e) => (game && Number.isFinite(e.game_time) ? e.game_time : e.rec_time);
+  const moments = keyMoments(details.events).map((x) => ({ ...x, t: at(x.at), death: x.ev.involvement === "victim" }));
+  const rec = (t) => (game ? Footage.recordingTime(details.events, t) : t);
+  const marks = details.events.filter((e) => OBJECTIVES.includes(e.type) && e.type !== "turret")
+    .map((e) => ({ t: at(e), ours: e.involvement !== "enemy", label: `${clock(e.rec_time)} · ${e.detail}` }));
+  return { points, moments, marks, rec, game, length: Math.max(details.match.duration || 0, points.at(-1)?.t || 0, moments.at(-1)?.t || 0) };
+}
+
+/** gameStrip (insights.js) with this window's icons and tooltips. */
+function drawGame(line, o) {
+  wantIcons(line.moments.map((x) => x.who).filter(Boolean));
+  return RiftInsights.gameStrip({ ...line,
+    tick: (t) => clock(line.rec(t)), label: (x) => `${clock(x.at.rec_time)} · ${x.label}`, disabled: (x) => !o.covered(x),
+    face: (x) => [champIcon(x.who, ""), x.n ? h("b", { class: "gs-n num" }, "×" + x.n) : eventBadge(x.ev)],
+    onFace: (x, el) => { if (!x) return hideTip(); const r = el.getBoundingClientRect(); showTip(`${clock(x.at.rec_time)} · ${x.label}${o.covered(x) ? "" : " · no footage"}`, r.left + r.width / 2, r.top); },
+    onHover: (p, x, y) => (p ? showTip(`${clock(line.rec(p.t))} · team ${signed(p.v)} gold${o.more?.(p) || ""}`, x, y) : hideTip()),
+    onPick: o.onPick, onSeek: o.onSeek });
 }
 
 let homeInsights = null; // { count, notes } for the matches the notes were worked out from
@@ -1162,14 +1116,9 @@ async function renderHome() {
   if (still) film.style.backgroundImage = `url("${fileUrl(still)}")`;
   const mine = details.players.findIndex((p) => p.is_me), mePlayer = details.players[mine];
   const foe = mePlayer?.position ? details.players.find((p) => p.team !== mePlayer.team && p.position === mePlayer.position) : null;
-  wantIcons([foe?.champion, ...moments.map((x) => x.who)].filter(Boolean));
-  // The gold lead on the game's own clock, or the item values on the recording's.
-  const line = earned.length > 1 ? goldline.points.filter((p) => Number.isFinite(p.team)).map((p) => ({ t: p.t, v: p.team })) : (s?.gold || []).map((p) => ({ t: p.t, v: p.diff }));
-  const gameClock = earned.length > 1;
-  const strip = moments.length || line.length > 1 ? gameStrip({
-    points: line, length: Math.max(last.duration || 0, line.at(-1)?.t || 0, gameClock ? 0 : moments.at(-1)?.at.rec_time || 0),
-    moments: moments.slice(0, 24).map((x) => ({ ...x, t: gameClock && Number.isFinite(x.at.game_time) ? x.at.game_time : x.at.rec_time })),
-    tick: (t) => clock(gameClock ? Footage.recordingTime(details.events, t) : t), covered,
+  if (foe) wantIcons([foe.champion]);
+  const line = gameLine(details, goldline, s);
+  const strip = moments.length || line.points.length > 1 ? drawGame(line, { covered,
     onPick: (x) => openMatch(last.id, { mode: "watch", event: x.at }) }) : null;
   const clips = details.clips.filter((c) => c !== lead).slice(0, 4);
   const lastCard = h("section", { class: "card home-last" },
@@ -1188,8 +1137,8 @@ async function renderHome() {
           h("button", { class: "primary", disabled: !canWatch, onclick: () => openMatch(last.id, { mode: "watch" }) }, icon("play"), "Watch"),
           h("button", { onclick: () => openMatch(last.id, { mode: "review" }) }, "Review"),
           isPractice(last) && real.length ? h("button", { class: "ghost", onclick: () => openMatch(real[0].id) }, "Last non-practice game · " + matchName(real[0])) : null))),
-    strip ? h("div", { class: "hl-sec" }, h("h3", {}, line.length < 2 ? "Your moments" : moments.length ? "Gold lead and your moments" : "Gold lead",
-      h("span", { class: "dim" }, moments.length > 24 ? "First 24 of " + moments.length : canWatch && moments.length ? "Pick a champion to watch it" : "")), strip)
+    strip ? h("div", { class: "hl-sec" }, h("h3", {}, line.points.length < 2 ? "Your moments" : moments.length ? "Gold lead and your moments" : "Gold lead",
+      h("span", { class: "dim" }, canWatch && moments.length ? "Pick a champion to watch it" : "")), strip)
       : h("p", { class: "dim hl-sec" }, "No kills or deaths recorded in this game."),
     clips.length ? h("div", { class: "hl-sec" }, h("h3", {}, "More clips from this game"),
       h("div", { class: "cards" }, ...clips.map((c) => clipCard(c, {
@@ -2094,13 +2043,6 @@ function updatePlayhead() {
   const label = $("time-label");
   if (label) label.replaceChildren(h("b", {}, clock(now())), ` / ${clock(total)}`);
   updateCurrentMoment(now());
-  const cursor = $("chart-cursor");
-  if (cursor && state.details) {
-    const len = state.details.match.duration || total;
-    const x = clamp(now() / (len || 1), 0, 1) * 400;
-    cursor.setAttribute("x1", x);
-    cursor.setAttribute("x2", x);
-  }
   if (!tl) return;
   const p = (total > 0 ? clamp((now() - lo) / total, 0, 1) * 100 : 0) + "%";
   tl.playhead.style.left = p;
@@ -2399,7 +2341,7 @@ function renderBelow() {
 /** Review is split by question: how it went, my lane, my fights, everyone, my build. */
 const REVIEW_TABS = [["summary", "Summary"], ["laning", "Laning"], ["fights", "Fights"], ["team", "Teams"], ["build", "Build"]];
 const REVIEW_CARDS = {
-  summary: () => [performanceRow(), reviewOverview(), scoreCard()],
+  summary: () => [gameCard(), performanceRow(), reviewOverview(), scoreCard()],
   laning: () => [laneCard(), h("div", { class: "review-cols" }, gameNumbersCard(), parCard())],
   fights: () => [deathsReview(), fightsReview(), h("div", { class: "review-cols" }, damageCard(), damageCostCard())],
   team: () => [playersCard(), teamStatsCard(), objectivesCard()],
@@ -2540,7 +2482,7 @@ function reviewPlays(details, report) {
   return picks.sort((a, b) => a.event.rec_time - b.event.rec_time);
 }
 
-/** The plays worth another look, beside how the team's gold went. */
+/** The plays worth another look. */
 function reviewOverview() {
   const d = state.details;
   const plays = h("section", { class: "card review-plays" });
@@ -2562,9 +2504,7 @@ function reviewOverview() {
   };
   draw(null);
   withDeathReport((report) => draw(report), (info) => draw(null, info));
-  // Gold earned from the game's timeline when it has been read; item gold otherwise.
-  const chart = state.goldline?.points?.length > 1 ? teamGoldCard(state.goldline) : state.stats?.stats.gold?.length > 1 ? goldChart() : null;
-  return chart ? h("div", { class: "review-top" }, plays, chart) : plays;
+  return plays;
 }
 
 // Compare the inventory gap to exactly one minute earlier. Samples normally
@@ -2724,54 +2664,23 @@ function earnedGoldPlot(gl, view) {
     h("div", { class: "swing-options" }, swing(best, "Biggest gain"), swing(worst, "Biggest drop"))] };
 }
 
-function teamGoldCard(gl) {
-  const plot = earnedGoldPlot(gl, "team");
-  return h("section", { class: "card review-gold earned" },
-    h("h3", { title: "Gold earned (kills, CS, plates, objectives, passive income), from the League client's timeline, a point a minute" }, "Team gold lead", h("span", { class: "r num " + sideClass(plot.end) }, plot.text)),
-    ...plot.nodes);
-}
-
-function goldChart() {
-  const s = state.stats.stats;
-  const g = s.gold || [];
-  const head = h("h3", {}, "Team item gold lead", h("span", { class: "r num" },
-    "Peak " + signedShort(s.gold_peak) + " · End " + signedShort(s.gold_final)));
-  const W = 400, H = 112;
-  const len = Math.max(state.details.match.duration || 0, g.at(-1).t, 1);
-  const lo = Math.min(0, ...g.map((p) => p.diff)), hi = Math.max(0, ...g.map((p) => p.diff));
-  const pad = (hi - lo) * 0.12 || 500;
-  const Y = (v) => H - ((v - (lo - pad)) / ((hi + pad) - (lo - pad))) * H;
-  const X = (t) => clamp(t / len, 0, 1) * W;
-  const zero = Y(0);
-  const line = g.map((p) => `${X(p.t).toFixed(1)},${Y(p.diff).toFixed(1)}`).join(" ");
-  const area = `${X(g[0].t).toFixed(1)},${zero.toFixed(1)} ${line} ${X(g[g.length - 1].t).toFixed(1)},${zero.toFixed(1)}`;
-  const box = h("div", { class: "chartbox", title: "Recording time · Select a point to watch" });
-  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="chart">
-    <defs><clipPath id="ab"><rect x="0" y="0" width="${W}" height="${zero}"/></clipPath><clipPath id="be"><rect x="0" y="${zero}" width="${W}" height="${H}"/></clipPath>
-    <linearGradient id="gp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--up)" stop-opacity=".45"/><stop offset="1" style="stop-color:var(--up)" stop-opacity="0"/></linearGradient>
-    <linearGradient id="gn" x1="0" y1="1" x2="0" y2="0"><stop offset="0" style="stop-color:var(--down)" stop-opacity=".45"/><stop offset="1" style="stop-color:var(--down)" stop-opacity="0"/></linearGradient></defs>
-    ${[1, 2, 3].map((k) => `<line x1="0" x2="${W}" y1="${H * k / 4}" y2="${H * k / 4}" stroke="rgba(255,255,255,.05)" vector-effect="non-scaling-stroke"/>`).join("")}
-    <line x1="0" x2="${W}" y1="${zero}" y2="${zero}" stroke="rgba(255,255,255,.25)" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>
-    <polygon points="${area}" fill="url(#gp)" clip-path="url(#ab)"/><polygon points="${area}" fill="url(#gn)" clip-path="url(#be)"/>
-    <polyline points="${line}" fill="none" style="stroke:var(--up)" stroke-width="2" clip-path="url(#ab)" vector-effect="non-scaling-stroke"/>
-    <polyline points="${line}" fill="none" style="stroke:var(--down)" stroke-width="2" clip-path="url(#be)" vector-effect="non-scaling-stroke"/>
-    <line id="chart-cursor" x1="0" x2="0" y1="0" y2="${H}" stroke="rgba(255,255,255,.55)" vector-effect="non-scaling-stroke"/></svg>`;
-  box.addEventListener("click", (e) => {
-    const r = box.getBoundingClientRect();
-    const t = clamp((e.clientX - r.left) / r.width, 0, 1) * len;
-    watchReview(t);
-  });
-  box.addEventListener("mousemove", (e) => {
-    const r = box.getBoundingClientRect();
-    const t = clamp((e.clientX - r.left) / r.width, 0, 1) * len;
-    const v = leadAt(t);
-    if (v !== null) showTip(`${clock(t)}  lead ${signed(v)}`, e.clientX, r.top + 6);
-  });
-  box.addEventListener("mouseleave", hideTip);
-  const q = (f) => clock(len * f);
-  return h("section", { class: "card review-gold" }, head, box,
-    h("div", { class: "axis num" }, h("span", {}, "00:00"), h("span", {}, q(1 / 3)), h("span", {}, q(2 / 3)), h("span", {}, clock(len))),
-    swingControls(g, len, box), h("small", {}, "Recording time · Item purchases and sales change the lead."));
+/** The game as a picture, for any match: as on Home, with the swings that
+ *  made the lead. Click the line, or a champion, to watch from there. */
+function gameCard() {
+  const d = state.details, gl = state.goldline, s = state.stats?.stats;
+  const line = gameLine(d, gl, s);
+  const { points, moments } = line, drawn = points.length > 1;
+  if (!drawn && !moments.length) return null;
+  const strip = drawGame(line, { covered: (x) => playable(x.at.rec_time), onPick: (x) => watchReview(x.at.rec_time, 5),
+    onSeek: (t) => watchReview(line.rec(t)),
+    more: ({ p }) => (p && p.gold !== undefined ? `\nvs ${gl.opponent}: ${signed(p.gold)} gold · ${signed(p.xp)} XP · ${signed(p.cs)} CS` : "") });
+  const end = points.at(-1)?.v;
+  const [turned, swings] = line.game ? earnedGoldPlot(gl, "team").nodes.slice(3) : [null, drawn ? swingControls(s.gold, line.length, strip.querySelector(".gs-plot")) : null];
+  return h("section", { class: "card review-gold game-card" },
+    h("h3", { title: line.game ? "Gold earned (kills, CS, plates, objectives, passive income), from the League client's timeline, a point a minute" : "The value of both teams' items. Purchases and sales change it." },
+      !drawn ? "Your moments" : !moments.length ? "Gold lead" : "Gold lead and your moments",
+      drawn ? h("span", { class: "r num " + sideClass(end) }, `End ${signedShort(end)} ${line.game ? "gold" : "in items"}`) : null),
+    strip, turned, swings);
 }
 
 function highlights() {

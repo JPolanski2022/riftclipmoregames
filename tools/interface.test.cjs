@@ -549,3 +549,25 @@ test("what was taken reads as a sentence", () => {
   assert.equal(takenText(["turret", "dragon", "turret", "baron"]), "2 towers, a dragon and Baron");
   assert.equal(takenText([]), "");
 });
+
+test("the game's picture keeps every face near its time, without overlaps", () => {
+  const run = vm.createContext({ window: {}, document: { ...element(), head: element(), createElement: element }, localStorage: { getItem() {}, setItem() {} } });
+  vm.runInContext(read("app/ui/insights.js"), run);
+  const { layoutFaces } = run.window.RiftInsights;
+  // Where the moments of a real 28-kill-and-death game fell, as a share of its length.
+  const busy = [180, 203, 292, 322, 357, 430, 470, 493, 511, 575, 622, 636, 683, 730, 735, 781, 812, 820, 895, 968, 977, 1043, 1052, 1112, 1250, 1300, 1420, 1590].map((x) => (x - 58) / 1543);
+  for (const [w, size, near] of [[1543, 30, 25], [1080, 30, 25], [326, 30, 25]]) {
+    const want = busy.map((f) => f * w), at = layoutFaces(want, w, size);
+    assert.equal(at.length, busy.length);
+    at.forEach((a, i) => {
+      const goal = Math.min(w - size / 2, Math.max(size / 2, want[i]));
+      assert.ok(Math.abs(a.x - goal) <= near, `${w}px: face ${i} is ${Math.round(a.x - goal)}px off`);
+      assert.ok(a.x >= size / 2 - 1 && a.x <= w - size / 2 + 1, `${w}px: face ${i} is inside`);
+      at.slice(0, i).forEach((b) => assert.ok(a.row !== b.row || Math.abs(a.x - b.x) >= size, `${w}px: faces overlap`));
+    });
+  }
+  assert.equal(Math.max(...layoutFaces([100, 300, 500], 1000, 34).map((a) => a.row)), 0, "a calm game stays on one row");
+  const fight = layoutFaces([400, 404, 408, 412], 1000, 34);
+  assert.equal(Math.max(...fight.map((a) => a.row)), 1, "four kills in one fight take two rows, not a tower");
+  assert.equal(layoutFaces([], 500, 34).length, 0);
+});
