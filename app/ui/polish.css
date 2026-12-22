@@ -152,11 +152,13 @@ body:not(.large) .watch-main:has(.notice-line, .sound-switch:not([hidden])) .pla
 .tl-face { --ring: var(--faint); }
 .tl-face.kill { --ring: var(--up); } .tl-face.death { --ring: var(--down); } .tl-face.assist { --ring: var(--assist); }
 .tl-face .champ { display: grid; width: 26px; height: 26px; border-radius: 8px; background-size: 112%; pointer-events: none; }
+:root .tl-face.multi { width: 32px; height: 32px; margin-left: -16px; border-radius: 50%; }
 .tl-face.death .champ { filter: grayscale(.75); }
 .tl-face > .badge-ev { position: absolute; right: -6px; bottom: -5px; width: 15px; height: 15px; border-radius: 5px; box-shadow: 0 0 0 2px var(--bg); }
 .tl-face > .badge-ev .ico { width: 9px; height: 9px; }
 .tl-face > .mk-n { top: auto; right: -8px; bottom: -6px; }
 body.large .watch .player { width: min(100%, calc((100vh - 130px - var(--tb, 0px) - var(--tl-up, 0px)) * 16 / 9)); }
+.tl-face.multi > .mk-n { right: -6px; bottom: -3px; }
 .tl-face.off { opacity: .4; }
 #faces-btn.on { color: var(--text); background: var(--nav-fill); }
 

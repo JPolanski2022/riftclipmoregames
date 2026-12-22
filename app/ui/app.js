@@ -1016,7 +1016,7 @@ function latestSession(matches) {
 function keyMoments(events) {
   const mine = events.filter((e) => (e.type === "champion_kill" && ["killer", "victim"].includes(e.involvement)) || (e.type === "multikill" && e.involvement === "killer"));
   const { groups, merged } = multikillGroups(mine);
-  const out = groups.map((g) => ({ at: g.kills[0], label: g.multi.detail.split(" by ")[0], ev: g.multi, n: g.kills.length, who: g.kills[0].detail.split(" killed ")[1] }));
+  const out = groups.map((g) => ({ at: g.kills[0], label: g.multi.detail.split(" by ")[0], ev: g.multi, n: g.kills.length, who: g.kills[0].detail.split(" killed ")[1], all: g.kills.map((k) => k.detail.split(" killed ")[1]) }));
   for (const e of mine) {
     if (merged.has(e) || e.type !== "champion_kill") continue;
     const other = e.involvement === "killer" ? e.detail.split(" killed ")[1] : e.detail.split(" killed ")[0];
@@ -1041,11 +1041,12 @@ function gameLine(details, goldline, stats) {
 
 /** gameStrip (insights.js) with this window's icons and tooltips. */
 function drawGame(line, o) {
-  wantIcons(line.moments.map((x) => x.who).filter(Boolean));
+  wantIcons(line.moments.flatMap((x) => x.all || [x.who]).filter(Boolean));
+  const words = (x) => `${clock(x.at.rec_time)} · ${x.label}${x.all ? ": " + x.all.join(", ") : ""}`;
   return RiftInsights.gameStrip({ ...line,
-    tick: (t) => clock(line.rec(t)), label: (x) => `${clock(x.at.rec_time)} · ${x.label}`, disabled: (x) => !o.covered(x),
-    face: (x) => [champIcon(x.who, ""), x.n ? h("b", { class: "gs-n num" }, "×" + x.n) : eventBadge(x.ev)],
-    onFace: (x, el) => { if (!x) return hideTip(); const r = el.getBoundingClientRect(); showTip(`${clock(x.at.rec_time)} · ${x.label}${o.covered(x) ? "" : " · no footage"}`, r.left + r.width / 2, r.top); },
+    tick: (t) => clock(line.rec(t)), label: words, disabled: (x) => !o.covered(x),
+    face: (x) => [x.all?.length > 1 ? RiftInsights.splitFace(x.all.map((c) => champIcon(c, ""))) : champIcon(x.who, ""), x.n ? h("b", { class: "gs-n num" }, "×" + x.n) : eventBadge(x.ev)],
+    onFace: (x, el) => { if (!x) return hideTip(); const r = el.getBoundingClientRect(); showTip(`${words(x)}${o.covered(x) ? "" : " · no footage"}`, r.left + r.width / 2, r.top); },
     onHover: (p, x, y) => (p ? showTip(`${clock(line.rec(p.t))} · team ${signed(p.v)} gold${o.more?.(p) || ""}`, x, y) : hideTip()),
     onPick: o.onPick, onSeek: o.onSeek });
 }
@@ -1962,10 +1963,11 @@ function eventChampion(e) {
 }
 
 let timelineFaces = loadPref("timelineFaces", false);
-/** A marker as the champion's portrait, ringed by what happened; `n` kills at once. */
-function faceMarker(e, who, n, cls) {
+/** A marker as the champion's portrait, ringed by what happened; a multikill's
+ *  `victims` share one circle. */
+function faceMarker(e, who, victims, cls) {
   const kind = { killer: "kill", victim: "death", assist: "assist" }[e.involvement] || "other";
-  return h("span", { class: `tl-marker tl-face ${kind} ${cls}` }, champIcon(who, ""), n ? h("b", { class: "mk-n" }, "×" + n) : eventBadge(e));
+  return h("span", { class: `tl-marker tl-face ${kind} ${cls}` }, victims.length > 1 ? RiftInsights.splitFace(victims.map((c) => champIcon(c, ""))) : champIcon(who, ""), victims.length ? h("b", { class: "mk-n" }, "×" + victims.length) : eventBadge(e));
 }
 /** With portraits, markers close together take a second or third row above
  *  the track; the player gives up that much height (--tl-up). */
@@ -2036,7 +2038,7 @@ function renderTimeline() {
   const multiMarkers = groups.map((g) => {
     const first = fightTarget(g.kills);
     const off = playable(first.rec_time) ? "" : " off", who = timelineFaces && eventChampion(first);
-    const mk = who ? faceMarker(first, who, g.kills.length, "multi" + off) : eventBadge(g.multi, "tl-marker multi" + off);
+    const mk = who ? faceMarker(first, who, g.kills.map((k) => eventChampion(k) || "?"), "multi" + off) : eventBadge(g.multi, "tl-marker multi" + off);
     if (!who) mk.append(h("b", { class: "mk-n" }, String(g.kills.length)));
     mk.style.left = pct(first.rec_time);
     laid.push({ el: mk, share: share(first.rec_time) });
@@ -2048,7 +2050,7 @@ function renderTimeline() {
   });
   const markers = shown.filter((e) => !merged.has(e)).map((e) => {
     const off = playable(e.rec_time) ? "" : " off", who = timelineFaces && eventChampion(e);
-    const mk = who ? faceMarker(e, who, 0, off) : eventBadge(e, "tl-marker" + off);
+    const mk = who ? faceMarker(e, who, [], off) : eventBadge(e, "tl-marker" + off);
     mk.style.left = pct(e.rec_time);
     laid.push({ el: mk, share: share(e.rec_time) });
     mk.addEventListener("mouseenter", () => { const r = mk.getBoundingClientRect(); showTip(momentTitle(e, playable(e.rec_time)), r.left + r.width / 2, r.top); });

@@ -1026,6 +1026,14 @@ window.RiftInsights = (() => {
 .gs-face > :is(.badge-ev, .ev-badge, .gs-n) { position: absolute; right: -6px; bottom: -6px; width: 17px; height: 17px; border-radius: 6px; box-shadow: 0 0 0 2px var(--s1); }
 .gs-face > :is(.badge-ev, .ev-badge) .ico { width: 10px; height: 10px; }
 .gs-face > .gs-n { width: auto; min-width: 20px; padding: 0 3px; display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--text); color: var(--bg, var(--night)); }
+/* A multikill: one circle, a slice for each champion, a little larger. */
+.gs-face.multi { --gs: 42px; } .many .gs-face.multi { --gs: 38px; }
+:root:root:root .gs-face.gs-face.multi { border-radius: 50%; }
+.split { position: relative; display: block; width: 100%; height: 100%; border-radius: 50%; overflow: hidden; background: var(--s1); }
+.split > span { position: absolute; inset: 0; }
+.split i { position: absolute; }
+.gs-face.multi > .gs-n { right: -3px; bottom: -5px; }
+:root .split.split.split .champ { display: grid; width: 100%; height: 100%; border-radius: 0; filter: none; }
 @media (hover: hover) { :root:root:root .gs-face.gs-face:hover:not(:disabled) { transform: translateY(-3px); z-index: 2; } }
 @media (prefers-reduced-motion: reduce) { .gs-face { transition: none !important; } }
 `;
@@ -1092,6 +1100,29 @@ window.RiftInsights = (() => {
   }
   const clampTo = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
+  /** Where slice `i` of `n` in a circle lies, in percent of its box: the
+   *  outline, and the square its portrait fills so the face is in view.
+   *  Two are halves side by side; three meet in a Y; four are quarters. */
+  function slice(i, n) {
+    const turn = 360 / n, from = (n === 2 ? 90 : 270 - turn) + i * turn, points = [[50, 50]];
+    for (let k = 0; k <= 12; k++) {
+      const a = ((from + (turn * k) / 12) * Math.PI) / 180;
+      points.push([50 + 50 * Math.cos(a), 50 + 50 * Math.sin(a)]);
+    }
+    const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), side = Math.max(x1 - x0, y1 - y0);
+    const mid = ((from + turn / 2) * Math.PI) / 180;
+    return { points, side, left: (x0 + x1 - side) / 2, top: (y0 + y1 - side) / 2, out: [Math.cos(mid), Math.sin(mid)] };
+  }
+  /** Several portraits as one circle, a slice each, clockwise from the left. */
+  function splitFace(portraits) {
+    return h("span", { class: "split" }, ...portraits.map((p, i) => {
+      const s = slice(i, portraits.length);
+      return h("span", { style: `clip-path:polygon(${s.points.map(([x, y]) => `${x.toFixed(1)}% ${y.toFixed(1)}%`).join(",")});transform:translate(${s.out.map((v) => (v * 0.9).toFixed(2) + "px").join(",")})` },
+        h("i", { style: `left:${s.left.toFixed(1)}%;top:${s.top.toFixed(1)}%;width:${s.side.toFixed(1)}%;height:${s.side.toFixed(1)}%` }, p));
+    }));
+  }
+
   let strips = 0;
   /** The whole game in one picture: the gold lead over time, objectives on
    *  its edge, and the champions I killed or died to standing under the
@@ -1146,7 +1177,7 @@ window.RiftInsights = (() => {
     stems.setAttribute("class", "gs-stems");
     stems.setAttribute("aria-hidden", "true");
     const faces = moments.map((x) => {
-      const b = h("button", { type: "button", class: `gs-face ${x.death ? "death" : "kill"}${o.off?.(x) ? " off" : ""}`, disabled: !!o.disabled?.(x), "aria-label": o.label(x), onclick: () => o.onPick(x) }, ...o.face(x));
+      const b = h("button", { type: "button", class: `gs-face ${x.death ? "death" : "kill"}${x.all?.length > 1 ? " multi" : ""}${o.off?.(x) ? " off" : ""}`, disabled: !!o.disabled?.(x), "aria-label": o.label(x), onclick: () => o.onPick(x) }, ...o.face(x));
       if (o.onFace) {
         for (const ev of ["mouseenter", "focus"]) b.addEventListener(ev, () => o.onFace(x, b));
         for (const ev of ["mouseleave", "blur"]) b.addEventListener(ev, () => o.onFace(null, b));
@@ -1157,7 +1188,7 @@ window.RiftInsights = (() => {
     const place = () => {
       const w = row.clientWidth;
       if (!w || !faces.length) return;
-      const size = faces[0].offsetWidth, step = size + 9, want = moments.map((x) => X(x.t) * w);
+      const size = Math.min(...faces.map((f) => f.offsetWidth)), step = size + 9, want = moments.map((x) => X(x.t) * w);
       const at = layoutFaces(want, w, size);
       row.style.height = 22 + step * (1 + Math.max(...at.map((a) => a.row))) + "px";
       stems.replaceChildren(...at.map((a, i) => {
@@ -1165,7 +1196,7 @@ window.RiftInsights = (() => {
         p.setAttribute("d", `M${want[i].toFixed(1)} 0V6L${a.x.toFixed(1)} 14V${18 + a.row * step}`);
         return p;
       }));
-      faces.forEach((f, i) => { f.style.left = at[i].x + "px"; f.style.top = 18 + at[i].row * step + "px"; });
+      faces.forEach((f, i) => { f.style.left = at[i].x + "px"; f.style.top = 18 + at[i].row * step + (size - f.offsetHeight) / 2 + "px"; });
     };
     new ResizeObserver(place).observe(row);
     const ticks = (o.ticks || 5) - 1;
@@ -1174,5 +1205,5 @@ window.RiftInsights = (() => {
       faces.length ? row : null);
   }
 
-  return { gameStrip, layoutFaces, render, ladder, rankName, rec, sessionsOf, highlights, deathsCard, fightsCard, takenText, DEATH_KINDS, rankLpCard, findings, queueName };
+  return { gameStrip, layoutFaces, slice, splitFace, render, ladder, rankName, rec, sessionsOf, highlights, deathsCard, fightsCard, takenText, DEATH_KINDS, rankLpCard, findings, queueName };
 })();

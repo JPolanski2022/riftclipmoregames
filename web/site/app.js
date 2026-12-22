@@ -752,7 +752,7 @@ function matchList(scr, list) {
 function keyMoments(events) {
   const mine = events.filter((e) => (e.type === "champion_kill" && ["killer", "victim"].includes(e.involvement)) || (e.type === "multikill" && e.involvement === "killer"));
   const { groups, merged } = multikillGroups(mine);
-  const out = groups.map((g) => ({ at: g.kills[0], label: g.multi.detail.split(" by ")[0], ev: g.multi, n: g.kills.length, who: (g.kills[0].detail || "").split(" killed ")[1] }));
+  const out = groups.map((g) => ({ at: g.kills[0], label: g.multi.detail.split(" by ")[0], ev: g.multi, n: g.kills.length, who: (g.kills[0].detail || "").split(" killed ")[1], all: g.kills.map((k) => (k.detail || "").split(" killed ")[1]) }));
   for (const e of mine) {
     if (merged.has(e) || e.type !== "champion_kill") continue;
     const died = e.involvement === "victim", who = (e.detail || "").split(" killed ")[died ? 0 : 1];
@@ -776,8 +776,8 @@ const gameTitle = (line) => (line.points.length < 2 ? "Your moments" : line.mome
 
 /** gameStrip (insights.js) with this page's icons. */
 function drawGame(line, o) {
-  return RiftInsights.gameStrip({ ...line, ticks: 4, tick: clock, label: (x) => `${clock(x.t)} · ${x.label}`,
-    face: (x) => [champ(x.who, ""), x.n ? h("b", { class: "gs-n num" }, "×" + x.n) : evBadge(x.ev)], ...o });
+  return RiftInsights.gameStrip({ ...line, ticks: 4, tick: clock, label: (x) => `${clock(x.t)} · ${x.label}${x.all ? ": " + x.all.join(", ") : ""}`,
+    face: (x) => [x.all?.length > 1 ? RiftInsights.splitFace(x.all.map((c) => champ(c, ""))) : champ(x.who, ""), x.n ? h("b", { class: "gs-n num" }, "×" + x.n) : evBadge(x.ev)], ...o });
 }
 
 /** The dot on a chart's latest point; `x` and `y` in percent. */
@@ -1916,7 +1916,7 @@ function goldCard(m, d, timeline) {
   const strip = drawGame(line, { onHover: end !== null ? read : null, off: (x) => clips && !timeline.canWatch(x.at.rec_time),
     onPick: (x) => {
       const played = clips && timeline.watch(x.at.rec_time, x.label);
-      note.textContent = `${clock(x.t)} · ${x.label}${played || !clips ? "" : ". Not in a clip that's online."}`;
+      note.textContent = `${clock(x.t)} · ${x.label}${x.all ? ": " + x.all.join(", ") : ""}${played || !clips ? "" : ". Not in a clip that's online."}`;
     } });
   // Which minute won or lost the most, and when the lead changed hands for good.
   const rest = line.game ? goldPlot(d.goldline, m, d.events || [], "team").nodes.slice(2) : [];
@@ -2088,10 +2088,11 @@ function multikillGroups(events) {
       .sort((a, b) => a.rec_time - b.rec_time).slice(-n);
     if (mine.length < 2) continue;
     const grewFrom = groups.findIndex((g) => g.kills.some((k) => mine.includes(k)));
-    if (grewFrom >= 0) groups.splice(grewFrom, 1);
-    groups.push({ multi: m, kills: mine });
+    const group = { multi: m, kills: mine, steps: [m] };
+    if (grewFrom >= 0) { group.steps = [...groups[grewFrom].steps, m]; groups.splice(grewFrom, 1); }
+    groups.push(group);
   }
-  return { groups, merged: new Set(groups.flatMap((g) => [...g.kills, g.multi])) };
+  return { groups, merged: new Set(groups.flatMap((g) => [...g.kills, ...g.steps])) };
 }
 
 /**
@@ -2215,9 +2216,10 @@ function timelineCard(events, clips, m, selectedClip, players) {
     }
     markBands();
     const items = [];
-    const add = (t, e, label, n, kill) => {
+    const add = (t, e, label, n, kills) => {
+      const kill = kills?.[0];
       const who = timelineFaces && championOf(kill || e);
-      const el = who ? h("span", { class: `tl-face ${{ killer: "kill", victim: "death", assist: "assist" }[(kill || e).involvement] || "other"}` }, champ(who, ""), n ? h("b", { class: "mk-n" }, "×" + n) : evBadge(e))
+      const el = who ? h("span", { class: `tl-face ${{ killer: "kill", victim: "death", assist: "assist" }[(kill || e).involvement] || "other"}${kills ? " multi" : ""}` }, kills ? RiftInsights.splitFace(kills.map((k) => champ(championOf(k) || "?", ""))) : champ(who, ""), n ? h("b", { class: "mk-n" }, "×" + n) : evBadge(e))
         : evBadge(e, n || e.type === "baron" || e.type === "atakhan");
       el.classList.add("tl-marker");
       if (clips.length && !clipAt(t)) el.classList.add("off");
@@ -2232,7 +2234,7 @@ function timelineCard(events, clips, m, selectedClip, players) {
       if ((e.type === "first_blood" || e.type === "ace") && shown.some(([o]) => o.type === "champion_kill" && Math.abs(o.rec_time - e.rec_time) < 1.5)) continue;
       add(e.rec_time, e, e.detail || e.type);
     }
-    for (const g of groups) add(g.kills[0].rec_time, g.multi, `${g.multi.detail}\n${g.kills.map((k) => k.detail).join("\n")}`, g.kills.length, g.kills[0]);
+    for (const g of groups) add(g.kills[0].rec_time, g.multi, `${g.multi.detail}\n${g.kills.map((k) => k.detail).join("\n")}`, g.kills.length, g.kills);
     items.sort((a, b) => a.t - b.t);
     layObserver?.disconnect();
     if (timelineFaces) layObserver = layMarkers(bar, items, len);

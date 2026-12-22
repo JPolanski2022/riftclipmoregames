@@ -584,3 +584,17 @@ test("timeline portraits name the other champion, and leave turrets and minions 
   assert.equal(who("Vi killed Gwen", "victim"), "Vi");
   assert.equal(who("A minion killed Gwen", "victim"), null);
 });
+
+test("a multikill's circle is cut into one slice for each champion", () => {
+  const run = vm.createContext({ window: {}, document: { ...element(), head: element(), createElement: element }, localStorage: { getItem() {}, setItem() {} } });
+  vm.runInContext(read("app/ui/insights.js"), run);
+  const area = (p) => Math.abs(p.reduce((a, [x, y], i) => { const [u, v] = p[(i + 1) % p.length]; return a + x * v - u * y; }, 0)) / 2;
+  for (const n of [2, 3, 4, 5]) {
+    const slices = Array.from({ length: n }, (_, i) => run.window.RiftInsights.slice(i, n));
+    slices.forEach((s) => {
+      assert.ok(Math.abs(area(s.points) - Math.PI * 2500 / n) < 60, `${n}: equal slices`);
+      s.points.forEach(([x, y]) => assert.ok(x >= s.left - 0.1 && x <= s.left + s.side + 0.1 && y >= s.top - 0.1 && y <= s.top + s.side + 0.1, `${n}: the portrait fills its slice`));
+    });
+    assert.ok(slices[0].out[0] < 0, `${n}: the first kill is on the left`);
+  }
+});
