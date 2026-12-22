@@ -99,9 +99,10 @@ window.RiftInsights = (() => {
     const line = points.map((p) => `${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join(" ");
     const ref = opts.ref !== undefined ? `<line x1="0" x2="${W}" y1="${Y(opts.ref)}" y2="${Y(opts.ref)}" class="ref" vector-effect="non-scaling-stroke"/>` : "";
     const bands = (opts.bands || []).map((b) => `<line x1="0" x2="${W}" y1="${Y(b)}" y2="${Y(b)}" class="band" vector-effect="non-scaling-stroke"/>`).join("");
-    const svg = svgEl(`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="ins-chart" style="height:${H}px" role="img" aria-label="${opts.label || ""}">${bands}${ref}<polyline points="${line}" vector-effect="non-scaling-stroke"/></svg>`);
-    if (!opts.bandName) return svg;
-    return h("div", { class: "ins-banded" }, svg, ...opts.bands.map((b) => h("span", { class: "ins-band-n", style: `top:${Y(b).toFixed(1)}px` }, opts.bandName(b))));
+    const svg = svgEl(`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="ins-chart" style="height:${H}px" role="img" aria-label="${opts.label || ""}">${bands}${ref}<polygon points="0,${H} ${line} ${W},${H}"/><polyline points="${line}" vector-effect="non-scaling-stroke"/></svg>`);
+    const dot = h("i", { class: "ins-end", style: `top:${Y(ys[ys.length - 1]).toFixed(1)}px` });
+    if (!opts.bandName) return h("div", { class: "ins-plot" }, svg, dot);
+    return h("div", { class: "ins-banded ins-plot" }, svg, dot, ...opts.bands.map((b) => h("span", { class: "ins-band-n", style: `top:${Y(b).toFixed(1)}px` }, opts.bandName(b))));
   }
 
   /** Rolling mean of `value(m)` over `win` games (skipping games without a value). */
@@ -112,7 +113,7 @@ window.RiftInsights = (() => {
       if (v === null || v === undefined || Number.isNaN(v)) continue;
       buf.push(v);
       if (buf.length > win) buf.shift();
-      if (buf.length === win) out.push({ x: m.started_at, y: mean(buf), m });
+      if (buf.length === win) out.push({ x: out.length, y: mean(buf), m });
     }
     return out;
   }
@@ -959,6 +960,9 @@ window.RiftInsights = (() => {
 .ins-banded { position: relative; margin-top: 6px; } .ins-banded .ins-chart { margin: 0; }
 .ins-band-n { position: absolute; right: 0; transform: translateY(-100%); font-size: 11px; line-height: 14px; color: var(--dim); pointer-events: none; }
 .ins-chart polyline { fill: none; stroke: var(--accent); stroke-width: 2; }
+.ins-chart polygon { fill: var(--accent); opacity: .08; }
+.ins-plot { position: relative; margin-top: 6px; } .ins-plot .ins-chart { margin: 0; }
+.ins-end { position: absolute; right: -4px; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--s1); }
 .ins-chart .ref { stroke: var(--dim); stroke-dasharray: 3 4; opacity: .6; }
 .ins-chart .band { stroke: var(--line); }
 .ins-axis { display: flex; justify-content: space-between; color: var(--faint); font-size: 11px; margin-top: 4px; }
