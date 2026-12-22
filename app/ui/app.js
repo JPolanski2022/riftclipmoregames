@@ -428,6 +428,7 @@ const ICONS = {
   tower: "M7 2h2v2h2V2h2v2h2V2h2v5l-2 2v9l2 2v2H5v-2l2-2V9L5 7V2h2zm3 9v4h4v-4z",
   crystal: "M12 2l6 7-6 13L6 9zm0 4.2L9.2 9 12 15.3 14.8 9z",
   flag: "M5 2h2v20H5zm3 1h10.5l-2.3 4 2.3 4H8z",
+  face: "M4 4h16v16H4zm2 2v12h1.2c.6-2.300 2.500-3.700 4.800-3.700s4.200 1.400 4.800 3.700H18V6zm6 1.300a3 3 0 1 1 0 6 3 3 0 0 1 0-6z",
   dot: "M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10z",
   play: "M8 5v14l11-7z",
   pause: "M7 5h4v14H7zm6 0h4v14h-4z",
@@ -1900,6 +1901,15 @@ function renderTransport() {
     h("button", { id: "play-btn", onclick: togglePlay }, icon("play"), "Play"),
     h("span", { class: "time num", id: "time-label", title: "Recording time" }, "00:00 / 00:00"),
     volume, speed, h("span", { class: "gap" }),
+    h("button", { id: "faces-btn", class: "ghost" + (timelineFaces ? " on" : ""), "aria-pressed": String(timelineFaces), "aria-label": "Champions on the timeline", title: "Show champions on the timeline",
+      onclick: (e) => {
+        timelineFaces = !timelineFaces;
+        savePref("timelineFaces", timelineFaces);
+        e.currentTarget.classList.toggle("on", timelineFaces);
+        e.currentTarget.setAttribute("aria-pressed", String(timelineFaces));
+        hideTip();
+        renderTimeline();
+      } }, icon("face"), "Champions"),
     h("details", { class: "wide-filters" }, h("summary", {}, "Filters"), momentFilters()),
     h("button", { id: "large-btn", "aria-label": "Toggle larger player", class: "ghost", onclick: () => setView(view === "large" ? "normal" : "large"), title: "Larger player (L)" }, icon("larger"), view === "large" ? "Smaller" : "Larger"),
     h("button", { id: "full-btn", "aria-label": "Toggle full screen", class: "ghost", onclick: () => setView(view === "full" ? "normal" : "full"), title: "Full screen (F, Esc to leave)" }, icon("full"), view === "full" ? "Exit full screen" : "Full screen"),
@@ -1939,6 +1949,56 @@ function multikillGroups(events) {
   return { groups, merged };
 }
 
+/** The other champion in a kill, death or assist, when it was a player of
+ *  this match (a turret or minion has no portrait). */
+function eventChampion(e) {
+  if (e.type !== "champion_kill") return null;
+  const [killer, victim] = (e.detail || "").split(" killed ");
+  const who = e.involvement === "victim" ? killer : victim;
+  const players = state.details.players;
+  // Imported matches have no players: anything not a turret, minion or monster is a champion.
+  const known = players.length ? players.some((p) => p.champion === who) : !!who && !/turret|minion|tower|monster|dragon|baron|herald|unknown/i.test(who);
+  return known ? who : null;
+}
+
+let timelineFaces = loadPref("timelineFaces", false);
+/** A marker as the champion's portrait, ringed by what happened; `n` kills at once. */
+function faceMarker(e, who, n, cls) {
+  const kind = { killer: "kill", victim: "death", assist: "assist" }[e.involvement] || "other";
+  return h("span", { class: `tl-marker tl-face ${kind} ${cls}` }, champIcon(who, ""), n ? h("b", { class: "mk-n" }, "×" + n) : eventBadge(e));
+}
+/** With portraits, markers close together take a second or third row above
+ *  the track; the player gives up that much height (--tl-up). */
+function layTimeline(box, items) {
+  const size = 26, step = size + 8, ns = "http://www.w3.org/2000/svg";
+  items.sort((a, b) => a.share - b.share);
+  const stems = document.createElementNS(ns, "svg");
+  stems.setAttribute("class", "tl-stems");
+  stems.setAttribute("aria-hidden", "true");
+  box.prepend(stems);
+  const place = () => {
+    const w = box.clientWidth;
+    if (!w || !box.contains(stems)) return;
+    const at = RiftInsights.layoutFaces(items.map((i) => i.share * w), w, size);
+    const up = items.length ? 10 + step * Math.max(...at.map((a) => a.row)) : 0;
+    $("watch")?.style.setProperty("--tl-up", up + "px");
+    const track = 30 + up;
+    items.forEach(({ el }, i) => {
+      el.style.left = at[i].x + "px";
+      el.style.top = track - 10 - step * at[i].row - (size + el.offsetHeight) / 2 + "px";
+    });
+    stems.replaceChildren(...at.map((a, i) => {
+      const p = document.createElementNS(ns, "path");
+      p.setAttribute("d", `M${a.x.toFixed(1)} ${track - 12 - step * a.row}V${track - 7}L${(items[i].share * w).toFixed(1)} ${track - 1}`);
+      return p;
+    }));
+  };
+  timelineObserver = new ResizeObserver(place);
+  timelineObserver.observe(box);
+  place();
+}
+let timelineObserver = null;
+
 function renderTimeline() {
   const box = $("timeline");
   if (!box || !state.details) return;
@@ -1949,8 +2009,9 @@ function renderTimeline() {
   track.append(progress, sel);
 
   const [lo, hi] = domain();
-  const pct = (t) => (total > 0 ? clamp((t - lo) / total, 0, 1) * 100 : 0) + "%";
-  const stars = [];
+  const share = (t) => (total > 0 ? clamp((t - lo) / total, 0, 1) : 0);
+  const pct = (t) => share(t) * 100 + "%";
+  const stars = [], laid = [];
   for (const c of state.details.clips) {
     if (c.end < lo || c.start > hi) continue;
     const active = state.activeClip && state.activeClip.id === c.id;
@@ -1974,9 +2035,11 @@ function renderTimeline() {
   const { groups, merged } = multikillGroups(shown);
   const multiMarkers = groups.map((g) => {
     const first = fightTarget(g.kills);
-    const mk = eventBadge(g.multi, "tl-marker multi" + (playable(first.rec_time) ? "" : " off"));
-    mk.append(h("b", { class: "mk-n" }, String(g.kills.length)));
+    const off = playable(first.rec_time) ? "" : " off", who = timelineFaces && eventChampion(first);
+    const mk = who ? faceMarker(first, who, g.kills.length, "multi" + off) : eventBadge(g.multi, "tl-marker multi" + off);
+    if (!who) mk.append(h("b", { class: "mk-n" }, String(g.kills.length)));
     mk.style.left = pct(first.rec_time);
+    laid.push({ el: mk, share: share(first.rec_time) });
     const victims = g.kills.map((k) => momentTitle(k, playable(k.rec_time))).join("\n");
     mk.addEventListener("mouseenter", () => { const r = mk.getBoundingClientRect(); showTip(`${g.multi.detail}\n${victims}`, r.left + r.width / 2, r.top); });
     mk.addEventListener("mouseleave", hideTip);
@@ -1984,8 +2047,10 @@ function renderTimeline() {
     return mk;
   });
   const markers = shown.filter((e) => !merged.has(e)).map((e) => {
-    const mk = eventBadge(e, "tl-marker" + (playable(e.rec_time) ? "" : " off"));
+    const off = playable(e.rec_time) ? "" : " off", who = timelineFaces && eventChampion(e);
+    const mk = who ? faceMarker(e, who, 0, off) : eventBadge(e, "tl-marker" + off);
     mk.style.left = pct(e.rec_time);
+    laid.push({ el: mk, share: share(e.rec_time) });
     mk.addEventListener("mouseenter", () => { const r = mk.getBoundingClientRect(); showTip(momentTitle(e, playable(e.rec_time)), r.left + r.width / 2, r.top); });
     mk.addEventListener("mouseleave", hideTip);
     mk.addEventListener("click", (ev) => { ev.stopPropagation(); seekToEvent(e); });
@@ -1996,6 +2061,12 @@ function renderTimeline() {
   const hStart = h("div", { class: "tl-handle", hidden: true, title: "Drag to move the clip start" });
   const hEnd = h("div", { class: "tl-handle", hidden: true, title: "Drag to move the clip end" });
   box.replaceChildren(track, ...markers, ...multiMarkers, ...stars, playhead, hStart, hEnd);
+  timelineObserver?.disconnect();
+  box.classList.toggle("faces", timelineFaces);
+  if (timelineFaces) {
+    wantIcons(shown.map(eventChampion).filter(Boolean));
+    layTimeline(box, laid);
+  } else $("watch")?.style.setProperty("--tl-up", "0px");
   tl = { box, track, progress, sel, playhead, hStart, hEnd };
 
   const timeAt = (clientX) => {

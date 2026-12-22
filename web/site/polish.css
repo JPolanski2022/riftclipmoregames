@@ -97,6 +97,25 @@ html[data-theme] .pl-play { width: 64px; height: 64px; border: 0; border-radius:
 .pl-what b { font-size: 15.5px; }
 .chartbox { position: relative; height: 140px; }
 
+/* Champions on the timeline: portraits in rows above the track. */
+.tl-bar { height: calc(58px + var(--tl-up, 0px)); }
+.tl-track { top: calc(30px + var(--tl-up, 0px)); }
+.tl-star { top: calc(40px + var(--tl-up, 0px)); }
+.tl-playhead { top: calc(25px + var(--tl-up, 0px)); }
+.tl-stems { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.tl-stems path { fill: none; stroke: var(--line2); }
+.tl-face { --ring: var(--faint); }
+html[data-theme] .tl-face { width: 26px; height: 26px; margin-left: -13px; border-radius: 8px; background: var(--s1); box-shadow: 0 0 0 2px var(--ring); }
+.tl-face.kill { --ring: var(--up); } .tl-face.death { --ring: var(--down); } .tl-face.assist { --ring: var(--assist); }
+.tl-face .champ { display: grid; width: 26px; height: 26px; border-radius: 8px; background-size: 112%; }
+.tl-face.death .champ { filter: grayscale(.75); }
+.tl-face > .ev-badge { position: absolute; right: -6px; bottom: -5px; width: 15px; height: 15px; border-radius: 5px; box-shadow: 0 0 0 2px var(--s1); }
+.tl-face > .ev-badge .ico { width: 9px; height: 9px; }
+.tl-face > .mk-n { top: auto; right: -8px; bottom: -6px; }
+.tl-face.off { opacity: .4; }
+html[data-theme] .tl-faces-btn { margin-left: auto; min-height: 32px; padding: 0 12px; font-size: 13px; color: var(--dim); }
+html[data-theme] .tl-faces-btn.on { background: var(--fill); color: var(--text); font-weight: 600; box-shadow: none; }
+
 /* ---------- insights */
 html[data-theme] .ins-strip b { font-size: 24px; font-weight: var(--num-w); letter-spacing: -.03em; }
 .ins-host > .chips + *, .ins-host .ins-filters { margin-top: 12px; }

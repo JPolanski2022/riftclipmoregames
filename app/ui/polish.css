@@ -137,8 +137,28 @@ body .match.match .mhead { padding: 12px 14px; gap: 14px; border-radius: 12px; }
 .review-tabs { gap: 26px; margin-bottom: 18px; }
 .review-tabs button { font-size: 15px; padding-bottom: 12px; }
 .match:not(.watching) .below, .review-cols, .review-cols > div { gap: var(--gap); }
-body:not(.large) .watch .player { width: min(100%, max(320px, calc((100vh - var(--tb) - 266px) * 16 / 9))); }
-body:not(.large) .watch-main:has(.notice-line, .sound-switch:not([hidden])) .player { width: min(100%, max(320px, calc((100vh - var(--tb) - 318px) * 16 / 9))); }
+body:not(.large) .watch .player { width: min(100%, max(320px, calc((100vh - var(--tb) - 266px - var(--tl-up, 0px)) * 16 / 9))); }
+body:not(.large) .watch-main:has(.notice-line, .sound-switch:not([hidden])) .player { width: min(100%, max(320px, calc((100vh - var(--tb) - 318px - var(--tl-up, 0px)) * 16 / 9))); }
+
+/* Champions on the timeline: portraits in rows above the track. */
+.timeline { height: calc(58px + var(--tl-up, 0px)); }
+.tl-track { top: calc(30px + var(--tl-up, 0px)); }
+.tl-star { top: calc(40px + var(--tl-up, 0px)); }
+.tl-handle { top: calc(20px + var(--tl-up, 0px)); }
+.tl-playhead { top: calc(25px + var(--tl-up, 0px)); }
+.tl-stems { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.tl-stems path { fill: none; stroke: var(--line2); }
+:root .tl-face { width: 26px; height: 26px; margin-left: -13px; border-radius: 8px; background: var(--s1); box-shadow: 0 0 0 2px var(--ring); }
+.tl-face { --ring: var(--faint); }
+.tl-face.kill { --ring: var(--up); } .tl-face.death { --ring: var(--down); } .tl-face.assist { --ring: var(--assist); }
+.tl-face .champ { display: grid; width: 26px; height: 26px; border-radius: 8px; background-size: 112%; pointer-events: none; }
+.tl-face.death .champ { filter: grayscale(.75); }
+.tl-face > .badge-ev { position: absolute; right: -6px; bottom: -5px; width: 15px; height: 15px; border-radius: 5px; box-shadow: 0 0 0 2px var(--bg); }
+.tl-face > .badge-ev .ico { width: 9px; height: 9px; }
+.tl-face > .mk-n { top: auto; right: -8px; bottom: -6px; }
+body.large .watch .player { width: min(100%, calc((100vh - 130px - var(--tb, 0px) - var(--tl-up, 0px)) * 16 / 9)); }
+.tl-face.off { opacity: .4; }
+#faces-btn.on { color: var(--text); background: var(--nav-fill); }
 
 /* ---------- insights */
 .ins-body > * + * { margin-top: var(--gap); }

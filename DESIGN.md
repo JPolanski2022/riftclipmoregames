@@ -326,6 +326,8 @@ A 6px Surface 3 track under the player. The played portion fills in Rift Blue an
 ### The game as a picture (signature, every match)
 The last game leads with its best clip in a contained 16:9 frame, beside the result and four stats. Under it, the gold lead over time (green above zero, red below), with the champions I killed or died to standing at their moments: a green or red ring plus a kill or skull badge, so colour never carries it alone. Every moment is shown. Close ones take a second or third row rather than drift from their time, with a thin line up to it, and objectives are gold diamonds on the edge (outlined when the enemy took them). Names and times show on hover and focus. The same chart (`gameStrip` in `insights.js`, shared with the website) opens Review for every match.
 
+**Champions on the timeline** (a button beside the player's controls, off by default) swaps kill, death and assist markers for portraits of the other champion, ringed green, red or cyan with the event badge in the corner. Close ones take rows above the track, and the player gives up that height. Objectives keep their badges.
+
 ### Clip card
 A borderless 16:9 thumbnail with 10px corners and an inset hairline that brightens on hover. The duration chip sits bottom-right (black 75%, tabular) and an event badge sits top-left. A round 28px star sits top-right, turning gold when on. Title (13.5px/600) and dim metadata sit below the image, not over it. Secondary actions fade in on hover or focus. A selected card gets a 2px Rift Blue ring.
 

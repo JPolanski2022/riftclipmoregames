@@ -571,3 +571,16 @@ test("the game's picture keeps every face near its time, without overlaps", () =
   assert.equal(Math.max(...fight.map((a) => a.row)), 1, "four kills in one fight take two rows, not a tower");
   assert.equal(layoutFaces([], 500, 34).length, 0);
 });
+
+test("timeline portraits name the other champion, and leave turrets and minions as badges", () => {
+  const run = desktopApp({ details: { match: { id: 1 }, clips: [], players: [{ champion: "Gwen" }, { champion: "Vi" }] } });
+  run("state.details = details");
+  const who = (detail, involvement, type = "champion_kill") => run(`eventChampion(${JSON.stringify({ type, detail, involvement })})`);
+  assert.equal(who("Gwen killed Vi", "killer"), "Vi");
+  assert.equal(who("Vi killed Gwen", "victim"), "Vi");
+  assert.equal(who("Enemy turret killed Gwen", "victim"), null);
+  assert.equal(who("Dragon", "team", "dragon"), null);
+  run("state.details = { ...details, players: [] }"); // an imported match
+  assert.equal(who("Vi killed Gwen", "victim"), "Vi");
+  assert.equal(who("A minion killed Gwen", "victim"), null);
+});

@@ -1266,7 +1266,7 @@ async function buildMatch(scr, id, selectedClip) {
       opgg.enemies ? ext(opgg.enemies, "Enemy team") : null) : null);
 
   const clipsHere = (await loadClips().catch(() => [])).filter((c) => c.match_id === id);
-  const timeline = timelineCard(d.events || [], clipsHere, m, selectedClip);
+  const timeline = timelineCard(d.events || [], clipsHere, m, selectedClip, players);
   const cards = (...list) => h("div", { class: "mt-cards" }, ...list.filter(Boolean));
   const laning = () => cards(laneCard(d), numbersCard(d, m));
   const fights = () => cards(deathsOnline(d), window.RiftInsights?.fightsCard?.(d.deaths, { timeOf: (t) => recTime(d.events || [], t) }), damageCard(players));
@@ -1996,6 +1996,7 @@ function goldPlot(gl, m, events, view) {
 
 const OBJECTIVES = new Set(["dragon", "baron", "herald", "voidgrubs", "atakhan", "turret", "inhibitor"]);
 let timelineAll = pref("timelineAll", "0") === "1";
+let timelineFaces = pref("timelineFaces", "0") === "1";
 
 const EV_PATHS = {
   sword: "M6.2 3l7.6 7.6-2.2 2.2L4 5.2V3zm11.6 0H20v2.2l-7.6 7.6-2.2-2.2zM3.5 16.9l3.6-3.6 3.6 3.6-1.4 1.4-.7-.7-2.2 2.2.7.7L5.7 22l-3.6-3.6 1.4-1.4.7.7 2.2-2.2zm17 0-1.4 1.4-.7-.7-2.2 2.2.7.7-1.4 1.4-3.6-3.6 1.4-1.4.7.7 2.2-2.2-.7-.7 1.4-1.4z",
@@ -2041,6 +2042,34 @@ function evBadge(e, big) {
   return el;
 }
 
+/** Portraits close together take more rows above the track, which moves down
+ *  by as much (--tl-up). */
+function layMarkers(bar, items, len) {
+  const size = 26, step = size + 8, ns = "http://www.w3.org/2000/svg";
+  const stems = document.createElementNS(ns, "svg");
+  stems.setAttribute("class", "tl-stems");
+  stems.setAttribute("aria-hidden", "true");
+  bar.prepend(stems);
+  const observer = new ResizeObserver(() => {
+    const w = bar.clientWidth;
+    if (!w || !items.length) return;
+    const want = items.map((it) => clamp(it.t / len, 0, 1) * w), at = RiftInsights.layoutFaces(want, w, size);
+    const up = 10 + step * Math.max(...at.map((a) => a.row)), track = 30 + up;
+    bar.style.setProperty("--tl-up", up + "px");
+    items.forEach(({ el }, i) => {
+      el.style.left = at[i].x + "px";
+      el.style.top = track - 10 - step * at[i].row - (size + el.offsetHeight) / 2 + "px";
+    });
+    stems.replaceChildren(...at.map((a, i) => {
+      const p = document.createElementNS(ns, "path");
+      p.setAttribute("d", `M${a.x.toFixed(1)} ${track - 12 - step * a.row}V${track - 7}L${want[i].toFixed(1)} ${track - 1}`);
+      return p;
+    }));
+  });
+  observer.observe(bar);
+  return observer;
+}
+
 const MULTI_COUNT = { "Double kill": 2, "Triple kill": 3, "Quadra kill": 4, "Penta kill": 5 };
 
 /**
@@ -2075,7 +2104,15 @@ function multikillGroups(events) {
  * thumbnail and a play button: the video is fetched only once play is
  * pressed. After that, other moments play straight away.
  */
-function timelineCard(events, clips, m, selectedClip) {
+function timelineCard(events, clips, m, selectedClip, players) {
+  // The other champion in a kill, when it was a player of this match.
+  const championOf = (e) => {
+    if (e.type !== "champion_kill") return null;
+    const [killer, victim] = (e.detail || "").split(" killed "), who = e.involvement === "victim" ? killer : victim;
+    // Imported matches have no players: anything not a turret, minion or monster is a champion.
+    const known = players.length ? players.some((p) => p.champion === who) : !!who && !/turret|minion|tower|monster|dragon|baron|herald|unknown/i.test(who);
+    return known ? who : null;
+  };
   const kind = (e) => {
     if (e.type === "champion_kill") return { killer: "kill", victim: "death", assist: "assist" }[e.involvement] || "other";
     if (OBJECTIVES.has(e.type)) return e.involvement === "enemy" ? "theirs" : "ours";
@@ -2155,6 +2192,7 @@ function timelineCard(events, clips, m, selectedClip) {
   const side = h("div", { class: "card mw-side" });
   let listOpen = false;
 
+  let layObserver = null;
   const draw = () => {
     const shown = events.map((e) => [e, kind(e)]).filter(([, k]) => k && (timelineAll || k !== "other"));
     const { groups, merged } = multikillGroups(shown.map(([e]) => e));
@@ -2177,11 +2215,13 @@ function timelineCard(events, clips, m, selectedClip) {
     }
     markBands();
     const items = [];
-    const add = (t, e, label, n) => {
-      const el = evBadge(e, n || e.type === "baron" || e.type === "atakhan");
+    const add = (t, e, label, n, kill) => {
+      const who = timelineFaces && championOf(kill || e);
+      const el = who ? h("span", { class: `tl-face ${{ killer: "kill", victim: "death", assist: "assist" }[(kill || e).involvement] || "other"}` }, champ(who, ""), n ? h("b", { class: "mk-n" }, "×" + n) : evBadge(e))
+        : evBadge(e, n || e.type === "baron" || e.type === "atakhan");
       el.classList.add("tl-marker");
       if (clips.length && !clipAt(t)) el.classList.add("off");
-      if (n) { el.classList.add("multi"); el.append(h("b", { class: "mk-n" }, String(n))); }
+      if (n && !who) { el.classList.add("multi"); el.append(h("b", { class: "mk-n" }, String(n))); }
       el.style.left = pct(t);
       bar.append(el);
       items.push({ t, label, el });
@@ -2192,8 +2232,10 @@ function timelineCard(events, clips, m, selectedClip) {
       if ((e.type === "first_blood" || e.type === "ace") && shown.some(([o]) => o.type === "champion_kill" && Math.abs(o.rec_time - e.rec_time) < 1.5)) continue;
       add(e.rec_time, e, e.detail || e.type);
     }
-    for (const g of groups) add(g.kills[0].rec_time, g.multi, `${g.multi.detail}\n${g.kills.map((k) => k.detail).join("\n")}`, g.kills.length);
+    for (const g of groups) add(g.kills[0].rec_time, g.multi, `${g.multi.detail}\n${g.kills.map((k) => k.detail).join("\n")}`, g.kills.length, g.kills[0]);
     items.sort((a, b) => a.t - b.t);
+    layObserver?.disconnect();
+    if (timelineFaces) layObserver = layMarkers(bar, items, len);
     playhead = h("div", { class: "tl-playhead", hidden: true });
     bar.append(playhead);
     movePlayhead();
@@ -2212,8 +2254,11 @@ function timelineCard(events, clips, m, selectedClip) {
       const w = bar.clientWidth, x = (it.t / len) * w, half = Math.min(140, w / 2);
       tip.style.left = clamp(x, half, w - half) + "px";
     };
-    const nearest = (clientX, reach) => {
+    const nearest = (clientX, reach, clientY) => {
       const r = bar.getBoundingClientRect();
+      // Portraits stand in rows: the one under the finger counts, not the nearest in time.
+      const hit = timelineFaces && items.map((it) => { const b = it.el.getBoundingClientRect(); return [Math.hypot(b.left + b.width / 2 - clientX, b.top + b.height / 2 - clientY), it]; }).sort((a, b) => a[0] - b[0])[0];
+      if (hit && hit[0] <= 24) return hit[1];
       const t = (clamp(clientX - r.left, 0, r.width) / r.width) * len;
       let best = null;
       for (const it of items) if (!best || Math.abs(it.t - t) < Math.abs(best.t - t)) best = it;
@@ -2222,10 +2267,10 @@ function timelineCard(events, clips, m, selectedClip) {
       return c ? { t: Math.max(c.start, t), label: c.title || "Clip", clip: c } : null;
     };
     let down = null, moved = false;
-    bar.addEventListener("pointerdown", (e) => { down = { x: e.clientX, moved: false }; showTip(nearest(e.clientX, 22)); });
+    bar.addEventListener("pointerdown", (e) => { down = { x: e.clientX, moved: false }; showTip(nearest(e.clientX, 22, e.clientY)); });
     bar.addEventListener("pointermove", (e) => {
-      if (down) { if (Math.abs(e.clientX - down.x) > 8) down.moved = true; showTip(nearest(e.clientX, 22)); }
-      else if (e.pointerType === "mouse") showTip(nearest(e.clientX, 12));
+      if (down) { if (Math.abs(e.clientX - down.x) > 8) down.moved = true; showTip(nearest(e.clientX, 22, e.clientY)); }
+      else if (e.pointerType === "mouse") showTip(nearest(e.clientX, 12, e.clientY));
     });
     bar.addEventListener("pointerup", () => { moved = !!down?.moved; down = null; if (moved) showTip(null); });
     bar.addEventListener("pointercancel", () => { down = null; showTip(null); });
@@ -2233,7 +2278,7 @@ function timelineCard(events, clips, m, selectedClip) {
     // A tap (not a drag): load the clip the moment is in; else keep its tooltip up.
     bar.addEventListener("click", (e) => {
       if (moved) { moved = false; return; }
-      const it = nearest(e.clientX, 22);
+      const it = nearest(e.clientX, 22, e.clientY);
       const c = it && (it.clip || clipAt(it.t));
       if (c) { showTip(null); pick(c, it.t, it.label.split("\n")[0], gameClock(it.t)); }
       else showTip(it);
@@ -2259,8 +2304,16 @@ function timelineCard(events, clips, m, selectedClip) {
     const first = clips.find((c) => c.id === selectedClip) || clips.slice().sort((a, b) => (b.favorite - a.favorite) || (a.start - b.start))[0];
     load(first, first.start, first.title || "Clip", gameClock(first.start), false);
   }
+  const facesToggle = h("button", { type: "button", class: "tl-faces-btn" + (timelineFaces ? " on" : ""), "aria-pressed": String(timelineFaces), "aria-label": "Champions on the timeline",
+    onclick: () => {
+      timelineFaces = !timelineFaces;
+      setPref("timelineFaces", timelineFaces ? "1" : "0");
+      facesToggle.classList.toggle("on", timelineFaces);
+      facesToggle.setAttribute("aria-pressed", String(timelineFaces));
+      draw();
+    } }, "Champions");
   const card = h("div", { class: "mw" + (player ? " has-player" : "") },
-    h("div", { class: "card mw-main tlc" }, h("h3", { class: "tl-head" }, "Timeline", clips.length ? h("span", { class: "tl-count dim" }, plural(clips.length, "clip") + " online") : null), player, tlBox),
+    h("div", { class: "card mw-main tlc" }, h("h3", { class: "tl-head" }, "Timeline", clips.length ? h("span", { class: "tl-count dim" }, plural(clips.length, "clip") + " online") : null, facesToggle), player, tlBox),
     side);
   // For the game's picture: play the online clip a moment is in.
   card.hasClips = clips.length > 0;
