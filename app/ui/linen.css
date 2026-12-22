@@ -17,9 +17,9 @@
 /* ---------- tokens: light (the system's first theme) */
 :root {
   --ll-bg: #f7f7f4; --ll-surface: #f2f1ed; --ll-surface-2: #ebeae5; --ll-surface-3: #e6e5e0; --ll-window: #fcfcfb;
-  --ll-ink: #26251e; --ll-ink-muted: rgba(38, 37, 30, .6); --ll-ink-subtle: rgba(38, 37, 30, .5); --ll-ink-faint: rgba(38, 37, 30, .4);
+  --ll-ink: #26251e; --ll-ink-muted: rgba(38, 37, 30, .72); --ll-ink-subtle: rgba(38, 37, 30, .67); --ll-ink-faint: rgba(38, 37, 30, .4);
   --ll-line: rgba(38, 37, 30, .1); --ll-line-strong: rgba(38, 37, 30, .2); --ll-on-ink: #f7f7f4;
-  --ll-accent: #f54e00; --ll-success: #1f8a65; --ll-danger: #cf2d56; --ll-warning: #c08532; --ll-info: #278dcc;
+  --ll-accent: #c43e00; --ll-success: #197052; --ll-danger: #b9284d; --ll-warning: #c08532; --ll-info: #278dcc; --gold-text: #865d23; --on-down: #fff;
   --ll-hover: rgba(38, 37, 30, .05);
   --ll-shadow-popover: 0 8px 30px rgba(0, 0, 0, .18), 0 0 0 .5px rgba(0, 0, 0, .15);
   color-scheme: light;
@@ -27,9 +27,9 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --ll-bg: #14120b; --ll-surface: #1b1913; --ll-surface-2: #201e18; --ll-surface-3: #26241e; --ll-window: #1b1913;
-    --ll-ink: #edecec; --ll-ink-muted: rgba(237, 236, 236, .6); --ll-ink-subtle: rgba(237, 236, 236, .5); --ll-ink-faint: rgba(237, 236, 236, .4);
+    --ll-ink: #edecec; --ll-ink-muted: rgba(237, 236, 236, .62); --ll-ink-subtle: rgba(237, 236, 236, .53); --ll-ink-faint: rgba(237, 236, 236, .4);
     --ll-line: rgba(237, 236, 236, .1); --ll-line-strong: rgba(237, 236, 236, .2); --ll-on-ink: #14120b;
-    --ll-info: #8bc4f8;
+    --ll-accent: #f54e00; --ll-success: #249f74; --ll-danger: #dd6583; --ll-info: #8bc4f8; --gold-text: #d39a47; --on-down: #1a0508;
     --ll-hover: rgba(237, 236, 236, .05);
     --ll-shadow-popover: 0 8px 30px rgba(0, 0, 0, .35), 0 0 0 .5px rgba(0, 0, 0, .15);
     color-scheme: dark;
@@ -72,7 +72,7 @@ body { grid-template-columns: 252px 1fr; }
 .save-bar { border-radius: 4px 4px 0 0; padding-left: 16px; padding-right: 16px; background: var(--ll-bg); border-top: 1px solid var(--ll-line); }
 
 /* ---------- type: regular weight and small; importance from ink opacity */
-h1, h2, .page-head h1, .sec h2, .mhead h1, .cs-mine h2 { font-weight: 400; letter-spacing: -.01em; }
+h1, h2, .page-head h1, .sec h2, .mhead h1, .cs-who h2 { font-weight: 400; letter-spacing: -.01em; }
 .page-head h1 { font-size: 22px; }
 .sec h2 { font-size: 16px; font-weight: 500; }
 .logo { font-weight: 600; font-size: 16px; }
@@ -173,7 +173,7 @@ a.opgg:hover { color: var(--ll-accent); border-bottom-color: var(--ll-accent); }
 .cc .th { border-radius: 4px; box-shadow: none; }
 .cc:hover .th { box-shadow: inset 0 0 0 1px var(--ll-line-strong); }
 .cc.on .th { box-shadow: 0 0 0 2px var(--ll-ink); }
-.cc .th .len, .cc .th .auto { border-radius: 999px; background: rgba(20, 18, 11, .72); color: #edecec; }
+.cc .th .len, .cc .th .own { border-radius: 999px; background: rgba(20, 18, 11, .72); color: #edecec; }
 .star { background: rgba(20, 18, 11, .6); }
 .cc .acts > button { background: rgba(20, 18, 11, .82); color: #edecec; border-color: transparent; }
 .cc .th.empty { background: var(--ll-surface-3); }
@@ -184,11 +184,6 @@ a.opgg:hover { color: var(--ll-accent); border-bottom-color: var(--ll-accent); }
 .champ.xl { border-radius: 8px; }
 
 /* ---------- settings */
-.set-nav { margin-top: 12px; padding: 12px; border-radius: 4px; background: var(--ll-surface); border: 0; box-shadow: none; top: 0; }
-.set-nav nav button { border-radius: 8px; background: transparent; color: var(--ll-ink-muted); }
-.set-nav nav button:hover:not(:disabled) { background: var(--ll-hover); color: var(--ll-ink); }
-.set-nav nav button.active { background: var(--ll-surface-3); color: var(--ll-ink); }
-.set-back { margin: 0 0 12px; }
 
 /* ---------- sub tabs, search */
 .subtabs { border-bottom: 0; gap: 4px; padding: 3px; background: var(--ll-surface-3); border: 0; border-radius: 999px; align-self: flex-start; }
@@ -203,8 +198,8 @@ a.opgg:hover { color: var(--ll-accent); border-bottom-color: var(--ll-accent); }
 .hrow.win { background: linear-gradient(90deg, var(--up-soft), transparent 45%), var(--ll-surface); }
 .hrow.loss { background: linear-gradient(90deg, var(--down-soft), transparent 45%), var(--ll-surface); }
 .hrow:hover { background-color: var(--ll-surface-2); }
-.hs-v, .hr-k { font-weight: 400; }
-.hr-k { font-size: 18px; }
+.hs-v, .hr-k > span { font-weight: 400; }
+.hr-k > span { font-size: 17px; }
 .ring-track { stroke: var(--ll-surface-3); }
 .crumb { border-radius: 999px; }
 .toast.error { color: var(--ll-danger); border-color: var(--ll-line-strong); }

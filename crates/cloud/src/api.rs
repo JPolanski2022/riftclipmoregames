@@ -244,7 +244,9 @@ fn signed_in(r: Result<String, Error>) -> Result<String, Error> {
 
 fn session_from(body: &str, email: &str) -> Result<Session, Error> {
     let t: TokenReply = serde_json::from_str(body).map_err(|e| Error::Other(format!("Unexpected sign-in reply: {e}")))?;
-    let expires_at = t.expires_at.unwrap_or_else(|| now() + t.expires_in.unwrap_or(3600));
+    // By this PC's clock, which is what it is compared with: one running
+    // behind the server's would otherwise renew the sign-in too late.
+    let expires_at = t.expires_in.map(|s| now() + s).or(t.expires_at).unwrap_or_else(|| now() + 3600);
     Ok(Session {
         email: if t.user.email.is_empty() { email.to_string() } else { t.user.email },
         user_id: t.user.id,

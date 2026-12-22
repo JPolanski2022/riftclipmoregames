@@ -426,3 +426,126 @@ test("example playback uses the setup before a saved clip and respects clip-only
   assert.equal(run("destination"), 101);
   assert.equal(run("state.details = details; watchReview(125, 24); destination"), 120);
 });
+
+test("Review shows only the tabs a match has something for", () => {
+  const run = desktopApp({});
+  const tabs = (details, more = "") => { run(`state.details = ${JSON.stringify(details)}; state.goldline = null; state.par = null; state.buildPath = null; ${more}`); return run("reviewTabs().map(([k]) => k).join()"); };
+  const build = { stats_v: 2 };
+  const me = { is_me: true, team: "ORDER", position: "TOP", build }, foe = { team: "CHAOS", position: "TOP", build };
+  assert.equal(tabs({ players: [me, foe] }), "summary,laning,fights,team,build");
+  // ARAM: no positions, and a gold line for the teams only.
+  assert.equal(tabs({ players: [{ ...me, position: "" }, { ...foe, position: "" }] }, "state.goldline = { points: [{ t: 0, team: 0 }, { t: 60, team: 5 }] };"), "summary,fights,team,build");
+  // Imported from Outplayed: nobody known.
+  assert.equal(tabs({ players: [] }), "summary,fights");
+  // Too short for a verdict, but the lane was measured.
+  assert.equal(tabs({ players: [], lead: null }, 'state.goldline = { opponent: "Zed", points: [{ t: 0, gold: 0 }, { t: 60, gold: 90 }] };'), "summary,laning,fights");
+});
+
+test("a death report that arrives late refreshes the match once", async () => {
+  let info = { state: "waiting" };
+  const run = desktopApp({ look: () => Promise.resolve(info) });
+  run(`tauri.core.invoke = look; state.details = { match: { id: 7 } }; state.goldline = {}; var refreshed = 0, seen = [], waits = 0;
+    refreshDetails = () => { refreshed++; }; withDeathReport((r) => seen.push(r), () => waits++);`);
+  await new Promise(setImmediate);
+  assert.equal(run("waits"), 1);
+  // A second card on the page waits for the same report.
+  run("withDeathReport((r) => seen.push(r), () => waits++);");
+  await new Promise(setImmediate);
+  assert.equal(run("waits"), 2);
+  run("reportWaiting.load();");
+  await new Promise(setImmediate);
+  assert.equal(run("waits"), 4, "both hear how it is going");
+  info = { report: { deaths: [] } };
+  run("reportWaiting.load();");
+  await new Promise(setImmediate);
+  assert.equal(run("refreshed"), 1);
+  assert.equal(run("seen.length"), 2);
+  assert.equal(run("reportWaiting"), null);
+  // Known now: no more asking.
+  assert.equal(run("var again = 0; withDeathReport(() => again++); again"), 1);
+});
+
+test("the phone's settings screen has its own address under Me", () => {
+  const parse = vm.runInNewContext(mobile.slice(mobile.indexOf("function parse(hash)"), mobile.indexOf("const curScreen")) + ";parse");
+  assert.equal(parse("#/me/settings").kind, "settings");
+  assert.equal(parse("#/me").tab, "me");
+});
+
+test("champ select sums up a record and links to counters", () => {
+  const run = desktopApp({});
+  const games = [{ r: "loss", f: { opp: "Camille" } }, { r: "win", f: { opp: "Darius" } }, { r: "loss", f: { opp: "Darius" } }, { r: "" }];
+  assert.deepEqual({ ...run(`champRecord(${JSON.stringify(games)})`) }, { w: 1, l: 2, n: 4, wr: 33 });
+  assert.equal(run(`wrText(champRecord(${JSON.stringify(games.slice(1, 3))}))`), "50% · 1W 1L");
+  assert.equal(run(`wrText(champRecord([{ r: "" }]))`), "1 game");
+  assert.equal(run('uggCounters("Kai\'Sa")'), "https://u.gg/lol/champions/kaisa/counter");
+});
+
+test("Insights opens on a page it has, and its findings point to one", () => {
+  const nodes = [];
+  const el = () => Object.assign(element(), { nodeType: 1, style: { cssText: "" }, contains: () => false, focus() {}, scrollIntoView() {} });
+  const stored = { "rc.ins.section": "gone" };
+  const run = vm.createContext({ window: {}, localStorage: { getItem: (k) => stored[k] ?? null, setItem: (k, v) => { stored[k] = v; } },
+    document: { head: el(), createElement: (tag) => { const n = Object.assign(el(), { tag }); nodes.push(n); return n; }, createTextNode: String } });
+  vm.runInContext(read("app/ui/insights.js"), run);
+  const { RiftInsights } = run.window;
+  const game = (i) => ({ id: i, started_at: 1.7e9 + i * 86400, c: "Gwen", q: "Ranked Solo/Duo", r: i % 3 ? "loss" : "win", k: 3, d: 5, a: 4, dur: 1800,
+    f: { opp: "Darius", pos: "TOP", cs: 180, l10: -400, dk: [1, 1, 0, 0, 0, 0], dg: [[8, "top"]], ov: 1, al: [], en: [], rk: ["GOLD", "II", 20] } });
+  const games = Array.from({ length: 24 }, (_, i) => game(i));
+  const root = el();
+  RiftInsights.render(root, games, { tabsClass: "review-tabs" });
+  assert.equal(root.children.length, 3); // tabs, filters, page
+  assert.deepEqual(root.children[0].children.map((b) => b.className), ["on active", "", "", "", ""]);
+  const notes = RiftInsights.highlights(games);
+  assert.ok(notes.length >= 2);
+  assert.ok(notes.every((n) => ["", "overview", "performance", "laning", "matchups", "habits"].includes(n.sec)));
+});
+
+test("the queue filter offers every queue, and forgets one that is gone", () => {
+  const run = desktopApp({ games: [{ queue: "Ranked Flex", champion: "Gwen" }, { queue: "ARAM", champion: "Ashe" }, { queue: "Ranked Solo/Duo", champion: "Gwen" }] });
+  run('state.matches = games; stdQueue = (q) => q; hist.queue = "Clash"; renderHistoryFilters();');
+  assert.equal(run("hist.queue"), "all");
+  run('hist.queue = "ranked"; renderHistoryFilters();');
+  assert.equal(run("hist.queue + histMatches().length"), "ranked2");
+  run('state.matches = games.slice(1, 2); renderHistoryFilters();');
+  assert.equal(run("hist.queue"), "all");
+});
+
+test("a pressed key gets the name the hotkey reader knows", () => {
+  const run = desktopApp({});
+  const name = (e) => run(`keyName(${JSON.stringify({ key: "", code: "", ...e })})`);
+  assert.equal(name({ code: "F10", key: "F10" }), "F10");
+  assert.equal(name({ code: "KeyQ", key: "a" }), "A"); // AZERTY
+  assert.equal(name({ code: "Digit7", key: "&" }), "7");
+  assert.equal(name({ code: "Numpad3", key: "3" }), "Numpad3");
+  assert.equal(name({ code: "ArrowUp", key: "ArrowUp" }), "Up");
+  assert.equal(name({ code: "Tab", key: "Tab" }), null); // the scoreboard
+  assert.equal(name({ code: "Enter", key: "Enter" }), null);
+  assert.equal(run('keyMods({ ctrlKey: true, shiftKey: true }).join("+")'), "Ctrl+Shift");
+  assert.equal(run('keyClash(["F9", "F7", " f9 "])'), " f9 ");
+  assert.equal(run('keyClash(["F9", "F7", "Ctrl+F9"])'), null);
+  // Every name it can give is one engine/hotkey.rs reads.
+  const rust = read("crates/engine/src/hotkey.rs");
+  for (const code of ["Space", "Insert", "Delete", "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Pause", "ScrollLock"])
+    assert.ok(rust.includes(`"${name({ code }).toLowerCase()}" =>`), code);
+});
+
+test("deaths that cost an objective lead the plays to review, and patterns skip games without records", () => {
+  const run = desktopApp({});
+  run('RiftInsights = { takenText: (l) => l.join("+") }; window.RiftInsights = RiftInsights;'.replace("RiftInsights = {", "var RiftInsights = {"));
+  const details = { match: { recording_path: "r.mp4", duration: 2000 }, clips: [], events: [{ type: "game_start", rec_time: 0, game_time: 0 }] };
+  const report = { deaths: [{ t: 300, kind: "lane", by: ["Zed"], lost: ["turret"] }, { t: 900, kind: "pick", by: ["Zed"], lost: ["turret", "baron"] }] };
+  const plays = run(`reviewPlays(${JSON.stringify(details)}, ${JSON.stringify(report)}).map((p) => p.title)`);
+  assert.deepEqual([...plays], ["Lane fight", "Died, then lost baron"]);
+  const games = [{ started_at: 2, f: { dk: [1, 0, 0, 0, 0, 0], ov: 0, dc: [1, 0, 0] } }, { started_at: 1, f: { dk: [1, 0, 0, 0, 0, 0], ov: 0 } }];
+  const row = run(`patternStats(${JSON.stringify(games)}).find((r) => r.pattern.label === "Gave something away")`);
+  assert.deepEqual([row.total, row.n], [1, 1]);
+});
+
+test("what was taken reads as a sentence", () => {
+  const run = vm.createContext({ window: {}, document: { head: element(), createElement: element, createTextNode: String } });
+  vm.runInContext(read("app/ui/insights.js"), run);
+  const { takenText } = run.window.RiftInsights;
+  assert.equal(takenText(["dragon"]), "a dragon");
+  assert.equal(takenText(["turret", "dragon", "turret", "baron"]), "2 towers, a dragon and Baron");
+  assert.equal(takenText([]), "");
+});

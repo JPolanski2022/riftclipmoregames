@@ -44,3 +44,5 @@
   .match .mhead .meta { flex-wrap: wrap; gap: 3px 6px; font-size: 12px; }
   .match .mhead .portrait { width: 44px; height: 44px; }
 }
+#settings-form .upload-preview { margin: 0; padding: 12px 18px; border-top: 1px solid var(--line); }
+#settings-form .upload-preview p { font-size: 13px; }

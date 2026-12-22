@@ -121,7 +121,7 @@ details.more { border-top-color: var(--line); }
 /* clip cards */
 .cc .th { border-radius: var(--r); box-shadow: inset 0 0 0 1px var(--line); }
 .cc.on .th { box-shadow: 0 0 0 2px var(--accent); }
-.cc .th .len, .cc .th .auto { border-radius: 999px; background: rgba(11, 18, 24, .72); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.cc .th .len, .cc .th .own { border-radius: 999px; background: rgba(11, 18, 24, .72); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 .star { background: rgba(11, 18, 24, .6); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 .cc .acts > button { background: rgba(11, 18, 24, .8); }
 .cc .th.empty { background: var(--track); }
@@ -129,7 +129,7 @@ details.more { border-top-color: var(--line); }
 /* champ select */
 .seat { border-top-color: var(--line); }
 .seat.me { border-radius: var(--r); }
-.cs-mine h2 { font-weight: 500; }
+.cs-who h2 { font-weight: 500; }
 .champ.xl { border-radius: var(--r); }
 
 /* full screen keeps a plain black stage */
@@ -143,11 +143,6 @@ body.large #ground { display: none; }
 .hstats > div { padding: 0 16px; }
 
 /* settings page: the section list is a glass panel, like the rail it replaces */
-.set-nav { margin-top: 12px; padding: 12px; border-radius: var(--r-lg); background: var(--glass); border: 1px solid var(--line); box-shadow: var(--shadow); -webkit-backdrop-filter: blur(var(--blur)) saturate(1.2); backdrop-filter: blur(var(--blur)) saturate(1.2); top: 12px; }
-.set-nav nav button { border-radius: 999px; }
-.set-nav nav button:hover:not(:disabled) { background: rgba(255, 255, 255, .05); }
-.set-nav nav button.active { background: var(--accent-soft); color: var(--text); }
-.set-back { margin: 0 0 12px; }
 
 /* UX pass */
 .subtabs { border-bottom: 0; gap: 6px; padding: 4px; background: var(--glass); border: 1px solid var(--line); border-radius: 999px; align-self: flex-start; -webkit-backdrop-filter: blur(var(--blur)); backdrop-filter: blur(var(--blur)); }
@@ -162,8 +157,8 @@ body.large #ground { display: none; }
 .hrow.win { background: linear-gradient(90deg, rgba(111, 214, 166, .12), transparent 45%), var(--glass); }
 .hrow.loss { background: linear-gradient(90deg, rgba(242, 128, 140, .12), transparent 45%), var(--glass); }
 .hrow:hover { border-color: rgba(255, 255, 255, .16); }
-.hs-v, .hr-k { font-weight: 300; }
-.hr-k { font-size: 19px; }
+.hs-v, .hr-k > span { font-weight: 300; }
+.hr-k > span { font-size: 17px; }
 .ring-track { stroke: var(--track); }
 .crumb { border-radius: 999px; }
 
@@ -181,7 +176,6 @@ body.full .titlebar { display: none; }
 .wc svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.1; }
 .wc .i-restore, .titlebar.maxed .i-max { display: none; }
 .titlebar.maxed .i-restore { display: block; }
-.set-nav { top: 0; }
 
 /* The header's glass makes it its own layer; lift it above the player that
    follows, or its "More" menu opens underneath the video. */

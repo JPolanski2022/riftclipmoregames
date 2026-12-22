@@ -25,7 +25,7 @@
   --nr-border-strong: rgba(214, 235, 253, .19);
   --nr-ink: #edeef0;
   --nr-ink-muted: rgba(241, 247, 254, .71);
-  --nr-ink-subtle: rgba(229, 237, 253, .482);
+  --nr-ink-subtle: rgba(229, 237, 253, .52);
   --nr-primary: #ffffff; --nr-on-primary: #000000;
   --nr-green: rgba(70, 254, 165, .83); --nr-green-soft: rgba(34, 255, 153, .118);
   --nr-red: #ff9592; --nr-red-soft: rgba(255, 23, 63, .176);
@@ -78,7 +78,7 @@ body { grid-template-columns: 240px 1fr; }
 .save-bar { border-radius: 0; padding-left: 16px; padding-right: 16px; background: var(--nr-bg); border: 0; border-top: 1px solid var(--nr-border); box-shadow: none; }
 
 /* ---------- type: titles 600, everything else 400/500; labels are overlines */
-h1, h2, .page-head h1, .sec h2, .mhead h1, .cs-mine h2 { font-weight: 600; letter-spacing: -.01em; }
+h1, h2, .page-head h1, .sec h2, .mhead h1, .cs-who h2 { font-weight: 600; letter-spacing: -.01em; }
 .page-head h1 { font-size: 24px; line-height: 32px; }
 .sec h2 { font-size: 18px; }
 .logo { font-weight: 500; font-size: 14px; }
@@ -181,7 +181,7 @@ a.opgg:hover { color: var(--nr-blue); border-bottom-color: var(--nr-blue); }
 .cc .th { border-radius: 12px; box-shadow: inset 0 0 0 1px var(--nr-border); }
 .cc:hover .th { box-shadow: inset 0 0 0 1px var(--nr-border-strong); }
 .cc.on .th { box-shadow: 0 0 0 2px var(--nr-ink); }
-.cc .th .len, .cc .th .auto { border-radius: 6px; background: rgba(0, 0, 0, .78); color: var(--nr-ink); }
+.cc .th .len, .cc .th .own { border-radius: 6px; background: rgba(0, 0, 0, .78); color: var(--nr-ink); }
 .star { background: rgba(0, 0, 0, .66); }
 .cc .acts > button { background: rgba(0, 0, 0, .82); color: var(--nr-ink); border-color: var(--nr-border); }
 .cc .th.empty { background: var(--nr-solid-strong); }
@@ -192,11 +192,6 @@ a.opgg:hover { color: var(--nr-blue); border-bottom-color: var(--nr-blue); }
 .champ.xl { border-radius: 12px; }
 
 /* ---------- settings */
-.set-nav { margin-top: 12px; padding: 12px; border-radius: 16px; background: var(--nr-surface); border: 1px solid var(--nr-border); box-shadow: none; top: 0; }
-.set-nav nav button { border-radius: 8px; background: transparent; border-color: transparent; color: var(--nr-ink-muted); }
-.set-nav nav button:hover:not(:disabled) { background: var(--nr-surface-hover); color: var(--nr-ink); }
-.set-nav nav button.active { background: var(--nr-surface-hover); color: var(--nr-ink); }
-.set-back { margin: 0 0 12px; }
 
 /* ---------- Watch / Review: plain tabs, the active one a wash */
 .mode-tabs { background: transparent; border: 1px solid var(--nr-border); border-radius: 10px; padding: 3px; }
@@ -217,8 +212,8 @@ a.opgg:hover { color: var(--nr-blue); border-bottom-color: var(--nr-blue); }
 .hrow.win { background: linear-gradient(90deg, var(--nr-green-soft), transparent 40%), var(--nr-surface); }
 .hrow.loss { background: linear-gradient(90deg, var(--nr-red-soft), transparent 40%), var(--nr-surface); }
 .hrow:hover { border-color: var(--nr-border-strong); }
-.hs-v, .hr-k { font-weight: 400; }
-.hr-k { font-size: 18px; }
+.hs-v, .hr-k > span { font-weight: 400; }
+.hr-k > span { font-size: 17px; }
 .ring-track { stroke: var(--nr-surface-strong); }
 .crumb { border-radius: 8px; }
 .toast.error { color: var(--nr-red); border-color: var(--nr-border-strong); }

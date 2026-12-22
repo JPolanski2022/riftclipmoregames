@@ -418,10 +418,12 @@ impl AppSettings {
         let _ = defaults.toggle_gold;
     }
 
-    /// The first hotkey used for two things, if any.
+    /// The first hotkey used for two things, if any. The in-game page's key
+    /// may be empty (off).
     pub fn duplicate_hotkey(&self) -> Option<String> {
         let h = &self.hotkeys;
-        let keys = [&h.mark, &h.show_ranks, &h.replay_fullscreen, &h.replay_close];
+        let keys: Vec<&String> =
+            [&h.mark, &h.show_ranks, &h.replay_fullscreen, &h.replay_close, &h.toggle_page].into_iter().filter(|k| !k.trim().is_empty()).collect();
         for (i, a) in keys.iter().enumerate() {
             if keys[i + 1..].iter().any(|b| b.trim().eq_ignore_ascii_case(a.trim())) {
                 return Some(a.to_string());
@@ -434,6 +436,15 @@ impl AppSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_page_key_counts_as_a_hotkey() {
+        let mut s = AppSettings::default();
+        s.hotkeys.toggle_page = "f9".into(); // the mark key
+        assert_eq!(s.duplicate_hotkey(), Some("F9".into()));
+        s.hotkeys.toggle_page = String::new();
+        assert_eq!(s.duplicate_hotkey(), None);
+    }
 
     #[test]
     fn old_overlay_keys_move_off_the_replay_keys() {

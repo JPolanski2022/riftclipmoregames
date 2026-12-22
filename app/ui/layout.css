@@ -25,7 +25,6 @@ body.full .titlebar { display: none; }
 
 
 
-.hist-list { gap: 4px; }
 
 /* ================================================================ structure (UX redesign)
    Rail: Home, Matches, Clips, Insights. Match page: Watch or Review. */
@@ -106,18 +105,13 @@ button.link .ico { width: 14px; height: 14px; }
 body.large .watch { grid-template-columns: 1fr; }
 body.large .side, body.large .mode-tabs, body.large .crumbs { display: none; }
 
-/* ---- settings: one section at a time */
-.settings-grid > .card[hidden] { display: none; }
-.settings-grid .card { padding: 10px 0 8px; }
-.settings-grid .card > h3 { font-size: 18px; font-weight: 400; padding: 12px 20px 6px; }
-.hist-day { display: flex; justify-content: space-between; align-items: baseline; margin: 18px 4px 4px; font-size: 14px; font-weight: 500; color: var(--dim); }
+.hist-day { display: flex; justify-content: space-between; align-items: baseline; margin: 14px 4px 2px; font-size: 13px; font-weight: 500; color: var(--dim); }
 .hist-day:first-child { margin-top: 4px; }
 .hist-day .num { font-size: 13px; }
-.hist-list { gap: 4px; }
 .date-jump span { font-size: 13px; }
 
 /* ---- Settings › Appearance: the looks */
-.theme-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; padding: 4px 16px 14px; }
+.theme-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; padding: 4px 18px 14px; }
 .theme-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px; border-radius: 8px; border: 1px solid var(--line); background: transparent; text-align: left; white-space: normal; font-weight: 400; color: var(--text); }
 .theme-card:hover:not(:disabled) { background: var(--hover); }
 .theme-card.on { border-color: var(--text); }

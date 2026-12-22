@@ -109,7 +109,8 @@ pub fn preview(lib: &Library, opts: ClipOptions, now: i64) -> Result<(usize, i64
 
 /// Bring the clips online in line with `opts`. Web copies are made in
 /// `work_dir` and removed once sent. `progress(done, total)`; `stop` is
-/// checked between clips. Expects a fresh session (see [`crate::sync`]).
+/// checked between clips. Renews the sign-in as needed, however long the
+/// uploads take, so `now` is asked for the time each time.
 #[allow(clippy::too_many_arguments)]
 pub fn sync_clips(
     lib: &mut Library,
@@ -118,7 +119,7 @@ pub fn sync_clips(
     ffmpeg: &Ffmpeg,
     work_dir: &Path,
     opts: ClipOptions,
-    now: i64,
+    now: &dyn Fn() -> i64,
     progress: &mut dyn FnMut(usize, usize),
     stop: &dyn Fn() -> bool,
 ) -> Result<ClipReport, Error> {
@@ -127,7 +128,8 @@ pub fn sync_clips(
     let online = lib.cloud_clips().map_err(e)?;
     let mut report = ClipReport::default();
 
-    let wanted: Vec<&ClipRow> = clips.iter().filter(|c| wanted(c, opts, now) && Path::new(&c.path).is_file()).collect();
+    let started = now();
+    let wanted: Vec<&ClipRow> = clips.iter().filter(|c| wanted(c, opts, started) && Path::new(&c.path).is_file()).collect();
     let size = |c: &ClipRow| online.get(&c.id).map_or_else(|| estimate(c), |x| if x.2 > 0 { x.2 } else { estimate(c) });
     let (wanted, over_budget) = fit_budget(wanted, &size, opts.budget_bytes);
     report.over_budget = over_budget;
@@ -140,6 +142,7 @@ pub fn sync_clips(
         if stop() {
             return Ok(report);
         }
+        crate::keep_fresh(lib, client, session, now())?;
         let paths: Vec<String> = chunk.iter().flat_map(|id| [format!("{}/{id}.mp4", session.user_id), format!("{}/{id}.jpg", session.user_id)]).collect();
         client.delete_files(session, &paths)?;
         client.delete_rows(session, "clips", chunk)?;
@@ -171,10 +174,7 @@ pub fn sync_clips(
         if stop() {
             break;
         }
-        if session.expiring(now) {
-            *session = client.refresh(session)?;
-            crate::save_session(lib, session)?;
-        }
+        crate::keep_fresh(lib, client, session, now())?;
         let video_path = format!("{}/{}.mp4", session.user_id, c.id);
         let thumb_path = format!("{}/{}.jpg", session.user_id, c.id);
         let mut bytes = lib.cloud_clips().map_err(e)?.get(&c.id).map_or(0, |x| x.2);

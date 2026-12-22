@@ -157,7 +157,7 @@ fn run(app: &AppHandle, job: Job) {
                 &ffmpeg,
                 &state.base_dir.join("web-cache"),
                 opts,
-                crate::commands::now_unix(),
+                &crate::commands::now_unix,
                 &mut |done, total| set(&|s| {
                     s.done = done;
                     s.total = total;

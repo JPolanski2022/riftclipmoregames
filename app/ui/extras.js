@@ -1235,6 +1235,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.96", items: ["Deaths say what the enemy took while you were dead, if a teammate was already down, and level gaps; a new card lists fights you won after laning and what came of them.", "Insights: pages as tabs with one row of filters, a full-width Rank & LP card, and new findings."] },
   { v: "0.2.95", items: ["Clips are kept with your recordings: Make clips and Find moments saved theirs in the app's data folder. Storage offers to move clips from elsewhere into the recordings folder."] },
   { v: "0.2.94", items: ["Storage: switch between Riftclips, Insights Capture and Both. Insights Capture shows its videos largest first, by type."] },
   { v: "0.2.93", items: ["Make clips from moments now only cuts full-game recordings. It had also copied Insights highlight and clip videos; Riftclips offers to delete those copies once."] },

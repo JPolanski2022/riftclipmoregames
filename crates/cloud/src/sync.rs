@@ -173,13 +173,7 @@ pub fn sync(
     let total = todo.len() + gone.len();
     let mut done = 0;
     progress(done, total);
-    let fresh = |lib: &Library, session: &mut Session| -> Result<(), Error> {
-        if session.expiring(now()) {
-            *session = client.refresh(session)?;
-            crate::save_session(lib, session)?;
-        }
-        Ok(())
-    };
+    let fresh = |lib: &Library, session: &mut Session| crate::keep_fresh(lib, client, session, now());
 
     for chunk in gone.chunks(200) {
         if stop() {

@@ -2171,9 +2171,12 @@ function deathsReview() {
         .sort((a, b) => Math.abs(a.game_time - t) - Math.abs(b.game_time - t))[0];
       return near ? t + (near.rec_time - near.game_time) : t;
     };
-    holder.replaceChildren(RiftInsights.deathsCard(report, {
-      onWatch: video ? (death) => { goTo(toRec(death.t), 6); $("match-view").parentElement.scrollTo({ top: 0, behavior: "smooth" }); } : null,
-    }));
+    const watch = (t, before) => { goTo(toRec(t), before); $("match-view").parentElement.scrollTo({ top: 0, behavior: "smooth" }); };
+    // Fights won after laning, and what came of each (when there were any).
+    const fights = RiftInsights.fightsCard ? RiftInsights.fightsCard(report, { timeOf: toRec, available: () => !!video, onWatch: (f) => watch(f.t, 8) }) : null;
+    holder.replaceChildren(...[RiftInsights.deathsCard(report, {
+      onWatch: video ? (death) => watch(death.t, 6) : null,
+    }), fights].filter(Boolean));
   };
   // Until the timeline is read: where reading it stands, with Check now.
   const drawPending = (info) => {

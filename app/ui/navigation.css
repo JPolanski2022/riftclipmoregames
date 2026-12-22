@@ -9,8 +9,8 @@
 :root[data-theme="linen"] { --nav-ink: var(--text); --nav-fill: var(--s3); }
 :root[data-theme="frost"] { --nav-ink: var(--accent); --nav-fill: var(--accent-soft); }
 :root.compact-rail { --rail-width: 68px; }
-body:not(.large):not(.settings-open) { grid-template-columns: var(--rail-width) minmax(0, 1fr); }
-body:not(.large):not(.settings-open) .nav {
+body:not(.large) { grid-template-columns: var(--rail-width) minmax(0, 1fr); }
+body:not(.large) .nav {
   padding: 12px 10px 10px; min-width: 0; overflow-y: auto; scrollbar-width: thin; gap: 0;
 }
 :root:not([data-theme="frost"]) .nav { border-right: 1px solid var(--line); }
@@ -96,7 +96,7 @@ body:not(.large):not(.settings-open) .nav {
 .library-tools :is(input, select), #view-clips .page-head #clip-search { border-radius: 8px; }
 .library-tools input[type=date] { font: inherit; color: var(--text); }
 .library-tools #clip-champ { margin-left: auto; }
-.library-tools #hist-queue select { padding: 2px 6px; font-size: 12.5px; border-color: transparent; }
+.library-tools .date-jump { margin-left: auto; }
 #view-clips .page-head #clip-search { flex: 0 1 310px; width: min(310px, 100%); margin-left: auto; min-width: 0; }
 #view-clips #clip-date { background: var(--bg); border: 1px solid var(--line2); padding: 5px 7px; min-height: 34px; }
 @media (max-width: 1350px) {
@@ -108,12 +108,8 @@ body:not(.large):not(.settings-open) .nav {
   .library-tools { justify-content: flex-start; }
   .library-tools .seg { flex-basis: 100%; width: fit-content; background: transparent; padding: 0; border-color: transparent; }
   .library-tools .seg button.active { background: var(--s3); }
-  .library-tools #hist-champ, .library-tools #clip-champ { margin-left: 0; }
+  .library-tools #clip-champ { margin-left: 0; }
 }
-#view-settings .set-nav nav button { font-size: 13.5px; min-height: 34px; border-radius: 7px; }
-#view-settings .set-nav h5 { text-transform: none; font-size: 13px; letter-spacing: 0; }
-#view-settings .set-main { padding-top: 19px; }
-#view-settings .set-back { gap: 9px; }
 #view-storage > .page-head, #view-insights > .page-head { margin-inline: auto; }
 
 /* Keyboard switcher */
@@ -143,10 +139,10 @@ body:not(.large):not(.settings-open) .nav {
 /* The rail runs to the top of the window; the title bar (and its window
    buttons) covers only the content beside it. The rail's top, like the
    title bar, drags the window. */
-body:not(.large):not(.settings-open):not(.full) .titlebar { left: var(--rail-width); }
-body:not(.large):not(.settings-open) .nav { margin-top: calc(-1 * var(--tb)); height: 100vh; }
-:root[data-theme="frost"] body:not(.large):not(.settings-open) .nav { margin-top: calc(12px - var(--tb)); height: calc(100vh - 24px); }
-body:not(.large):not(.settings-open) .rail-head { min-height: calc(var(--tb) - 4px); }
+body:not(.large):not(.full) .titlebar { left: var(--rail-width); }
+body:not(.large) .nav { margin-top: calc(-1 * var(--tb)); height: 100vh; }
+:root[data-theme="frost"] body:not(.large) .nav { margin-top: calc(12px - var(--tb)); height: calc(100vh - 24px); }
+body:not(.large) .rail-head { min-height: calc(var(--tb) - 4px); }
 .rail-head .logo > * { pointer-events: none; }
 
 /* Closing and opening the rail (navigation.js animateTo). The width slides;
@@ -155,7 +151,7 @@ body:not(.large):not(.settings-open) .rail-head { min-height: calc(var(--tb) - 4
    off by the closing edge as they fade. */
 :root { --rail-pad: 15px; }
 :root[data-theme="frost"] { --rail-pad: 12px; }  /* its rail floats 6 px in, so it is 6 px narrower */
-body:not(.large):not(.settings-open) .nav { overflow-x: hidden; }
+body:not(.large) .nav { overflow-x: hidden; }
 .nav .tabs button { padding-left: var(--rail-pad); position: relative; }
 .nav .tabs button, .nav .quick-button, .nav .status, .rail-head, .rail-head .logo { white-space: nowrap; overflow: hidden; }
 .nav .quick-button { padding-left: calc(var(--rail-pad) - 1px); }
@@ -181,6 +177,6 @@ body:not(.large):not(.settings-open) .nav { overflow-x: hidden; }
 :root.compact-rail:not(.rail-moving) .rail-toggle { position: absolute; left: calc(var(--rail-pad) - 6px); top: 50%; transform: translateY(-50%); }
 :root.compact-rail:not(.rail-moving) .rail-head:hover .rail-toggle, .compact-rail .rail-toggle:focus-visible { opacity: 1; }
 :root.compact-rail:not(.rail-moving) .rail-head:hover #logo-mark { opacity: 0; }
-:root.rail-moving body:not(.large):not(.settings-open) { transition: grid-template-columns .26s cubic-bezier(.2, .8, .2, 1); }
-:root.rail-moving body:not(.large):not(.settings-open):not(.full) .titlebar { transition: left .26s cubic-bezier(.2, .8, .2, 1); }
+:root.rail-moving body:not(.large) { transition: grid-template-columns .26s cubic-bezier(.2, .8, .2, 1); }
+:root.rail-moving body:not(.large):not(.full) .titlebar { transition: left .26s cubic-bezier(.2, .8, .2, 1); }
 @media (prefers-reduced-motion: reduce) { .nav button > span, .nav kbd, #status-text, .rail-recent, .rail-toggle, .rail-head .logo span { transition: none; } }

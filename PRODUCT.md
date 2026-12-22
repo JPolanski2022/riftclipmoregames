@@ -21,7 +21,7 @@ Riftclips replaces Outplayed and the parts of Porofessor the user wants, without
 
 ## Positioning
 
-A personal, local-only tool built around one game. It knows League's own data (Live Client API, League client, Data Dragon, Summoner Select par), so every match carries real game facts: queue, result, the ten players, ranks, mastery, lane gold, and the player's gold lead against par. Nothing is uploaded, shared or monetised.
+A personal tool built around one game, which works entirely on this PC. It knows League's own data (Live Client API, League client, Data Dragon, Summoner Select par), so every match carries real game facts: queue, result, the ten players, ranks, mastery, lane gold, and the player's gold lead against par. Nothing leaves the PC unless the user signs in to their own online history (match data and chosen clips, for their phone); full recordings never do. Nothing is shared or monetised.
 
 ## Operating Context
 

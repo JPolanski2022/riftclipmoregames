@@ -32,7 +32,6 @@ window.RiftInsights = (() => {
   const signed = (n) => (n > 0 ? "+" : n < 0 ? "−" : "±") + Math.abs(Math.round(n)).toLocaleString("en-US");
   const pct = (x) => (x === null || x === undefined ? "—" : Math.round(x * 100) + "%");
   const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
-  // The desktop passes its own queue names (one name per queue, see `opts.queueName`).
   const QUEUE_SHORT = { "Ranked Solo/Duo": "Solo/Duo", "Ranked Flex": "Flex", "Normal Draft": "Draft", "Normal Blind": "Blind" };
   /** A Practice Tool game: not a real match, left out of the numbers unless asked for. */
   const isPractice = (m) => m.gm === "PRACTICETOOL" || /practice/i.test(m.q || "");
@@ -79,7 +78,13 @@ window.RiftInsights = (() => {
       h("h3", {}, title, sub ? h("span", { class: "r dim" }, sub) : null), ...body);
   }
 
-  /** A line chart: points [{x, y}], with optional reference line. */
+  /** Numbers side by side, split by hairlines: [value, label, tone, small print, tip]. */
+  function strip(items) {
+    return h("div", { class: "ins-strip" }, ...items.filter(Boolean).map(([value, label, tone, small, tip]) => h("div", { title: tip || null },
+      h("b", { class: "num " + (tone || "") }, value), h("span", {}, label), small ? h("small", { class: "num" }, small) : null)));
+  }
+
+  /** A line chart: points [{x, y}], with an optional reference line and labelled bands. */
   function lineChart(points, opts = {}) {
     const W = 320, H = opts.height || 96;
     if (points.length < 2) return h("div", { class: "dim ins-empty" }, "Not enough games yet.");
@@ -94,7 +99,9 @@ window.RiftInsights = (() => {
     const line = points.map((p) => `${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join(" ");
     const ref = opts.ref !== undefined ? `<line x1="0" x2="${W}" y1="${Y(opts.ref)}" y2="${Y(opts.ref)}" class="ref" vector-effect="non-scaling-stroke"/>` : "";
     const bands = (opts.bands || []).map((b) => `<line x1="0" x2="${W}" y1="${Y(b)}" y2="${Y(b)}" class="band" vector-effect="non-scaling-stroke"/>`).join("");
-    return svgEl(`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="ins-chart" role="img" aria-label="${opts.label || ""}">${bands}${ref}<polyline points="${line}" vector-effect="non-scaling-stroke"/></svg>`);
+    const svg = svgEl(`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="ins-chart" style="height:${H}px" role="img" aria-label="${opts.label || ""}">${bands}${ref}<polyline points="${line}" vector-effect="non-scaling-stroke"/></svg>`);
+    if (!opts.bandName) return svg;
+    return h("div", { class: "ins-banded" }, svg, ...opts.bands.map((b) => h("span", { class: "ins-band-n", style: `top:${Y(b).toFixed(1)}px` }, opts.bandName(b))));
   }
 
   /** Rolling mean of `value(m)` over `win` games (skipping games without a value). */
@@ -115,9 +122,7 @@ window.RiftInsights = (() => {
   const APEX = ["MASTER", "GRANDMASTER", "CHALLENGER"];
   const DIVS = { IV: 0, III: 100, II: 200, I: 300 };
   /** One number for a rank: 400 per tier, 100 per division, plus LP; Master and above share one ladder. */
-  function ladder(rank) {
-    if (!rank) return null;
-    const [tier, div, lp] = rank;
+  function ladder([tier, div, lp]) {
     const t = (tier || "").toUpperCase();
     const i = TIERS.indexOf(t);
     if (i >= 0) return i * 400 + (DIVS[div] ?? 0) + (lp || 0);
@@ -131,43 +136,37 @@ window.RiftInsights = (() => {
     return `${tier[0]}${tier.slice(1).toLowerCase()} ${["IV", "III", "II", "I"][d]} · ${Math.round(rest - d * 100)} LP`;
   }
 
-  /** LP over the ranked games whose change was recorded: rank now, net LP
-   *  lately, average win and loss, and net LP by champion. */
-  function lpCard(games) {
-    const tracked = games.filter((m) => m.f && m.f.lp !== undefined && m.f.lp !== null);
-    if (!tracked.length) return null;
-    const byQueue = new Map();
-    for (const m of tracked) byQueue.set(m.q, [...(byQueue.get(m.q) || []), m]);
-    const [queue, list] = [...byQueue].sort((a, b) => b[1].length - a[1].length)[0];
-    list.sort((a, b) => a.started_at - b.started_at);
-    const net = (xs) => xs.reduce((n, m) => n + m.f.lp, 0);
-    const signedLp = (n) => (n > 0 ? "+" : n < 0 ? "−" : "±") + Math.abs(n) + " LP";
-    const wins = list.filter((m) => m.f.lp > 0), losses = list.filter((m) => m.f.lp < 0);
-    const avg = (xs) => (xs.length ? Math.round(net(xs) / xs.length) : null);
-    const last = list.slice(-10);
-    const tile = (value, label, cls) => h("div", { class: "tile" }, h("b", { class: "num " + (cls || "") }, value), h("span", {}, label));
-    const now = list[list.length - 1].f.lpv;
-    // The rank after each game, as a line.
-    const vals = list.map((m) => m.f.lpv).filter((v) => v !== null && v !== undefined);
-    let chart = null;
-    if (vals.length >= 2) {
-      const W = 400, H = 70, lo = Math.min(...vals), hi = Math.max(...vals), pad = Math.max(20, (hi - lo) * 0.15);
-      const X = (i) => (i / (vals.length - 1)) * W, Y = (v) => H - ((v - (lo - pad)) / ((hi + pad) - (lo - pad))) * H;
-      chart = h("div", { class: "lp-chart", title: `${rankName(vals[0])} → ${rankName(vals[vals.length - 1])}` });
-      chart.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><polyline points="${vals.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ")}" fill="none" style="stroke:var(--accent-text, currentColor)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+  /** The games whose LP change was recorded, by queue, most played first. */
+  function lpByQueue(games) {
+    const by = new Map();
+    for (const m of [...games].sort((a, b) => a.started_at - b.started_at)) {
+      if (!m.f || m.f.lp === undefined || m.f.lp === null) continue;
+      by.set(queueOf(m), [...(by.get(queueOf(m)) || []), m]);
     }
+    return [...by].sort((a, b) => b[1].length - a[1].length);
+  }
+  const netLp = (xs) => xs.reduce((n, m) => n + m.f.lp, 0);
+  const signedLp = (n) => (n > 0 ? "+" : n < 0 ? "−" : "±") + Math.abs(n) + " LP";
+  /** One queue's LP: rank now, net LP lately, average win and loss. */
+  function lpTiles(list) {
+    const wins = list.filter((m) => m.f.lp > 0), losses = list.filter((m) => m.f.lp < 0);
+    const avg = (xs) => (xs.length ? Math.round(netLp(xs) / xs.length) : null);
+    const last = list.slice(-10);
+    const now = list[list.length - 1].f.lpv;
+    return strip([
+      now !== null && now !== undefined ? [rankName(now), "Now"] : null,
+      [signedLp(netLp(last)), last.length === 1 ? "Last game" : `Last ${last.length} games`, netLp(last) >= 0 ? "up" : "down"],
+      avg(wins) !== null ? [signedLp(avg(wins)), "Average win", "up"] : null,
+      avg(losses) !== null ? [signedLp(avg(losses)), "Average loss", "down"] : null,
+    ]);
+  }
+  /** One queue's net LP by champion, most played first. */
+  function lpChampions(list) {
     const champs = new Map();
     for (const m of list) { const e = champs.get(m.c) || { n: 0, lp: 0 }; e.n++; e.lp += m.f.lp; champs.set(m.c, e); }
     const top = [...champs].sort((a, b) => b[1].n - a[1].n).slice(0, 5);
-    return card("LP", `${queue} · ${list.length} game${list.length === 1 ? "" : "s"} tracked`,
-      h("div", { class: "ins-tiles" },
-        now !== null && now !== undefined ? tile(rankName(now).split(" · ")[0], "Now" + (rankName(now).split(" · ")[1] ? " · " + rankName(now).split(" · ")[1] : "")) : null,
-        tile(signedLp(net(last)), `Last ${last.length} games`, net(last) >= 0 ? "up" : "down"),
-        avg(wins) !== null ? tile(signedLp(avg(wins)), "Average win", "up") : null,
-        avg(losses) !== null ? tile(signedLp(avg(losses)), "Average loss", "down") : null),
-      chart,
-      top.length ? h("div", { class: "lp-champs" }, ...top.map(([c, e]) => h("div", {}, h("span", {}, c), h("span", { class: "dim num" }, `${e.n} game${e.n === 1 ? "" : "s"}`),
-        h("b", { class: "num " + (e.lp >= 0 ? "up" : "down") }, signedLp(e.lp))))) : null);
+    return h("div", {}, h("h4", {}, "By champion"), h("div", { class: "lp-champs" }, ...top.map(([c, e]) => h("div", {}, h("span", {}, c), h("span", { class: "dim num" }, `${e.n} game${e.n === 1 ? "" : "s"}`),
+      h("b", { class: "num " + (e.lp >= 0 ? "up" : "down") }, signedLp(e.lp))))));
   }
 
   // ------------------------------------------------------------ sections
@@ -177,19 +176,17 @@ window.RiftInsights = (() => {
     const len = mean(games.filter((m) => m.dur).map((m) => m.dur / 60));
     const scored = games.filter((m) => m.f && typeof m.f.sc === "number");
     const mvp = scored.filter((m) => m.f.sb === "MVP").length, ace = scored.filter((m) => m.f.sb === "ACE").length;
-    const tile = (value, label) => h("div", { class: "tile" }, h("b", { class: "num" }, value), h("span", {}, label));
-    return h("div", { class: "ins-tiles" },
-      tile(r.games.toLocaleString(), "Games"),
-      h("div", { class: "tile" }, h("b", {}, wrText(r)), h("span", { class: "num" }, `${r.w}W ${r.l}L` + (r.n < r.games ? ` · ${r.n} of ${r.games} results known` : ""))),
-      tile(r.kda.toFixed(2), "KDA"),
-      tile(r.csm === null ? "—" : r.csm.toFixed(1), "CS / min"),
+    const known = r.n < r.games ? `${r.n} of ${r.games} results known` : null;
+    const tone = r.wr === null || r.n < 5 ? "" : r.wr >= 0.53 ? "up" : r.wr <= 0.47 ? "down" : "";
+    return h("section", { class: "card ins-card" }, strip([
+      [pct(r.wr), `Win rate · ${r.w}W ${r.l}L`, tone, known],
+      [r.kda.toFixed(2), "KDA"],
+      [r.csm === null ? "—" : r.csm.toFixed(1), "CS / min"],
       // Our score, when games have one; else the average game length.
-      scored.length ? h("div", { class: "tile", title: "Riftclips score: 0 to 10 against the rest of the lobby, weighed for your role" },
-        h("b", { class: "num" }, mean(scored.map((m) => m.f.sc)).toFixed(1)),
-        h("span", {}, "Average score"),
-        mvp || ace ? h("small", { class: "ins-tile-sub num" }, [mvp ? mvp + " MVP" : "", ace ? ace + " ACE" : ""].filter(Boolean).join(" · ")) : null)
-        : tile(len === null ? "—" : `${Math.round(len)} min`, "Average game"),
-      h("div", { class: "tile" }, h("b", { class: "num " + (lane === null ? "" : lane > 0 ? "up" : lane < 0 ? "down" : "") }, lane === null ? "—" : signed(lane)), h("span", {}, "Lane gold at 10")));
+      scored.length ? [mean(scored.map((m) => m.f.sc)).toFixed(1), "Average score" + (mvp || ace ? ` · ${[mvp ? mvp + " MVP" : "", ace ? ace + " ACE" : ""].filter(Boolean).join(", ")}` : ""), "", null, "Riftclips score: 0 to 10 against the rest of the lobby, weighed for your role"]
+        : [len === null ? "—" : `${Math.round(len)} min`, "Average game"],
+      [lane === null ? "—" : signed(lane), "Lane gold at 10", lane === null ? "" : lane > 0 ? "up" : lane < 0 ? "down" : ""],
+    ]));
   }
 
   /** Short sentences about what stands out, each backed by enough games. */
@@ -215,6 +212,13 @@ window.RiftInsights = (() => {
       const ov = tlGames.reduce((n, m) => n + (m.f.ov || 0), 0) / tlGames.length;
       if (ov >= 0.5) say(`You died within 20 seconds of a kill ${ov.toFixed(1)} times per game across ${tlGames.length} games with timelines.`, "down", "laning");
     }
+    // What deaths gave away, and won fights that led nowhere.
+    const macro = games.filter((m) => m.f && m.f.dc);
+    if (macro.length >= 8) {
+      const x = macroTotals(macro);
+      if (x.deaths >= 20 && x.cost / x.deaths >= 0.3) say(`${Math.round((100 * x.cost) / x.deaths)}% of your deaths gave them a tower or objective while you were dead (${x.cost} of ${x.deaths}).`, "down", "laning");
+      if (x.won >= 10 && x.used / x.won <= 0.5) say(`${x.won - x.used} of the ${x.won} fights you won after laning led to no tower or objective.`, "down", "laning");
+    }
     // Tilt: after two losses in a row.
     const after = { loss2: [], other: [] };
     for (const s of sessions) for (let i = 2; i < s.length; i++) (s[i - 1].r === "loss" && s[i - 2].r === "loss" ? after.loss2 : after.other).push(s[i]);
@@ -232,7 +236,7 @@ window.RiftInsights = (() => {
     if (parts.length >= 2) {
       parts.sort((a, b) => b.r.wr - a.r.wr);
       const best = parts[0], worst = parts[parts.length - 1];
-      if (best.r.wr - worst.r.wr >= 0.1) say(`You win ${pct(best.r.wr)} in the ${best.label.toLowerCase()} and ${pct(worst.r.wr)} at ${worst.label === "Night" ? "night" : "in the " + worst.label.toLowerCase()}.`, "", "habits");
+      if (best.r.wr - worst.r.wr >= 0.1) say(`You win ${pct(best.r.wr)} ${best.when} and ${pct(worst.r.wr)} ${worst.when}.`, "", "habits");
     }
     // Duo.
     const mates = teammates(games).filter((t) => t.r.n >= 6);
@@ -291,7 +295,7 @@ window.RiftInsights = (() => {
 
   function dayParts(games) {
     const parts = [["Morning", 6, 12], ["Afternoon", 12, 18], ["Evening", 18, 24], ["Night", 0, 6]];
-    return parts.map(([label, from, to]) => ({ label, r: rec(games.filter((m) => { const hr = new Date(m.started_at * 1000).getHours(); return hr >= from && hr < to; })) }));
+    return parts.map(([label, from, to]) => ({ label, when: label === "Night" ? "at night" : "in the " + label.toLowerCase(), r: rec(games.filter((m) => { const hr = new Date(m.started_at * 1000).getHours(); return hr >= from && hr < to; })) }));
   }
 
   /** Rows of label · games · win rate bar · win rate. */
@@ -323,7 +327,7 @@ window.RiftInsights = (() => {
     return card("Form", `${win}-game average`,
       form.length >= 2 ? h("div", { class: "ins-metric" },
         h("div", { class: "ins-mhead" }, h("span", {}, "Win rate"), h("b", { class: "num" }, pct(form[form.length - 1].y))),
-        lineChart(form, { ref: 0.5, lo: 0.3, hi: 0.7, label: "Win rate over time" }),
+        lineChart(form, { ref: 0.5, lo: 0.3, hi: 0.7, height: 120, label: "Win rate over time" }),
         h("div", { class: "ins-axis num" }, h("span", {}, fmtDate(first.started_at)), h("span", {}, fmtDate(last.started_at)))) : h("div", { class: "dim ins-empty" }, "Play a few more games to see your form."),
       h("h4", {}, `Last ${recent.length}`, h("span", { class: "num ins-h4r" }, `${rr.w}W ${rr.l}L`)),
       h("div", { class: "ins-results", role: "img", "aria-label": recent.map((m) => (m.r === "win" ? "win" : m.r === "loss" ? "loss" : "no result")).join(", ") },
@@ -341,7 +345,7 @@ window.RiftInsights = (() => {
       const first = pts[0].y, last = pts[pts.length - 1].y, delta = last - first;
       return h("div", { class: "ins-metric" },
         h("div", { class: "ins-mhead" }, h("span", {}, label), h("b", { class: "num" }, fmt(last)),
-          h("span", { class: "num " + (Math.abs(delta) < 1e-9 ? "dim" : delta > 0 ? "up" : "down"), title: "Change over this period" }, (delta >= 0 ? "+" : "−") + fmt(Math.abs(delta)).replace(/^[+−±]/, ""))),
+          h("span", { class: "num " + (fmt(Math.abs(delta)) === fmt(0) ? "dim" : delta > 0 ? "up" : "down"), title: "Change over this period" }, (delta >= 0 ? "+" : "−") + fmt(Math.abs(delta)).replace(/^[+−±]/, ""))),
         lineChart(pts, { height: 56, ref: signedVals ? 0 : undefined, label }));
     };
     const ms = [
@@ -412,18 +416,49 @@ window.RiftInsights = (() => {
     }));
     return self;
   }
-
-  /** Rank over time and the LP of the games whose change was recorded, in one card. */
-  function rankLpCard(games, all) {
-    const lp = lpCard(games), rank = rankCard(all);
-    const kids = (c) => (c ? [...c.children].slice(1) : []);
-    const lpBits = kids(lp).filter((el) => !el.classList.contains("lp-chart"));
-    const rankBits = kids(rank);
-    const sub = [rank && rank.querySelector("h3 .r") ? rank.querySelector("h3 .r").textContent : "", lp && lp.querySelector("h3 .r") ? lp.querySelector("h3 .r").textContent : ""].filter(Boolean)[0] || null;
-    return card("Rank & LP", sub, ...lpBits.slice(0, 1), ...rankBits, ...lpBits.slice(1).map((el) => { el.classList.add("ins-lp-champs"); return el; }));
+  /** Rank over time, one line per account. `rows`: { acct, x (time), y (ladder) }. */
+  function rankLines(rows) {
+    const byAcct = new Map();
+    for (const r of rows) byAcct.set(r.acct || "", [...(byAcct.get(r.acct || "") || []), r]);
+    const accts = [...byAcct].filter(([, pts]) => pts.length >= 2).sort((a, b) => b[1].length - a[1].length);
+    return accts.map(([acct, pts]) => {
+      pts.sort((a, b) => a.x - b.x);
+      const first = pts[0].y, last = pts[pts.length - 1].y, peak = Math.max(...pts.map((p) => p.y));
+      // A line per division while the rank stays close, else per tier.
+      const low = Math.min(...pts.map((p) => p.y)), step = peak - low <= 300 ? 100 : 400;
+      const lo = Math.floor(low / step) * step, hi = Math.ceil((peak + 1) / step) * step;
+      const bands = []; for (let b = lo; b <= hi; b += step) bands.push(b);
+      return h("div", { class: "ins-rank" },
+        accts.length > 1 ? h("h4", {}, name(acct) || "Unknown account") : null,
+        h("div", { class: "ins-mhead" }, h("b", {}, rankName(last)), h("span", { class: "num " + (last > first ? "up" : last < first ? "down" : "dim") }, `${signed(last - first)} LP`), h("span", { class: "dim" }, `peak ${rankName(peak)}`)),
+        lineChart(pts, { bands, lo, hi, height: 130, label: "Rank over time", bandName: (b) => rankName(b).split(" · ")[0] }),
+        h("div", { class: "ins-axis num" }, h("span", {}, fmtDate(pts[0].x)), h("span", {}, fmtDate(pts[pts.length - 1].x))));
+    });
   }
 
-  function matchupCard(games, opts) {
+  const SOLO = "Ranked Solo/Duo";
+  /** Rank and LP, each queue on its own: Solo/Duo and Flex are separate
+   *  ladders. The Solo/Duo rank is known at the start of every game (`all`),
+   *  other queues' only from the games whose LP was recorded. */
+  function rankLpCard(games, all, queue) {
+    const lp = new Map(lpByQueue(games));
+    // Another ranked queue was chosen: the Solo/Duo rank isn't about it.
+    const otherRanked = queue !== SOLO && queue !== "ranked" && /ranked/i.test(queue || "");
+    const solo = otherRanked ? [] : rankLines(all.map((m) => ({ acct: m.acct, x: m.started_at, y: m.f ? ladder(m.f.rk) : null })).filter((r) => r.y !== null));
+    const names = [...(solo.length || lp.has(SOLO) ? [SOLO] : []), ...[...lp.keys()].filter((q) => q !== SOLO)];
+    if (!names.length) return card("Rank & LP", null, h("div", { class: "dim ins-empty" }, "Ranks are recorded from the League client at the start of each game; none yet for this selection."));
+    const parts = names.map((q) => {
+      const list = lp.get(q);
+      const lines = q === SOLO ? solo : rankLines(list.map((m) => ({ acct: m.acct, x: m.started_at, y: m.f.lpv })).filter((r) => r.y !== null && r.y !== undefined));
+      const note = [list ? `LP from ${plural(list.length, "game")}` : "", q === SOLO && lines.length ? (list ? "rank" : "Rank") + " at the start of each game" : ""].filter(Boolean).join(" · ");
+      return { title: QUEUE_SHORT[q] || q, note, body: [list ? lpTiles(list) : null, lines.length ? h("div", { class: "ins-ranks" }, ...lines) : null, list ? lpChampions(list) : null] };
+    });
+    if (parts.length === 1) return card("Rank & LP", [parts[0].title, parts[0].note].filter(Boolean).join(" · "), ...parts[0].body);
+    return card("Rank & LP", null, ...parts.map((p) => h("div", { class: "ins-ladder" }, h("h4", {}, p.title, h("span", { class: "ins-h4r" }, p.note)), ...p.body)));
+  }
+
+  /** Lane opponents; and champions with me or against me, with my roles. */
+  function matchupCards(games, opts) {
     const icon = (c) => (opts.champIcon ? opts.champIcon(c, "ins-ic") : null);
     const opps = opponents(games).filter((o) => o.r.n >= 2);
     const sort = pref("oppSort", "games");
@@ -450,20 +485,21 @@ window.RiftInsights = (() => {
     const list = (xs) => wrRows(xs.slice(0, 5).map((x) => ({ icon: icon(x.c), label: x.c, r: x.r })));
     // Roles.
     const roles = Object.entries(ROLES).map(([k, label]) => ({ label, r: rec(games.filter((m) => m.f && m.f.pos === k)) })).filter((x) => x.r.games > 0);
-    return card("Matchups", null,
-      h("div", { class: "ins-sub" }, h("h4", {}, "Lane opponents"), seg), body,
-      roles.length > 1 ? h("div", {}, h("h4", {}, "Roles"), wrRows(roles)) : null,
-      allies.length >= 3 ? h("div", { class: "ins-two" },
+    return {
+      lanes: card("Lane opponents", null, h("div", { class: "ins-sub" }, seg), body),
+      champions: allies.length >= 3 ? card("Champions in your games", null, h("div", { class: "ins-two" },
         h("div", {}, h("h4", {}, "Best to have on your team"), list(allies)),
-        h("div", {}, h("h4", {}, "Hardest to face"), list(enemies))) : null);
+        h("div", {}, h("h4", {}, "Hardest to face"), list(enemies)))) : null,
+      roles: roles.length > 1 ? card("Roles", null, wrRows(roles)) : null,
+    };
   }
 
   /** How much of the fight I carried and what I made of my gold, from each
    *  game's end-of-game numbers: averages, wins against losses, and how the
    *  share of damage turns into wins. */
-  function performanceCard(games, opts) {
+  function performanceCards(games, opts) {
     const withPf = games.filter((m) => m.f && m.f.pf && m.f.pf.tdm > 0);
-    if (withPf.length < 3) return null;
+    if (withPf.length < 3) return {};
     const mins = (m) => Math.max(1, (m.dur || 0) / 60);
     const STATS = [
       ["Damage share", (m) => m.f.pf.dm / m.f.pf.tdm, pct, "Your part of your team's damage to champions"],
@@ -475,13 +511,11 @@ window.RiftInsights = (() => {
     ];
     const avg = (gs, f) => mean(gs.map(f).filter((v) => v !== null && Number.isFinite(v)));
     const wins = withPf.filter((m) => m.r === "win"), losses = withPf.filter((m) => m.r === "loss");
-    const tiles = h("div", { class: "ins-tiles pf-tiles" }, ...STATS.map(([label, f, fmt, tip]) => {
-      const all = avg(withPf, f), w = avg(wins, f), l = avg(losses, f);
-      return h("div", { class: "tile", title: tip },
-        h("b", { class: "num" }, all === null ? "—" : fmt(all)), h("span", {}, label),
-        wins.length >= 2 && losses.length >= 2 && w !== null && l !== null
-          ? h("small", { class: "pf-wl num" }, h("span", { class: "up" }, "W " + fmt(w)), h("span", { class: "down" }, "L " + fmt(l))) : null);
-    }));
+    const split = wins.length >= 2 && losses.length >= 2;
+    const cell = (gs, f, fmt) => { const v = avg(gs, f); return h("td", { class: "num" }, v === null ? "—" : fmt(v)); };
+    const table = h("table", { class: "ins-table" },
+      h("tr", {}, h("th", {}), h("th", {}, "All"), split ? h("th", { class: "up" }, "Wins") : null, split ? h("th", { class: "down" }, "Losses") : null),
+      ...STATS.map(([label, f, fmt, tip]) => h("tr", { title: tip }, h("th", {}, label), cell(withPf, f, fmt), split ? cell(wins, f, fmt) : null, split ? cell(losses, f, fmt) : null)));
     // Win rate by damage share.
     const share = (m) => m.f.pf.dm / m.f.pf.tdm;
     const shareRows = [["30% or more", 0.3, 2], ["25–30%", 0.25, 0.3], ["20–25%", 0.2, 0.25], ["Under 20%", 0, 0.2]]
@@ -489,8 +523,8 @@ window.RiftInsights = (() => {
     // Against the lane opponent.
     const vs = withPf.filter((m) => m.f.pf.odm > 0);
     const laneRows = vs.length >= 3 ? [
-      { label: "Ahead", sub: "in damage", r: rec(vs.filter((m) => m.f.pf.dm > m.f.pf.odm)) },
-      { label: "Behind", sub: "in damage", r: rec(vs.filter((m) => m.f.pf.dm <= m.f.pf.odm)) },
+      { label: "Dealt more", r: rec(vs.filter((m) => m.f.pf.dm > m.f.pf.odm)) },
+      { label: "Dealt less", r: rec(vs.filter((m) => m.f.pf.dm <= m.f.pf.odm)) },
     ] : null;
     // By champion (when not already looking at one).
     const byChamp = new Map();
@@ -498,7 +532,7 @@ window.RiftInsights = (() => {
     const champs = [...byChamp].filter(([, gs]) => gs.length >= 2).sort((a, b) => b[1].length - a[1].length).slice(0, 8);
     const peak = Math.max(0.01, ...champs.map(([, gs]) => avg(gs, share)));
     const champRows = champs.length >= 2 ? h("div", { class: "pf-champs" },
-      h("div", { class: "pf-ch pf-chh dim" }, h("span", {}), h("span", {}, "Damage share"), h("span", {}, "Dmg / min"), h("span", {}, "/ 1k gold"), h("span", {}, "KP")),
+      h("div", { class: "pf-ch pf-chh dim" }, h("span", {}), h("span", {}, "Damage share"), h("span", {}, "Damage / min"), h("span", {}, "Per 1k gold"), h("span", {}, "Kill part.")),
       ...champs.map(([c, gs]) => {
         const sh = avg(gs, share);
         return h("div", { class: "pf-ch" },
@@ -508,12 +542,12 @@ window.RiftInsights = (() => {
           h("span", { class: "num" }, Math.round(avg(gs, STATS[3][1]) || 0).toLocaleString()),
           h("span", { class: "num" }, pct(avg(gs, STATS[1][1]))));
       })) : null;
-    return card("Damage & efficiency", `${plural(withPf.length, "game")} with end-of-game numbers`,
-      tiles,
-      h("div", { class: "ins-two" },
-        shareRows.length ? h("div", {}, h("h4", {}, "Win rate by damage share"), wrRows(shareRows, { min: 3 })) : null,
-        laneRows ? h("div", {}, h("h4", {}, "Damage against your lane opponent"), wrRows(laneRows, { min: 3 })) : null),
-      champRows ? h("div", {}, h("h4", {}, "By champion"), champRows) : null);
+    return {
+      numbers: card("Damage & efficiency", plural(withPf.length, "game"), table),
+      share: shareRows.length ? card("Win rate by damage share", null, wrRows(shareRows, { min: 3 })) : null,
+      lane: laneRows ? card("Damage against your lane opponent", null, wrRows(laneRows, { min: 3 })) : null,
+      champions: champRows ? card("By champion", null, champRows) : null,
+    };
   }
 
   /** What usually becomes of my leads and deficits on my lane opponent,
@@ -531,7 +565,7 @@ window.RiftInsights = (() => {
     if (known.length < 5) return null;
     const rows = LEAD_ROWS.map(([k, label, sub]) => {
       const gs = known.filter((m) => m.f.lv === k);
-      return { label, sub: `${sub} · ${Math.round((100 * gs.length) / known.length)}% of games`, r: rec(gs) };
+      return { label, sub: `${Math.round((100 * gs.length) / known.length)}% of games · ${sub}`, r: rec(gs) };
     }).filter((x) => x.r.games);
     const ahead = known.filter((m) => ["pressed", "held", "gave_back"].includes(m.f.lv));
     const thrown = ahead.filter((m) => m.f.lv === "gave_back").length;
@@ -553,26 +587,26 @@ window.RiftInsights = (() => {
     ];
     const lane = rows("l10", 300), team = rows("g15", 1500);
     if (lane.every((x) => !x.r.n) && team.every((x) => !x.r.n)) return null;
-    return card("Leads into wins", "how gold leads turn into results",
+    return card("Leads into wins", null,
       h("div", { class: "ins-two" },
         h("div", {}, h("h4", {}, "Your lane at 10 min"), wrRows(lane)),
         h("div", {}, h("h4", {}, "Your team at 15 min"), wrRows(team))));
   }
 
-  function teammatesCard(games, opts = {}) {
+  function teammatesCards(games, opts = {}) {
+    const label = (id) => (opts.player ? opts.player(id) : name(id));
     const mates = teammates(games).sort((a, b) => b.r.games - a.r.games);
     const foes = (() => {
       const by = new Map();
       for (const m of games) for (const [id] of (m.f && m.f.en) || []) { if (!id) continue; const e = by.get(id) || []; e.push(m); by.set(id, e); }
       return [...by].filter(([, gs]) => gs.length >= 2).map(([id, gs]) => ({ id, r: rec(gs) })).sort((a, b) => b.r.games - a.r.games);
     })();
-    const label = (id) => (opts.player ? opts.player(id) : name(id));
-    const rows = mates.slice(0, 12).map((t) => ({
+    const rows = mates.slice(0, 8).map((t) => ({
       label: label(t.id), sub: [...t.champs].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([c]) => c).join(", "), r: t.r,
     }));
-    return card("Teammates", "played with at least twice",
-      rows.length ? wrRows(rows, { min: 4 }) : h("div", { class: "dim ins-empty" }, "Nobody shows up on your team more than once in this selection."),
-      foes.length ? h("div", {}, h("h4", {}, "Opponents you met again"), wrRows(foes.slice(0, 8).map((f) => ({ label: label(f.id), r: f.r })), { min: 3 })) : null);
+    return [card("Teammates", "Played with at least twice",
+      rows.length ? wrRows(rows, { min: 4 }) : h("div", { class: "dim ins-empty" }, "Nobody shows up on your team more than once in this selection.")),
+    foes.length ? card("Opponents you met again", null, wrRows(foes.slice(0, 8).map((f) => ({ label: label(f.id), r: f.r })), { min: 3 })) : null];
   }
 
   /** Sessions: which game of a session, and what follows a win or losses. */
@@ -595,25 +629,27 @@ window.RiftInsights = (() => {
         : h("p", { class: "dim ins-empty" }, "Play a few games in a row to see how one game leads into the next."));
   }
 
-  /** When you play: time of day, day of the week, and how long games last. */
-  function whenCard(games) {
-    const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((label, i) => ({ label, r: rec(games.filter((m) => (new Date(m.started_at * 1000).getDay() + 6) % 7 === i)) }));
+  function lengthCard(games) {
     const lengths = [[0, 20, "Under 20 min"], [20, 25, "20–25 min"], [25, 30, "25–30 min"], [30, 35, "30–35 min"], [35, 999, "35 min or more"]]
       .map(([a, b, label]) => ({ label, r: rec(games.filter((m) => m.dur && m.dur / 60 >= a && m.dur / 60 < b)) })).filter((x) => x.r.games);
-    return card("When you play", null,
-      h("h4", {}, "Time of day"), wrRows(dayParts(games).filter((x) => x.r.games)),
-      h("h4", {}, "Day of the week"), wrRows(days.filter((x) => x.r.games)),
-      lengths.length > 1 ? h("div", {}, h("h4", {}, "Game length"), wrRows(lengths)) : null);
+    return lengths.length > 1 ? card("Game length", null, wrRows(lengths)) : null;
   }
 
-  /** "What stands out": each finding a tile, with a link to its section. */
+  /** When you play: time of day and day of the week. */
+  function whenCard(games) {
+    const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((label, i) => ({ label, r: rec(games.filter((m) => (new Date(m.started_at * 1000).getDay() + 6) % 7 === i)) }));
+    return card("When you play", null,
+      h("h4", {}, "Time of day"), wrRows(dayParts(games).filter((x) => x.r.games)),
+      h("h4", {}, "Day of the week"), wrRows(days.filter((x) => x.r.games)));
+  }
+
   const SECTIONS = [["overview", "Overview"], ["performance", "Performance"], ["laning", "Laning & deaths"], ["matchups", "Matchups"], ["habits", "Habits"]];
+  /** "What stands out": a sentence each, with a way to its section. */
   function findingsCard(notes, goTo) {
     const TONE = { up: "Going well", down: "Worth fixing", "": "Worth knowing" };
-    return card("What stands out", null, h("div", { class: "ins-finds" }, ...notes.slice(0, 6).map((n) => h("div", { class: "ins-find tone-" + (n.tone || "flat") },
-      h("span", { class: "ins-find-k" }, h("i"), TONE[n.tone || ""]),
-      h("p", {}, n.text),
-      n.sec && goTo ? h("button", { type: "button", class: "ghost ins-find-go", onclick: () => goTo(n.sec) }, `${SECTIONS.find(([k]) => k === n.sec)[1]} →`) : null))));
+    return card("What stands out", null, h("ul", { class: "ins-notes" }, ...notes.slice(0, 6).map((n) => h("li", { class: "tone-" + (n.tone || "flat") }, n.text,
+      h("div", { class: "ins-note-k dim" }, TONE[n.tone || ""],
+        n.sec ? h("button", { type: "button", class: "ghost ins-note-go", onclick: () => goTo(n.sec) }, `See ${SECTIONS.find(([k]) => k === n.sec)[1]}`) : null)))));
   }
 
   /** Two columns side by side on wide screens (each stacking its cards), one under the other on narrow ones. */
@@ -624,15 +660,16 @@ window.RiftInsights = (() => {
   }
 
   function segmented(options, value, onchange) {
-    return h("div", { class: "ins-seg", role: "tablist" }, ...options.map(([v, label]) =>
-      h("button", { type: "button", role: "tab", class: v === value ? "on" : "", "aria-selected": String(v === value), onclick: () => onchange(v) }, label)));
+    return h("div", { class: "ins-seg", role: "group" }, ...options.map(([v, label]) =>
+      h("button", { type: "button", class: v === value ? "on" : "", "aria-pressed": String(v === value), onclick: () => onchange(v) }, label)));
   }
 
   // ------------------------------------------------------------ page
   const PERIODS = [["30", "30 days"], ["90", "90 days"], ["365", "1 year"], ["all", "All time"]];
 
   /**
-   * Draw the analytics into `root`. `opts`: { champIcon(name, cls), filtersClass }.
+   * Draw the analytics into `root`. `opts`: { champIcon(name, cls), tabsClass,
+   * reviewQueue(games) }. The tabs come first and look like the page's own.
    * Returns nothing; filters redraw in place.
    */
   function render(root, allMatches, opts = {}) {
@@ -647,8 +684,21 @@ window.RiftInsights = (() => {
     if (!state.queue || (state.queue === "ranked" ? !rankedCount : state.queue !== "all" && !queues.some(([q]) => q === state.queue))) state.queue = defaultQueue(matches);
     const accts = [...matches.reduce((n, m) => (m.acct ? n.set(m.acct, (n.get(m.acct) || 0) + 1) : n), new Map())].sort((a, b) => b[1] - a[1]);
     if (state.acct && !accts.some(([a]) => a === state.acct)) state.acct = "";
-    const body = h("div", { class: "ins-body" });
-    const filters = h("div", { class: "ins-filters " + (opts.filtersClass || "") });
+    if (!SECTIONS.some(([k]) => k === state.section)) state.section = "overview";
+    const body = h("div", { class: "ins-body", role: "tabpanel" });
+    const filters = h("div", { class: "ins-filters" });
+    const goTo = (sec, focus) => {
+      state.section = sec; setPref("section", sec); draw();
+      const b = tabs.children[SECTIONS.findIndex(([k]) => k === sec)];
+      if (focus) b.focus({ preventScroll: true });
+      b.scrollIntoView?.({ block: "nearest", inline: "nearest" }); // only when it is out of sight
+    };
+    const tabs = h("div", { class: opts.tabsClass || "ins-seg", role: "tablist", "aria-label": "Insights" }, ...SECTIONS.map(([k, label], i) =>
+      h("button", { type: "button", role: "tab", onclick: () => goTo(k), onkeydown: (e) => {
+        const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: SECTIONS.length - 1 }[e.key];
+        if (to === undefined || !SECTIONS[to]) return;
+        e.preventDefault(); goTo(SECTIONS[to][0], true);
+      } }, label)));
     const o = { ...opts, redraw: () => draw() };
 
     const draw = () => {
@@ -661,18 +711,24 @@ window.RiftInsights = (() => {
       const habitGames = scoped.filter((m) => inQueue(m, state.queue));
       const champs = [...scoped.reduce((n, m) => (m.c ? n.set(m.c, (n.get(m.c) || 0) + 1) : n), new Map())].sort((a, b) => b[1] - a[1]);
 
-      // Every queue in one list (buttons ran off the side with many queues).
-      filters.replaceChildren(
-        h("div", { class: "ins-selects" },
-          select("Queue", [["all", "All queues"], ...(rankedCount ? [["ranked", `All ranked (${rankedCount})`]] : []), ...queues.map(([q, n]) => [q, `${q} (${n})`])], state.queue, (v) => { state.queue = v; setPref("queue", v); draw(); }),
-          select("Period", PERIODS, state.period, (v) => { state.period = v; setPref("period", v); draw(); }),
-          select("Champion", [["", "All champions"], ...champs.map(([c, n]) => [c, `${c} (${n})`])], state.champ, (v) => { state.champ = v; draw(); }),
-          accts.length > 1 ? select("Account", [["", "All accounts"], ...accts.map(([a]) => [a, name(a)])], state.acct, (v) => { state.acct = v; setPref("acct", v); draw(); }) : null,
-          practiceCount ? select("Practice Tool", [["out", `Practice games excluded (${practiceCount})`], ["in", "Practice games included"]], state.practice, (v) => {
-            state.practice = v; setPref("practice", v);
-            matches = v === "in" ? allMatches : allMatches.filter((m) => !isPractice(m));
-            draw();
-          }) : null));
+      for (const [i, b] of [...tabs.children].entries()) {
+        const on = SECTIONS[i][0] === state.section;
+        b.className = on ? "on active" : ""; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1;
+      }
+      // Redrawn with their counts; the one being used keeps the focus.
+      const focused = filters.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
+      filters.replaceChildren(...[
+        select("Queue", [["all", "All queues"], ...(rankedCount ? [["ranked", `Ranked (${rankedCount})`]] : []), ...queues.map(([q, n]) => [q, `${QUEUE_SHORT[q] || q} (${n})`])], state.queue, (v) => { state.queue = v; setPref("queue", v); draw(); }),
+        select("Period", PERIODS, state.period, (v) => { state.period = v; setPref("period", v); draw(); }),
+        select("Champion", [["", "All champions"], ...champs.map(([c, n]) => [c, `${c} (${n})`])], state.champ, (v) => { state.champ = v; draw(); }),
+        accts.length > 1 ? select("Account", [["", "All accounts"], ...accts.map(([a]) => [a, name(a)])], state.acct, (v) => { state.acct = v; setPref("acct", v); draw(); }) : null,
+        practiceCount ? select("Practice Tool", [["out", "Without practice"], ["in", `With practice (${practiceCount})`]], state.practice, (v) => {
+          state.practice = v; setPref("practice", v);
+          matches = v === "in" ? allMatches : allMatches.filter((m) => !isPractice(m));
+          draw();
+        }) : null,
+        h("span", { class: "ins-count dim num", role: "status" }, plural(games.length, "game"))].filter(Boolean));
+      if (focused) filters.querySelector(`[aria-label="${focused}"]`)?.focus();
 
       if (!games.length) {
         body.replaceChildren(h("div", { class: "card empty" }, "No games in this selection."));
@@ -680,23 +736,23 @@ window.RiftInsights = (() => {
       }
       const sessions = sessionsOf(habitGames);
       const notes = findings(games, scoped, sessions);
-      const snaps = (opts.ranks || []).filter((r) => (state.period === "all" || now - r.at < Number(state.period) * 86400) && (!state.acct || r.account === state.acct));
-      const goTo = (sec) => { state.section = sec; setPref("section", sec); draw(); root.scrollIntoView?.({ block: "start", behavior: "smooth" }); };
-      const tabs = h("div", { class: "ins-sections" }, segmented(SECTIONS, state.section, goTo));
       const rankGames = scoped.filter((m) => !state.champ || m.c === state.champ);
+      // Ranks kept from the League client after each game (desktop app).
+      const snaps = (opts.ranks || []).filter((r) => (state.period === "all" || now - r.at < Number(state.period) * 86400) && (!state.acct || r.account === state.acct));
       const SECTION_BODY = {
-        overview: () => [overview(games), ...(opts.top ? [].concat(opts.top(games, scoped) || []) : []), notes.length ? findingsCard(notes, goTo) : null,
-          ...cols([lpCard(games), rankCard(rankGames, snaps, pref("rankQueue", "RANKED_SOLO_5x5"), opts.refreshRanks)], [formCard(games), ...(opts.cards ? [].concat(opts.cards(games, scoped) || []) : [])])],
-        performance: () => [performanceCard(games, o), ...cols([trends(games)], [leadsCard(games)])],
-        laning: () => [opts.reviewQueue?.(games), lanePhaseCard(games), deathsInsight(games)],
-        matchups: () => cols([matchupCard(games, o)], [teammatesCard(games)]),
-        habits: () => cols([sessionsCard(habitGames)], [whenCard(habitGames)]),
+        overview: () => [overview(games), ...(opts.top ? [].concat(opts.top(games, scoped) || []) : []),
+          ...cols([formCard(games), ...(opts.cards ? [].concat(opts.cards(games, scoped) || []) : [])], [notes.length ? findingsCard(notes, goTo) : null]),
+          rankLpCard(games, rankGames, state.queue), rankCard(rankGames, snaps, pref("rankQueue", "RANKED_SOLO_5x5"), opts.refreshRanks)],
+        performance: () => { const p = performanceCards(games, o); return [...cols([p.numbers, p.share], [trends(games), p.lane]), p.champions]; },
+        laning: () => [opts.reviewQueue?.(games), macroCard(games), ...cols([leadsCard(games)], [lanePhaseCard(games)]), deathsInsight(games)],
+        matchups: () => { const x = matchupCards(games, o), [mates, foes] = teammatesCards(games, opts); return cols([x.lanes, x.roles, mates], [x.champions, foes]); },
+        habits: () => cols([sessionsCard(habitGames), lengthCard(habitGames)], [whenCard(habitGames)]),
       };
       const parts = (SECTION_BODY[state.section] || SECTION_BODY.overview)().filter(Boolean);
-      body.replaceChildren(tabs, ...(parts.length ? parts : [h("div", { class: "card empty" }, "Nothing to show here for this selection yet.")]));
+      body.replaceChildren(...(parts.length ? parts : [h("div", { class: "card empty" }, "Nothing to show here for this selection yet.")]));
     };
     draw();
-    root.replaceChildren(filters, body);
+    root.replaceChildren(tabs, filters, body);
   }
 
   // ------------------------------------------------------------ deaths
@@ -718,7 +774,7 @@ window.RiftInsights = (() => {
     const sx = (x) => (x / MAPSIZE) * 100, sy = (y) => 100 - (y / MAPSIZE) * 100;
     const dots = deaths.map((d, i) => `<g class="dm-dot" data-i="${i}" tabindex="0" role="button" aria-label="${clockOf(d.t)} ${kindOf(d.kind)[1]}"><circle cx="${sx(d.x).toFixed(1)}" cy="${sy(d.y).toFixed(1)}" r="3.4" style="fill:${kindOf(d.kind)[2]}"/><text x="${sx(d.x).toFixed(1)}" y="${(sy(d.y) + 1.3).toFixed(1)}">${i + 1}</text><title>${clockOf(d.t)} · ${kindOf(d.kind)[1]}${d.by.length ? " by " + d.by.join(" + ") : ""}</title></g>`).join("");
     const box = h("div", { class: "dm-map" });
-    box.innerHTML = `<svg viewBox="0 0 100 100" role="img" aria-label="Where you died">
+    box.innerHTML = `<svg viewBox="0 0 100 100" role="group" aria-label="Where you died">
       <rect x="0" y="0" width="100" height="100" rx="4" class="dm-bg"/>
       <path d="M0 0 L100 100" class="dm-river"/>
       <path d="M8 92 L92 8" class="dm-lane"/>
@@ -732,6 +788,39 @@ window.RiftInsights = (() => {
 
   /** A match's deaths: the map, each death with who and where, and habits.
    *  `o.onWatch(death)` adds a Watch button; `o.myTeam` "ORDER" or "CHAOS". */
+  const TAKEN = { dragon: ["a dragon", "dragons"], baron: ["Baron", "Barons"], herald: ["the Herald", "Heralds"], voidgrubs: ["the Voidgrubs", "Voidgrubs"], atakhan: ["Atakhan", "Atakhan"],
+    turret: ["a tower", "towers"], inhibitor: ["an inhibitor", "inhibitors"], win: ["the game", "the game"] };
+  /** "a dragon, 2 towers and Baron", in the order they first fell. */
+  function takenText(list) {
+    const n = new Map();
+    for (const x of list || []) n.set(x, (n.get(x) || 0) + 1);
+    const parts = [...n].map(([x, c]) => { const [one, many] = TAKEN[x] || [x, x]; return c === 1 ? one : `${c} ${many}`; });
+    return parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+  }
+  /** The bigger picture of a death: what it gave away, and what it started from. */
+  function deathCost(d) {
+    const bits = [
+      d.lost?.length ? h("b", { class: "down" }, `They took ${takenText(d.lost)} while you were dead`) : null,
+      d.got?.length ? h("span", {}, `your team took ${takenText(d.got)}`) : null,
+      d.down > 0 ? h("span", {}, d.down === 1 ? "a teammate was already dead" : `${d.down} players down already`) : null,
+      d.levels >= 2 ? h("span", {}, `about ${d.levels} levels behind`) : null,
+    ].filter(Boolean);
+    return bits.length ? h("div", { class: "dm-cost dim" }, ...bits.flatMap((b, i) => (i ? [" · ", b] : [b]))) : null;
+  }
+
+  /** Fights won after laning, and what came of each. */
+  function fightsCard(report, o = {}) {
+    const fights = report?.objectives ? report.fights || [] : [];
+    if (!fights.length) return null;
+    const used = fights.filter((f) => f.took.length).length;
+    return card("Fights you won after laning", `${used} of ${fights.length} turned into something`,
+      h("ul", { class: "dm-list" }, ...fights.map((f) => h("li", { class: "dm-fight" },
+        h("span", { class: "dm-t num" }, clockOf(o.timeOf ? o.timeOf(f.t) : f.t)),
+        h("span", { class: "dm-what" }, h("b", { class: "num" }, `${f.ours} for ${f.theirs}`), " · ",
+          f.took.length ? h("span", { class: "up" }, f.took.includes("win") ? "ended the game" : `then ${takenText(f.took)}`) : h("span", { class: "dim" }, "nothing taken in the minute after")),
+        o.onWatch && (!o.available || o.available(f)) ? h("button", { class: "ghost", type: "button", onclick: () => o.onWatch(f) }, "Watch") : null))));
+  }
+
   function deathsCard(report, o = {}) {
     if (!report) return card("Deaths", null, typeof o.pending === "object" && o.pending ? o.pending : h("p", { class: "dim note" }, o.pending || "Appears once Riftclips has read this game's timeline from the League client (it does so by itself after the game, while the client is open)."));
     const deaths = report.deaths || [];
@@ -747,14 +836,15 @@ window.RiftInsights = (() => {
       const notes = [d.zone, d.deep ? "on their side" : "", d.overstayed ? "right after your kill" : ""].filter(Boolean);
       return h("li", {},
         h("span", { class: "dm-n num", style: `background:${color}` }, String(i + 1)),
-        h("span", { class: "dm-t num" }, clockOf(d.t)),
-        h("span", { class: "dm-what" }, h("b", { title: why }, label), d.by.length ? ` by ${d.by.join(" + ")}` : "", h("span", { class: "dim" }, notes.length ? ` · ${notes.join(" · ")}` : "")),
+        h("span", { class: "dm-t num" }, clockOf(o.timeOf ? o.timeOf(d.t) : d.t)),
+        h("span", { class: "dm-what" }, h("b", { title: why }, label), d.by.length ? ` by ${d.by.join(" + ")}` : "", h("span", { class: "dim" }, notes.length ? ` · ${notes.join(" · ")}` : ""), deathCost(d)),
         o.available && !o.available(d) ? h("span", { class: "dim" }, "Footage unavailable") :
           o.onWatch ? h("button", { class: "ghost", type: "button", onclick: () => o.onWatch(d) }, "Watch") : null);
     }));
     const tile = (label, value, cls) => h("div", { class: "dm-hb" }, h("b", { class: "num " + (cls || "") }, value), h("span", {}, label));
     const signedN = (n) => (n > 0 ? "+" : n < 0 ? "−" : "±") + Math.abs(n).toLocaleString("en-US");
-    const habits = h("div", { class: "dm-habits" },
+    // `habits: false` when the page shows these elsewhere.
+    const habits = o.habits === false ? null : h("div", { class: "dm-habits" },
       hb.cs10 != null ? tile("CS at 10", String(hb.cs10)) : null,
       hb.cs_diff10 != null ? tile("CS lead at 10", signedN(hb.cs_diff10), hb.cs_diff10 >= 0 ? "up" : "down") : null,
       hb.gold_diff10 != null ? tile("Gold lead at 10", signedN(hb.gold_diff10), hb.gold_diff10 >= 0 ? "up" : "down") : null,
@@ -762,10 +852,29 @@ window.RiftInsights = (() => {
       hb.wards_placed != null ? tile("Wards placed", String(hb.wards_placed)) : null,
       hb.wards_killed != null ? tile("Wards killed", String(hb.wards_killed)) : null,
       hb.roam_minutes != null ? tile("Minutes roaming (3–14)", String(hb.roam_minutes)) : null);
-    return card("Deaths", deaths.length ? `${deaths.length} death${deaths.length === 1 ? "" : "s"}` : "No deaths",
+    const paid = deaths.filter((d) => d.lost?.length).length;
+    return card("Deaths", deaths.length ? `${deaths.length} death${deaths.length === 1 ? "" : "s"}` + (report.objectives ? ` · ${paid || "none"} gave something away` : "") : "No deaths",
       counts.length ? h("div", { class: "dm-counts" }, ...counts.map(([label, color, n]) => h("span", {}, h("i", { style: `background:${color}` }), `${label} ${n}`))) : null,
       deaths.length ? h("div", { class: "dm-body" }, minimap(deaths, pick), rows) : h("p", { class: "dim note" }, "You didn't die this game."),
       habits);
+  }
+
+  /** What deaths gave away and what won fights led to, over the games
+   *  whose objectives were recorded. */
+  function macroCard(games) {
+    const known = games.filter((m) => m.f && m.f.dc);
+    if (known.length < 5) return null;
+    const x = macroTotals(known);
+    return card("What your deaths and fights led to", plural(known.length, "game") + " with a timeline", strip([
+      x.deaths ? [pct(x.cost / x.deaths), "Deaths that gave something away", "", null, `${x.cost} of ${x.deaths}: a tower or objective taken while you were dead`] : null,
+      [(x.major / known.length).toFixed(1), "Costly deaths per game", "", null, "They took more than a tower while you were dead: a dragon, Baron, Herald, Voidgrubs, Atakhan or an inhibitor"],
+      x.deaths ? [pct(x.down / x.deaths), "Deaths with a teammate already dead", "", null, `${x.down} of ${x.deaths}: your team had fewer players alive than theirs when the fight began`] : null,
+      x.won ? [pct(x.used / x.won), "Won fights that led to something", "", null, `${x.used} of ${x.won}. Fights after laning, two or more kills ahead, with a tower or objective in the minute after`] : null,
+    ]));
+  }
+  function macroTotals(known) {
+    const sum = (f) => known.reduce((n, m) => n + f(m.f), 0);
+    return { deaths: sum((f) => (f.dk || []).reduce((a, b) => a + b, 0)), cost: sum((f) => f.dc[0]), major: sum((f) => f.dc[1]), down: sum((f) => f.dc[2]), won: sum((f) => f.wf?.[0] || 0), used: sum((f) => f.wf?.[1] || 0) };
   }
 
   /** Deaths and habits across the games that have a timeline. */
@@ -784,20 +893,23 @@ window.RiftInsights = (() => {
     const per = (n) => (n / withTl.length).toFixed(1);
     const bar = (label, n, peak, color) => h("div", { class: "dm-bar" }, h("span", {}, label), h("span", { class: "dm-track" }, h("i", { style: `width:${Math.round((100 * n) / peak)}%;${color ? "background:" + color : ""}` })), h("b", { class: "num" }, String(n)));
     const c10 = avg((m) => m.f.c10), wp = avg((m) => m.f.wp), rm = avg((m) => m.f.rm);
-    return card("Deaths & habits", `${withTl.length} games with a timeline`,
+    const sum = (k) => per(withTl.reduce((n, m) => n + (m.f[k] || 0), 0));
+    return card("How you die", plural(withTl.length, "game") + " with a timeline",
       h("div", { class: "dm-cols" },
-        h("div", {}, h("h4", {}, "How you die"),
-          ...DEATH_KINDS.map(([, label, color], i) => bar(label, totals[i], Math.max(1, ...totals), color)),
-          h("p", { class: "dim note" }, laning ? `While laning, ${Math.round((100 * (totals[0] + totals[1])) / laning)}% of your deaths are ganks or roams.` : "")),
-        h("div", {}, h("h4", {}, "When ganks and roams catch you"), ...buckets.map((b) => bar(`${b.label} min`, b.n, peakB)),
-          h("h4", {}, "Where"), ...zones.map((z) => bar(z.z[0].toUpperCase() + z.z.slice(1), z.n, peakZ)))),
-      h("div", { class: "dm-habits" },
-        h("div", { class: "dm-hb" }, h("b", { class: "num" }, per(withTl.reduce((n, m) => n + (m.f.ov || 0), 0))), h("span", {}, "Deaths right after your own kill, per game")),
-        h("div", { class: "dm-hb" }, h("b", { class: "num" }, per(withTl.reduce((n, m) => n + (m.f.dp || 0), 0))), h("span", {}, "Deaths on their side, per game")),
-        wp !== null ? h("div", { class: "dm-hb" }, h("b", { class: "num" }, wp.toFixed(1)), h("span", {}, "Wards placed per game")) : null,
-        c10 !== null ? h("div", { class: "dm-hb" }, h("b", { class: "num " + (c10 >= 0 ? "up" : "down") }, (c10 >= 0 ? "+" : "−") + Math.abs(c10).toFixed(1)), h("span", {}, "CS lead at 10")) : null,
-        rm !== null ? h("div", { class: "dm-hb" }, h("b", { class: "num" }, rm.toFixed(1)), h("span", {}, "Minutes roaming while laning")) : null),
-      all ? null : h("p", { class: "dim note" }, "No deaths in these games."));
+        h("div", {}, h("h4", {}, "What happened"),
+          ...DEATH_KINDS.map(([, label, color], i) => bar(label, totals[i], Math.max(1, ...totals), color))),
+        h("div", {}, h("h4", {}, "When ganks and roams catch you"), ...buckets.map((b) => bar(`${b.label} min`, b.n, peakB))),
+        h("div", {}, h("h4", {}, "Where they catch you"), ...zones.map((z) => bar(z.z[0].toUpperCase() + z.z.slice(1), z.n, peakZ)))),
+      all && laning ? h("p", { class: "dim note" }, `While laning, ${Math.round((100 * (totals[0] + totals[1])) / laning)}% of your deaths are ganks or roams.`) : null,
+      all ? null : h("p", { class: "dim note" }, "No deaths in these games."),
+      h("h4", {}, "Per game"),
+      strip([
+        [sum("ov"), "Deaths right after a kill"],
+        [sum("dp"), "Deaths on their side"],
+        wp !== null ? [wp.toFixed(1), "Wards placed"] : null,
+        c10 !== null ? [(c10 >= 0 ? "+" : "−") + Math.abs(c10).toFixed(1), "CS lead at 10", c10 >= 0.05 ? "up" : c10 <= -0.05 ? "down" : ""] : null,
+        rm !== null ? [rm.toFixed(1), "Minutes roaming while laning"] : null,
+      ]));
   }
 
   function select(label, options, value, onchange) {
@@ -827,45 +939,51 @@ window.RiftInsights = (() => {
 .dm-n { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 700; }
 .dm-t { color: var(--dim); font-size: 12px; }
 .dm-what b { font-weight: 650; }
+.dm-cost { margin-top: 1px; font-size: 12.5px; }
+.dm-cost b { font-weight: 550; }
+.dm-list li.dm-fight { grid-template-columns: 44px minmax(0, 1fr) auto; }
 .dm-list button { padding: 2px 10px; min-height: 0; font-size: 12px; }
-.dm-habits { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin-top: 12px; }
-.dm-hb { display: grid; gap: 2px; padding: 10px 12px; border-radius: 8px; background: var(--s2, rgba(127,127,127,.08)); }
+.dm-habits { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 14px 16px; margin-top: 14px; }
+.dm-hb { display: grid; gap: 2px; }
 .dm-hb b { font-size: 18px; font-weight: 600; }
 .dm-hb span { font-size: 12px; color: var(--dim); }
-.dm-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
-@media (max-width: 640px) { .dm-cols { grid-template-columns: 1fr; } }
+.dm-cols { display: grid; gap: 20px 32px; }
+@container (min-width: 720px) { .dm-cols { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.dm-cols + .note { margin: 14px 0 0; }
 .dm-cols h4 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--dim); }
-.dm-cols h4:not(:first-child) { margin-top: 14px; }
 .dm-bar { display: grid; grid-template-columns: 96px minmax(0, 1fr) 28px; gap: 8px; align-items: center; font-size: 12.5px; margin: 4px 0; }
 .dm-track { height: 8px; border-radius: 4px; background: var(--s3, rgba(127,127,127,.15)); overflow: hidden; }
 .dm-track i { display: block; height: 100%; background: var(--text); opacity: .7; border-radius: 4px; }
 .dm-bar b { text-align: right; font-weight: 600; }
 
-.ins-filters { display: flex; flex-direction: column; gap: 8px; margin-bottom: 4px; }
+.ins-filters { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.ins-filters select { flex: none; width: auto; max-width: 200px; }
+[role=tablist] > [role=tab] { scroll-margin: 72px 24px; }
+.ins-count { margin-left: auto; padding-left: 8px; font-size: 13px; white-space: nowrap; }
+@media (max-width: 640px) { .ins-filters { overflow-x: auto; scrollbar-width: none; margin-top: 10px; } .ins-filters::-webkit-scrollbar { display: none; } .ins-count { display: none; } }
+.ins-strip { display: flex; flex-wrap: wrap; gap: 14px 0; }
+.ins-strip > div { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 128px; padding: 0 20px; border-left: 1px solid var(--line); }
+.ins-strip > div:first-child { padding-left: 0; border-left: 0; }
+.ins-strip b { font-size: 21px; font-weight: 550; line-height: 1.25; white-space: nowrap; }
+.ins-strip span, .ins-strip small { font-size: 12px; color: var(--dim); }
+@container (max-width: 560px) { .ins-strip { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; } .ins-strip > div { padding: 0; border: 0; min-width: 0; } .ins-strip b { font-size: 18px; white-space: normal; } }
+@container (max-width: 420px) { .ins-metrics .ins-mhead > span:first-child { flex-basis: 100%; } .ins-metrics .ins-mhead { row-gap: 0; } }
+.ins-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.ins-table :is(th, td) { height: 36px; padding: 0 0 0 12px; border-top: 1px solid var(--line); text-align: right; font-weight: 400; }
+.ins-table :is(th, td):first-child { padding-left: 0; text-align: left; }
+.ins-table td:nth-child(2) { font-weight: 600; }
+.ins-table tr:first-child th { height: 24px; border-top: 0; font-size: 12px; }
+.ins-table tr:first-child th:not(.up, .down) { color: var(--dim); }
 .ins-seg { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; padding: 3px; background: var(--glass, var(--s1)); border: 1px solid var(--line); border-radius: 12px; max-width: 100%; }
 .ins-seg::-webkit-scrollbar { display: none; }
 .ins-seg button { flex: none; min-height: 32px; background: transparent; border: 0; color: var(--dim); padding: 0 12px; border-radius: 9px; font-size: 13px; font-weight: 550; cursor: pointer; }
 .ins-seg button.on { background: var(--s3); color: var(--text); }
 .ins-sub .ins-seg { padding: 2px; }
 .ins-sub .ins-seg button { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
-.ins-card > h3 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; font-size: 16px; }
-.ins-selects { display: flex; gap: 8px; flex-wrap: wrap; }
-.ins-selects select { flex: 1 1 140px; min-width: 0; }
+.ins-card > h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0 0 10px; font-size: 16px; }
 .ins-body > * + * { margin-top: 12px; }
-.ins-tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-@media (min-width: 640px) { .ins-tiles { grid-template-columns: repeat(3, 1fr); } }
-@media (min-width: 1000px) { .ins-tiles { grid-template-columns: repeat(6, 1fr); } }
-.ins-tiles .tile { background: var(--track); border-radius: 12px; padding: 10px 12px; min-width: 0; }
-.ins-tiles .tile b { display: block; font-size: 20px; font-weight: 550; white-space: nowrap; }
-.ins-tiles .tile > span { color: var(--dim); font-size: 12px; }
-.ins-tile-sub { display: block; margin-top: 2px; color: var(--gold, #e8b34b); font-size: 11.5px; font-weight: 600; }
-.ins-grid { display: grid; gap: 12px; }
-.ins-tiles.pf-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-@media (max-width: 420px) { .ins-tiles.pf-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.pf-tiles .tile { cursor: default; }
 .ins-lead-sum { margin: 0 0 10px; font-size: 13.5px; line-height: 1.5; color: var(--dim); }
 .ins-lead-sum b { color: var(--text); } .ins-lead-sum b.down { color: var(--down); }
-.pf-wl { display: flex; gap: 8px; margin-top: 4px; font-size: 11.5px; font-weight: 550; }
 .pf-champs { display: flex; flex-direction: column; }
 .pf-ch { display: grid; grid-template-columns: minmax(120px, 1.4fr) minmax(110px, 2fr) repeat(3, minmax(56px, .7fr)); gap: 12px; align-items: center; min-height: 38px; padding: 4px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
 .pf-ch > .num { text-align: right; }
@@ -877,12 +995,11 @@ window.RiftInsights = (() => {
 .pf-share { display: grid; grid-template-columns: minmax(0, 1fr) 38px; gap: 8px; align-items: center; }
 .pf-share b { text-align: right; font-weight: 600; }
 .pf-bar b { display: none; }
-@media (max-width: 640px) { .pf-ch { grid-template-columns: minmax(0, 1.3fr) minmax(70px, 1.4fr) repeat(3, minmax(40px, .6fr)); gap: 8px; font-size: 12.5px; } .pf-who .ins-ic { display: none; } }
-.ins-card h4 { margin: 14px 0 6px; font-size: 13px; font-weight: 600; color: var(--dim); }
+@media (max-width: 640px) { .pf-ch { grid-template-columns: minmax(0, 1.3fr) minmax(70px, 1.4fr) repeat(3, minmax(40px, .6fr)); gap: 8px; font-size: 12.5px; } .pf-who .ins-ic { display: none; } .pf-chh { white-space: normal; align-items: end; font-size: 11px; line-height: 1.25; } }
+.ins-card h4 { margin: 18px 0 6px; font-size: 13px; font-weight: 600; color: var(--dim); }
 .ins-card h3 .r { margin-left: auto; font-weight: 500; font-size: 12.5px; text-align: right; }
-.ins-sub { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.ins-sub h4 { margin-top: 0; }
-.ins-two { display: grid; gap: 4px 20px; }
+.ins-sub { display: flex; margin-bottom: 8px; }
+.ins-two { display: grid; gap: 18px 20px; }
 .ins-rows { display: flex; flex-direction: column; }
 .ins-row { display: grid; grid-template-columns: auto minmax(0, 1fr) 34px minmax(40px, 24%) 40px; gap: 10px; align-items: center; min-height: 38px; padding: 4px 0; border-top: 1px solid var(--line); font-size: 14px; text-align: left; background: none; border-left: 0; border-right: 0; border-bottom: 0; border-radius: 0; color: inherit; width: 100%; }
 .ins-row:first-child { border-top: 0; }
@@ -895,7 +1012,10 @@ window.RiftInsights = (() => {
 .ins-bar { position: relative; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
 .ins-bar i { position: absolute; inset: 0 auto 0 0; background: var(--accent); opacity: .55; border-radius: 3px; }
 .ins-bar b { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--dim); opacity: .7; }
-.ins-chart { display: block; width: 100%; height: auto; margin-top: 6px; overflow: visible; }
+.ins-card > h3 + h4, .ins-card > h3 + div > h4:first-child, .ins-two h4, .dm-cols h4 { margin-top: 0; }
+.ins-chart { display: block; width: 100%; margin-top: 6px; overflow: visible; }
+.ins-banded { position: relative; margin-top: 6px; } .ins-banded .ins-chart { margin: 0; }
+.ins-band-n { position: absolute; right: 0; transform: translateY(-100%); font-size: 11px; line-height: 14px; color: var(--dim); pointer-events: none; }
 .ins-chart polyline { fill: none; stroke: var(--accent); stroke-width: 2; }
 .ins-chart .ref { stroke: var(--dim); stroke-dasharray: 3 4; opacity: .6; }
 .ins-chart .band { stroke: var(--line); }
@@ -903,48 +1023,32 @@ window.RiftInsights = (() => {
 .ins-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; margin-top: 14px; }
 .ins-metric .ins-mhead, .ins-rank .ins-mhead { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--dim); }
 .ins-metric .ins-mhead b, .ins-rank .ins-mhead b { color: var(--text); font-size: 16px; font-weight: 600; }
-.ins-rank + .ins-rank { margin-top: 16px; }
+.ins-ranks { display: grid; gap: 20px 32px; margin-top: 18px; }
+@container (min-width: 720px) { .ins-ranks:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ins-rank h4 { margin-top: 0; }
 .ins-notes { list-style: none; margin: 0; padding: 0; }
 .ins-notes li { padding: 8px 0 8px 18px; border-top: 1px solid var(--line); position: relative; font-size: 14px; line-height: 1.45; }
 .ins-notes li:first-child { border-top: 0; }
 .ins-notes li::before { content: ""; position: absolute; left: 2px; top: 15px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .ins-notes li.tone-up::before { background: var(--up); } .ins-notes li.tone-down::before { background: var(--down); }
+.ins-note-k { display: flex; align-items: center; gap: 10px; margin-top: 2px; font-size: 12px; }
+.ins-note-k .ins-note-go { min-height: 0; padding: 2px 6px; font-size: 12px; font-weight: 550; text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 3px; }
 .ins-empty { font-size: 13px; padding: 4px 0; }
 .ins-more { margin-top: 6px; }
 .ins-card { container-type: inline-size; }
-.lp-chart { height: 70px; margin: 12px 0 4px; }
-.lp-chart svg { width: 100%; height: 100%; display: block; }
-.lp-champs { display: grid; gap: 4px; margin-top: 10px; font-size: 13px; }
-.lp-champs > div { display: grid; grid-template-columns: minmax(0, 1fr) auto 80px; gap: 10px; align-items: baseline; padding: 3px 0; border-top: 1px solid var(--line); }
+.lp-champs { display: grid; gap: 0 32px; font-size: 13px; }
+@container (min-width: 720px) { .lp-champs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.lp-champs > div { display: grid; grid-template-columns: minmax(0, 1fr) auto 80px; gap: 10px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--line); }
 .lp-champs b { text-align: right; }
 @container (min-width: 520px) { .ins-two { grid-template-columns: 1fr 1fr; } }
-@media (min-width: 640px) {
-  .ins-filters .ins-seg { flex-wrap: wrap; width: fit-content; }
-  .ins-selects select { flex: 0 1 220px; min-width: 150px; }
-}
-@media (min-width: 1100px) { .ins-grid { grid-template-columns: 1fr 1fr; align-items: start; } }
-.ins-sections { margin-bottom: 4px; }
-.ins-sections .ins-seg { width: 100%; }
-@media (min-width: 640px) { .ins-sections .ins-seg { width: fit-content; } .ins-sections .ins-seg button { min-height: 36px; padding: 0 16px; font-size: 14px; } }
 .ins-cols { display: grid; gap: 12px; align-items: start; }
 .ins-cols > div { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 @media (min-width: 1000px) { .ins-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
-.ins-finds { display: grid; gap: 10px; }
-@container (min-width: 620px) { .ins-finds { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container (min-width: 960px) { .ins-finds { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.ins-find { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 12px; background: var(--track); min-width: 0; }
-.ins-find p { margin: 0; font-size: 14px; line-height: 1.45; }
-.ins-find-k { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--dim); }
-.ins-find-k i { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
-.ins-find.tone-up .ins-find-k i { background: var(--up); } .ins-find.tone-down .ins-find-k i { background: var(--down); }
-.ins-find-go { align-self: flex-start; margin-top: auto; padding: 2px 0; min-height: 0; font-size: 13px; }
 .ins-results { display: flex; flex-wrap: wrap; gap: 3px; }
 .ins-results i { width: 14px; height: 22px; border-radius: 3px; background: var(--track); }
 .ins-results i.w { background: var(--up); } .ins-results i.l { background: var(--down); opacity: .8; }
 .ins-h4r { float: right; font-weight: 500; }
-.ins-lp-champs { margin-top: 14px; }
-.ins-card .ins-tiles:not(.pf-tiles) { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
-.ins-card .ins-tiles + .ins-rank { margin-top: 16px; }
+.ins-ladder + .ins-ladder { margin-top: 22px; padding-top: 6px; border-top: 1px solid var(--line); }
 .ins-results i { flex: 1 1 10px; max-width: 22px; }
 `;
   const style = document.createElement("style");
@@ -967,5 +1071,5 @@ window.RiftInsights = (() => {
     return "all";
   }
 
-  return { render, ladder, rankName, rec, sessionsOf, card, h, highlights, deathsCard, DEATH_KINDS, lpCard, queueName };
+  return { render, ladder, rankName, rec, sessionsOf, card, h, highlights, deathsCard, fightsCard, takenText, DEATH_KINDS, rankLpCard, findings, queueName };
 })();

@@ -34,6 +34,18 @@ pub fn sign_out(lib: &Library) -> Result<(), Error> {
     lib.clear_cloud_synced().map_err(|e| Error::Other(e.to_string()))
 }
 
+/// Swap a sign-in that is about to run out for a new one, stored at once
+/// (the old refresh token stops working). To be called right before every
+/// request: an access token lasts an hour, and a rejected one is taken to
+/// mean the user is signed out.
+pub(crate) fn keep_fresh(lib: &Library, client: &Client, session: &mut Session, now: i64) -> Result<(), Error> {
+    if session.expiring(now) {
+        *session = client.refresh(session)?;
+        save_session(lib, session)?;
+    }
+    Ok(())
+}
+
 /// What [`wipe`] removed.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct WipeReport {
@@ -46,10 +58,7 @@ pub struct WipeReport {
 /// turn automatic uploads off, or the next upload puts it all back.
 pub fn wipe(lib: &Library, client: &Client, session: &mut Session, now: i64) -> Result<WipeReport, Error> {
     let e = |e: library::Error| Error::Other(e.to_string());
-    if session.expiring(now) {
-        *session = client.refresh(session)?;
-        save_session(lib, session)?;
-    }
+    keep_fresh(lib, client, session, now)?;
     let mut matches: Vec<i64> = lib.cloud_synced().map_err(e)?.into_keys().collect();
     matches.sort_unstable();
     let mut clips: Vec<i64> = lib.cloud_clips().map_err(e)?.into_keys().collect();

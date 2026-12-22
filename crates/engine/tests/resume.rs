@@ -40,6 +40,9 @@ fn interrupted_match_is_finished_once() {
     // The app stopped before the match was finished: no length, nothing cut.
     assert_eq!(lib.unfinished_matches().unwrap(), vec![id]);
 
+    // The sound adjustment from the settings applies here as well.
+    lib.save_settings(&library::AppSettings { audio_shift_ms: 150.0, ..lib.settings().unwrap() }).unwrap();
+
     let ffmpeg = Ffmpeg::new("ffmpeg");
     let rules = AutoClipRules { pad_before: 5.0, pad_after: 3.0, ..Default::default() };
     let report = resume(&mut lib, &ffmpeg, id, &base, &rules, 100).unwrap();
@@ -49,6 +52,7 @@ fn interrupted_match_is_finished_once() {
     let rec = m.recording_path.unwrap();
     assert!(rec.ends_with("2026-11-28_2333_Twitch.mp4") && std::path::Path::new(&rec).is_file(), "remuxed: {rec}");
     assert!(!raw.exists(), "raw file removed");
+    assert_eq!(lib.audio_shift(id).unwrap(), 150.0, "sound adjusted like any other match");
     assert!(m.thumbnail_path.is_some_and(|t| std::path::Path::new(&t).is_file()));
     assert_eq!(lib.clips(Some(id)).unwrap().iter().filter(|c| c.auto).count(), 2);
     assert!(lib.unfinished_matches().unwrap().is_empty());

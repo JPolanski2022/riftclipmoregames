@@ -306,6 +306,7 @@ function parse(hash) {
   let m;
   if ((m = hash.match(/^#\/m\/(\d+)(?:\?clip=(\d+))?$/))) return { kind: "match", id: Number(m[1]), clip: m[2] ? Number(m[2]) : null };
   if ((m = hash.match(/^#\/c\/(.+)$/))) return { kind: "champion", name: decodeURIComponent(m[1]) };
+  if (hash === "#/me/settings") return { kind: "settings" };
   if ((m = hash.match(/^#\/clip\/(\d+)$/))) return { kind: "clip", id: Number(m[1]) };
   const tab = (hash.match(/^#\/(matches|clips|champions|insights|me)$/) || [])[1];
   return { kind: "root", tab: tab || "matches" };
@@ -326,6 +327,9 @@ function makeScreen(hash) {
   } else if (r.kind === "clip") {
     scr.title = "Clip";
     scr.build = (s) => buildClip(s, r.id);
+  } else if (r.kind === "settings") {
+    scr.title = "Settings";
+    scr.build = buildSettings;
   } else if (r.kind === "champion") {
     scr.title = r.name;
     scr.build = (s) => buildChampion(s, r.name);
@@ -560,7 +564,7 @@ function start(hash) {
   shell.views.replaceChildren();
   drawTabbar();
   const r = parse(hash);
-  curTab = r.kind === "root" ? r.tab : r.kind === "champion" ? "champions" : r.kind === "clip" ? "clips" : (hash ? "matches" : curTab);
+  curTab = r.kind === "root" ? r.tab : r.kind === "champion" ? "champions" : r.kind === "clip" ? "clips" : r.kind === "settings" ? "me" : (hash ? "matches" : curTab);
   const root = makeScreen(TABS[curTab].root);
   stacks[curTab].push(root);
   shell.views.append(root.el);
@@ -894,7 +898,7 @@ function clipCard(c, thumbs) {
   setPicture(th, url);
   const champ = clipChampion(c);
   return h("a", { class: "cl-card", href: `#/clip/${c.id}`, onclick: (e) => { e.preventDefault(); go(`#/clip/${c.id}`); } },
-    th, h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, [champ, "Rec " + clock(c.start), dayLabel(c.created_at)].filter(Boolean).join(" · ")));
+    th, h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, [champ, "at " + clock(c.start), dayLabel(c.created_at)].filter(Boolean).join(" · ")));
 }
 
 /** The clips of one match, on its page. */
@@ -1014,7 +1018,7 @@ async function buildInsights(scr) {
   const box = h("div", { class: "ins-host" });
   put(scr.body, title, box,
     matches.some((m) => !m.f) ? h("p", { class: "dim note" }, "Some matches have no matchup or teammate details yet. Riftclips on your PC adds them with its next upload.") : null);
-  RiftInsights.render(box, matches, { champIcon: champ });
+  RiftInsights.render(box, matches, { tabsClass: "chips", champIcon: champ });
 }
 
 // ================================================================ Me tab
@@ -1040,7 +1044,6 @@ async function buildMe(scr) {
   const axis = h("div", { class: "axis num" }, h("span", {}, new Date(weeks[0].from * 1000).toLocaleDateString([], { month: "short", day: "numeric" })), h("span", {}, "This week"));
 
   const queues = [...index.reduce((n, m) => { const e = n.get(queueKey(m)) || { w: 0, l: 0, n: 0 }; e.n++; e.w += m.r === "win"; e.l += m.r === "loss"; return n.set(queueKey(m), e); }, new Map())].sort((a, b) => b[1].n - a[1].n);
-  const newest = index[0];
 
   put(scr.body, title,
     h("div", { class: "card profile" },
@@ -1053,18 +1056,27 @@ async function buildMe(scr) {
       h("div", { class: "qlist" }, ...queues.map(([q, e]) => h("div", {}, h("span", {}, q), h("span", { class: "num dim" }, `${plural(e.n, "game")} · `, h("span", { class: (e.pct = winPct(e.w, e.l)) === null ? "dim" : e.pct >= 50 ? "up" : "down" }, e.pct === null ? "—" : `${e.pct}%`)))))),
     accounts.length > 1 ? h("div", { class: "card" }, h("h3", {}, "Accounts"),
       h("div", { class: "qlist" }, ...accounts.map(([a, n]) => h("div", {}, h("span", {}, a), h("span", { class: "num dim" }, plural(n, "game")))))) : null,
-    h("div", { class: "card" }, h("h3", {}, "Stealth mode"),
-      h("div", { class: "chips", role: "tablist", "aria-label": "Stealth mode" }, ...[[false, "Off"], [true, "On"]].map(([on, label]) =>
-        h("button", { class: on === stealth ? "on" : "", role: "tab", "aria-selected": String(on === stealth), type: "button", onclick: () => { if (on !== stealth) { setPref("stealth", on ? "1" : "0"); location.reload(); } } }, label))),
-      h("p", { class: "dim note" }, "No pictures: champions, icons, ranks, items and clip thumbnails are left out (and not even downloaded), clips stay blank until you press play, icons turn grey and the tab is titled \"Stats\". Just on this device.")),
+    h("a", { class: "crow me-link", href: "#/me/settings", onclick: (e) => { e.preventDefault(); go("#/me/settings"); } },
+      h("span", { class: "who" }, h("b", {}, "Settings"), h("span", { class: "meta" }, "Look, theme, stealth mode, storage, password")), icon("chev")));
+}
+
+/** Everything on Me that is a setting, on its own screen. */
+async function buildSettings(scr) {
+  const index = await loadIndex();
+  const newest = index[0];
+  put(scr.body,
+    h("div", { class: "card" }, h("h3", {}, "Look"),
+      h("div", { class: "chips", role: "tablist", "aria-label": "Look" }, ...[["classic", "Classic"], ["scoreboard", "Scoreboard"], ["stream", "Stream"]].map(([k, label]) =>
+        h("button", { class: k === look ? "on" : "", role: "tab", "aria-selected": String(k === look), type: "button", onclick: () => { if (k !== look) { setPref("look", k); location.reload(); } } }, label))),
+      h("p", { class: "dim note" }, "Scoreboard: dense match rows tinted by result, your rank on top, and full scoreboards on each match. Stream: a music-app style, always dark: flat rows with square art and pill buttons.")),
     h("div", { class: "card" }, h("h3", {}, "Theme"),
       h("div", { class: "chips", role: "tablist", "aria-label": "Theme" }, ...[["night", "Night Relay"], ["linen", "Linen & Ink"], ["keycap", "Keycap"], ["coverdash", "Coverdash"]].map(([k, label]) =>
         h("button", { class: k === theme ? "on" : "", role: "tab", "aria-selected": String(k === theme), type: "button", onclick: () => { if (k !== theme) { setPref("theme", k); location.reload(); } } }, label))),
       h("p", { class: "dim note" }, "Night Relay: black, hairlines and white text, colour only for results. Linen & Ink: warm paper and ink. Keycap: soft grey panels and buttons like physical keys, with one lime signal. Coverdash: white cards on cream, teal-navy ink and brand green (always light). Linen and Keycap go light or dark with your phone. Just on this device." + (stream() ? " The Stream look has its own colours, so the theme shows with Classic and Scoreboard." : ""))),
-    h("div", { class: "card" }, h("h3", {}, "Look"),
-      h("div", { class: "chips", role: "tablist", "aria-label": "Look" }, ...[["classic", "Classic"], ["scoreboard", "Scoreboard"], ["stream", "Stream"]].map(([k, label]) =>
-        h("button", { class: k === look ? "on" : "", role: "tab", "aria-selected": String(k === look), type: "button", onclick: () => { if (k !== look) { setPref("look", k); location.reload(); } } }, label))),
-      h("p", { class: "dim note" }, "Scoreboard: dense match rows tinted by result, your rank on top, and full scoreboards on each match. Stream: a music-app style, always dark: flat rows with square art, big champion art on each match, pill buttons.")),
+    h("div", { class: "card" }, h("h3", {}, "Stealth mode"),
+      h("div", { class: "chips", role: "tablist", "aria-label": "Stealth mode" }, ...[[false, "Off"], [true, "On"]].map(([on, label]) =>
+        h("button", { class: on === stealth ? "on" : "", role: "tab", "aria-selected": String(on === stealth), type: "button", onclick: () => { if (on !== stealth) { setPref("stealth", on ? "1" : "0"); location.reload(); } } }, label))),
+      h("p", { class: "dim note" }, "No pictures: champions, icons, ranks, items and clip thumbnails are left out (and not even downloaded), clips stay blank until you press play, icons turn grey and the tab is titled \"Stats\". Just on this device.")),
     storageCard(index),
     passwordCard(),
     h("div", { class: "card" }, h("h3", {}, "Online history"),
@@ -1136,6 +1148,8 @@ async function buildMatch(scr, id, selectedClip) {
   const win = m.result === "win", loss = m.result === "loss";
   const queue = m.queue || (m.game_mode === "ARAM" ? "ARAM" : m.game_mode === "OUTPLAYED" ? "Imported" : "");
   const tile = (value, label, cls) => h("div", { class: "tile" }, h("b", { class: "num " + (cls || "") }, value), h("span", {}, label));
+  // Gold earned when the game's timeline has been read, as in the chart; the value of items otherwise.
+  const earned = d.goldline?.points?.at(-1)?.team, gold = earned ?? s.gold_final;
   const k = s.kills ?? me?.kills ?? 0, de = s.deaths ?? me?.deaths ?? 0, a = s.assists ?? me?.assists ?? 0;
   const ext = (href, label) => h("a", { href, target: "_blank", rel: "noopener", "aria-label": `${label} on op.gg` }, label, h("span", { class: "dim" }, "op.gg"), icon("out"));
 
@@ -1150,75 +1164,141 @@ async function buildMatch(scr, id, selectedClip) {
     h("div", { class: "tiles" },
       h("div", { class: "tile" }, h("b", { class: "num" }, `${k} / `, h("span", { class: "down" }, String(de)), ` / ${a}`), h("span", {}, kdaText(k, de, a) + " KDA")),
       tile(s.cs_per_min != null ? s.cs_per_min.toFixed(1) : me?.cs ? String(me.cs) : "—", s.cs_per_min != null ? `CS / min · ${me?.cs ?? s.cs}` : "CS"),
-      tile(s.kill_share != null ? Math.round(s.kill_share * 100) + "%" : "—", "Kill share"),
-      tile(s.gold_final != null ? signedShort(s.gold_final) : "—", "Gold lead at end", s.gold_final != null ? side(s.gold_final) : "")),
+      tile(s.kill_share != null ? Math.round(s.kill_share * 100) + "%" : "—", "Kill participation"),
+      tile(gold != null ? signedShort(gold) : "—", earned != null ? "Team gold lead" : "Item gold lead", gold != null ? side(gold) : "")),
     (opgg.allies || opgg.enemies) ? h("div", { class: "links" },
       opgg.allies ? ext(opgg.allies, "Your team") : null,
       opgg.enemies ? ext(opgg.enemies, "Enemy team") : null) : null);
 
   const clipsHere = (await loadClips().catch(() => [])).filter((c) => c.match_id === id);
-  if (scoreboard()) {
-    const tabsBox = h("div", {});
-    const TABS_SB = [["overview", "Overview"], ["analysis", "Team analysis"], ["build", "Build"]];
-    let tab = pref("matchTab", "overview");
-    if (!TABS_SB.some(([k]) => k === tab)) tab = "overview";
-    const drawTab = () => {
-      const seg = h("div", { class: "chips sb-tabs", role: "tablist", "aria-label": "Match view" }, ...TABS_SB.map(([key, label]) =>
-        h("button", { type: "button", role: "tab", class: key === tab ? "on" : "", "aria-selected": String(key === tab), onclick: () => { tab = key; setPref("matchTab", key); drawTab(); } }, label)));
-      put(tabsBox, seg,
-        tab === "overview" ? sbScoreboard(players, opgg.players || [], m)
-          : tab === "analysis" ? [deathsOnline(d), leadCard(d), sbAnalysis(players, m, s), goldCard(s, m, d), numbersCard(d, m), objectivesCard(d), buildPathCard(d)]
-            : sbBuild(me));
-    };
-    drawTab();
-    put(scr.body, sbMatchHead(m, s, me, players, { ...opgg, lp: d.lp }), timelineCard(d.events || [], clipsHere, m, selectedClip), tabsBox);
-    return;
-  }
-  put(scr.body, head, timelineCard(d.events || [], clipsHere, m, selectedClip), deathsOnline(d), h("div", { class: "mw-below" }, teamsCard(players, opgg.players || []), leadCard(d), goldCard(s, m, d), numbersCard(d, m), objectivesCard(d), buildPathCard(d)));
+  const timeline = timelineCard(d.events || [], clipsHere, m, selectedClip);
+  const cards = (...list) => h("div", { class: "mt-cards" }, ...list.filter(Boolean));
+  const laning = () => cards(laneCard(d), numbersCard(d, m));
+  const fights = () => cards(deathsOnline(d), window.RiftInsights?.fightsCard?.(d.deaths, { timeOf: (t) => recTime(d.events || [], t) }), damageCard(players));
+  const build = () => cards(me?.build ? sbBuild(me) : null, buildPathCard(d));
+  const hasLane = laneLead(d) || laneGold(d) || laneOpponent(d);
+  const hasBuild = me?.build || d.build_path?.items?.length || d.build_path?.skills?.length;
+  // The Scoreboard look keeps the timeline on top and opens on the scoreboard.
+  const tabs = scoreboard()
+    ? [["team", "Teams", () => cards(sbScoreboard(players, opgg.players || [], m), sbAnalysis(players), goldCard(s, m, d), objectivesCard(d))]]
+    : [["summary", "Summary", () => cards(timeline, goldCard(s, m, d))]];
+  if (hasLane) tabs.push(["laning", "Laning", laning]);
+  tabs.push(["fights", "Fights", fights]);
+  if (!scoreboard()) tabs.push(["team", "Teams", () => cards(teamsCard(players, opgg.players || []), objectivesCard(d))]);
+  if (hasBuild) tabs.push(["build", "Build", build]);
+  put(scr.body, scoreboard() ? sbMatchHead(m, s, me, players, { ...opgg, lp: d.lp, gold }) : head, scoreboard() ? timeline : null, ...matchTabs(tabs));
+}
+
+/** A match's tabs: [key, label, build()]. Each page is built the first time
+ *  it is opened and kept, so a clip or a picked number is still there on return. */
+function matchTabs(tabs) {
+  const pages = h("div", {}), built = new Map();
+  const row = h("div", { class: "chips match-tabs", role: "tablist", "aria-label": "Match" });
+  const open = (key, focus) => {
+    if (!built.has(key)) {
+      const page = h("div", { role: "tabpanel", "aria-label": tabs.find(([k]) => k === key)[1] }, tabs.find(([k]) => k === key)[2]());
+      built.set(key, page);
+      pages.append(page);
+    }
+    for (const [k, page] of built) {
+      page.hidden = k !== key;
+      if (page.hidden) for (const v of page.querySelectorAll("video")) v.pause();
+    }
+    for (const b of row.children) {
+      const on = b.dataset.tab === key;
+      b.className = on ? "on" : "";
+      b.setAttribute("aria-selected", String(on));
+      b.tabIndex = on ? 0 : -1;
+      if (on && focus) b.focus();
+      if (on) b.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  };
+  row.append(...tabs.map(([k, label], i) => h("button", { type: "button", role: "tab", "data-tab": k, onclick: () => open(k),
+    onkeydown: (e) => {
+      const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: tabs.length - 1 }[e.key];
+      if (to === undefined || !tabs[to]) return;
+      e.preventDefault();
+      open(tabs[to][0], true);
+    } }, label)));
+  open(tabs[0][0]);
+  return [row, pages];
 }
 
 /** What I did with a lead (or deficit) on my lane opponent, from the
- *  game's timeline: the gold gap over the game and what followed. */
+ *  game's timeline: gold, XP or CS over the game, and what followed. */
 const LEAD_VERDICTS = {
   pressed: ["Pressed the lead", "up"], held: ["Held some of the lead", ""], gave_back: ["Gave the lead back", "down"],
   came_back: ["Came back from behind", "up"], stayed_behind: ["Stayed behind", "down"], even: ["An even lane", ""],
 };
-function leadCard(d) {
-  const l = d.lead;
-  if (!l || !l.series || l.series.length < 2) return "";
-  const [title, tone] = LEAD_VERDICTS[l.verdict] || LEAD_VERDICTS.even;
-  const n = l.series.length - 1, W = 600, H = 110;
-  const top = Math.max(500, ...l.series.map(Math.abs)) * 1.1;
-  const X = (i) => (i / n) * W, Y = (v) => H / 2 - (v / top) * (H / 2);
-  const line = l.series.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
-  const area = `0,${H / 2} ${line} ${W},${H / 2}`;
-  const lane = Math.min(n, 14);
-  const plot = h("div", { class: "ld-plot" });
-  plot.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="ld-svg" role="img" aria-label="Gold against ${l.opponent} over the game">
-    <defs><clipPath id="ldw-up"><rect x="0" y="0" width="${W}" height="${H / 2}"/></clipPath><clipPath id="ldw-dn"><rect x="0" y="${H / 2}" width="${W}" height="${H / 2}"/></clipPath></defs>
-    <polygon points="${area}" class="ld-a up" clip-path="url(#ldw-up)"/><polygon points="${area}" class="ld-a down" clip-path="url(#ldw-dn)"/>
-    <line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" class="ld-zero" vector-effect="non-scaling-stroke"/>
-    <line x1="${X(lane)}" x2="${X(lane)}" y1="0" y2="${H}" class="ld-lane" vector-effect="non-scaling-stroke"/>
-    <polyline points="${line}" class="ld-l" vector-effect="non-scaling-stroke"/></svg>`;
-  const tile = (value, label, cls) => h("div", { class: "tile" }, h("b", { class: "num " + (cls || "") }, value), h("span", {}, label));
-  const side = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
-  const story = [`${signed(l.at14)} at 14 min`, l.peak >= 1200 && l.verdict !== "pressed" ? `peak ${signed(l.peak)} at ${clock(l.peak_t)}` : "", `${signed(l.end)} at the end`].filter(Boolean).join(", ");
-  return h("div", { class: "card" },
-    h("h3", {}, "Lead & follow-through", h("span", { class: "r dim" }, `vs ${l.opponent}`)),
-    h("div", { class: "ld-head" }, h("b", { class: "ld-verdict " + tone }, title), h("span", { class: "dim" }, story.charAt(0).toUpperCase() + story.slice(1) + ".")),
-    plot,
-    h("div", { class: "ld-axis num dim" }, h("span", {}, "0:00"), h("span", {}, clock(lane * 60) + " laning ends"), h("span", {}, clock(n * 60))),
-    h("div", { class: "tiles" },
-      tile(signed(l.end - l.at14), "Lead change after laning", side(l.end - l.at14)),
-      tile(l.kp_after == null ? "—" : Math.round(l.kp_after * 100) + "%", "Kill part. after laning"),
-      tile(String(l.deaths_ahead), "Deaths while 1k+ ahead", l.deaths_ahead > 1 ? "down" : ""),
-      tile(l.used == null ? "—" : l.used.toFixed(2) + "×", "Damage for your gold", l.used >= 1.1 ? "up" : l.used <= 0.85 ? "down" : "")));
+const laneLead = (d) => (d.lead?.series?.length > 1 ? d.lead : null);
+const laneGold = (d) => (d.goldline?.opponent && d.goldline.points.filter((p) => p.gold !== undefined && p.gold !== null).length > 1 ? d.goldline : null);
+/** The enemy in my position, when both of us have the full end-of-game numbers. */
+function laneOpponent(d) {
+  const players = d.players || [], me = players.find((p) => p.is_me);
+  if (!me || !me.position || !(me.build?.stats_v >= 2)) return null;
+  return players.find((p) => p.team !== me.team && p.position === me.position && p.build) || null;
+}
+
+const LANE_VIEWS = [["gold", "Gold"], ["xp", "XP"], ["cs", "CS"]];
+let laneView = pref("laneView", "gold");
+function laneCard(d) {
+  const l = laneLead(d), gl = laneGold(d);
+  if (!l && !gl) return null;
+  const events = d.events || [], hb = d.deaths?.habits || {};
+  const card = h("div", { class: "card eg-card" });
+  const [title, tone] = (l && LEAD_VERDICTS[l.verdict]) || LEAD_VERDICTS.even;
+  const story = l && [l.peak >= 1200 && l.verdict !== "pressed" ? `peak ${signed(l.peak)} at ${clock(recTime(events, l.peak_t))}` : "", `${signed(l.at14)} when laning ended`, `${signed(l.end)} at the end`].filter(Boolean).join(", ");
+  const view = LANE_VIEWS.some(([k]) => k === laneView) ? laneView : "gold";
+  const plot = gl && goldPlot(gl, d.match, events, view);
+  const chips = gl && h("div", { class: "chips sm eg-views", role: "group", "aria-label": "Lead in" }, ...LANE_VIEWS.map(([k, label]) =>
+    h("button", { type: "button", class: k === view ? "on" : "", "aria-pressed": String(k === view), onclick: () => { laneView = k; setPref("laneView", k); card.replaceWith(laneCard(d)); } }, label)));
+  const atMin = gl ? [10, 15].map((min) => [min, gl.points.find((p) => p.t >= min * 60)]).filter(([, p]) => p && p.gold !== undefined) : [];
+  const row = (label, value, cls) => h("div", { class: "gn-row two" }, h("span", {}, label), h("b", { class: "num " + (cls || "") }, value));
+  const cell = (v, unit) => h("span", { class: "num " + side(v) }, `${signed(v)} ${unit}`);
+  card.append(...[
+    h("h3", {}, "Your lane", h("span", { class: "r dim" }, `Against ${(l || gl).opponent}`)),
+    l ? h("div", { class: "ld-head" }, h("b", { class: "ld-verdict " + tone }, title), h("span", { class: "dim" }, story.charAt(0).toUpperCase() + story.slice(1) + ".")) : null,
+    plot ? h("div", { class: "lane-views" }, chips, plot.readout) : null,
+    ...(plot ? plot.nodes : []),
+    h("div", { class: "lane-facts" },
+      ...atMin.map(([min, p]) => h("div", { class: "gn-row two" }, h("span", {}, `Lead at ${min} min`), h("span", { class: "lane-at" }, cell(p.gold, "gold"), cell(p.xp, "XP"), cell(p.cs, "CS")))),
+      hb.back != null ? row("First trip back", clock(recTime(events, hb.back)) + (hb.back_opp != null ? ` · ${(l || gl).opponent} ${clock(recTime(events, hb.back_opp))}` : "")) : null,
+      hb.cs10 != null ? row("Your CS at 10 min", String(hb.cs10)) : null,
+      hb.roam_minutes != null ? row("Minutes roaming while laning", String(hb.roam_minutes)) : null,
+      l ? row("Lead change after laning", signed(l.end - l.at14), side(l.end - l.at14)) : null,
+      l ? row("Kill participation after laning", l.kp_after == null ? "—" : Math.round(l.kp_after * 100) + "%") : null,
+      l ? row("Deaths while 1k+ ahead", String(l.deaths_ahead), l.deaths_ahead > 1 ? "down" : "") : null,
+      l ? row("Damage for your gold", l.used == null ? "—" : l.used.toFixed(2) + "×", l.used >= 1.1 ? "up" : l.used <= 0.85 ? "down" : "") : null),
+  ].filter(Boolean));
+  return card;
+}
+
+/** Who did the damage: every player on one scale, with their share of the team's. */
+function damageCard(players) {
+  const dmg = (p) => p.build?.damage || 0;
+  const me = players.find((p) => p.is_me);
+  const sides = [...new Set(players.map((p) => p.team))];
+  if (sides.length !== 2 || !players.some(dmg)) return null;
+  if (me) sides.sort((x, y) => (y === me.team) - (x === me.team));
+  const peak = Math.max(1, ...players.map(dmg));
+  return h("div", { class: "card" }, h("h3", {}, "Damage to champions"),
+    ...sides.flatMap((t, i) => {
+      const team = players.filter((p) => p.team === t).sort((x, y) => dmg(y) - dmg(x));
+      const total = team.reduce((n, p) => n + dmg(p), 0);
+      return [
+        h("div", { class: "dk-team" }, h("span", {}, me ? (i === 0 ? "Your team" : "Enemy team") : t === "ORDER" ? "Blue team" : "Red team"), h("b", { class: "num" }, shortNum(total))),
+        ...team.map((p) => h("div", { class: "dk-row" + (p.is_me ? " me" : "") }, champ(p.champion, "xs"), h("span", { class: "dk-n" }, p.champion),
+          h("span", { class: "dk-bar" }, h("i", { class: i === 0 ? "us" : "them", style: `width:${Math.round((100 * dmg(p)) / peak)}%` })),
+          h("b", { class: "num" }, shortNum(dmg(p))), h("span", { class: "num dim" }, (total ? Math.round((100 * dmg(p)) / total) : 0) + "%"))),
+      ];
+    }));
 }
 
 /** How each death happened, when Riftclips has read the game's timeline. */
 function deathsOnline(d) {
   if (!window.RiftInsights || !RiftInsights.deathsCard) return null;
-  return RiftInsights.deathsCard(d.deaths || null, { pending: "Appears once Riftclips on your PC has read this game's timeline from the League client and uploaded it." });
+  // The laning numbers have their own card when there was a lane.
+  return RiftInsights.deathsCard(d.deaths || null, { habits: !(laneLead(d) || laneGold(d)), timeOf: (t) => recTime(d.events || [], t), pending: "Appears once Riftclips on your PC has read this game's timeline from the League client and uploaded it." });
 }
 
 /** Win rate, average K/D/A and most played champions of the last 20 shown. */
@@ -1330,7 +1410,7 @@ function sbRow(m) {
     rowScore(m),
     multi ? h("em", { class: "sb-multi" }, multi) : null);
   const stats = h("div", { class: "sb-stats num" },
-    n?.kp != null ? h("span", { class: "sb-kpv" }, `P/Kill ${n.kp}%`) : null,
+    n?.kp != null ? h("span", { class: "sb-kpv" }, `${n.kp}% kill participation`) : null,
     n?.me?.cs ? h("span", {}, `CS ${n.me.cs}${n.csm ? ` (${n.csm})` : ""}`) : null,
     b?.damage ? h("span", {}, `${shortNum(b.damage)} dmg`) : null,
     n && shortRank(n.me) ? h("span", { class: "sb-tier" }, tierName(n.me.rank_tier) + (APEX.includes(n.me.rank_tier) ? "" : " " + (n.me.rank_division || ""))) : null);
@@ -1411,7 +1491,7 @@ function sbProfile(index) {
 const ROLE_ORDER = [["TOP", "Top"], ["JUNGLE", "Jg"], ["MIDDLE", "Mid"], ["BOTTOM", "Bot"], ["UTILITY", "Sup"]];
 const roleKey = (pos) => ({ MID: "MIDDLE", ADC: "BOTTOM", SUPPORT: "UTILITY" })[pos] || pos;
 
-/** The last 20 games: record ring, average K/D/A and kill share, top champions, roles. */
+/** The last 20 games: record ring, average K/D/A and kill participation, top champions, roles. */
 function sbSummary(list) {
   const recent = list.slice(0, 20);
   if (!recent.length) return null;
@@ -1447,7 +1527,7 @@ function sbSummary(list) {
         h("div", { class: "sb-avg" },
           h("div", { class: "num" }, `${(k / n).toFixed(1)} / `, h("span", { class: "sb-d" }, (d / n).toFixed(1)), ` / ${(a / n).toFixed(1)}`),
           h("b", { class: "num" }, `${kdaText(k, d, a)}:1`),
-          kpN ? h("div", { class: "sb-kp num" }, `P/Kill ${Math.round(kpSum / kpN)}%`) : null),
+          kpN ? h("div", { class: "sb-kp num" }, `${Math.round(kpSum / kpN)}% kill participation`) : null),
         roleBox,
         h("div", { class: "sb-top" }, ...top.map(([name, e]) => h("div", {},
           champ(name, "xs"),
@@ -1508,10 +1588,10 @@ function sbMatchHead(m, s, me, players, opgg) {
         h("span", { class: "num" }, `${kdaText(k, d, a)}:1 KDA`),
         multi ? h("em", { class: "sb-multi" }, multi) : null),
       h("div", { class: "sb-stats num" },
-        n?.kp != null ? h("span", { class: "sb-kpv" }, `P/Kill ${n.kp}%`) : null,
+        n?.kp != null ? h("span", { class: "sb-kpv" }, `${n.kp}% kill participation`) : null,
         me?.cs ? h("span", {}, `CS ${me.cs}${n?.csm ? ` (${n.csm})` : ""}`) : null,
         b?.damage ? h("span", {}, `Damage ${b.damage.toLocaleString()}`) : null,
-        s.gold_final != null ? h("span", { class: s.gold_final >= 0 ? "sb-good" : "sb-bad" }, `Gold lead ${signedShort(s.gold_final)}`) : null),
+        opgg.gold != null ? h("span", { class: opgg.gold >= 0 ? "sb-good" : "sb-bad" }, `Team gold lead ${signedShort(opgg.gold)}`) : null),
       itemsRow(b, "lg")),
     (opgg.allies || opgg.enemies) ? h("div", { class: "links" },
       opgg.allies ? ext(opgg.allies, "Your team") : null,
@@ -1519,7 +1599,7 @@ function sbMatchHead(m, s, me, players, opgg) {
 }
 
 /** Both teams as tables: champion with spells and runes, player and rank,
- *  K/D/A with kill share, damage to champions, CS, items. */
+ *  K/D/A with kill participation, damage to champions, CS, items. */
 function sbScoreboard(players, links, m) {
   if (!players.length) return h("div", { class: "card" }, h("h3", {}, "Players"), h("div", { class: "dim" }, "No player information for this match (imported from Outplayed)."));
   const me = players.find((p) => p.is_me);
@@ -1566,7 +1646,7 @@ function sbScoreboard(players, links, m) {
 
 /** Team analysis: each team's share of kills, gold, damage, damage taken,
  *  wards and CS, then every player for the chosen number. */
-function sbAnalysis(players, m, s) {
+function sbAnalysis(players) {
   const me = players.find((p) => p.is_me);
   const sides = [...new Set(players.map((p) => p.team))];
   if (me) sides.sort((x, y) => (y === me.team) - (x === me.team));
@@ -1581,7 +1661,7 @@ function sbAnalysis(players, m, s) {
     ["wards", "Wards placed", (p) => p.build?.wards || 0, true],
     ["cs", "CS", (p) => p.cs || 0],
   ].filter((x) => !x[3] || hasBuild);
-  let pick = STATS.find((x) => x[0] === pref("anaStat", "damage")) || STATS[0];
+  let pick = STATS.find((x) => x[0] === pref("anaStat", "gold")) || STATS[0];
   const label = (t) => (me ? (t === me.team ? "Your team" : "Enemy team") : t === "ORDER" ? "Blue" : "Red");
   const draw = () => {
     const rows = STATS.map(([key, name, f]) => {
@@ -1659,11 +1739,9 @@ function teamsCard(players, links) {
 /** My end-of-game numbers against my lane opponent (records read with the
  *  fuller numbers only). */
 function numbersCard(d, m) {
-  const players = d.players || [];
-  const me = players.find((p) => p.is_me);
-  if (!me || !me.build || !(me.build.stats_v >= 2)) return "";
-  const opp = players.find((p) => p.team !== me.team && me.position && p.position === me.position && p.build);
-  const b = me.build, o = opp ? opp.build : null;
+  const opp = laneOpponent(d);
+  if (!opp) return null;
+  const b = d.players.find((p) => p.is_me).build, o = opp.build;
   const mins = Math.max(1, (m.duration || 0) / 60);
   const n = (v) => (v || 0).toLocaleString("en-US");
   const row = (label, mine, theirs, better = "high") => {
@@ -1672,7 +1750,7 @@ function numbersCard(d, m) {
   };
   const group = (title, ...rows) => h("div", { class: "gn-group" }, h("h4", {}, title), ...rows);
   return h("div", { class: "card numbers-card" },
-    h("h3", {}, "Your game in numbers", h("span", { class: "r dim" }, o ? `You · ${opp.champion}` : "")),
+    h("h3", {}, `You against ${opp.champion}`, h("span", { class: "r dim" }, "Whole game")),
     group("Damage", row("To champions", b.damage, o?.damage), row("Per minute", Math.round(b.damage / mins), o ? Math.round(o.damage / mins) : null),
       row("To objectives", b.objectives, o?.objectives), row("To towers", b.towers, o?.towers)),
     group("Surviving", row("Damage taken", b.taken, o?.taken, "low"), row("Damage blocked", b.mitigated, o?.mitigated),
@@ -1724,14 +1802,15 @@ function buildPathCard(d) {
       h("div", { class: "bp-order num" }, ...pts.map((s) => h("span", { class: "bp-k k" + s.slot }, keys[s.slot - 1])))) : "");
 }
 
-const GOLD_VIEWS = [["team", "Team"], ["gold", "Gold"], ["xp", "XP"], ["cs", "CS"]];
-
 /** The gold lead over the game. With the game's timeline (read by Riftclips
- *  on the PC after the game): gold actually earned, for the team or against
- *  the lane opponent (gold, XP, CS). Otherwise the value of items. */
+ *  on the PC after the game): gold the team actually earned. Otherwise the
+ *  value of items. */
 function goldCard(s, m, d) {
   const gl = d && d.goldline;
-  if (gl && gl.points && gl.points.length > 1) return earnedGoldCard(gl, m, d.events || []);
+  if (gl && gl.points && gl.points.length > 1) {
+    const plot = goldPlot(gl, m, d.events || [], "team");
+    return h("div", { class: "card eg-card" }, h("h3", {}, "Team gold lead", plot.readout), ...plot.nodes);
+  }
   const g = s.gold || [];
   const readout = h("span", { class: "r num " + side(s.gold_final) });
   const rest = () => { readout.className = "r num " + side(s.gold_final); readout.textContent = `peak ${signedShort(s.gold_peak)} · end ${signedShort(s.gold_final)}`; };
@@ -1785,10 +1864,11 @@ function recTime(events, t) {
   return best ? t + (best.rec_time - best.game_time) : t;
 }
 
-let goldView = pref("goldView", "team");
-function earnedGoldCard(gl, m, events) {
-  const lane = !!gl.opponent;
-  const view = lane && GOLD_VIEWS.some(([k]) => k === goldView) ? goldView : "team";
+let plots = 0;
+/** Gold earned over the game (or XP or CS): the team's lead ("team"), or
+ *  mine over my lane opponent. Returns its nodes and a live readout. */
+function goldPlot(gl, m, events, view) {
+  const uid = ++plots; // the team's and the lane's charts are on the page together
   const unit = { team: "gold", gold: "gold", xp: "XP", cs: "CS" }[view];
   const fmt = (n) => (view === "cs" ? signed(n) : signedShort(n));
   const g = gl.points.filter((p) => p[view] !== undefined && p[view] !== null).map((p) => ({ t: recTime(events, p.t), diff: p[view], p }));
@@ -1807,13 +1887,13 @@ function earnedGoldCard(gl, m, events) {
   const area = `${X(g[0].t).toFixed(1)},${zero.toFixed(1)} ${line} ${X(g[g.length - 1].t).toFixed(1)},${zero.toFixed(1)}`;
   const box = h("div", { class: "chartbox", role: "img", "aria-label": `${unit} lead over the game: end ${signed(end)}` });
   box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="chart" aria-hidden="true">
-    <defs><clipPath id="eab"><rect x="0" y="0" width="${W}" height="${zero}"/></clipPath><clipPath id="ebe"><rect x="0" y="${zero}" width="${W}" height="${H}"/></clipPath>
-    <linearGradient id="egp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--up)" stop-opacity=".4"/><stop offset="1" style="stop-color:var(--up)" stop-opacity="0"/></linearGradient>
-    <linearGradient id="egn" x1="0" y1="1" x2="0" y2="0"><stop offset="0" style="stop-color:var(--down)" stop-opacity=".4"/><stop offset="1" style="stop-color:var(--down)" stop-opacity="0"/></linearGradient></defs>
+    <defs><clipPath id="eab${uid}"><rect x="0" y="0" width="${W}" height="${zero}"/></clipPath><clipPath id="ebe${uid}"><rect x="0" y="${zero}" width="${W}" height="${H}"/></clipPath>
+    <linearGradient id="egp${uid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--up)" stop-opacity=".4"/><stop offset="1" style="stop-color:var(--up)" stop-opacity="0"/></linearGradient>
+    <linearGradient id="egn${uid}" x1="0" y1="1" x2="0" y2="0"><stop offset="0" style="stop-color:var(--down)" stop-opacity=".4"/><stop offset="1" style="stop-color:var(--down)" stop-opacity="0"/></linearGradient></defs>
     <line x1="0" x2="${W}" y1="${zero}" y2="${zero}" stroke="rgba(127,127,127,.35)" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>
-    <polygon points="${area}" fill="url(#egp)" clip-path="url(#eab)"/><polygon points="${area}" fill="url(#egn)" clip-path="url(#ebe)"/>
-    <polyline points="${line}" fill="none" style="stroke:var(--up)" stroke-width="2" clip-path="url(#eab)" vector-effect="non-scaling-stroke"/>
-    <polyline points="${line}" fill="none" style="stroke:var(--down)" stroke-width="2" clip-path="url(#ebe)" vector-effect="non-scaling-stroke"/>
+    <polygon points="${area}" fill="url(#egp${uid})" clip-path="url(#eab${uid})"/><polygon points="${area}" fill="url(#egn${uid})" clip-path="url(#ebe${uid})"/>
+    <polyline points="${line}" fill="none" style="stroke:var(--up)" stroke-width="2" clip-path="url(#eab${uid})" vector-effect="non-scaling-stroke"/>
+    <polyline points="${line}" fill="none" style="stroke:var(--down)" stroke-width="2" clip-path="url(#ebe${uid})" vector-effect="non-scaling-stroke"/>
     <line class="cursor" x1="0" x2="0" y1="0" y2="${H}" vector-effect="non-scaling-stroke" visibility="hidden"/></svg>`;
   const cursor = box.querySelector(".cursor");
   const at = (e) => {
@@ -1841,22 +1921,10 @@ function earnedGoldCard(gl, m, events) {
   const best = steps.reduce((a, b) => (b.delta > (a ? a.delta : 0) ? b : a), null);
   const worst = steps.reduce((a, b) => (b.delta < (a ? a.delta : 0) ? b : a), null);
   const swing = (sw, label) => sw && h("div", { class: "eg-swing" }, h("span", {}, label, h("small", { class: "dim num" }, ` ${clock(sw.from)} – ${clock(sw.to)}`)), h("b", { class: "num " + side(sw.delta) }, `${fmt(sw.delta)} ${unit}`));
-  const atMin = [10, 15].map((min) => [min, gl.points.find((p) => p.t >= min * 60)]).filter(([, p]) => p && p.gold !== undefined);
-
-  const card = h("div", { class: "card eg-card" });
-  const tabs = lane ? h("div", { class: "chips eg-views", role: "tablist", "aria-label": "Lead in" }, ...GOLD_VIEWS.map(([k, label]) =>
-    h("button", { type: "button", role: "tab", class: k === view ? "on" : "", "aria-selected": String(k === view),
-      onclick: () => { goldView = k; setPref("goldView", k); card.replaceWith(earnedGoldCard(gl, m, events)); } }, label))) : null;
-  card.append(
-    h("h3", {}, view === "team" ? "Team gold lead" : `Lane ${unit} vs ${gl.opponent}`, readout),
-    tabs || "", box,
+  return { readout, nodes: [box,
     h("div", { class: "axis num" }, h("span", {}, clock(t0)), h("span", {}, clock(t0 + (len - t0) / 3)), h("span", {}, clock(t0 + (len - t0) * 2 / 3)), h("span", {}, clock(len))),
     turned ? h("p", { class: "eg-turn dim" }, `The ${view === "team" ? "game" : "lane"} turned ${end > 0 ? "your way" : "against you"} for good at `, h("b", { class: "num" }, clock(turned.t)), ".") : "",
-    h("div", { class: "eg-swings" }, swing(best, "Biggest gain") || "", swing(worst, "Biggest drop") || ""),
-    lane && atMin.length ? h("div", { class: "eg-at" }, ...atMin.map(([min, p]) => h("span", {}, h("b", {}, `At ${min} min`),
-      h("span", { class: "num " + side(p.gold) }, signed(p.gold) + " gold"), h("span", { class: "num " + side(p.xp) }, signed(p.xp) + " XP"), h("span", { class: "num " + side(p.cs) }, signed(p.cs) + " CS")))) : "",
-    h("p", { class: "dim note" }, "Gold earned (kills, CS, plates, objectives, passive income), from the game's timeline, a point a minute."));
-  return card;
+    h("div", { class: "eg-swings" }, swing(best, "Biggest gain") || "", swing(worst, "Biggest drop") || "")] };
 }
 
 const OBJECTIVES = new Set(["dragon", "baron", "herald", "voidgrubs", "atakhan", "turret", "inhibitor"]);

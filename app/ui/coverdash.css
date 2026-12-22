@@ -16,10 +16,10 @@
 
 /* ---------- tokens */
 :root {
-  --cd-primary: #1e3138; --cd-green: #59ca86; --cd-dark-green: #047857; --cd-amber: #e8b830;
-  --cd-cream: #e9e6e3; --cd-white: #ffffff; --cd-muted: #d4d1ce; --cd-muted-fg: #6b7280; --cd-destructive: #ef4444;
+  --cd-primary: #1e3138; --cd-green: #59ca86; --cd-dark-green: #047454; --cd-amber: #e8b830;
+  --cd-cream: #e9e6e3; --cd-white: #ffffff; --cd-muted: #d4d1ce; --cd-muted-fg: #5f6572; --cd-destructive: #ef4444;
   --cd-border: #e5e5e5; --cd-soft: #f6f4f2; --cd-soft-2: #f1efec;
-  --cd-loss-text: #dc2626;
+  --cd-loss-text: #c72020; --gold-text: #86670f; --on-down: #fff;
   --cd-shadow-sm: 0 1px 3px 0 rgb(0 0 0 / .10), 0 1px 2px -1px rgb(0 0 0 / .10);
   --cd-shadow-md: 0 4px 6px -1px rgb(0 0 0 / .10), 0 2px 4px -2px rgb(0 0 0 / .10);
   --cd-shadow-lg: 0 10px 15px -3px rgb(0 0 0 / .10), 0 4px 6px -4px rgb(0 0 0 / .10);
@@ -33,7 +33,7 @@
   --s1: var(--cd-white); --s2: var(--cd-soft); --s3: var(--cd-soft-2); --track: var(--cd-soft-2);
   --glass: var(--cd-white); --glass-hi: var(--cd-white);
   --line: var(--cd-border); --line2: var(--cd-muted);
-  --text: var(--cd-primary); --dim: var(--cd-muted-fg); --faint: #9ca3af;
+  --text: var(--cd-primary); --dim: var(--cd-muted-fg); --faint: #656c79;
   --accent: var(--cd-primary); --accent-hi: var(--cd-primary); --on-accent: var(--cd-white); --accent-soft: rgba(89, 202, 134, .16);
   --accent-text: var(--cd-dark-green); --frost-strong: var(--cd-primary);
   --up: var(--cd-dark-green); --down: var(--cd-loss-text); --gold: var(--cd-amber); --assist: #3b82f6; --mark: var(--cd-primary); --enemy: #9ca3af;
@@ -63,13 +63,13 @@ body { background: var(--cd-cream); color: var(--cd-primary); font-family: var(-
 .save-bar { border-radius: 0; background: var(--cd-cream); border: 0; border-top: 1px solid var(--cd-muted); box-shadow: none; }
 
 /* ---------- type: bold headlines, semibold card titles, dark-green eyebrows */
-h1, h2, .page-head h1, .sec h2, .mhead h1, .cs-mine h2 { font-weight: 700; letter-spacing: -.015em; }
+h1, h2, .page-head h1, .sec h2, .mhead h1, .cs-who h2 { font-weight: 700; letter-spacing: -.015em; }
 .page-head h1 { font-size: 30px; line-height: 1.15; }
 .sec h2 { font-size: 20px; font-weight: 600; }
 .logo { font-weight: 700; }
 .logo i { background: var(--cd-primary); border-radius: 10px; }
 .logo i .ico { fill: var(--cd-green); }
-.rail-recent h5, .kpi .l, .par-pt .l, .hstats small, .lc > h4 { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--cd-dark-green); }
+.rail-recent h5, .kpi .l, .par-pt .l, .hstats small, .lc > h4 { font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--cd-dark-green); }
 .kpi .v { font-weight: 700; font-size: 30px; letter-spacing: -.02em; }
 .hstats .v { font-weight: 700; font-size: 24px; }
 .par-pt .v { font-weight: 700; }
@@ -176,7 +176,7 @@ a.opgg:hover { color: var(--cd-dark-green); border-bottom-color: var(--cd-dark-g
 /* ---------- clip cards: pictures keep dark labels */
 .cc .th { border-radius: 12px; box-shadow: var(--cd-shadow-sm); }
 .cc.on .th { box-shadow: 0 0 0 2px var(--cd-primary); }
-.cc .th .len, .cc .th .auto { border-radius: 999px; background: rgba(30, 49, 56, .85); color: #fff; }
+.cc .th .len, .cc .th .own { border-radius: 999px; background: rgba(30, 49, 56, .85); color: #fff; }
 .star { background: rgba(30, 49, 56, .7); }
 .cc .acts > button { background: rgba(30, 49, 56, .85); color: #fff; border-color: transparent; }
 .cc .th.empty { background: var(--cd-soft-2); }
@@ -185,7 +185,7 @@ a.opgg:hover { color: var(--cd-dark-green); border-bottom-color: var(--cd-dark-g
 .hrow.win { background: linear-gradient(90deg, rgba(89, 202, 134, .14), transparent 30%), var(--cd-white); }
 .hrow.loss { background: linear-gradient(90deg, rgba(239, 68, 68, .08), transparent 30%), var(--cd-white); }
 .hrow:hover { box-shadow: var(--cd-shadow-md); }
-.hr-k { font-size: 18px; font-weight: 700; }
+.hr-k > span { font-size: 17px; font-weight: 700; }
 .ring-track { stroke: var(--cd-soft-2); }
 
 /* ---------- champ select */
@@ -194,11 +194,6 @@ a.opgg:hover { color: var(--cd-dark-green); border-bottom-color: var(--cd-dark-g
 .champ.xl { border-radius: 12px; }
 
 /* ---------- settings */
-.set-nav { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--cd-white); border: 1px solid var(--cd-border); box-shadow: var(--cd-shadow-sm); top: 0; }
-.set-nav nav button { border-radius: 12px; background: transparent; border: 0; color: var(--cd-muted-fg); }
-.set-nav nav button:hover:not(:disabled) { background: var(--hover); color: var(--cd-primary); }
-.set-nav nav button.active { background: rgba(89, 202, 134, .18); color: var(--cd-primary); }
-.set-back { margin: 0 0 12px; }
 .theme-card { background: var(--cd-white); border: 1px solid var(--cd-border); border-radius: 12px; }
 .theme-card.on { border-color: var(--cd-primary); box-shadow: 0 0 0 1px var(--cd-primary); }
 
