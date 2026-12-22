@@ -385,7 +385,7 @@ function drawTop() {
 }
 
 function drawTabbar() {
-  shell.tabbar.replaceChildren(...Object.entries(TABS).map(([key, t]) =>
+  shell.tabbar.replaceChildren(h("div", { class: "side-brand", "aria-hidden": "true" }, stealth ? plainTitle : [h("img", { src: "icon-64.png", alt: "", width: 28, height: 28 }), "Riftclips"]), ...Object.entries(TABS).map(([key, t]) =>
     h("button", { type: "button", "data-tab": key, onclick: () => switchTab(key) }, icon(t.icon), h("span", {}, t.title))));
 }
 
@@ -742,6 +742,154 @@ function matchList(scr, list) {
   return box;
 }
 
+// ================================================================ the last game
+//
+// The newest game on top of Matches, as on the desktop's Home: its best clip,
+// the result and numbers, and the gold lead with the champions I killed or
+// died to under the moment it happened.
+
+/** My kills, multikills and deaths, in order, each with the other champion. */
+function keyMoments(events) {
+  const mine = events.filter((e) => (e.type === "champion_kill" && ["killer", "victim"].includes(e.involvement)) || (e.type === "multikill" && e.involvement === "killer"));
+  const { groups, merged } = multikillGroups(mine);
+  const out = groups.map((g) => ({ at: g.kills[0], label: g.multi.detail.split(" by ")[0], ev: g.multi, n: g.kills.length, who: (g.kills[0].detail || "").split(" killed ")[1] }));
+  for (const e of mine) {
+    if (merged.has(e) || e.type !== "champion_kill") continue;
+    const died = e.involvement === "victim", who = (e.detail || "").split(" killed ")[died ? 0 : 1];
+    out.push({ at: e, label: died ? `Died to ${who || "an enemy"}` : `Killed ${who || "a champion"}`, ev: e, n: 0, who });
+  }
+  return out.sort((a, b) => a.at.rec_time - b.at.rec_time);
+}
+
+let strips = 0;
+/** `points` are {t, v} and moments carry `t`, on the same clock. */
+function gameStrip({ points, length, moments, onPick, watchable }) {
+  const n = ++strips, W = 1000, H = 100, len = Math.max(length, 1);
+  const X = (t) => clamp(t / len, 0, 1);
+  const plot = h("div", { class: "gs-plot" });
+  if (points.length > 1) {
+    const lo = Math.min(0, ...points.map((p) => p.v)), hi = Math.max(0, ...points.map((p) => p.v));
+    const pad = (hi - lo) * 0.1 || 500;
+    const Y = (v) => H - ((v - (lo - pad)) / ((hi + pad) - (lo - pad))) * H;
+    const zero = Y(0).toFixed(1), end = points[points.length - 1];
+    const line = points.map((p) => `${(X(p.t) * W).toFixed(1)},${Y(p.v).toFixed(1)}`).join(" ");
+    const area = `${(X(points[0].t) * W).toFixed(1)},${zero} ${line} ${(X(end.t) * W).toFixed(1)},${zero}`;
+    const fade = (id, y1, y2, c) => `<linearGradient id="${id}" x1="0" x2="0" y1="${y1}" y2="${y2}"><stop offset="0" style="stop-color:var(${c})" stop-opacity=".32"/><stop offset="1" style="stop-color:var(${c})" stop-opacity=".03"/></linearGradient>`;
+    plot.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs>
+      <clipPath id="gs${n}a"><rect width="${W}" height="${zero}"/></clipPath><clipPath id="gs${n}b"><rect y="${zero}" width="${W}" height="${H}"/></clipPath>
+      ${fade(`gs${n}u`, 0, 1, "--up")}${fade(`gs${n}d`, 1, 0, "--down")}</defs>
+      <polygon points="${area}" fill="url(#gs${n}u)" clip-path="url(#gs${n}a)"/><polygon points="${area}" fill="url(#gs${n}d)" clip-path="url(#gs${n}b)"/>
+      <line x1="0" x2="${W}" y1="${zero}" y2="${zero}" class="gs-zero"/>
+      <polyline points="${line}" class="gs-up" clip-path="url(#gs${n}a)"/><polyline points="${line}" class="gs-down" clip-path="url(#gs${n}b)"/></svg>`;
+    plot.append(endDot(100 * X(end.t), Y(end.v), end.v));
+  }
+  const ns = "http://www.w3.org/2000/svg";
+  const stems = document.createElementNS(ns, "svg");
+  stems.setAttribute("class", "gs-stems");
+  stems.setAttribute("aria-hidden", "true");
+  const faces = moments.map((x) => h("button", { type: "button", class: "gs-face " + (x.ev.involvement === "victim" ? "death" : "kill") + (watchable(x) ? "" : " off"),
+    "aria-label": `${clock(x.t)} ${x.label}`, title: `${clock(x.t)} · ${x.label}`, onclick: () => onPick(x) },
+    champ(x.who, ""), x.n ? h("b", { class: "gs-n num" }, "×" + x.n) : evBadge(x.ev)));
+  const row = h("div", { class: "gs-faces" }, stems, ...faces);
+  // Each face stands at its time, moved aside only as far as its neighbours
+  // need; a busy game uses two or three rows so every face can be tapped.
+  const place = () => {
+    const w = row.clientWidth;
+    if (!w || !faces.length) return;
+    const size = faces[0].offsetWidth, room = size + 10;
+    const lanes = clamp(Math.ceil(faces.length * room / w), 1, 3);
+    const gap = Math.min(room / lanes, (w - size) / Math.max(1, faces.length - 1));
+    const want = moments.map((x) => X(x.t) * w), groups = [];
+    const start = (g) => clamp(g.sum / g.n - (g.n - 1) * gap / 2, size / 2, w - size / 2 - (g.n - 1) * gap);
+    for (const x of want) {
+      groups.push({ sum: x, n: 1 });
+      for (;;) {
+        const b = groups[groups.length - 1], a = groups[groups.length - 2];
+        b.start = start(b);
+        if (!a || a.start + a.n * gap <= b.start) break;
+        a.sum += b.sum; a.n += b.n; groups.pop();
+      }
+    }
+    const at = groups.flatMap((g) => Array.from({ length: g.n }, (_, i) => g.start + i * gap));
+    const drop = (i) => (i % lanes) * (size + 9);
+    row.style.height = 24 + size + (lanes - 1) * (size + 9) + 8 + "px";
+    stems.replaceChildren(...at.map((x, i) => {
+      const p = document.createElementNS(ns, "path");
+      p.setAttribute("d", `M${want[i].toFixed(1)} 0V5L${x.toFixed(1)} 15V${20 + drop(i)}`);
+      return p;
+    }));
+    faces.forEach((f, i) => { f.style.left = at[i] + "px"; f.style.top = 22 + drop(i) + "px"; });
+  };
+  new ResizeObserver(place).observe(row);
+  return h("div", { class: "game-strip" }, plot, h("div", { class: "axis num" }, ...[0, 1, 2, 3].map((i) => h("span", {}, clock(len * i / 3)))), faces.length ? row : null);
+}
+
+/** The dot on a chart's latest point; `x` and `y` in percent. */
+function endDot(x, y, v) {
+  const dot = h("i", { class: "end-dot " + side(v), "aria-hidden": "true" });
+  dot.style.left = x + "%";
+  dot.style.top = y + "%";
+  return dot;
+}
+
+function lastGame(m) {
+  const card = h("section", { class: "card last", "aria-label": "Last game" });
+  const win = m.r === "win", loss = m.r === "loss";
+  const open = (clip) => go(`#/m/${m.id}${clip ? "?clip=" + clip.id : ""}`);
+  const draw = (d, clips) => {
+    const ready = d !== undefined;
+    const players = d ? withScores(d) : [], me = players.find((p) => p.is_me);
+    const foe = me?.position ? players.find((p) => p.team !== me.team && p.position === me.position) : null;
+    const s = d?.stats || {}, events = d?.events || [];
+    const mine = (clips || []).filter((c) => c.match_id === m.id);
+    const worth = (c) => (c.favorite ? 10 : 0) + (/penta|quadra|triple|double/i.test(c.title || "") ? 6 : /^kill/i.test(c.title || "") ? 4 : /^died/i.test(c.title || "") ? 1 : 2);
+    const lead = [...mine].sort((a, b) => worth(b) - worth(a))[0] || null;
+    const clipAt = (t) => mine.find((c) => t >= c.start - 0.5 && t <= c.end + 0.5) || null;
+    let film = null;
+    if (!stealth && (!ready || lead)) {
+      film = h("button", { type: "button", class: "last-film" + (ready ? "" : " sk"), disabled: !ready, "aria-label": lead ? `Watch: ${lead.title || "clip"}` : "Loading", onclick: () => open(lead) },
+        lead ? h("span", { class: "play-disc" }, icon("playBig")) : null,
+        lead ? h("span", { class: "cl-len num" }, clipLength(lead)) : null);
+      if (lead) fileUrls([lead.thumb]).then((u) => setPicture(film, u.get(lead.thumb))).catch(() => {});
+    }
+    const earned = (d?.goldline?.points || []).filter((p) => Number.isFinite(p.team));
+    // Without the game's timeline there is only the value of items, on the recording's clock.
+    const game = earned.length > 1, points = game ? earned.map((p) => ({ t: p.t, v: p.team })) : (s.gold || []).map((p) => ({ t: p.t, v: p.diff }));
+    const gold = game ? earned[earned.length - 1].team : s.gold_final;
+    const moments = keyMoments(events).map((x) => ({ ...x, t: game && Number.isFinite(x.at.game_time) ? x.at.game_time : x.at.rec_time }));
+    const shown = moments.slice(0, 24);
+    const stat = (value, label, cls) => h("div", {}, h("span", {}, label), h("b", { class: "num " + (cls || "") }, value));
+    put(card,
+      h("div", { class: "last-main" + (film ? " has-film" : "") },
+        h("a", { class: "last-head", href: `#/m/${m.id}`, onclick: (e) => { e.preventDefault(); open(); } },
+          champ(m.c, "lg"),
+          h("div", {}, h("h2", { class: win ? "up" : loss ? "down" : "" }, win ? "Victory" : loss ? "Defeat" : "Last game"),
+            h("p", {}, h("b", {}, m.c || "Unknown"), foe ? h("span", { class: "dim" }, " vs " + foe.champion) : null)),
+          icon("chev")),
+        film ? h("div", { class: "last-clip" }, film, lead ? h("p", {}, h("b", {}, lead.title || "Clip"), h("span", { class: "dim num" }, "at " + clock(lead.start))) : null) : null,
+        h("div", { class: "last-info" },
+          h("p", { class: "last-meta dim num" }, h("span", {}, [shortQueue(queueKey(m)), ago(m.started_at), m.dur ? minutes(m.dur) : ""].filter(Boolean).join(" · ")), lpPill(d?.lp), rowScore(m)),
+          h("div", { class: "last-stats" },
+            stat([`${m.k ?? 0} / `, h("span", { class: "down" }, String(m.d ?? 0)), ` / ${m.a ?? 0}`], "K / D / A"),
+            stat(s.cs_per_min != null ? s.cs_per_min.toFixed(1) : "—", "CS / min"),
+            stat(s.kill_share != null ? Math.round(s.kill_share * 100) + "%" : "—", "KP"),
+            stat(gold != null ? signedShort(gold) : "—", "Gold lead", gold != null ? side(gold) : "")))),
+      !ready ? h("div", { class: "gs-wait sk" })
+        : shown.length || points.length > 1 ? h("div", { class: "last-strip" },
+          h("h3", {}, points.length < 2 ? "Your moments" : shown.length ? "Gold lead and your moments" : "Gold lead"),
+          gameStrip({ points, moments: shown, length: Math.max(m.dur || 0, points.length ? points[points.length - 1].t : 0, shown.length ? shown[shown.length - 1].t : 0),
+            // Faded only when other moments can be watched and this one can't.
+            watchable: (x) => !mine.length || !!clipAt(x.at.rec_time), onPick: (x) => open(clipAt(x.at.rec_time)) }),
+          mine.length && shown.length ? h("p", { class: "dim note" }, moments.length > shown.length ? `First 24 of ${moments.length}. Tap a champion to watch it.` : "Tap a champion to watch it.") : null) : null);
+  };
+  if (data.details.has(m.id) && data.clips) draw(data.details.get(m.id), data.clips);
+  else {
+    draw();
+    Promise.all([loadDetails(m.id).catch(() => null), loadClips().catch(() => [])]).then(([d, clips]) => draw(d, clips));
+  }
+  return card;
+}
+
 // ================================================================ Matches tab
 
 const BATCH = 30;
@@ -767,7 +915,7 @@ async function buildMatches(scr) {
     h("button", { class: q === queueFilter ? "on" : "", role: "tab", "aria-selected": String(q === queueFilter), type: "button", onclick: () => {
       queueFilter = q; setPref("queue", q); scr.el.scrollTop = 0; buildMatches(scr);
     } }, q === "all" ? "All" : shortQueue(q))));
-  put(scr.body, title, scoreboard() ? sbProfile(index) : null, h("div", { class: "sticky-chips" }, chips), scoreboard() ? sbSummary(list.filter((m) => !isPractice(m))) : summary(list.filter((m) => !isPractice(m))),
+  put(scr.body, title, scoreboard() ? sbProfile(index) : null, h("div", { class: "sticky-chips" }, chips), !scoreboard() && list.length ? lastGame(list[0]) : null, scoreboard() ? sbSummary(list.filter((m) => !isPractice(m))) : summary(list.filter((m) => !isPractice(m))),
     list.length ? matchList(scr, list) : h("div", { class: "empty" }, "No matches in this queue."));
 }
 
@@ -892,13 +1040,13 @@ function clipChampion(c) {
 }
 
 /** A clip's card: thumbnail with its length, then its title and when. */
-function clipCard(c, thumbs) {
+function clipCard(c, thumbs, day = true) {
   const th = h("span", { class: "cl-th" }, h("span", { class: "cl-len num" }, clipLength(c)), c.favorite ? h("span", { class: "cl-star", "aria-label": "Favorite" }, icon("star")) : null);
   const url = thumbs.get(c.thumb);
   setPicture(th, url);
   const champ = clipChampion(c);
   return h("a", { class: "cl-card", href: `#/clip/${c.id}`, onclick: (e) => { e.preventDefault(); go(`#/clip/${c.id}`); } },
-    th, h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, [champ, "at " + clock(c.start), dayLabel(c.created_at)].filter(Boolean).join(" · ")));
+    th, h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, [champ, "at " + clock(c.start), day ? dayLabel(c.created_at) : ""].filter(Boolean).join(" · ")));
 }
 
 /** The clips of one match, on its page. */
@@ -922,8 +1070,7 @@ async function buildClips(scr) {
     return;
   }
   const champions = new Map((data.index || []).map((m) => [m.id, m.c]));
-  const search = h("input", { type: "search", value: scr.search || "", placeholder: "Champion or clip title", "aria-label": "Search clips",
-    style: "width:100%;min-height:42px;font-size:16px;margin:6px 0 10px" });
+  const search = h("input", { type: "search", value: scr.search || "", placeholder: "Champion or clip title", "aria-label": "Search clips" });
   const chips = h("div", { class: "chips", role: "tablist", "aria-label": "Which clips" }, ...[["all", "All"], ["fav", "Favorites"]].map(([k, label]) =>
     h("button", { type: "button", role: "tab", class: k === clipFilter ? "on" : "", "aria-selected": String(k === clipFilter), onclick: () => { clipFilter = k; setPref("clipFilter", k); buildClips(scr); } }, label)));
   const grid = h("div", { class: "cl-grid" });
@@ -951,7 +1098,7 @@ async function buildClips(scr) {
         const day = dayLabel(c.created_at);
         if (day !== lastDay) grid.append(h("h3", { style: "grid-column:1/-1" }, day));
         lastDay = day;
-        grid.append(clipCard(c, thumbs));
+        grid.append(clipCard(c, thumbs, false));
       }
       more.disabled = false;
       more.hidden = offset >= list.length;
@@ -1895,6 +2042,7 @@ function goldPlot(gl, m, events, view) {
     <polyline points="${line}" fill="none" style="stroke:var(--up)" stroke-width="2" clip-path="url(#eab${uid})" vector-effect="non-scaling-stroke"/>
     <polyline points="${line}" fill="none" style="stroke:var(--down)" stroke-width="2" clip-path="url(#ebe${uid})" vector-effect="non-scaling-stroke"/>
     <line class="cursor" x1="0" x2="0" y1="0" y2="${H}" vector-effect="non-scaling-stroke" visibility="hidden"/></svg>`;
+  box.append(endDot(100 * X(g[g.length - 1].t) / W, 100 * Y(end) / H, end));
   const cursor = box.querySelector(".cursor");
   const at = (e) => {
     const r = box.getBoundingClientRect();

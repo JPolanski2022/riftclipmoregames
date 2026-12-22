@@ -238,6 +238,8 @@ Video and posters always sit on pure black (#000) inside the player frame. That 
 ### Current scale (`app/ui/polish.css`)
 `polish.css` loads last and sets the finish for all six looks; where it differs from the sizes above, it wins. Page titles are 30px, card titles 16px at 600, KPI values 26px, and the result on Home 36px. Card padding is 20px by 22px. Switches, sliders and select arrows are drawn from the look's tokens. Linen's cards are lighter than its page, with a hairline and 12px corners.
 
+The website has its own `web/site/polish.css`, also loaded last, with the same idea for all its themes and layouts: 34px page titles, open numbers with hairlines instead of boxed tiles, the last game drawn on top of Matches (not in the Scoreboard layout), and a left sidebar from 1000px wide in place of the bottom bar.
+
 ### Heading font (supported variation)
 Settings, under Appearance, offers a **Heading font** with Inter as the default and 15 alternates: Barlow Semi Condensed, Oswald, Saira Semi Condensed, Rajdhani, Chakra Petch, Archivo Narrow, Manrope, Exo 2, Titillium Web, Kanit, Bricolage Grotesque, Schibsted Grotesk, Red Hat Display, IBM Plex Sans Condensed, and Fraunces. Each one is self-hosted as a single weight.
 
