@@ -1459,7 +1459,7 @@ function championsCard(list) {
           h("span", { class: "dim num" }, shortDate(e.games[0].started_at)));
         return open === e.name ? [row, latest(e)] : [row];
       }),
-      h("div", { class: "dim ch-note" }, "Click a champion for its latest games. CS per minute counts games whose length is known (your own recordings, and games Fill from Riot or the client's match history filled in)."));
+      h("div", { class: "dim ch-note" }, "Click a champion for its latest games. CS per minute counts games whose length is known (your own recordings, and games the client's match history filled in)."));
   };
   draw();
   const card = RiftInsights.card("Champions", `${all.length} played`, body);
