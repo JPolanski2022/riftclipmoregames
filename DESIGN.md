@@ -235,6 +235,9 @@ Video and posters always sit on pure black (#000) inside the player frame. That 
 - **Control** (550, 13px, 20px line): buttons, segmented options and chips (chips use 12px).
 - **Label** (500, 12px, sentence case): stat captions, table headers, counts and Recent day headers, in Text Dim or Text Faint. Axis ticks and calendar cells drop to 11.5px or 10.5px.
 
+### Current scale (`app/ui/polish.css`)
+`polish.css` loads last and sets the finish for all six looks; where it differs from the sizes above, it wins. Page titles are 30px, card titles 16px at 600, KPI values 26px, and the result on Home 36px. Card padding is 20px by 22px. Switches, sliders and select arrows are drawn from the look's tokens. Linen's cards are lighter than its page, with a hairline and 12px corners.
+
 ### Heading font (supported variation)
 Settings, under Appearance, offers a **Heading font** with Inter as the default and 15 alternates: Barlow Semi Condensed, Oswald, Saira Semi Condensed, Rajdhani, Chakra Petch, Archivo Narrow, Manrope, Exo 2, Titillium Web, Kanit, Bricolage Grotesque, Schibsted Grotesk, Red Hat Display, IBM Plex Sans Condensed, and Fraunces. Each one is self-hosted as a single weight.
 
@@ -317,6 +320,9 @@ Right-aligned tabular values (20px/650) over 12px Text Dim captions, separated b
 
 ### Moment timeline (signature)
 A 6px Surface 3 track under the player. The played portion fills in Rift Blue and a 2px white playhead marks the position. Event markers are 20px squares with 5px corners: Win Green for kills, Loss Red for deaths, Assist Cyan for assists, Gold for objectives, and a muted rose for enemy events. Each marker has a cutout ring and lifts 2px on hover. Saved clips show as faint white ranges, and the clip currently playing shows as a gold range with a gold inset line. A clip being cut appears as a Rift Blue Wash range with 10px by 26px accent handles. Small stars under the track toggle favorites in gold. When only the clips survive without the full recording, the track turns into faint diagonal hatching and only the clip ranges stay solid.
+
+### The game as a picture (signature, Home)
+The last game leads with its best clip in a contained 16:9 frame, beside the result and four stats. Under it, the gold lead over time (green above zero, red below), with the champions I killed or died to standing at their moments: a green or red ring plus a kill or skull badge, so colour never carries it alone. Close moments spread apart and keep a thin line to their true time. Names and times show on hover and focus.
 
 ### Clip card
 A borderless 16:9 thumbnail with 10px corners and an inset hairline that brightens on hover. The duration chip sits bottom-right (black 75%, tabular) and an event badge sits top-left. A round 28px star sits top-right, turning gold when on. Title (13.5px/600) and dim metadata sit below the image, not over it. Secondary actions fade in on hover or focus. A selected card gets a 2px Rift Blue ring.
