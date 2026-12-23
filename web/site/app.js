@@ -385,7 +385,7 @@ function drawTop() {
 }
 
 function drawTabbar() {
-  shell.tabbar.replaceChildren(...Object.entries(TABS).map(([key, t]) =>
+  shell.tabbar.replaceChildren(h("div", { class: "side-brand", "aria-hidden": "true" }, stealth ? plainTitle : [h("img", { src: "icon-64.png", alt: "", width: 28, height: 28 }), "Riftclips"]), ...Object.entries(TABS).map(([key, t]) =>
     h("button", { type: "button", "data-tab": key, onclick: () => switchTab(key) }, icon(t.icon), h("span", {}, t.title))));
 }
 
@@ -742,6 +742,102 @@ function matchList(scr, list) {
   return box;
 }
 
+// ================================================================ the last game
+//
+// The newest game on top of Matches, as on the desktop's Home: its best clip,
+// the result and numbers, and the gold lead with the champions I killed or
+// died to under the moment it happened.
+
+/** My kills, multikills and deaths, in order, each with the other champion. */
+function keyMoments(events) {
+  const mine = events.filter((e) => (e.type === "champion_kill" && ["killer", "victim"].includes(e.involvement)) || (e.type === "multikill" && e.involvement === "killer"));
+  const { groups, merged } = multikillGroups(mine);
+  const out = groups.map((g) => ({ at: g.kills[0], label: g.multi.detail.split(" by ")[0], ev: g.multi, n: g.kills.length, who: (g.kills[0].detail || "").split(" killed ")[1], all: g.kills.map((k) => (k.detail || "").split(" killed ")[1]) }));
+  for (const e of mine) {
+    if (merged.has(e) || e.type !== "champion_kill") continue;
+    const died = e.involvement === "victim", who = (e.detail || "").split(" killed ")[died ? 0 : 1];
+    out.push({ at: e, label: died ? `Died to ${who || "an enemy"}` : `Killed ${who || "a champion"}`, ev: e, n: 0, who });
+  }
+  return out.sort((a, b) => a.at.rec_time - b.at.rec_time);
+}
+
+/** What the game's picture needs: the gold lead (earned gold on the game's
+ *  clock, or the value of items on the recording's), my moments, objectives. */
+function gameLine(d, m) {
+  const events = d?.events || [], s = d?.stats || {};
+  const earned = (d?.goldline?.points || []).filter((p) => Number.isFinite(p.team)), game = earned.length > 1;
+  const points = game ? earned.map((p) => ({ t: p.t, v: p.team })) : (s.gold || []).map((p) => ({ t: p.t, v: p.diff }));
+  const at = (e) => (game && Number.isFinite(e.game_time) ? e.game_time : e.rec_time);
+  const moments = keyMoments(events).map((x) => ({ ...x, t: at(x.at), death: x.ev.involvement === "victim" }));
+  const marks = events.filter((e) => OBJECTIVES.has(e.type) && e.type !== "turret").map((e) => ({ t: at(e), ours: e.involvement !== "enemy", label: `${clock(at(e))} · ${e.detail}` }));
+  return { points, moments, marks, game, length: Math.max(m.dur || m.duration || 0, points.length ? points[points.length - 1].t : 0, moments.length ? moments[moments.length - 1].t : 0) };
+}
+const gameTitle = (line) => (line.points.length < 2 ? "Your moments" : line.moments.length ? "Gold lead and your moments" : "Gold lead");
+
+/** gameStrip (insights.js) with this page's icons. */
+function drawGame(line, o) {
+  return RiftInsights.gameStrip({ ...line, ticks: 4, tick: clock, label: (x) => `${clock(x.t)} · ${x.label}${x.all ? ": " + x.all.join(", ") : ""}`,
+    face: (x) => [x.all?.length > 1 ? RiftInsights.splitFace(x.all.map((c) => champ(c, ""))) : champ(x.who, ""), x.n ? h("b", { class: "gs-n num" }, "×" + x.n) : evBadge(x.ev)], ...o });
+}
+
+/** The dot on a chart's latest point; `x` and `y` in percent. */
+function endDot(x, y, v) {
+  return h("i", { class: "gs-dot " + side(v), "aria-hidden": "true", style: `left:${x}%;top:${y}%` });
+}
+
+function lastGame(m) {
+  const card = h("section", { class: "card last", "aria-label": "Last game" });
+  const win = m.r === "win", loss = m.r === "loss";
+  const open = (clip) => go(`#/m/${m.id}${clip ? "?clip=" + clip.id : ""}`);
+  const draw = (d, clips) => {
+    const ready = d !== undefined;
+    const players = d ? withScores(d) : [], me = players.find((p) => p.is_me);
+    const foe = me?.position ? players.find((p) => p.team !== me.team && p.position === me.position) : null;
+    const s = d?.stats || {};
+    const mine = (clips || []).filter((c) => c.match_id === m.id);
+    const worth = (c) => (c.favorite ? 10 : 0) + (/penta|quadra|triple|double/i.test(c.title || "") ? 6 : /^kill/i.test(c.title || "") ? 4 : /^died/i.test(c.title || "") ? 1 : 2);
+    const lead = [...mine].sort((a, b) => worth(b) - worth(a))[0] || null;
+    const clipAt = (t) => mine.find((c) => t >= c.start - 0.5 && t <= c.end + 0.5) || null;
+    let film = null;
+    if (!stealth && (!ready || lead)) {
+      film = h("button", { type: "button", class: "last-film" + (ready ? "" : " sk"), disabled: !ready, "aria-label": lead ? `Watch: ${lead.title || "clip"}` : "Loading", onclick: () => open(lead) },
+        lead ? h("span", { class: "play-disc" }, icon("playBig")) : null,
+        lead ? h("span", { class: "cl-len num" }, clipLength(lead)) : null);
+      if (lead) fileUrls([lead.thumb]).then((u) => setPicture(film, u.get(lead.thumb))).catch(() => {});
+    }
+    const line = gameLine(d, m), { points, moments } = line;
+    const gold = line.game ? points[points.length - 1].v : s.gold_final;
+    const stat = (value, label, cls) => h("div", {}, h("span", {}, label), h("b", { class: "num " + (cls || "") }, value));
+    put(card,
+      h("div", { class: "last-main" + (film ? " has-film" : "") },
+        h("a", { class: "last-head", href: `#/m/${m.id}`, onclick: (e) => { e.preventDefault(); open(); } },
+          champ(m.c, "lg"),
+          h("div", {}, h("h2", { class: win ? "up" : loss ? "down" : "" }, win ? "Victory" : loss ? "Defeat" : "Last game"),
+            h("p", {}, h("b", {}, m.c || "Unknown"), foe ? h("span", { class: "dim" }, " vs " + foe.champion) : null)),
+          icon("chev")),
+        film ? h("div", { class: "last-clip" }, film, lead ? h("p", {}, h("b", {}, lead.title || "Clip"), h("span", { class: "dim num" }, "at " + clock(lead.start))) : null) : null,
+        h("div", { class: "last-info" },
+          h("p", { class: "last-meta dim num" }, h("span", {}, [shortQueue(queueKey(m)), ago(m.started_at), m.dur ? minutes(m.dur) : ""].filter(Boolean).join(" · ")), lpPill(d?.lp), rowScore(m)),
+          h("div", { class: "last-stats" },
+            stat([`${m.k ?? 0} / `, h("span", { class: "down" }, String(m.d ?? 0)), ` / ${m.a ?? 0}`], "K / D / A"),
+            stat(s.cs_per_min != null ? s.cs_per_min.toFixed(1) : "—", "CS / min"),
+            stat(s.kill_share != null ? Math.round(s.kill_share * 100) + "%" : "—", "KP"),
+            stat(gold != null ? signedShort(gold) : "—", "Gold lead", gold != null ? side(gold) : "")))),
+      !ready ? h("div", { class: "gs-wait sk" })
+        : moments.length || points.length > 1 ? h("div", { class: "last-strip" },
+          h("h3", {}, gameTitle(line)),
+          // Faded only when other moments can be watched and this one can't.
+          drawGame(line, { off: (x) => mine.length && !clipAt(x.at.rec_time), onPick: (x) => open(clipAt(x.at.rec_time)) }),
+          mine.length && moments.length ? h("p", { class: "dim note" }, "Tap a champion to watch it.") : null) : null);
+  };
+  if (data.details.has(m.id) && data.clips) draw(data.details.get(m.id), data.clips);
+  else {
+    draw();
+    Promise.all([loadDetails(m.id).catch(() => null), loadClips().catch(() => [])]).then(([d, clips]) => draw(d, clips));
+  }
+  return card;
+}
+
 // ================================================================ Matches tab
 
 const BATCH = 30;
@@ -767,7 +863,7 @@ async function buildMatches(scr) {
     h("button", { class: q === queueFilter ? "on" : "", role: "tab", "aria-selected": String(q === queueFilter), type: "button", onclick: () => {
       queueFilter = q; setPref("queue", q); scr.el.scrollTop = 0; buildMatches(scr);
     } }, q === "all" ? "All" : shortQueue(q))));
-  put(scr.body, title, scoreboard() ? sbProfile(index) : null, h("div", { class: "sticky-chips" }, chips), scoreboard() ? sbSummary(list.filter((m) => !isPractice(m))) : summary(list.filter((m) => !isPractice(m))),
+  put(scr.body, title, scoreboard() ? sbProfile(index) : null, h("div", { class: "sticky-chips" }, chips), !scoreboard() && list.length ? lastGame(list[0]) : null, scoreboard() ? sbSummary(list.filter((m) => !isPractice(m))) : summary(list.filter((m) => !isPractice(m))),
     list.length ? matchList(scr, list) : h("div", { class: "empty" }, "No matches in this queue."));
 }
 
@@ -892,13 +988,13 @@ function clipChampion(c) {
 }
 
 /** A clip's card: thumbnail with its length, then its title and when. */
-function clipCard(c, thumbs) {
+function clipCard(c, thumbs, day = true) {
   const th = h("span", { class: "cl-th" }, h("span", { class: "cl-len num" }, clipLength(c)), c.favorite ? h("span", { class: "cl-star", "aria-label": "Favorite" }, icon("star")) : null);
   const url = thumbs.get(c.thumb);
   setPicture(th, url);
   const champ = clipChampion(c);
   return h("a", { class: "cl-card", href: `#/clip/${c.id}`, onclick: (e) => { e.preventDefault(); go(`#/clip/${c.id}`); } },
-    th, h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, [champ, "at " + clock(c.start), dayLabel(c.created_at)].filter(Boolean).join(" · ")));
+    th, h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, [champ, "at " + clock(c.start), day ? dayLabel(c.created_at) : ""].filter(Boolean).join(" · ")));
 }
 
 /** The clips of one match, on its page. */
@@ -922,8 +1018,7 @@ async function buildClips(scr) {
     return;
   }
   const champions = new Map((data.index || []).map((m) => [m.id, m.c]));
-  const search = h("input", { type: "search", value: scr.search || "", placeholder: "Champion or clip title", "aria-label": "Search clips",
-    style: "width:100%;min-height:42px;font-size:16px;margin:6px 0 10px" });
+  const search = h("input", { type: "search", value: scr.search || "", placeholder: "Champion or clip title", "aria-label": "Search clips" });
   const chips = h("div", { class: "chips", role: "tablist", "aria-label": "Which clips" }, ...[["all", "All"], ["fav", "Favorites"]].map(([k, label]) =>
     h("button", { type: "button", role: "tab", class: k === clipFilter ? "on" : "", "aria-selected": String(k === clipFilter), onclick: () => { clipFilter = k; setPref("clipFilter", k); buildClips(scr); } }, label)));
   const grid = h("div", { class: "cl-grid" });
@@ -951,7 +1046,7 @@ async function buildClips(scr) {
         const day = dayLabel(c.created_at);
         if (day !== lastDay) grid.append(h("h3", { style: "grid-column:1/-1" }, day));
         lastDay = day;
-        grid.append(clipCard(c, thumbs));
+        grid.append(clipCard(c, thumbs, false));
       }
       more.disabled = false;
       more.hidden = offset >= list.length;
@@ -1171,7 +1266,7 @@ async function buildMatch(scr, id, selectedClip) {
       opgg.enemies ? ext(opgg.enemies, "Enemy team") : null) : null);
 
   const clipsHere = (await loadClips().catch(() => [])).filter((c) => c.match_id === id);
-  const timeline = timelineCard(d.events || [], clipsHere, m, selectedClip);
+  const timeline = timelineCard(d.events || [], clipsHere, m, selectedClip, players);
   const cards = (...list) => h("div", { class: "mt-cards" }, ...list.filter(Boolean));
   const laning = () => cards(laneCard(d), numbersCard(d, m));
   const fights = () => cards(deathsOnline(d), window.RiftInsights?.fightsCard?.(d.deaths, { timeOf: (t) => recTime(d.events || [], t) }), damageCard(players));
@@ -1180,8 +1275,8 @@ async function buildMatch(scr, id, selectedClip) {
   const hasBuild = me?.build || d.build_path?.items?.length || d.build_path?.skills?.length;
   // The Scoreboard look keeps the timeline on top and opens on the scoreboard.
   const tabs = scoreboard()
-    ? [["team", "Teams", () => cards(sbScoreboard(players, opgg.players || [], m), sbAnalysis(players), goldCard(s, m, d), objectivesCard(d))]]
-    : [["summary", "Summary", () => cards(timeline, goldCard(s, m, d))]];
+    ? [["team", "Teams", () => cards(sbScoreboard(players, opgg.players || [], m), sbAnalysis(players), goldCard(m, d, timeline), objectivesCard(d))]]
+    : [["summary", "Summary", () => cards(timeline, goldCard(m, d, timeline))]];
   if (hasLane) tabs.push(["laning", "Laning", laning]);
   tabs.push(["fights", "Fights", fights]);
   if (!scoreboard()) tabs.push(["team", "Teams", () => cards(teamsCard(players, opgg.players || []), objectivesCard(d))]);
@@ -1805,56 +1900,27 @@ function buildPathCard(d) {
 /** The gold lead over the game. With the game's timeline (read by Riftclips
  *  on the PC after the game): gold the team actually earned. Otherwise the
  *  value of items. */
-function goldCard(s, m, d) {
-  const gl = d && d.goldline;
-  if (gl && gl.points && gl.points.length > 1) {
-    const plot = goldPlot(gl, m, d.events || [], "team");
-    return h("div", { class: "card eg-card" }, h("h3", {}, "Team gold lead", plot.readout), ...plot.nodes);
-  }
-  const g = s.gold || [];
-  const readout = h("span", { class: "r num " + side(s.gold_final) });
-  const rest = () => { readout.className = "r num " + side(s.gold_final); readout.textContent = `peak ${signedShort(s.gold_peak)} · end ${signedShort(s.gold_final)}`; };
-  const head = h("h3", {}, "Item gold lead", g.length > 1 ? readout : null);
-  if (g.length < 2) return h("div", { class: "card" }, head, h("div", { class: "dim" }, "Not recorded for this match."));
-  rest();
-  const W = 400, H = 112;
-  const len = m.duration || g[g.length - 1].t || 1;
-  const lo = Math.min(0, ...g.map((p) => p.diff)), hi = Math.max(0, ...g.map((p) => p.diff));
-  const pad = (hi - lo) * 0.12 || 500;
-  const Y = (v) => H - ((v - (lo - pad)) / ((hi + pad) - (lo - pad))) * H;
-  const X = (t) => clamp(t / len, 0, 1) * W;
-  const zero = Y(0);
-  const line = g.map((p) => `${X(p.t).toFixed(1)},${Y(p.diff).toFixed(1)}`).join(" ");
-  const area = `${X(g[0].t).toFixed(1)},${zero.toFixed(1)} ${line} ${X(g[g.length - 1].t).toFixed(1)},${zero.toFixed(1)}`;
-  const box = h("div", { class: "chartbox", role: "img", "aria-label": `Gold lead over the game: peak ${signed(s.gold_peak)}, end ${signed(s.gold_final)}` });
-  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="chart" aria-hidden="true">
-    <defs><clipPath id="ab"><rect x="0" y="0" width="${W}" height="${zero}"/></clipPath><clipPath id="be"><rect x="0" y="${zero}" width="${W}" height="${H}"/></clipPath>
-    <linearGradient id="gp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--up)" stop-opacity=".4"/><stop offset="1" style="stop-color:var(--up)" stop-opacity="0"/></linearGradient>
-    <linearGradient id="gn" x1="0" y1="1" x2="0" y2="0"><stop offset="0" style="stop-color:var(--down)" stop-opacity=".4"/><stop offset="1" style="stop-color:var(--down)" stop-opacity="0"/></linearGradient></defs>
-    <line x1="0" x2="${W}" y1="${zero}" y2="${zero}" stroke="rgba(255,255,255,.25)" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>
-    <polygon points="${area}" fill="url(#gp)" clip-path="url(#ab)"/><polygon points="${area}" fill="url(#gn)" clip-path="url(#be)"/>
-    <polyline points="${line}" fill="none" style="stroke:var(--up)" stroke-width="2" clip-path="url(#ab)" vector-effect="non-scaling-stroke"/>
-    <polyline points="${line}" fill="none" style="stroke:var(--down)" stroke-width="2" clip-path="url(#be)" vector-effect="non-scaling-stroke"/>
-    <line class="cursor" x1="0" x2="0" y1="0" y2="${H}" vector-effect="non-scaling-stroke" visibility="hidden"/></svg>`;
-  // Drag across the chart (finger or mouse) to read the lead at any minute.
-  const cursor = box.querySelector(".cursor");
-  const at = (e) => {
-    const r = box.getBoundingClientRect();
-    const t = clamp((e.clientX - r.left) / r.width, 0, 1) * len;
-    let best = g[0];
-    for (const p of g) if (Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
-    cursor.setAttribute("x1", X(best.t)); cursor.setAttribute("x2", X(best.t)); cursor.setAttribute("visibility", "visible");
-    readout.className = "r num " + side(best.diff);
-    readout.textContent = `${clock(best.t)} · ${signed(best.diff)}`;
+/** The game as a picture, on every match page: drag across the line to read
+ *  the lead; tap a champion to load its clip into the player (`timeline`). */
+function goldCard(m, d, timeline) {
+  const line = gameLine(d, m), { points, moments } = line;
+  if (points.length < 2 && !moments.length) return h("div", { class: "card" }, h("h3", {}, "Gold lead"), h("div", { class: "dim" }, "Not recorded for this match."));
+  const end = points.length > 1 ? points[points.length - 1].v : null;
+  const readout = h("span", { class: "r num" });
+  const read = (p) => {
+    readout.className = "r num " + side(p ? p.v : end);
+    readout.textContent = p ? `${clock(p.t)} · ${signed(p.v)}` : `${signedShort(end)}${line.game ? "" : " in items"}`;
   };
-  const end = () => { cursor.setAttribute("visibility", "hidden"); rest(); };
-  box.addEventListener("pointerdown", (e) => { box.setPointerCapture(e.pointerId); at(e); });
-  box.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" || box.hasPointerCapture(e.pointerId)) at(e); });
-  box.addEventListener("pointerup", end);
-  box.addEventListener("pointercancel", end);
-  box.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") end(); });
-  const q = (f) => clock(len * f);
-  return h("div", { class: "card" }, head, box, h("div", { class: "axis num" }, h("span", {}, "00:00"), h("span", {}, q(1 / 3)), h("span", {}, q(2 / 3)), h("span", {}, clock(len))));
+  if (end !== null) read(null);
+  const clips = !!timeline?.hasClips, note = moments.length ? h("p", { class: "dim note", role: "status" }, clips ? "Tap a champion to watch it." : "Tap a champion to see when it was.") : null;
+  const strip = drawGame(line, { onHover: end !== null ? read : null, off: (x) => clips && !timeline.canWatch(x.at.rec_time),
+    onPick: (x) => {
+      const played = clips && timeline.watch(x.at.rec_time, x.label);
+      note.textContent = `${clock(x.t)} · ${x.label}${x.all ? ": " + x.all.join(", ") : ""}${played || !clips ? "" : ". Not in a clip that's online."}`;
+    } });
+  // Which minute won or lost the most, and when the lead changed hands for good.
+  const rest = line.game ? goldPlot(d.goldline, m, d.events || [], "team").nodes.slice(2) : [];
+  return h("div", { class: "card eg-card game-card" }, h("h3", {}, gameTitle(line), end !== null ? readout : null), strip, note, ...rest);
 }
 
 /** Game time to recording time, from the nearest event that has both. */
@@ -1895,6 +1961,7 @@ function goldPlot(gl, m, events, view) {
     <polyline points="${line}" fill="none" style="stroke:var(--up)" stroke-width="2" clip-path="url(#eab${uid})" vector-effect="non-scaling-stroke"/>
     <polyline points="${line}" fill="none" style="stroke:var(--down)" stroke-width="2" clip-path="url(#ebe${uid})" vector-effect="non-scaling-stroke"/>
     <line class="cursor" x1="0" x2="0" y1="0" y2="${H}" vector-effect="non-scaling-stroke" visibility="hidden"/></svg>`;
+  box.append(endDot(100 * X(g[g.length - 1].t) / W, 100 * Y(end) / H, end));
   const cursor = box.querySelector(".cursor");
   const at = (e) => {
     const r = box.getBoundingClientRect();
@@ -1929,6 +1996,7 @@ function goldPlot(gl, m, events, view) {
 
 const OBJECTIVES = new Set(["dragon", "baron", "herald", "voidgrubs", "atakhan", "turret", "inhibitor"]);
 let timelineAll = pref("timelineAll", "0") === "1";
+let timelineFaces = pref("timelineFaces", "0") === "1";
 
 const EV_PATHS = {
   sword: "M6.2 3l7.6 7.6-2.2 2.2L4 5.2V3zm11.6 0H20v2.2l-7.6 7.6-2.2-2.2zM3.5 16.9l3.6-3.6 3.6 3.6-1.4 1.4-.7-.7-2.2 2.2.7.7L5.7 22l-3.6-3.6 1.4-1.4.7.7 2.2-2.2zm17 0-1.4 1.4-.7-.7-2.2 2.2.7.7-1.4 1.4-3.6-3.6 1.4-1.4.7.7 2.2-2.2-.7-.7 1.4-1.4z",
@@ -1974,6 +2042,34 @@ function evBadge(e, big) {
   return el;
 }
 
+/** Portraits close together take more rows above the track, which moves down
+ *  by as much (--tl-up). */
+function layMarkers(bar, items, len) {
+  const size = 26, step = size + 8, ns = "http://www.w3.org/2000/svg";
+  const stems = document.createElementNS(ns, "svg");
+  stems.setAttribute("class", "tl-stems");
+  stems.setAttribute("aria-hidden", "true");
+  bar.prepend(stems);
+  const observer = new ResizeObserver(() => {
+    const w = bar.clientWidth;
+    if (!w || !items.length) return;
+    const want = items.map((it) => clamp(it.t / len, 0, 1) * w), at = RiftInsights.layoutFaces(want, w, size);
+    const up = 10 + step * Math.max(...at.map((a) => a.row)), track = 30 + up;
+    bar.style.setProperty("--tl-up", up + "px");
+    items.forEach(({ el }, i) => {
+      el.style.left = at[i].x + "px";
+      el.style.top = track - 10 - step * at[i].row - (size + el.offsetHeight) / 2 + "px";
+    });
+    stems.replaceChildren(...at.map((a, i) => {
+      const p = document.createElementNS(ns, "path");
+      p.setAttribute("d", `M${a.x.toFixed(1)} ${track - 12 - step * a.row}V${track - 7}L${want[i].toFixed(1)} ${track - 1}`);
+      return p;
+    }));
+  });
+  observer.observe(bar);
+  return observer;
+}
+
 const MULTI_COUNT = { "Double kill": 2, "Triple kill": 3, "Quadra kill": 4, "Penta kill": 5 };
 
 /**
@@ -1992,10 +2088,11 @@ function multikillGroups(events) {
       .sort((a, b) => a.rec_time - b.rec_time).slice(-n);
     if (mine.length < 2) continue;
     const grewFrom = groups.findIndex((g) => g.kills.some((k) => mine.includes(k)));
-    if (grewFrom >= 0) groups.splice(grewFrom, 1);
-    groups.push({ multi: m, kills: mine });
+    const group = { multi: m, kills: mine, steps: [m] };
+    if (grewFrom >= 0) { group.steps = [...groups[grewFrom].steps, m]; groups.splice(grewFrom, 1); }
+    groups.push(group);
   }
-  return { groups, merged: new Set(groups.flatMap((g) => [...g.kills, g.multi])) };
+  return { groups, merged: new Set(groups.flatMap((g) => [...g.kills, ...g.steps])) };
 }
 
 /**
@@ -2008,7 +2105,15 @@ function multikillGroups(events) {
  * thumbnail and a play button: the video is fetched only once play is
  * pressed. After that, other moments play straight away.
  */
-function timelineCard(events, clips, m, selectedClip) {
+function timelineCard(events, clips, m, selectedClip, players) {
+  // The other champion in a kill, when it was a player of this match.
+  const championOf = (e) => {
+    if (e.type !== "champion_kill") return null;
+    const [killer, victim] = (e.detail || "").split(" killed "), who = e.involvement === "victim" ? killer : victim;
+    // Imported matches have no players: anything not a turret, minion or monster is a champion.
+    const known = players.length ? players.some((p) => p.champion === who) : !!who && !/turret|minion|tower|monster|dragon|baron|herald|unknown/i.test(who);
+    return known ? who : null;
+  };
   const kind = (e) => {
     if (e.type === "champion_kill") return { killer: "kill", victim: "death", assist: "assist" }[e.involvement] || "other";
     if (OBJECTIVES.has(e.type)) return e.involvement === "enemy" ? "theirs" : "ours";
@@ -2088,6 +2193,7 @@ function timelineCard(events, clips, m, selectedClip) {
   const side = h("div", { class: "card mw-side" });
   let listOpen = false;
 
+  let layObserver = null;
   const draw = () => {
     const shown = events.map((e) => [e, kind(e)]).filter(([, k]) => k && (timelineAll || k !== "other"));
     const { groups, merged } = multikillGroups(shown.map(([e]) => e));
@@ -2110,11 +2216,14 @@ function timelineCard(events, clips, m, selectedClip) {
     }
     markBands();
     const items = [];
-    const add = (t, e, label, n) => {
-      const el = evBadge(e, n || e.type === "baron" || e.type === "atakhan");
+    const add = (t, e, label, n, kills) => {
+      const kill = kills?.[0];
+      const who = timelineFaces && championOf(kill || e);
+      const el = who ? h("span", { class: `tl-face ${{ killer: "kill", victim: "death", assist: "assist" }[(kill || e).involvement] || "other"}${kills ? " multi" : ""}` }, kills ? RiftInsights.splitFace(kills.map((k) => champ(championOf(k) || "?", ""))) : champ(who, ""), n ? h("b", { class: "mk-n" }, "×" + n) : evBadge(e))
+        : evBadge(e, n || e.type === "baron" || e.type === "atakhan");
       el.classList.add("tl-marker");
       if (clips.length && !clipAt(t)) el.classList.add("off");
-      if (n) { el.classList.add("multi"); el.append(h("b", { class: "mk-n" }, String(n))); }
+      if (n && !who) { el.classList.add("multi"); el.append(h("b", { class: "mk-n" }, String(n))); }
       el.style.left = pct(t);
       bar.append(el);
       items.push({ t, label, el });
@@ -2125,8 +2234,10 @@ function timelineCard(events, clips, m, selectedClip) {
       if ((e.type === "first_blood" || e.type === "ace") && shown.some(([o]) => o.type === "champion_kill" && Math.abs(o.rec_time - e.rec_time) < 1.5)) continue;
       add(e.rec_time, e, e.detail || e.type);
     }
-    for (const g of groups) add(g.kills[0].rec_time, g.multi, `${g.multi.detail}\n${g.kills.map((k) => k.detail).join("\n")}`, g.kills.length);
+    for (const g of groups) add(g.kills[0].rec_time, g.multi, `${g.multi.detail}\n${g.kills.map((k) => k.detail).join("\n")}`, g.kills.length, g.kills);
     items.sort((a, b) => a.t - b.t);
+    layObserver?.disconnect();
+    if (timelineFaces) layObserver = layMarkers(bar, items, len);
     playhead = h("div", { class: "tl-playhead", hidden: true });
     bar.append(playhead);
     movePlayhead();
@@ -2145,8 +2256,11 @@ function timelineCard(events, clips, m, selectedClip) {
       const w = bar.clientWidth, x = (it.t / len) * w, half = Math.min(140, w / 2);
       tip.style.left = clamp(x, half, w - half) + "px";
     };
-    const nearest = (clientX, reach) => {
+    const nearest = (clientX, reach, clientY) => {
       const r = bar.getBoundingClientRect();
+      // Portraits stand in rows: the one under the finger counts, not the nearest in time.
+      const hit = timelineFaces && items.map((it) => { const b = it.el.getBoundingClientRect(); return [Math.hypot(b.left + b.width / 2 - clientX, b.top + b.height / 2 - clientY), it]; }).sort((a, b) => a[0] - b[0])[0];
+      if (hit && hit[0] <= 24) return hit[1];
       const t = (clamp(clientX - r.left, 0, r.width) / r.width) * len;
       let best = null;
       for (const it of items) if (!best || Math.abs(it.t - t) < Math.abs(best.t - t)) best = it;
@@ -2155,10 +2269,10 @@ function timelineCard(events, clips, m, selectedClip) {
       return c ? { t: Math.max(c.start, t), label: c.title || "Clip", clip: c } : null;
     };
     let down = null, moved = false;
-    bar.addEventListener("pointerdown", (e) => { down = { x: e.clientX, moved: false }; showTip(nearest(e.clientX, 22)); });
+    bar.addEventListener("pointerdown", (e) => { down = { x: e.clientX, moved: false }; showTip(nearest(e.clientX, 22, e.clientY)); });
     bar.addEventListener("pointermove", (e) => {
-      if (down) { if (Math.abs(e.clientX - down.x) > 8) down.moved = true; showTip(nearest(e.clientX, 22)); }
-      else if (e.pointerType === "mouse") showTip(nearest(e.clientX, 12));
+      if (down) { if (Math.abs(e.clientX - down.x) > 8) down.moved = true; showTip(nearest(e.clientX, 22, e.clientY)); }
+      else if (e.pointerType === "mouse") showTip(nearest(e.clientX, 12, e.clientY));
     });
     bar.addEventListener("pointerup", () => { moved = !!down?.moved; down = null; if (moved) showTip(null); });
     bar.addEventListener("pointercancel", () => { down = null; showTip(null); });
@@ -2166,7 +2280,7 @@ function timelineCard(events, clips, m, selectedClip) {
     // A tap (not a drag): load the clip the moment is in; else keep its tooltip up.
     bar.addEventListener("click", (e) => {
       if (moved) { moved = false; return; }
-      const it = nearest(e.clientX, 22);
+      const it = nearest(e.clientX, 22, e.clientY);
       const c = it && (it.clip || clipAt(it.t));
       if (c) { showTip(null); pick(c, it.t, it.label.split("\n")[0], gameClock(it.t)); }
       else showTip(it);
@@ -2192,9 +2306,26 @@ function timelineCard(events, clips, m, selectedClip) {
     const first = clips.find((c) => c.id === selectedClip) || clips.slice().sort((a, b) => (b.favorite - a.favorite) || (a.start - b.start))[0];
     load(first, first.start, first.title || "Clip", gameClock(first.start), false);
   }
-  return h("div", { class: "mw" + (player ? " has-player" : "") },
-    h("div", { class: "card mw-main tlc" }, h("h3", { class: "tl-head" }, "Timeline", clips.length ? h("span", { class: "tl-count dim" }, plural(clips.length, "clip") + " online") : null), player, tlBox),
+  const facesToggle = h("button", { type: "button", class: "tl-faces-btn" + (timelineFaces ? " on" : ""), "aria-pressed": String(timelineFaces), "aria-label": "Champions on the timeline",
+    onclick: () => {
+      timelineFaces = !timelineFaces;
+      setPref("timelineFaces", timelineFaces ? "1" : "0");
+      facesToggle.classList.toggle("on", timelineFaces);
+      facesToggle.setAttribute("aria-pressed", String(timelineFaces));
+      draw();
+    } }, "Champions");
+  const card = h("div", { class: "mw" + (player ? " has-player" : "") },
+    h("div", { class: "card mw-main tlc" }, h("h3", { class: "tl-head" }, "Timeline", clips.length ? h("span", { class: "tl-count dim" }, plural(clips.length, "clip") + " online") : null, facesToggle), player, tlBox),
     side);
+  // For the game's picture: play the online clip a moment is in.
+  card.hasClips = clips.length > 0;
+  card.canWatch = (t) => !!clipAt(t);
+  card.watch = (t, label) => {
+    const c = clipAt(t);
+    if (c) pick(c, t, label, gameClock(t));
+    return !!c;
+  };
+  return card;
 }
 
 // ================================================================ start

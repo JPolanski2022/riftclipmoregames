@@ -47,7 +47,7 @@ body:not(.large) .watch-main:has(.notice-line,.sound-switch:not([hidden])) .play
 @container (max-width: 595px) {
   .watch .transport { gap: 4px; }
   .watch .transport input[type=range] { width: 58px; }
-  .watch .transport :is(#large-btn,#full-btn) { font-size: 0; gap: 0; }
+  .watch .transport :is(#faces-btn,#large-btn,#full-btn) { font-size: 0; gap: 0; }
   .watch .transport .time { font-size: 12px; }
 }
 /* Keep both clip actions together at laptop widths. */

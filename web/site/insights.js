@@ -99,9 +99,10 @@ window.RiftInsights = (() => {
     const line = points.map((p) => `${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join(" ");
     const ref = opts.ref !== undefined ? `<line x1="0" x2="${W}" y1="${Y(opts.ref)}" y2="${Y(opts.ref)}" class="ref" vector-effect="non-scaling-stroke"/>` : "";
     const bands = (opts.bands || []).map((b) => `<line x1="0" x2="${W}" y1="${Y(b)}" y2="${Y(b)}" class="band" vector-effect="non-scaling-stroke"/>`).join("");
-    const svg = svgEl(`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="ins-chart" style="height:${H}px" role="img" aria-label="${opts.label || ""}">${bands}${ref}<polyline points="${line}" vector-effect="non-scaling-stroke"/></svg>`);
-    if (!opts.bandName) return svg;
-    return h("div", { class: "ins-banded" }, svg, ...opts.bands.map((b) => h("span", { class: "ins-band-n", style: `top:${Y(b).toFixed(1)}px` }, opts.bandName(b))));
+    const svg = svgEl(`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="ins-chart" style="height:${H}px" role="img" aria-label="${opts.label || ""}">${bands}${ref}<polygon points="0,${H} ${line} ${W},${H}"/><polyline points="${line}" vector-effect="non-scaling-stroke"/></svg>`);
+    const dot = h("i", { class: "ins-end", style: `top:${Y(ys[ys.length - 1]).toFixed(1)}px` });
+    if (!opts.bandName) return h("div", { class: "ins-plot" }, svg, dot);
+    return h("div", { class: "ins-banded ins-plot" }, svg, dot, ...opts.bands.map((b) => h("span", { class: "ins-band-n", style: `top:${Y(b).toFixed(1)}px` }, opts.bandName(b))));
   }
 
   /** Rolling mean of `value(m)` over `win` games (skipping games without a value). */
@@ -112,7 +113,7 @@ window.RiftInsights = (() => {
       if (v === null || v === undefined || Number.isNaN(v)) continue;
       buf.push(v);
       if (buf.length > win) buf.shift();
-      if (buf.length === win) out.push({ x: m.started_at, y: mean(buf), m });
+      if (buf.length === win) out.push({ x: out.length, y: mean(buf), m });
     }
     return out;
   }
@@ -1017,6 +1018,9 @@ window.RiftInsights = (() => {
 .ins-banded { position: relative; margin-top: 6px; } .ins-banded .ins-chart { margin: 0; }
 .ins-band-n { position: absolute; right: 0; transform: translateY(-100%); font-size: 11px; line-height: 14px; color: var(--dim); pointer-events: none; }
 .ins-chart polyline { fill: none; stroke: var(--accent); stroke-width: 2; }
+.ins-chart polygon { fill: var(--accent); opacity: .08; }
+.ins-plot { position: relative; margin-top: 6px; } .ins-plot .ins-chart { margin: 0; }
+.ins-end { position: absolute; right: -4px; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--s1); }
 .ins-chart .ref { stroke: var(--dim); stroke-dasharray: 3 4; opacity: .6; }
 .ins-chart .band { stroke: var(--line); }
 .ins-axis { display: flex; justify-content: space-between; color: var(--faint); font-size: 11px; margin-top: 4px; }
@@ -1050,6 +1054,46 @@ window.RiftInsights = (() => {
 .ins-h4r { float: right; font-weight: 500; }
 .ins-ladder + .ins-ladder { margin-top: 22px; padding-top: 6px; border-top: 1px solid var(--line); }
 .ins-results i { flex: 1 1 10px; max-width: 22px; }
+
+.gs-plot { position: relative; height: 104px; }
+.gs-plot:empty { height: 0; }
+.gs-plot.seek { cursor: pointer; } .gs-plot { touch-action: pan-y; }
+.gs-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.gs-plot polyline { fill: none; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.gs-up { stroke: var(--up); } .gs-down { stroke: var(--down); }
+.gs-zero { stroke: var(--line2); vector-effect: non-scaling-stroke; }
+.gs-dot { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 3px var(--s1); pointer-events: none; }
+.gs-dot.up { background: var(--up); } .gs-dot.down { background: var(--down); }
+.gs-cursor { position: absolute; inset-block: 0; width: 1px; background: var(--dim); opacity: .6; pointer-events: none; }
+.gs-marks { position: relative; height: 9px; margin-top: 4px; }
+.gs-marks i { position: absolute; top: 1px; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 2px; transform: rotate(45deg); background: var(--gs-gold, #c08532); }
+.gs-marks i.theirs { background: transparent; box-shadow: inset 0 0 0 1.5px var(--gs-gold, #c08532); }
+.gs-axis { display: flex; justify-content: space-between; margin-top: 6px; font-size: 12px; color: var(--dim); }
+.gs-faces { --gs: 34px; position: relative; height: 65px; margin-top: 4px; }
+.gs-faces.many { --gs: 30px; }
+.gs-stems { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.gs-stems path { fill: none; stroke: var(--line2); }
+:root:root:root .gs-face.gs-face { position: absolute; width: var(--gs); height: var(--gs); min-height: 0; margin: 0 0 0 calc(var(--gs) / -2); padding: 0; border: 0; border-radius: 10px; background: var(--s1); box-shadow: 0 0 0 2px var(--up); transition: transform .16s cubic-bezier(.2, .8, .2, 1); }
+:root:root:root .gs-face.gs-face.death { box-shadow: 0 0 0 2px var(--down); }
+.gs-face::after { content: ""; position: absolute; inset: -5px; }
+.gs-face .champ { width: 100%; height: 100%; border-radius: 10px; background-size: 112%; pointer-events: none; }
+.gs-face.death .champ { filter: grayscale(.75); }
+.gs-face:is(.off, :disabled) > * { opacity: .5; }
+:root:root:root .gs-face.gs-face:is(.off, :disabled) { opacity: 1; box-shadow: 0 0 0 2px color-mix(in srgb, var(--up) 45%, var(--s1)); }
+:root:root:root .gs-face.gs-face.death:is(.off, :disabled) { box-shadow: 0 0 0 2px color-mix(in srgb, var(--down) 45%, var(--s1)); }
+.gs-face > :is(.badge-ev, .ev-badge, .gs-n) { position: absolute; right: -6px; bottom: -6px; width: 17px; height: 17px; border-radius: 6px; box-shadow: 0 0 0 2px var(--s1); }
+.gs-face > :is(.badge-ev, .ev-badge) .ico { width: 10px; height: 10px; }
+.gs-face > .gs-n { width: auto; min-width: 20px; padding: 0 3px; display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--text); color: var(--bg, var(--night)); }
+/* A multikill: one circle, a slice for each champion, a little larger. */
+.gs-face.multi { --gs: 42px; } .many .gs-face.multi { --gs: 38px; }
+:root:root:root .gs-face.gs-face.multi { border-radius: 50%; }
+.split { position: relative; display: block; width: 100%; height: 100%; border-radius: 50%; overflow: hidden; background: var(--s1); }
+.split > span { position: absolute; inset: 0; }
+.split i { position: absolute; }
+.gs-face.multi > .gs-n { right: -3px; bottom: -5px; }
+:root .split.split.split .champ { display: grid; width: 100%; height: 100%; border-radius: 0; filter: none; }
+@media (hover: hover) { :root:root:root .gs-face.gs-face:hover:not(:disabled) { transform: translateY(-3px); z-index: 2; } }
+@media (prefers-reduced-motion: reduce) { .gs-face { transition: none !important; } }
 `;
   const style = document.createElement("style");
   style.textContent = css;
@@ -1071,5 +1115,153 @@ window.RiftInsights = (() => {
     return "all";
   }
 
-  return { render, ladder, rankName, rec, sessionsOf, card, h, highlights, deathsCard, fightsCard, takenText, DEATH_KINDS, rankLpCard, findings, queueName };
+  // ------------------------------------------------------------ the game as a picture
+  /** Where faces `size` wide go on a line `w` wide, given where each wants to
+   *  be (in order): as few rows as keep every face near its own time.
+   *  Returns [{ x, row }], x being the face's centre. */
+  function layoutFaces(want, w, size) {
+    const room = size + 10, lo = size / 2, hi = Math.max(lo, w - size / 2);
+    const goal = want.map((x) => clampTo(x, lo, hi));
+    let best = null;
+    for (let rows = 1; rows <= 6; rows++) {
+      // Each face takes the highest row with room at its time, else the one freed first.
+      const free = Array(rows).fill(-Infinity), row = goal.map((x) => {
+        let r = free.findIndex((f) => f <= x + 1);
+        if (r < 0) r = free.indexOf(Math.min(...free));
+        free[r] = Math.max(x, free[r]) + room;
+        return r;
+      });
+      // Within a row, faces that would touch spread evenly around their times.
+      const x = Array(goal.length);
+      let fits = true;
+      for (let r = 0; r < rows; r++) {
+        const mine = goal.map((_, i) => i).filter((i) => row[i] === r), groups = [];
+        if (mine.length && (mine.length - 1) * room > hi - lo + 1) { fits = false; break; }
+        for (const i of mine) {
+          groups.push({ sum: goal[i], ids: [i] });
+          for (;;) {
+            const b = groups[groups.length - 1], a = groups[groups.length - 2], wide = (b.ids.length - 1) * room;
+            b.start = clampTo(b.sum / b.ids.length - wide / 2, lo, hi - wide);
+            if (!a || a.start + a.ids.length * room <= b.start + 0.01) break;
+            a.sum += b.sum; a.ids.push(...b.ids); groups.pop();
+          }
+        }
+        for (const g of groups) g.ids.forEach((id, k) => { x[id] = g.start + k * room; });
+      }
+      if (!fits) continue;
+      const off = Math.max(0, ...x.map((v, i) => Math.abs(v - goal[i])));
+      if (!best || off < best.off - 1) best = { off, out: x.map((v, i) => ({ x: v, row: row[i] })) };
+      if (off <= size * 0.8) break; // near enough to its time to read as there
+    }
+    // More faces than six rows hold: spread them evenly.
+    return best ? best.out : want.map((_, i) => ({ x: lo + (hi - lo) * i / Math.max(1, want.length - 1), row: i % 6 }));
+  }
+  const clampTo = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+  /** Where slice `i` of `n` in a circle lies, in percent of its box: the
+   *  outline, and the square its portrait fills so the face is in view.
+   *  Two are halves side by side; three meet in a Y; four are quarters. */
+  function slice(i, n) {
+    const turn = 360 / n, from = (n === 2 ? 90 : 270 - turn) + i * turn, points = [[50, 50]];
+    for (let k = 0; k <= 12; k++) {
+      const a = ((from + (turn * k) / 12) * Math.PI) / 180;
+      points.push([50 + 50 * Math.cos(a), 50 + 50 * Math.sin(a)]);
+    }
+    const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), side = Math.max(x1 - x0, y1 - y0);
+    const mid = ((from + turn / 2) * Math.PI) / 180;
+    return { points, side, left: (x0 + x1 - side) / 2, top: (y0 + y1 - side) / 2, out: [Math.cos(mid), Math.sin(mid)] };
+  }
+  /** Several portraits as one circle, a slice each, clockwise from the left. */
+  function splitFace(portraits) {
+    return h("span", { class: "split" }, ...portraits.map((p, i) => {
+      const s = slice(i, portraits.length);
+      return h("span", { style: `clip-path:polygon(${s.points.map(([x, y]) => `${x.toFixed(1)}% ${y.toFixed(1)}%`).join(",")});transform:translate(${s.out.map((v) => (v * 0.9).toFixed(2) + "px").join(",")})` },
+        h("i", { style: `left:${s.left.toFixed(1)}%;top:${s.top.toFixed(1)}%;width:${s.side.toFixed(1)}%;height:${s.side.toFixed(1)}%` }, p));
+    }));
+  }
+
+  let strips = 0;
+  /** The whole game in one picture: the gold lead over time, objectives on
+   *  its edge, and the champions I killed or died to standing under the
+   *  moment it happened. `points` ({ t, v }), `moments` ({ t, death }) and
+   *  `marks` ({ t, ours, label }) share one clock; `length` is its end.
+   *  o.face(x): a moment's nodes; o.label(x): its words; o.off(x): faded;
+   *  o.disabled(x); o.onPick(x); o.onSeek(t); o.onHover(point or null, x, y);
+   *  o.onFace(x or null, element); o.tick(t): an axis label; o.ticks: how many. */
+  function gameStrip({ points, length, moments, marks = [], ...o }) {
+    const n = ++strips, W = 1000, H = 100, len = Math.max(length, 1);
+    const X = (t) => clampTo(t / len, 0, 1);
+    const plot = h("div", { class: "gs-plot" + (o.onSeek ? " seek" : "") });
+    if (points.length > 1) {
+      const lo = Math.min(0, ...points.map((p) => p.v)), hi = Math.max(0, ...points.map((p) => p.v));
+      const pad = (hi - lo) * 0.1 || 500;
+      const Y = (v) => H - ((v - (lo - pad)) / ((hi + pad) - (lo - pad))) * H;
+      const zero = Y(0).toFixed(1), last = points[points.length - 1];
+      const line = points.map((p) => `${(X(p.t) * W).toFixed(1)},${Y(p.v).toFixed(1)}`).join(" ");
+      const area = `${(X(points[0].t) * W).toFixed(1)},${zero} ${line} ${(X(last.t) * W).toFixed(1)},${zero}`;
+      const fade = (id, y1, y2, c) => `<linearGradient id="${id}" x1="0" x2="0" y1="${y1}" y2="${y2}"><stop offset="0" style="stop-color:var(${c})" stop-opacity=".32"/><stop offset="1" style="stop-color:var(${c})" stop-opacity=".03"/></linearGradient>`;
+      plot.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs>
+        <clipPath id="gs${n}a"><rect width="${W}" height="${zero}"/></clipPath><clipPath id="gs${n}b"><rect y="${zero}" width="${W}" height="${H}"/></clipPath>
+        ${fade(`gs${n}u`, 0, 1, "--up")}${fade(`gs${n}d`, 1, 0, "--down")}</defs>
+        <polygon points="${area}" fill="url(#gs${n}u)" clip-path="url(#gs${n}a)"/><polygon points="${area}" fill="url(#gs${n}d)" clip-path="url(#gs${n}b)"/>
+        <line x1="0" x2="${W}" y1="${zero}" y2="${zero}" class="gs-zero"/>
+        <polyline points="${line}" class="gs-up" clip-path="url(#gs${n}a)"/><polyline points="${line}" class="gs-down" clip-path="url(#gs${n}b)"/></svg>`;
+      const dot = (cls, p) => h("i", { class: `gs-dot ${cls} ${p.v > 0 ? "up" : p.v < 0 ? "down" : ""}`, "aria-hidden": "true", style: `left:${100 * X(p.t)}%;top:${Y(p.v)}%` });
+      plot.append(dot("end", last));
+      if (o.onHover || o.onSeek) {
+        const cursor = h("i", { class: "gs-cursor", hidden: true });
+        let shown = null;
+        plot.append(cursor);
+        const at = (e) => { const r = plot.getBoundingClientRect(); return clampTo((e.clientX - r.left) / Math.max(1, r.width), 0, 1) * len; };
+        const move = (e) => {
+          const t = at(e), p = points.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a));
+          cursor.hidden = false;
+          cursor.style.left = 100 * X(p.t) + "%";
+          shown?.remove();
+          plot.append(shown = dot("here", p));
+          o.onHover?.(p, e.clientX, plot.getBoundingClientRect().top);
+        };
+        const stop = () => { cursor.hidden = true; shown?.remove(); shown = null; o.onHover?.(null); };
+        plot.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse") { plot.setPointerCapture(e.pointerId); move(e); } });
+        plot.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" || plot.hasPointerCapture(e.pointerId)) move(e); });
+        for (const ev of ["pointerup", "pointercancel"]) plot.addEventListener(ev, (e) => { if (e.pointerType !== "mouse") stop(); });
+        plot.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") stop(); });
+        if (o.onSeek) plot.addEventListener("click", (e) => o.onSeek(at(e)));
+      }
+    }
+    const edge = marks.length ? h("div", { class: "gs-marks" }, ...marks.map((m) => h("i", { class: m.ours ? "ours" : "theirs", title: m.label, style: `left:${100 * X(m.t)}%` }))) : null;
+    const ns = "http://www.w3.org/2000/svg", stems = document.createElementNS(ns, "svg");
+    stems.setAttribute("class", "gs-stems");
+    stems.setAttribute("aria-hidden", "true");
+    const faces = moments.map((x) => {
+      const b = h("button", { type: "button", class: `gs-face ${x.death ? "death" : "kill"}${x.all?.length > 1 ? " multi" : ""}${o.off?.(x) ? " off" : ""}`, disabled: !!o.disabled?.(x), "aria-label": o.label(x), onclick: () => o.onPick(x) }, ...o.face(x));
+      if (o.onFace) {
+        for (const ev of ["mouseenter", "focus"]) b.addEventListener(ev, () => o.onFace(x, b));
+        for (const ev of ["mouseleave", "blur"]) b.addEventListener(ev, () => o.onFace(null, b));
+      } else b.title = o.label(x);
+      return b;
+    });
+    const row = h("div", { class: "gs-faces" + (faces.length > 16 ? " many" : "") }, stems, ...faces);
+    const place = () => {
+      const w = row.clientWidth;
+      if (!w || !faces.length) return;
+      const size = Math.min(...faces.map((f) => f.offsetWidth)), step = size + 9, want = moments.map((x) => X(x.t) * w);
+      const at = layoutFaces(want, w, size);
+      row.style.height = 22 + step * (1 + Math.max(...at.map((a) => a.row))) + "px";
+      stems.replaceChildren(...at.map((a, i) => {
+        const p = document.createElementNS(ns, "path");
+        p.setAttribute("d", `M${want[i].toFixed(1)} 0V6L${a.x.toFixed(1)} 14V${18 + a.row * step}`);
+        return p;
+      }));
+      faces.forEach((f, i) => { f.style.left = at[i].x + "px"; f.style.top = 18 + at[i].row * step + (size - f.offsetHeight) / 2 + "px"; });
+    };
+    new ResizeObserver(place).observe(row);
+    const ticks = (o.ticks || 5) - 1;
+    return h("div", { class: "game-strip" }, plot, edge,
+      h("div", { class: "gs-axis num" }, ...Array.from({ length: ticks + 1 }, (_, i) => h("span", {}, o.tick(len * i / ticks)))),
+      faces.length ? row : null);
+  }
+
+  return { gameStrip, layoutFaces, slice, splitFace, render, ladder, rankName, rec, sessionsOf, card, h, highlights, deathsCard, fightsCard, takenText, DEATH_KINDS, rankLpCard, findings, queueName };
 })();

@@ -549,3 +549,52 @@ test("what was taken reads as a sentence", () => {
   assert.equal(takenText(["turret", "dragon", "turret", "baron"]), "2 towers, a dragon and Baron");
   assert.equal(takenText([]), "");
 });
+
+test("the game's picture keeps every face near its time, without overlaps", () => {
+  const run = vm.createContext({ window: {}, document: { ...element(), head: element(), createElement: element }, localStorage: { getItem() {}, setItem() {} } });
+  vm.runInContext(read("app/ui/insights.js"), run);
+  const { layoutFaces } = run.window.RiftInsights;
+  // Where the moments of a real 28-kill-and-death game fell, as a share of its length.
+  const busy = [180, 203, 292, 322, 357, 430, 470, 493, 511, 575, 622, 636, 683, 730, 735, 781, 812, 820, 895, 968, 977, 1043, 1052, 1112, 1250, 1300, 1420, 1590].map((x) => (x - 58) / 1543);
+  for (const [w, size, near] of [[1543, 30, 25], [1080, 30, 25], [326, 30, 25]]) {
+    const want = busy.map((f) => f * w), at = layoutFaces(want, w, size);
+    assert.equal(at.length, busy.length);
+    at.forEach((a, i) => {
+      const goal = Math.min(w - size / 2, Math.max(size / 2, want[i]));
+      assert.ok(Math.abs(a.x - goal) <= near, `${w}px: face ${i} is ${Math.round(a.x - goal)}px off`);
+      assert.ok(a.x >= size / 2 - 1 && a.x <= w - size / 2 + 1, `${w}px: face ${i} is inside`);
+      at.slice(0, i).forEach((b) => assert.ok(a.row !== b.row || Math.abs(a.x - b.x) >= size, `${w}px: faces overlap`));
+    });
+  }
+  assert.equal(Math.max(...layoutFaces([100, 300, 500], 1000, 34).map((a) => a.row)), 0, "a calm game stays on one row");
+  const fight = layoutFaces([400, 404, 408, 412], 1000, 34);
+  assert.equal(Math.max(...fight.map((a) => a.row)), 1, "four kills in one fight take two rows, not a tower");
+  assert.equal(layoutFaces([], 500, 34).length, 0);
+});
+
+test("timeline portraits name the other champion, and leave turrets and minions as badges", () => {
+  const run = desktopApp({ details: { match: { id: 1 }, clips: [], players: [{ champion: "Gwen" }, { champion: "Vi" }] } });
+  run("state.details = details");
+  const who = (detail, involvement, type = "champion_kill") => run(`eventChampion(${JSON.stringify({ type, detail, involvement })})`);
+  assert.equal(who("Gwen killed Vi", "killer"), "Vi");
+  assert.equal(who("Vi killed Gwen", "victim"), "Vi");
+  assert.equal(who("Enemy turret killed Gwen", "victim"), null);
+  assert.equal(who("Dragon", "team", "dragon"), null);
+  run("state.details = { ...details, players: [] }"); // an imported match
+  assert.equal(who("Vi killed Gwen", "victim"), "Vi");
+  assert.equal(who("A minion killed Gwen", "victim"), null);
+});
+
+test("a multikill's circle is cut into one slice for each champion", () => {
+  const run = vm.createContext({ window: {}, document: { ...element(), head: element(), createElement: element }, localStorage: { getItem() {}, setItem() {} } });
+  vm.runInContext(read("app/ui/insights.js"), run);
+  const area = (p) => Math.abs(p.reduce((a, [x, y], i) => { const [u, v] = p[(i + 1) % p.length]; return a + x * v - u * y; }, 0)) / 2;
+  for (const n of [2, 3, 4, 5]) {
+    const slices = Array.from({ length: n }, (_, i) => run.window.RiftInsights.slice(i, n));
+    slices.forEach((s) => {
+      assert.ok(Math.abs(area(s.points) - Math.PI * 2500 / n) < 60, `${n}: equal slices`);
+      s.points.forEach(([x, y]) => assert.ok(x >= s.left - 0.1 && x <= s.left + s.side + 0.1 && y >= s.top - 0.1 && y <= s.top + s.side + 0.1, `${n}: the portrait fills its slice`));
+    });
+    assert.ok(slices[0].out[0] < 0, `${n}: the first kill is on the left`);
+  }
+});

@@ -2271,7 +2271,72 @@ function performanceRow() {
       league ? kpi("Deaths", String(s.deaths), s.deaths, hist.map((x) => x.deaths), false, (d) => d.toFixed(1)) : null));
   // Gold earned from the game's timeline when it has been read; item gold otherwise.
   if (!league) return perf;
-  return h("div", { class: "row2" }, perf, state.goldline?.points?.length > 1 ? earnedGoldChart(state.goldline) : goldChart());
+  return h("div", {}, gameCard(), h("div", { class: "row2" }, perf, state.goldline?.points?.length > 1 ? earnedGoldChart(state.goldline) : goldChart()));
+}
+
+const MULTI_COUNT = { "Double kill": 2, "Triple kill": 3, "Quadra kill": 4, "Penta kill": 5 };
+/** A multikill's kills, grouped (a triple that grew from a double is one). */
+function multikillGroups(events) {
+  const groups = [];
+  const kills = events.filter((e) => e.type === "champion_kill");
+  for (const m of events.filter((e) => e.type === "multikill").sort((a, b) => a.rec_time - b.rec_time)) {
+    const [word, killer] = m.detail.split(" by ");
+    const n = MULTI_COUNT[word];
+    if (!n || !killer) continue;
+    const mine = kills.filter((k) => k.detail.startsWith(killer + " killed ") && k.rec_time <= m.rec_time + 1 && k.rec_time >= m.rec_time - 40)
+      .sort((a, b) => a.rec_time - b.rec_time).slice(-n);
+    if (mine.length < 2) continue;
+    const grewFrom = groups.findIndex((g) => g.kills.some((k) => mine.includes(k)));
+    const group = { multi: m, kills: mine, steps: [m] };
+    if (grewFrom >= 0) { group.steps = [...groups[grewFrom].steps, m]; groups.splice(grewFrom, 1); }
+    groups.push(group);
+  }
+  return { groups, merged: new Set(groups.flatMap((g) => [...g.kills, ...g.steps])) };
+}
+
+/** My kills, multikills and deaths in a match, as moments to jump to. */
+function keyMoments(events) {
+  const mine = events.filter((e) => (e.type === "champion_kill" && ["killer", "victim"].includes(e.involvement)) || (e.type === "multikill" && e.involvement === "killer"));
+  const { groups, merged } = multikillGroups(mine);
+  const out = groups.map((g) => ({ at: g.kills[0], label: g.multi.detail.split(" by ")[0], ev: g.multi, n: g.kills.length, who: g.kills[0].detail.split(" killed ")[1], all: g.kills.map((k) => k.detail.split(" killed ")[1]) }));
+  for (const e of mine) {
+    if (merged.has(e) || e.type !== "champion_kill") continue;
+    const other = e.involvement === "killer" ? e.detail.split(" killed ")[1] : e.detail.split(" killed ")[0];
+    out.push({ at: e, label: e.involvement === "killer" ? `Killed ${other || "a champion"}` : `Died to ${other || "an enemy"}`, ev: e, n: 0, who: other });
+  }
+  return out.sort((a, b) => a.at.rec_time - b.at.rec_time);
+}
+
+/** The game as a picture: the gold lead with my kills, multikills and
+ *  deaths as champions at their time, and the objectives. Click the line,
+ *  or a champion, to watch from there. */
+function gameCard() {
+  const d = state.details, gl = state.goldline, s = state.stats?.stats;
+  if (!window.RiftInsights || !RiftInsights.gameStrip) return null;
+  const earned = (gl?.points || []).filter((p) => Number.isFinite(p.team)), game = earned.length > 1;
+  const points = game ? earned.map((p) => ({ t: p.t, v: p.team, p })) : (s?.gold || []).map((p) => ({ t: p.t, v: p.diff }));
+  const at = (e) => (game && Number.isFinite(e.game_time) ? e.game_time : e.rec_time);
+  const moments = keyMoments(d.events).map((x) => ({ ...x, t: at(x.at), death: x.ev.involvement === "victim" }));
+  if (points.length < 2 && !moments.length) return null;
+  const rec = (t) => (game ? Footage.recordingTime(d.events, t) : t);
+  const marks = d.events.filter((e) => OBJECTIVES.includes(e.type) && e.type !== "turret")
+    .map((e) => ({ t: at(e), ours: e.involvement !== "enemy", label: `${clock(e.rec_time)} · ${e.detail}` }));
+  const line = { points, moments, marks, rec, game, length: Math.max(d.match.duration || 0, points.at(-1)?.t || 0, moments.at(-1)?.t || 0) };
+  wantIcons(moments.flatMap((x) => x.all || [x.who]).filter(Boolean));
+  const covered = (x) => playable(x.at.rec_time);
+  const words = (x) => `${clock(x.at.rec_time)} · ${x.label}${x.all ? ": " + x.all.join(", ") : ""}`;
+  const strip = RiftInsights.gameStrip({ ...line,
+    tick: (t) => clock(rec(t)), label: words, disabled: (x) => !covered(x),
+    face: (x) => [x.all?.length > 1 ? RiftInsights.splitFace(x.all.map((c) => champIcon(c, ""))) : champIcon(x.who, ""), x.n ? h("b", { class: "gs-n num" }, "×" + x.n) : eventBadge(x.ev)],
+    onFace: (x, el) => { if (!x) return hideTip(); const r = el.getBoundingClientRect(); showTip(`${words(x)}${covered(x) ? "" : " · no footage"}`, r.left + r.width / 2, r.top); },
+    onHover: (p, x, y) => (p ? showTip(`${clock(rec(p.t))} · team ${signed(p.v)} gold`, x, y) : hideTip()),
+    onPick: (x) => watchReview(x.at.rec_time, 5), onSeek: (t) => watchReview(rec(t)) });
+  const end = points.at(-1)?.v, drawn = points.length > 1;
+  return h("section", { class: "card review-gold game-card" },
+    h("h3", { title: game ? "Gold earned, from the League client's timeline, a point a minute" : "The value of both teams' items." },
+      !drawn ? "Your moments" : !moments.length ? "Gold lead" : "Gold lead and your moments",
+      drawn ? h("span", { class: "r num " + sideClass(end) }, `End ${signedShort(end)} ${game ? "gold" : "in items"}`) : null),
+    strip);
 }
 
 function goldChart() {

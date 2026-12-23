@@ -332,6 +332,7 @@ const ICONS = {
   tower: "M7 2h2v2h2V2h2v2h2V2h2v5l-2 2v9l2 2v2H5v-2l2-2V9L5 7V2h2zm3 9v4h4v-4z",
   crystal: "M12 2l6 7-6 13L6 9zm0 4.2L9.2 9 12 15.3 14.8 9z",
   flag: "M5 2h2v20H5zm3 1h10.5l-2.3 4 2.3 4H8z",
+  face: "M4 4h16v16H4zm2 2v12h1.2c.6-2.300 2.500-3.700 4.800-3.700s4.200 1.400 4.800 3.700H18V6zm6 1.300a3 3 0 1 1 0 6 3 3 0 0 1 0-6z",
   dot: "M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10z",
   play: "M8 5v14l11-7z",
   pause: "M7 5h4v14H7zm6 0h4v14h-4z",
@@ -910,13 +911,39 @@ function latestSession(matches) {
 function keyMoments(events) {
   const mine = events.filter((e) => (e.type === "champion_kill" && ["killer", "victim"].includes(e.involvement)) || (e.type === "multikill" && e.involvement === "killer"));
   const { groups, merged } = multikillGroups(mine);
-  const out = groups.map((g) => ({ at: g.kills[0], label: g.multi.detail.split(" by ")[0], ev: g.multi, n: g.kills.length }));
+  const out = groups.map((g) => ({ at: g.kills[0], label: g.multi.detail.split(" by ")[0], ev: g.multi, n: g.kills.length, who: g.kills[0].detail.split(" killed ")[1], all: g.kills.map((k) => k.detail.split(" killed ")[1]) }));
   for (const e of mine) {
     if (merged.has(e) || e.type !== "champion_kill") continue;
     const other = e.involvement === "killer" ? e.detail.split(" killed ")[1] : e.detail.split(" killed ")[0];
-    out.push({ at: e, label: e.involvement === "killer" ? `Killed ${other || "a champion"}` : `Died to ${other || "an enemy"}`, ev: e, n: 0 });
+    out.push({ at: e, label: e.involvement === "killer" ? `Killed ${other || "a champion"}` : `Died to ${other || "an enemy"}`, ev: e, n: 0, who: other });
   }
   return out.sort((a, b) => a.at.rec_time - b.at.rec_time);
+}
+
+/** What the game's picture needs, for any match: the gold lead (earned gold
+ *  on the game's clock when its timeline has been read, else the value of
+ *  items on the recording's), my moments and the objectives, on one clock. */
+function gameLine(details, goldline, stats) {
+  const earned = (goldline?.points || []).filter((p) => Number.isFinite(p.team)), game = earned.length > 1;
+  const points = game ? earned.map((p) => ({ t: p.t, v: p.team, p })) : (stats?.gold || []).map((p) => ({ t: p.t, v: p.diff }));
+  const at = (e) => (game && Number.isFinite(e.game_time) ? e.game_time : e.rec_time);
+  const moments = keyMoments(details.events).map((x) => ({ ...x, t: at(x.at), death: x.ev.involvement === "victim" }));
+  const rec = (t) => (game ? Footage.recordingTime(details.events, t) : t);
+  const marks = details.events.filter((e) => OBJECTIVES.includes(e.type) && e.type !== "turret")
+    .map((e) => ({ t: at(e), ours: e.involvement !== "enemy", label: `${clock(e.rec_time)} · ${e.detail}` }));
+  return { points, moments, marks, rec, game, length: Math.max(details.match.duration || 0, points.at(-1)?.t || 0, moments.at(-1)?.t || 0) };
+}
+
+/** gameStrip (insights.js) with this window's icons and tooltips. */
+function drawGame(line, o) {
+  wantIcons(line.moments.flatMap((x) => x.all || [x.who]).filter(Boolean));
+  const words = (x) => `${clock(x.at.rec_time)} · ${x.label}${x.all ? ": " + x.all.join(", ") : ""}`;
+  return RiftInsights.gameStrip({ ...line,
+    tick: (t) => clock(line.rec(t)), label: words, disabled: (x) => !o.covered(x),
+    face: (x) => [x.all?.length > 1 ? RiftInsights.splitFace(x.all.map((c) => champIcon(c, ""))) : champIcon(x.who, ""), x.n ? h("b", { class: "gs-n num" }, "×" + x.n) : eventBadge(x.ev)],
+    onFace: (x, el) => { if (!x) return hideTip(); const r = el.getBoundingClientRect(); showTip(`${words(x)}${o.covered(x) ? "" : " · no footage"}`, r.left + r.width / 2, r.top); },
+    onHover: (p, x, y) => (p ? showTip(`${clock(line.rec(p.t))} · team ${signed(p.v)} gold${o.more?.(p) || ""}`, x, y) : hideTip()),
+    onPick: o.onPick, onSeek: o.onSeek });
 }
 
 let homeInsights = null; // { count, notes } for the matches the notes were worked out from
@@ -970,29 +997,47 @@ async function renderHome() {
     kpi("Kill participation", pct(s.kill_share), s.kill_share, hist.map((x) => x.kill_share), true, (d) => Math.round(d * 100) + " pts"),
     goldEnd !== null
       ? h("div", { class: "kpi" }, h("div", { class: "l" }, earned.length ? "Team gold lead" : "Item gold lead"), h("div", { class: "v num " + sideClass(goldEnd) }, signed(goldEnd)), h("div", { class: "d dim" }, goldPeak > 0 ? `peak ${signed(goldPeak)}` : ""))
-      : null) : null;
+      : null) : h("div", { class: "kpis" }, h("div", { class: "kpi" }, h("div", { class: "l" }, "K / D / A"), h("div", { class: "v num" }, `${last.kills} / ${last.deaths} / ${last.assists}`)));
   const moments = keyMoments(details.events);
   const canWatch = last.id !== st.match_id && !!(details.match.recording_path || details.clips.length);
   const covered = (x) => canWatch && Footage.available(details, x.at.rec_time);
-  const momentRow = moments.length
-    ? h("div", { class: "home-moments" }, ...moments.slice(0, 12).map((x) => h("button", { class: "moment", disabled: !covered(x), title: momentTitle(x.at, covered(x)),
-        onclick: () => openMatch(last.id, { mode: "watch", event: x.at }) },
-        h("span", { class: "badge-wrap" }, eventBadge(x.ev), x.n ? h("b", { class: "mk-n" }, String(x.n)) : null),
-        h("span", { class: "t num" }, clock(x.at.rec_time)), h("span", {}, x.label))))
-    : h("p", { class: "dim" }, "No kills or deaths recorded in this game.");
-  const clips = details.clips.slice(0, 4);
+  // The clip that best stands for the game: a favourite, else the biggest play.
+  const worth = (c) => { const e = clipEvent(c, details.events); return (c.favorite ? 20 : 0) + (e ? (e.type === "multikill" ? 6 : e.involvement === "killer" ? 4 : e.involvement === "victim" ? 1 : 2) : 0); };
+  const lead = [...details.clips].sort((a, b) => worth(b) - worth(a))[0] || null;
+  const still = lead?.thumbnail_path || details.match.thumbnail_path;
+  const film = h("button", { class: "hl-film" + (still ? "" : " empty"), disabled: !canWatch, "aria-label": lead ? `Play ${lead.title || "clip"}` : "Watch the game",
+    onclick: () => openMatch(last.id, lead ? { mode: "watch", clip: lead } : { mode: "watch" }) },
+    still ? null : h("span", { class: "hl-none" }, champIcon(last.champion, "portrait"), canWatch ? null : "No footage of this game"),
+    canWatch && still ? h("span", { class: "play-disc" }, icon("play")) : null,
+    lead ? h("span", { class: "len num" }, clock(lead.end - lead.start)) : null);
+  if (still) film.style.backgroundImage = `url("${fileUrl(still)}")`;
+  const mine = details.players.findIndex((p) => p.is_me), mePlayer = details.players[mine];
+  const foe = mePlayer?.position ? details.players.find((p) => p.team !== mePlayer.team && p.position === mePlayer.position) : null;
+  if (foe) wantIcons([foe.champion]);
+  const line = gameLine(details, goldline, s);
+  const strip = moments.length || line.points.length > 1 ? drawGame(line, { covered,
+    onPick: (x) => openMatch(last.id, { mode: "watch", event: x.at }) }) : null;
+  const clips = details.clips.filter((c) => c !== lead).slice(0, 4);
   const lastCard = h("section", { class: "card home-last" },
-    h("div", { class: "hl-head" },
-      champIcon(last.champion, "portrait"),
-      h("h2", {}, h("span", { class: win ? "up" : loss ? "down" : "" }, result), ` with ${matchName(last)}. `,
-        h("span", { class: "dim" }, `${last.queue || last.game_mode || "Game"}, ${ago}, ${Math.max(1, Math.round((last.duration || 0) / 60))} minutes.`)),
-      h("div", { class: "hl-btns" },
-        h("button", { class: "primary", disabled: !canWatch, onclick: () => openMatch(last.id, { mode: "watch" }) }, icon("play"), "Watch"),
-        h("button", { onclick: () => openMatch(last.id, { mode: "review" }) }, "Review"))),
-    isPractice(last) && real.length ? h("button", { class: "ghost", onclick: () => openMatch(real[0].id) }, "Last non-practice game · " + matchName(real[0])) : null,
-    kpis,
-    h("div", { class: "hl-sec" }, h("h3", {}, "Your moments", h("span", { class: "dim" }, moments.length > 12 ? "  First 12 of " + moments.length : canWatch ? "  Pick one to watch it." : "")), momentRow),
-    clips.length ? h("div", { class: "hl-sec" }, h("h3", {}, "Clips from this game"),
+    h("div", { class: "hl-grid" },
+      h("div", { class: "hl-lead" }, film,
+        lead ? h("p", { class: "hl-caption" }, h("b", {}, lead.title || "Clip"), h("span", { class: "dim num" }, clock(lead.start))) : null),
+      h("div", { class: "hl-info" },
+        h("div", { class: "hl-head" }, champIcon(last.champion, "portrait"),
+          h("div", {},
+            h("h2", { class: win ? "up" : loss ? "down" : "" }, result),
+            h("p", {}, matchName(last), foe ? h("span", { class: "dim" }, " vs " + foe.champion) : null))),
+        h("p", { class: "hl-meta dim" }, h("span", {}, [last.queue || last.game_mode || "Game", ago, `${Math.max(1, Math.round((last.duration || 0) / 60))} min`].join(" · ")),
+          lpPill(details.lp), mine >= 0 && details.scores ? scoreChip(details.scores[mine]) : null),
+        kpis,
+        h("div", { class: "hl-btns" },
+          h("button", { class: "primary", disabled: !canWatch, onclick: () => openMatch(last.id, { mode: "watch" }) }, icon("play"), "Watch"),
+          h("button", { onclick: () => openMatch(last.id, { mode: "review" }) }, "Review"),
+          isPractice(last) && real.length ? h("button", { class: "ghost", onclick: () => openMatch(real[0].id) }, "Last non-practice game · " + matchName(real[0])) : null))),
+    strip ? h("div", { class: "hl-sec" }, h("h3", {}, line.points.length < 2 ? "Your moments" : moments.length ? "Gold lead and your moments" : "Gold lead",
+      h("span", { class: "dim" }, canWatch && moments.length ? "Pick a champion to watch it" : "")), strip)
+      : h("p", { class: "dim hl-sec" }, "No kills or deaths recorded in this game."),
+    clips.length ? h("div", { class: "hl-sec" }, h("h3", {}, "More clips from this game"),
       h("div", { class: "cards" }, ...clips.map((c) => clipCard(c, {
         events: details.events, open: () => openMatch(last.id, { mode: "watch", clip: c }), after: () => { state.gridDirty = true; return renderHome(); }, onStar: () => {},
         sub: clock(c.start), champion: last.champion, active: false })))) : null);
@@ -1753,6 +1798,15 @@ function renderTransport() {
     h("button", { id: "play-btn", onclick: togglePlay }, icon("play"), "Play"),
     h("span", { class: "time num", id: "time-label", title: "Recording time" }, "00:00 / 00:00"),
     volume, speed, h("span", { class: "gap" }),
+    h("button", { id: "faces-btn", class: "ghost" + (timelineFaces ? " on" : ""), "aria-pressed": String(timelineFaces), "aria-label": "Champions on the timeline", title: "Show champions on the timeline",
+      onclick: (e) => {
+        timelineFaces = !timelineFaces;
+        savePref("timelineFaces", timelineFaces);
+        e.currentTarget.classList.toggle("on", timelineFaces);
+        e.currentTarget.setAttribute("aria-pressed", String(timelineFaces));
+        hideTip();
+        renderTimeline();
+      } }, icon("face"), "Champions"),
     h("details", { class: "wide-filters" }, h("summary", {}, "Filters"), momentFilters()),
     h("button", { id: "large-btn", "aria-label": "Toggle larger player", class: "ghost", onclick: () => setView(view === "large" ? "normal" : "large"), title: "Larger player (L)" }, icon("larger"), view === "large" ? "Smaller" : "Larger"),
     h("button", { id: "full-btn", "aria-label": "Toggle full screen", class: "ghost", onclick: () => setView(view === "full" ? "normal" : "full"), title: "Full screen (F, Esc to leave)" }, icon("full"), view === "full" ? "Exit full screen" : "Full screen"),
@@ -1792,6 +1846,57 @@ function multikillGroups(events) {
   return { groups, merged };
 }
 
+/** The other champion in a kill, death or assist, when it was a player of
+ *  this match (a turret or minion has no portrait). */
+function eventChampion(e) {
+  if (e.type !== "champion_kill") return null;
+  const [killer, victim] = (e.detail || "").split(" killed ");
+  const who = e.involvement === "victim" ? killer : victim;
+  const players = state.details.players;
+  // Imported matches have no players: anything not a turret, minion or monster is a champion.
+  const known = players.length ? players.some((p) => p.champion === who) : !!who && !/turret|minion|tower|monster|dragon|baron|herald|unknown/i.test(who);
+  return known ? who : null;
+}
+
+let timelineFaces = loadPref("timelineFaces", false);
+/** A marker as the champion's portrait, ringed by what happened; a multikill's
+ *  `victims` share one circle. */
+function faceMarker(e, who, victims, cls) {
+  const kind = { killer: "kill", victim: "death", assist: "assist" }[e.involvement] || "other";
+  return h("span", { class: `tl-marker tl-face ${kind} ${cls}` }, victims.length > 1 ? RiftInsights.splitFace(victims.map((c) => champIcon(c, ""))) : champIcon(who, ""), victims.length ? h("b", { class: "mk-n" }, "×" + victims.length) : eventBadge(e));
+}
+/** With portraits, markers close together take a second or third row above
+ *  the track; the player gives up that much height (--tl-up). */
+function layTimeline(box, items) {
+  const size = 26, step = size + 8, ns = "http://www.w3.org/2000/svg";
+  items.sort((a, b) => a.share - b.share);
+  const stems = document.createElementNS(ns, "svg");
+  stems.setAttribute("class", "tl-stems");
+  stems.setAttribute("aria-hidden", "true");
+  box.prepend(stems);
+  const place = () => {
+    const w = box.clientWidth;
+    if (!w || !box.contains(stems)) return;
+    const at = RiftInsights.layoutFaces(items.map((i) => i.share * w), w, size);
+    const up = items.length ? 10 + step * Math.max(...at.map((a) => a.row)) : 0;
+    $("watch")?.style.setProperty("--tl-up", up + "px");
+    const track = 30 + up;
+    items.forEach(({ el }, i) => {
+      el.style.left = at[i].x + "px";
+      el.style.top = track - 10 - step * at[i].row - (size + el.offsetHeight) / 2 + "px";
+    });
+    stems.replaceChildren(...at.map((a, i) => {
+      const p = document.createElementNS(ns, "path");
+      p.setAttribute("d", `M${a.x.toFixed(1)} ${track - 12 - step * a.row}V${track - 7}L${(items[i].share * w).toFixed(1)} ${track - 1}`);
+      return p;
+    }));
+  };
+  timelineObserver = new ResizeObserver(place);
+  timelineObserver.observe(box);
+  place();
+}
+let timelineObserver = null;
+
 function renderTimeline() {
   const box = $("timeline");
   if (!box || !state.details) return;
@@ -1802,8 +1907,9 @@ function renderTimeline() {
   track.append(progress, sel);
 
   const [lo, hi] = domain();
-  const pct = (t) => (total > 0 ? clamp((t - lo) / total, 0, 1) * 100 : 0) + "%";
-  const stars = [];
+  const share = (t) => (total > 0 ? clamp((t - lo) / total, 0, 1) : 0);
+  const pct = (t) => share(t) * 100 + "%";
+  const stars = [], laid = [];
   for (const c of state.details.clips) {
     if (c.end < lo || c.start > hi) continue;
     const active = state.activeClip && state.activeClip.id === c.id;
@@ -1827,9 +1933,11 @@ function renderTimeline() {
   const { groups, merged } = multikillGroups(shown);
   const multiMarkers = groups.map((g) => {
     const first = fightTarget(g.kills);
-    const mk = eventBadge(g.multi, "tl-marker multi" + (playable(first.rec_time) ? "" : " off"));
-    mk.append(h("b", { class: "mk-n" }, String(g.kills.length)));
+    const off = playable(first.rec_time) ? "" : " off", who = timelineFaces && eventChampion(first);
+    const mk = who ? faceMarker(first, who, g.kills.map((k) => eventChampion(k) || "?"), "multi" + off) : eventBadge(g.multi, "tl-marker multi" + off);
+    if (!who) mk.append(h("b", { class: "mk-n" }, String(g.kills.length)));
     mk.style.left = pct(first.rec_time);
+    laid.push({ el: mk, share: share(first.rec_time) });
     const victims = g.kills.map((k) => momentTitle(k, playable(k.rec_time))).join("\n");
     mk.addEventListener("mouseenter", () => { const r = mk.getBoundingClientRect(); showTip(`${g.multi.detail}\n${victims}`, r.left + r.width / 2, r.top); });
     mk.addEventListener("mouseleave", hideTip);
@@ -1837,8 +1945,10 @@ function renderTimeline() {
     return mk;
   });
   const markers = shown.filter((e) => !merged.has(e)).map((e) => {
-    const mk = eventBadge(e, "tl-marker" + (playable(e.rec_time) ? "" : " off"));
+    const off = playable(e.rec_time) ? "" : " off", who = timelineFaces && eventChampion(e);
+    const mk = who ? faceMarker(e, who, [], off) : eventBadge(e, "tl-marker" + off);
     mk.style.left = pct(e.rec_time);
+    laid.push({ el: mk, share: share(e.rec_time) });
     mk.addEventListener("mouseenter", () => { const r = mk.getBoundingClientRect(); showTip(momentTitle(e, playable(e.rec_time)), r.left + r.width / 2, r.top); });
     mk.addEventListener("mouseleave", hideTip);
     mk.addEventListener("click", (ev) => { ev.stopPropagation(); seekToEvent(e); });
@@ -1849,6 +1959,12 @@ function renderTimeline() {
   const hStart = h("div", { class: "tl-handle", hidden: true, title: "Drag to move the clip start" });
   const hEnd = h("div", { class: "tl-handle", hidden: true, title: "Drag to move the clip end" });
   box.replaceChildren(track, ...markers, ...multiMarkers, ...stars, playhead, hStart, hEnd);
+  timelineObserver?.disconnect();
+  box.classList.toggle("faces", timelineFaces);
+  if (timelineFaces) {
+    wantIcons(shown.map(eventChampion).filter(Boolean));
+    layTimeline(box, laid);
+  } else $("watch")?.style.setProperty("--tl-up", "0px");
   tl = { box, track, progress, sel, playhead, hStart, hEnd };
 
   const timeAt = (clientX) => {
@@ -1896,13 +2012,6 @@ function updatePlayhead() {
   const label = $("time-label");
   if (label) label.replaceChildren(h("b", {}, clock(now())), ` / ${clock(total)}`);
   updateCurrentMoment(now());
-  const cursor = $("chart-cursor");
-  if (cursor && state.details) {
-    const len = state.details.match.duration || total;
-    const x = clamp(now() / (len || 1), 0, 1) * 400;
-    cursor.setAttribute("x1", x);
-    cursor.setAttribute("x2", x);
-  }
   if (!tl) return;
   const p = (total > 0 ? clamp((now() - lo) / total, 0, 1) * 100 : 0) + "%";
   tl.playhead.style.left = p;
@@ -2201,7 +2310,7 @@ function renderBelow() {
 /** Review is split by question: how it went, my lane, my fights, everyone, my build. */
 const REVIEW_TABS = [["summary", "Summary"], ["laning", "Laning"], ["fights", "Fights"], ["team", "Teams"], ["build", "Build"]];
 const REVIEW_CARDS = {
-  summary: () => [performanceRow(), reviewOverview(), scoreCard()],
+  summary: () => [gameCard(), performanceRow(), reviewOverview(), scoreCard()],
   laning: () => [laneCard(), h("div", { class: "review-cols" }, gameNumbersCard(), parCard())],
   fights: () => [deathsReview(), fightsReview(), h("div", { class: "review-cols" }, damageCard(), damageCostCard())],
   team: () => [playersCard(), teamStatsCard(), objectivesCard()],
@@ -2255,20 +2364,15 @@ function sparkline(values, current, goodWhenHigher) {
   const xy = pts.map((v, i) => [i * 100 / (pts.length - 1), 22 - ((v - lo) / span) * 20]);
   const avg = values.reduce((a, b) => a + b, 0) / values.length;
   const good = goodWhenHigher ? current >= avg : current <= avg;
-  const color = good ? "var(--up)" : "var(--down)";
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 100 24");
-  svg.setAttribute("preserveAspectRatio", "none");
-  svg.setAttribute("class", "spark");
-  const line = document.createElementNS(ns, "polyline");
-  line.setAttribute("points", xy.map((p) => p.join(",")).join(" "));
-  line.setAttribute("fill", "none");
-  line.setAttribute("stroke", color);
-  line.setAttribute("stroke-width", "1.6");
-  line.setAttribute("vector-effect", "non-scaling-stroke");
-  svg.append(line);
-  return svg;
+  const box = h("div", { class: "spark " + (good ? "up" : "down"), "aria-hidden": "true" });
+  const line = xy.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" "), [ex, ey] = xy.at(-1);
+  const mid = (22 - ((avg - lo) / span) * 20).toFixed(1);
+  box.innerHTML = `<svg viewBox="0 0 100 24" preserveAspectRatio="none"><polygon points="0,24 ${line} 100,24"/><line x1="0" x2="100" y1="${mid}" y2="${mid}"/><polyline points="${line}"/></svg>`;
+  const dot = h("i");
+  dot.style.left = ex + "%";
+  dot.style.top = 100 * ey / 24 + "%";
+  box.append(dot);
+  return box;
 }
 
 function kpi(label, valueText, current, history, goodWhenHigher, fmtDelta) {
@@ -2347,7 +2451,7 @@ function reviewPlays(details, report) {
   return picks.sort((a, b) => a.event.rec_time - b.event.rec_time);
 }
 
-/** The plays worth another look, beside how the team's gold went. */
+/** The plays worth another look. */
 function reviewOverview() {
   const d = state.details;
   const plays = h("section", { class: "card review-plays" });
@@ -2369,9 +2473,7 @@ function reviewOverview() {
   };
   draw(null);
   withDeathReport((report) => draw(report), (info) => draw(null, info));
-  // Gold earned from the game's timeline when it has been read; item gold otherwise.
-  const chart = state.goldline?.points?.length > 1 ? teamGoldCard(state.goldline) : state.stats?.stats.gold?.length > 1 ? goldChart() : null;
-  return chart ? h("div", { class: "review-top" }, plays, chart) : plays;
+  return plays;
 }
 
 // Compare the inventory gap to exactly one minute earlier. Samples normally
@@ -2531,54 +2633,23 @@ function earnedGoldPlot(gl, view) {
     h("div", { class: "swing-options" }, swing(best, "Biggest gain"), swing(worst, "Biggest drop"))] };
 }
 
-function teamGoldCard(gl) {
-  const plot = earnedGoldPlot(gl, "team");
-  return h("section", { class: "card review-gold earned" },
-    h("h3", { title: "Gold earned (kills, CS, plates, objectives, passive income), from the League client's timeline, a point a minute" }, "Team gold lead", h("span", { class: "r num " + sideClass(plot.end) }, plot.text)),
-    ...plot.nodes);
-}
-
-function goldChart() {
-  const s = state.stats.stats;
-  const g = s.gold || [];
-  const head = h("h3", {}, "Team item gold lead", h("span", { class: "r num" },
-    "Peak " + signedShort(s.gold_peak) + " · End " + signedShort(s.gold_final)));
-  const W = 400, H = 112;
-  const len = Math.max(state.details.match.duration || 0, g.at(-1).t, 1);
-  const lo = Math.min(0, ...g.map((p) => p.diff)), hi = Math.max(0, ...g.map((p) => p.diff));
-  const pad = (hi - lo) * 0.12 || 500;
-  const Y = (v) => H - ((v - (lo - pad)) / ((hi + pad) - (lo - pad))) * H;
-  const X = (t) => clamp(t / len, 0, 1) * W;
-  const zero = Y(0);
-  const line = g.map((p) => `${X(p.t).toFixed(1)},${Y(p.diff).toFixed(1)}`).join(" ");
-  const area = `${X(g[0].t).toFixed(1)},${zero.toFixed(1)} ${line} ${X(g[g.length - 1].t).toFixed(1)},${zero.toFixed(1)}`;
-  const box = h("div", { class: "chartbox", title: "Recording time · Select a point to watch" });
-  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="chart">
-    <defs><clipPath id="ab"><rect x="0" y="0" width="${W}" height="${zero}"/></clipPath><clipPath id="be"><rect x="0" y="${zero}" width="${W}" height="${H}"/></clipPath>
-    <linearGradient id="gp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--up)" stop-opacity=".45"/><stop offset="1" style="stop-color:var(--up)" stop-opacity="0"/></linearGradient>
-    <linearGradient id="gn" x1="0" y1="1" x2="0" y2="0"><stop offset="0" style="stop-color:var(--down)" stop-opacity=".45"/><stop offset="1" style="stop-color:var(--down)" stop-opacity="0"/></linearGradient></defs>
-    ${[1, 2, 3].map((k) => `<line x1="0" x2="${W}" y1="${H * k / 4}" y2="${H * k / 4}" stroke="rgba(255,255,255,.05)" vector-effect="non-scaling-stroke"/>`).join("")}
-    <line x1="0" x2="${W}" y1="${zero}" y2="${zero}" stroke="rgba(255,255,255,.25)" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>
-    <polygon points="${area}" fill="url(#gp)" clip-path="url(#ab)"/><polygon points="${area}" fill="url(#gn)" clip-path="url(#be)"/>
-    <polyline points="${line}" fill="none" style="stroke:var(--up)" stroke-width="2" clip-path="url(#ab)" vector-effect="non-scaling-stroke"/>
-    <polyline points="${line}" fill="none" style="stroke:var(--down)" stroke-width="2" clip-path="url(#be)" vector-effect="non-scaling-stroke"/>
-    <line id="chart-cursor" x1="0" x2="0" y1="0" y2="${H}" stroke="rgba(255,255,255,.55)" vector-effect="non-scaling-stroke"/></svg>`;
-  box.addEventListener("click", (e) => {
-    const r = box.getBoundingClientRect();
-    const t = clamp((e.clientX - r.left) / r.width, 0, 1) * len;
-    watchReview(t);
-  });
-  box.addEventListener("mousemove", (e) => {
-    const r = box.getBoundingClientRect();
-    const t = clamp((e.clientX - r.left) / r.width, 0, 1) * len;
-    const v = leadAt(t);
-    if (v !== null) showTip(`${clock(t)}  lead ${signed(v)}`, e.clientX, r.top + 6);
-  });
-  box.addEventListener("mouseleave", hideTip);
-  const q = (f) => clock(len * f);
-  return h("section", { class: "card review-gold" }, head, box,
-    h("div", { class: "axis num" }, h("span", {}, "00:00"), h("span", {}, q(1 / 3)), h("span", {}, q(2 / 3)), h("span", {}, clock(len))),
-    swingControls(g, len, box), h("small", {}, "Recording time · Item purchases and sales change the lead."));
+/** The game as a picture, for any match: as on Home, with the swings that
+ *  made the lead. Click the line, or a champion, to watch from there. */
+function gameCard() {
+  const d = state.details, gl = state.goldline, s = state.stats?.stats;
+  const line = gameLine(d, gl, s);
+  const { points, moments } = line, drawn = points.length > 1;
+  if (!drawn && !moments.length) return null;
+  const strip = drawGame(line, { covered: (x) => playable(x.at.rec_time), onPick: (x) => watchReview(x.at.rec_time, 5),
+    onSeek: (t) => watchReview(line.rec(t)),
+    more: ({ p }) => (p && p.gold !== undefined ? `\nvs ${gl.opponent}: ${signed(p.gold)} gold · ${signed(p.xp)} XP · ${signed(p.cs)} CS` : "") });
+  const end = points.at(-1)?.v;
+  const [turned, swings] = line.game ? earnedGoldPlot(gl, "team").nodes.slice(3) : [null, drawn ? swingControls(s.gold, line.length, strip.querySelector(".gs-plot")) : null];
+  return h("section", { class: "card review-gold game-card" },
+    h("h3", { title: line.game ? "Gold earned (kills, CS, plates, objectives, passive income), from the League client's timeline, a point a minute" : "The value of both teams' items. Purchases and sales change it." },
+      !drawn ? "Your moments" : !moments.length ? "Gold lead" : "Gold lead and your moments",
+      drawn ? h("span", { class: "r num " + sideClass(end) }, `End ${signedShort(end)} ${line.game ? "gold" : "in items"}`) : null),
+    strip, turned, swings);
 }
 
 function highlights() {
@@ -2619,7 +2690,7 @@ function clipCard(c, o) {
   else { th.classList.add("empty"); const ch = o.champion; if (ch) th.prepend(champIcon(ch, "ph")); }
   return h("div", { class: "cc" + (o.active ? " on" : ""), "data-clip": c.id, onclick: o.open, tabIndex: 0, onkeydown: activateRow, "aria-label": "Play " + (c.title || "clip") },
     th,
-    h("div", { class: "m" }, h("div", { class: "nm" }, c.title || "Clip"), h("div", { class: "d num" }, o.sub)),
+    h("div", { class: "m" + (o.face ? " faced" : "") }, o.face ? champIcon(o.champion, "") : null, h("div", {}, h("div", { class: "nm" }, c.title || "Clip"), h("div", { class: "d num" }, o.sub))),
     popMenu([
       h("button", { onclick: async () => {
         const name = await promptBox("Rename clip", c.title, "Rename");
@@ -4003,13 +4074,14 @@ async function loadClips() {
         return;
       }
       const page = rows.slice(0, 120);
+      wantIcons(page.map((c) => champs.get(c.match_id)).filter(Boolean));
       query.offset += page.length;
       for (const c of page) {
         if (state.gridItems.has(c.id)) continue;
         state.gridItems.set(c.id, c);
         const champion = champs.get(c.match_id);
         const card = clipCard(c, {
-          events: null, champion,
+          events: null, champion, face: !!champion,
           open: () => { state.gridFocus = card; openClipPlayer(c); },
           after: loadClips, onStar: () => gridStar(c),
           sub: [champion, shortDate(c.created_at), "at " + clock(c.start)].filter(Boolean).join(" · "),
