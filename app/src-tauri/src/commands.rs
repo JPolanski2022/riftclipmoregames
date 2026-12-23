@@ -659,6 +659,24 @@ pub fn champion_icons(state: State<AppState>, names: Vec<String>) -> std::collec
     out
 }
 
+/// A champion's splash art as a local image file, or nothing when it can't
+/// be had; downloaded once and cached in the data folder.
+#[tauri::command(async)]
+pub fn champion_art(state: State<AppState>, name: String) -> Option<String> {
+    league::ddragon::champion_art(&state.base_dir.join("ddragon"), &name).map(|p| p.to_string_lossy().into_owned())
+}
+
+/// My notes on a champion's matchups, by opponent.
+#[tauri::command]
+pub fn matchup_notes(state: State<AppState>, champion: String) -> Result<std::collections::BTreeMap<String, String>, String> {
+    lib(&state)?.matchup_notes(&champion).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn set_matchup_note(state: State<AppState>, champion: String, opponent: String, note: String) -> Result<(), String> {
+    lib(&state)?.set_matchup_note(&champion, &opponent, &note).map_err(|e| e.to_string())
+}
+
 /// Summoner profile icon image files by icon id, for the ids that have one;
 /// downloaded once and cached in the data folder.
 #[tauri::command(async)]

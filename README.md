@@ -102,6 +102,12 @@ Stepping to an older or newer match keeps the tab. The website's match page has 
 - **Insights** has five pages: Overview, Performance, Laning & deaths, Matchups and Habits. The row
   under them picks the queue (one, all ranked queues together as **Ranked**, or every queue), the
   period, a champion and an account, for all five at once.
+- **Champions** has a page for each champion you play, with its splash art on top: how it's going next
+  to your other champions, what stands out, how you die, what you do with a lead, wins against losses,
+  and its clips and games. **Your matchups** places each lane opponent by your gold at 10 minutes and
+  your win rate (two games or more; the list has them all). Pick one for your games against it, to watch
+  those deaths, and to keep a note, which champ select shows when you meet that matchup again. Notes stay
+  on this PC. The art is downloaded from Riot once per champion.
 - **Moments** shows recording time, matching the player and timeline. Hover for the game clock too.
   A jump starts up to five seconds early, within the available footage. The timeline uses recording time.
 - **Multikills** appear as a single fight. Expand the arrow to jump to a specific kill.

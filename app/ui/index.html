@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="watch.css">
 <link rel="stylesheet" href="review.css">
 <link rel="stylesheet" href="polish.css">
+<link rel="stylesheet" href="champion.css">
 <script>
   // The chosen look, before anything is drawn (Settings › Appearance › Theme;
   // app.js keeps this copy in step with the saved setting).
@@ -53,6 +54,7 @@
     <button data-tab="home" class="active" aria-current="page"><span class="ti" data-symbol="home"></span><span>Home</span></button>
     <button data-tab="history"><span class="ti" data-symbol="history"></span><span>Matches</span><span class="ct" id="count-matches"></span></button>
     <button data-tab="clips"><span class="ti" data-symbol="clips"></span><span>Clips</span><span class="ct" id="count-clips"></span></button>
+    <button data-tab="champions"><span class="ti" data-symbol="champions"></span><span>Champions</span><span class="ct" id="count-champions"></span></button>
     <button data-tab="insights"><span class="ti" data-symbol="insights"></span><span>Insights</span></button>
     <button data-tab="champselect" id="tab-champselect" hidden><span class="ti" id="live-icon" data-symbol="champselect"></span><span id="live-label">Champ select</span><span class="ct live-dot" id="cs-live" hidden>Live</span></button>
   </nav>
@@ -97,6 +99,11 @@
     </div>
     <div id="hist-summary"></div>
     <div id="hist-list" class="hist-list"></div>
+  </section>
+
+  <section id="view-champions" class="view pad no-art" hidden>
+    <div id="champion-art" aria-hidden="true"></div>
+    <div id="champions"><div class="empty">Working out your stats …</div></div>
   </section>
 
   <section id="view-insights" class="view pad" hidden>
@@ -149,6 +156,7 @@
 <script src="insights.js"></script>
 <script src="footage.js"></script>
 <script src="navigation.js"></script>
+<script src="champion.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

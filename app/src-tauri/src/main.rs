@@ -544,6 +544,9 @@ fn main() {
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             commands::list_matches,
+            commands::champion_art,
+            commands::matchup_notes,
+            commands::set_matchup_note,
             commands::match_players,
             commands::match_details,
             commands::clip_counts,

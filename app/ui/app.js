@@ -785,6 +785,8 @@ function showTab(tab) {
     hist.focus = document.activeElement?.closest?.("#hist-list [data-match]")?.dataset.match;
   }
   if (state.tab === "clips") state.gridScroll = $("view-clips").scrollTop;
+  const returningToChampion = tab === "champions" && state.tab === "matches" && state.matchFrom === "champions";
+  if (state.tab === "champions") Champ.leave();
   if (state.tab === "matches" && tab !== "matches") { navigation++; state.opening = false; }
   if (tab === "favorites") {
     if (state.clipFilter !== "fav") state.gridDirty = true;
@@ -794,7 +796,7 @@ function showTab(tab) {
   Nav.sync();
   $("tab-champselect").hidden = !livePhase && tab !== "champselect";
   const shown = tab;
-  for (const t of ["home", "history", "matches", "champselect", "clips", "insights", "storage", "settings"]) $("view-" + t).hidden = t !== shown;
+  for (const t of ["home", "history", "matches", "champselect", "clips", "champions", "insights", "storage", "settings"]) $("view-" + t).hidden = t !== shown;
   if (tab === "champselect") renderChampSelect();
   // A font picked in Settings but not saved is only a preview.
   if (tab !== "settings" && state.settings) { applyHeadingFont(state.settings.heading_font); applyTheme(state.settings.theme); }
@@ -815,6 +817,7 @@ function showTab(tab) {
   }).catch(fail);
   if (tab === "settings") loadSettings().catch(fail);
   if (tab === "insights" && !returningToInsights) loadInsights().catch(fail);
+  if (tab === "champions") { if (returningToChampion) Champ.back(); else Champ.show().catch(fail); }
   if (tab === "storage") renderStorage().catch(fail);
   if (tab === "home") renderHome().catch(fail);
 }
@@ -1372,6 +1375,8 @@ function renderCounts() {
   $("count-matches").textContent = state.matches.length.toLocaleString();
   const [clips, favs] = state.clipCounts;
   $("count-clips").textContent = clips ? clips.toLocaleString() : "";
+  const champs = new Set(state.matches.filter((m) => m.champion && !isPractice(m)).map((m) => m.champion)).size;
+  $("count-champions").textContent = champs ? String(champs) : "";
   $("count-favorites").textContent = favs ? favs.toLocaleString() : "";
   Nav.sync();
 }
@@ -1677,7 +1682,7 @@ function renderMatchView() {
 
   const player = h("div", { class: "player", id: "player" });
   const hero = h("div", { class: "hero", id: "hero" }, player, h("div", { id: "clip-banner" }));
-  const origins = { clips: state.clipFilter === "fav" ? "Favorites" : "Clips", home: "Home", insights: "Insights", storage: "Storage" };
+  const origins = { clips: state.clipFilter === "fav" ? "Favorites" : "Clips", home: "Home", champions: "Champions", insights: "Insights", storage: "Storage" };
   const from = origins[state.matchFrom] ? [state.matchFrom, origins[state.matchFrom]] : ["history", "Matches"];
   const at = state.matches.findIndex((x) => x.id === m.id);
   const older = state.matches[at + 1], newer = at > 0 ? state.matches[at - 1] : null;
@@ -4344,6 +4349,7 @@ function matchupCard(cs) {
   const about = !locked ? (mine ? "Not locked in yet" : "") : !games ? "Looking through your games …" : games.length ? `${known(champRecord(games))} in ${games.length} game${games.length === 1 ? "" : "s"}` : "Your first recorded game on this champion";
   const vs = games && theirs ? champRecord(games.filter((m) => m.f?.opp === theirs)) : null;
   const versus = !theirs ? "Matchup links appear once they pick" : !vs ? (foe.locked ? "Your lane opponent" : "Hovering") : vs.n ? `You: ${wrText(vs)}` : `No games against ${theirs} yet`;
+  const note = mine && theirs ? Champ.notesFor(mine, () => { if (state.tab === "champselect") renderChampSelect(); })[theirs] : "";
   const side = (champion, title, sub, links, cls) => h("div", { class: "cs-side " + cls },
     champIcon(champion, "xl"),
     h("div", { class: "cs-who" }, h("h2", {}, title), h("div", { class: "dim num" }, sub),
@@ -4353,7 +4359,8 @@ function matchupCard(cs) {
       [linkButton(cs.my_build, "Build on op.gg", "primary"), linkButton(cs.my_onetricks, "onetricks.gg", " ")], "mine"),
     h("span", { class: "cs-vs dim", "aria-hidden": "true" }, "vs"),
     side(theirs, theirs || "Lane opponent", versus,
-      theirs ? [linkButton(foe.matchup, "op.gg", " ", `${mine} against ${theirs} on op.gg`), linkButton(foe.onetricks, "onetricks", " ", `${mine} against ${theirs} on onetricks.gg`), linkButton(uggCounters(theirs), "u.gg counters", " ", `Counters to ${theirs} on u.gg`)] : [], "theirs" + (theirs ? "" : " waiting")));
+      theirs ? [linkButton(foe.matchup, "op.gg", " ", `${mine} against ${theirs} on op.gg`), linkButton(foe.onetricks, "onetricks", " ", `${mine} against ${theirs} on onetricks.gg`), linkButton(uggCounters(theirs), "u.gg counters", " ", `Counters to ${theirs} on u.gg`)] : [], "theirs" + (theirs ? "" : " waiting")),
+    note ? h("p", { class: "cs-mynote" }, h("span", { class: "dim" }, "Your note"), note) : null);
 }
 
 function renderChampSelect() {
@@ -4477,7 +4484,7 @@ function buildChampionPanel(champion, opp, games) {
   });
 
   return h("div", { class: "champ-block" }, h("section", { class: "card champ-panel" },
-    h("h3", {}, "Your games on " + champion),
+    h("h3", {}, "Your games on " + champion, h("button", { class: "ghost link", onclick: () => Champ.open(champion) }, `Everything on ${champion}`, icon("chevr"))),
     h("div", { class: "cp-body" },
       h("div", { class: "cp-left" },
         h("div", { class: "cp-tiles" },
