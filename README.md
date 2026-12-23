@@ -108,6 +108,7 @@ Stepping to an older or newer match keeps the tab. The website's match page has 
   your win rate (two games or more; the list has them all). Pick one for your games against it, to watch
   those deaths, and to keep a note, which champ select shows when you meet that matchup again. Notes stay
   on this PC. The art is downloaded from Riot once per champion.
+  The website has the same page, without the notes and the deaths to watch.
 - **Moments** shows recording time, matching the player and timeline. Hover for the game clock too.
   A jump starts up to five seconds early, within the available footage. The timeline uses recording time.
 - **Multikills** appear as a single fight. Expand the arrow to jump to a specific kill.

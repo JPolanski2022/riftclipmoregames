@@ -607,7 +607,7 @@ const lane = (r, o = {}) => ({ id: 1, c: "Irelia", r, k: 5, d: 4, a: 5, dur: 180
 function championApp() {
   const run = desktopApp({});
   run(read("app/ui/insights.js").replace("document.head.append(style)", "") + ";globalThis.RiftInsights = window.RiftInsights;");
-  run(read("app/ui/champion.js") + ";globalThis.Champ = Champ;");
+  run(read("app/ui/champion-cards.js") + ";globalThis.ChampionCards = window.ChampionCards;");
   return run;
 }
 
@@ -617,17 +617,17 @@ test("a champion's findings name the lane that costs most games and need enough 
   const games = [...many(2, "win", { l10: -300 }), ...many(6, "loss", { l10: -300 }), // Camille 2-6
     ...many(1, "win", { opp: "Renekton" }), ...many(3, "loss", { opp: "Renekton" }), // a worse rate over fewer games
     ...many(5, "win", { opp: "Aatrox" }), ...many(1, "loss", { opp: "Aatrox" })];
-  const notes = JSON.parse(run(`JSON.stringify(Champ.notes("Irelia", ${JSON.stringify(games)}, []))`));
+  const notes = JSON.parse(run(`JSON.stringify(ChampionCards.notes("Irelia", ${JSON.stringify(games)}, []))`));
   assert.equal(notes[0].text, "Camille is your hardest lane: 2 wins in 8 games, 300 gold behind at 10 minutes.");
   assert.equal(notes[0].tone, "down");
   assert.ok(notes.some((n) => n.tone === "up" && n.text.startsWith("Aatrox is your best matchup: 5 wins in 6")));
-  assert.equal(run(`Champ.notes("Irelia", ${JSON.stringify(many(3, "loss"))}, []).length`), 0);
+  assert.equal(run(`ChampionCards.notes("Irelia", ${JSON.stringify(many(3, "loss"))}, []).length`), 0);
 });
 
 test("a champion's deaths are compared with the other champions' only with enough of both", () => {
   const run = championApp();
   const g = (dk, n) => Array.from({ length: n }, () => lane("win", { opp: "", dk }));
-  const find = (mine, others) => JSON.parse(run(`JSON.stringify(Champ.notes("Irelia", ${JSON.stringify(mine)}, ${JSON.stringify(others)}))`)).map((n) => n.text);
+  const find = (mine, others) => JSON.parse(run(`JSON.stringify(ChampionCards.notes("Irelia", ${JSON.stringify(mine)}, ${JSON.stringify(others)}))`)).map((n) => n.text);
   assert.ok(find(g([1, 0, 3, 0, 0, 0], 10), g([3, 0, 1, 0, 0, 0], 10)).includes("Lane fights are 75% of your deaths on Irelia, against 25% on your other champions."));
   assert.ok(!find(g([1, 0, 3, 0, 0, 0], 10), g([3, 0, 1, 0, 0, 0], 3)).some((t) => /of your deaths/.test(t)));
 });
@@ -635,7 +635,7 @@ test("a champion's deaths are compared with the other champions' only with enoug
 test("matchup portraits never cover each other, even on one spot, and stay on the map", () => {
   const run = championApp();
   const pts = [{ x: 300, y: 150 }, { x: 300, y: 150 }, { x: 302, y: 151 }, { x: 0, y: 0 }, { x: 640, y: 330 }, { x: 320, y: 160 }];
-  const at = JSON.parse(run(`JSON.stringify(Champ.spread(${JSON.stringify(pts)}, 640, 330, 46))`));
+  const at = JSON.parse(run(`JSON.stringify(ChampionCards.spread(${JSON.stringify(pts)}, 640, 330, 46))`));
   for (const [i, a] of at.entries()) {
     assert.ok(a.x >= 22.9 && a.x <= 617.1 && a.y >= 22.9 && a.y <= 307.1, `on the map: ${JSON.stringify(a)}`);
     for (const b of at.slice(i + 1)) assert.ok(Math.abs(a.x - b.x) > 44 || Math.abs(a.y - b.y) > 44, `${JSON.stringify(a)} covers ${JSON.stringify(b)}`);
@@ -647,4 +647,8 @@ test("Quick find offers a champion's page from the start of the name", () => {
   assert.equal(run('Nav.search("gw", games, false).filter(x => x.champion).map(x => x.champion).join()'), "Gwen");
   assert.equal(run('Nav.search("g", games, false).filter(x => x.champion).length'), 0);
   assert.equal(run('Nav.search("wen", games, false).filter(x => x.champion).length'), 0);
+});
+
+test("the website's copies of the shared scripts are the app's own", () => {
+  for (const file of ["insights.js", "champion-cards.js", "champion-cards.css"]) assert.equal(read("web/site/" + file), read("app/ui/" + file), file + ": run web/build.mjs");
 });

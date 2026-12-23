@@ -8,12 +8,14 @@ if (!url || !key) {
   console.error("Set SUPABASE_URL and SUPABASE_ANON_KEY in the Vercel project's environment variables.");
   process.exit(1);
 }
-// The analytics script is shared with the desktop app; take its current
-// version when the whole repository is here (site/insights.js is a copy).
-const shared = "../app/ui/insights.js";
-if (existsSync(shared) && readFileSync(shared, "utf8") !== readFileSync("site/insights.js", "utf8")) {
-  cpSync(shared, "site/insights.js");
-  console.log("refreshed site/insights.js from the app");
+// The analytics and the champion cards are shared with the desktop app; take
+// their current versions when the whole repository is here (site/ has copies).
+for (const file of ["insights.js", "champion-cards.js", "champion-cards.css"]) {
+  const shared = "../app/ui/" + file, copy = "site/" + file;
+  if (existsSync(shared) && (!existsSync(copy) || readFileSync(shared, "utf8") !== readFileSync(copy, "utf8"))) {
+    cpSync(shared, copy);
+    console.log(`refreshed ${copy} from the app`);
+  }
 }
 rmSync("dist", { recursive: true, force: true });
 mkdirSync("dist");

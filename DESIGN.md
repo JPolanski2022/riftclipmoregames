@@ -329,6 +329,8 @@ The last game leads with its best clip in a contained 16:9 frame, beside the res
 ### Champion page
 The one page with art behind its chrome, because the user asked for it. The champion's splash art (Riot's centred crop) starts at the top of the window, behind the window buttons, and is masked away to the left, at the foot and in the corner under those buttons, so the name and the champion row sit on the page's own ground in light and dark looks alike. It fades in once loaded and nothing else goes on top of it. Without art the header closes up. Do not put art behind other pages or behind cards.
 
+The website has the same page with the same cards (`champion-cards.js` and `.css`, shared like `insights.js`). On a phone the art spans the screen under the bare top bar and is gone by the time the text under the name starts, the back button gets a dark ground of its own while it sits on art, and stealth mode shows no art at all.
+
 **Your matchups** is a map: lane gold at 10 minutes across, win rate up, a portrait per opponent with the number of games in its corner. Position says it all, so portraits carry no result colour; the chosen one gets a text-coloured ring. Portraits move just far enough apart not to cover each other. Bars that compare parts of a whole are neutral, with a thin mark where my other champions stand; one green or red bar per game shows results.
 
 **Champions on the timeline** (a button beside the player's controls, off by default) swaps kill, death and assist markers for portraits of the other champion, ringed green, red or cyan with the event badge in the corner. Close ones take rows above the track, and the player gives up that height. Objectives keep their badges.
