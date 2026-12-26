@@ -652,3 +652,20 @@ test("Quick find offers a champion's page from the start of the name", () => {
 test("the website's copies of the shared scripts are the app's own", () => {
   for (const file of ["insights.js", "champion-cards.js", "champion-cards.css"]) assert.equal(read("web/site/" + file), read("app/ui/" + file), file + ": run web/build.mjs");
 });
+
+test("a match row is asked for again until its game's record has been read", async () => {
+  const asked = [], drawn = [];
+  const answer = { 1: [{ champion: "Gwen", is_me: true }], 2: [{ champion: "Jax", is_me: true, build: {} }] };
+  const fakeInvoke = async (_, { ids }) => { asked.push(...ids); return ids.map((id) => [id, answer[id]]); };
+  const run = desktopApp({ drawn, fakeInvoke, row: () => ({ replaceWith() {} }) });
+  run("window.__TAURI__.core.invoke = fakeInvoke; wantIcons = () => {};");
+  const fill = () => run("fillPlayers([{ id: 1 }, { id: 2 }], [row(), row()], (m) => { drawn.push([m.id, rowComplete(m.id)].join()); return row(); })");
+  await fill();
+  assert.deepEqual(asked, [1, 2]);
+  answer[1] = [{ ...answer[1][0], build: {} }]; // the record arrives after the row was drawn
+  await fill();
+  assert.deepEqual(asked, [1, 2, 1], "only the row without a record is asked for");
+  assert.deepEqual(drawn, ["1,false", "2,true", "1,true", "2,true"]);
+  await fill();
+  assert.equal(asked.length, 3, "and not again once it is complete");
+});

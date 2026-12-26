@@ -1054,6 +1054,7 @@ function drawGame(line, o) {
     onPick: o.onPick, onSeek: o.onSeek });
 }
 
+let homeWaits = false; // the last game on Home has no score or items yet
 let homeInsights = null; // { count, notes } for the matches the notes were worked out from
 
 /** A Practice Tool game: in the lists, but left out of summaries and stats. */
@@ -1082,6 +1083,7 @@ async function renderHome() {
     invoke("match_stats", { matchId: last.id }).catch(() => null),
     invoke("match_goldline", { matchId: last.id }).catch(() => null),
   ]);
+  homeWaits = !isPractice(last) && !details.players?.some((p) => p.build);
   wantIcons([last.champion, ...ms.slice(0, 8).map((m) => m.champion)]);
 
   // ---- the last game
@@ -3209,7 +3211,8 @@ function fightsReview() {
   return holder;
 }
 // The background reader reports progress: look again if this page is waiting.
-if (tauri.event) tauri.event.listen("details-changed", () => {
+if (tauri.event) tauri.event.listen("details-changed", (e) => {
+  if (!e?.payload?.busy) refreshRows().catch(() => {});
   if (reportWaiting && reportWaiting.id === state.details?.match.id) reportWaiting.load();
 }).catch(() => {});
 
@@ -4063,11 +4066,29 @@ function renderHistory(startAt = 0, restoreThrough = 0) {
   addBatch();
 }
 
+/** Whether a row has all it will get: until Riftclips has read the game's
+ *  record, its players have no score, items or damage, and are asked for again. */
+const rowComplete = (id) => !!hist.players.get(id)?.some((p) => p.build);
+
+/** A game's record was just read: add its score and items to the rows on
+ *  screen that were drawn without them, where they are. */
+async function refreshRows() {
+  const waiting = () => [...document.querySelectorAll(`#view-${state.tab} .hrow`)].filter((el) => !rowComplete(Number(el.dataset.match)));
+  if (!waiting().length && !homeWaits) return;
+  await loadLibrary(); // the result can come with it
+  if (homeWaits && state.tab === "home") { homeInsights = null; return renderHome(); }
+  const known = new Map(state.matches.map((m) => [m.id, m]));
+  for (const dated of [true, false]) {
+    const rows = waiting().filter((el) => known.has(Number(el.dataset.match)) && el.hasAttribute("data-dated") === dated);
+    if (rows.length) await fillPlayers(rows.map((el) => known.get(Number(el.dataset.match))), rows, (m) => historyRow(m, dated));
+  }
+}
+
 /** Ask for the players of the rows just drawn, then add teams, CS and kill participation to them. */
 async function fillPlayers(matches, rows, draw = historyRow) {
-  const want = matches.filter((m) => !hist.players.has(m.id)).map((m) => m.id);
+  const want = matches.filter((m) => !rowComplete(m.id)).map((m) => m.id);
   if (want.length) {
-    for (const id of want) hist.players.set(id, []);
+    for (const id of want) if (!hist.players.has(id)) hist.players.set(id, []);
     try { for (const [id, players] of await invoke("match_players", { ids: want })) hist.players.set(id, players); } catch (e) { fail(e); }
   }
   wantIcons(matches.flatMap((m) => hist.players.get(m.id).map((p) => p.champion)));
@@ -4096,7 +4117,7 @@ function historyRow(m, dated) {
   const face = (p) => h("span", { class: p.is_me ? "me" : "", title: who(p) }, champIcon(p.champion));
   const when = dated ? shortDate(m.started_at) : new Date(m.started_at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const two = (cls, top, below) => h("div", { class: "hr-two num " + cls }, h("span", {}, top), h("small", {}, below));
-  return h("div", { class: "hrow" + (win ? " win" : loss ? " loss" : ""), role: "button", tabindex: 0, "data-match": m.id,
+  return h("div", { class: "hrow" + (win ? " win" : loss ? " loss" : ""), role: "button", tabindex: 0, "data-match": m.id, "data-dated": dated ? "" : null,
     "aria-label": `${matchName(m)}${foe ? " against " + foe.champion : ""}, ${result}, ${m.kills} kills ${m.deaths} deaths ${m.assists} assists, ${queueKey(m)}, ${when}`,
     onclick: () => openMatch(m.id), onkeydown: (e) => { if (e.key === "Enter") openMatch(m.id); } },
     champLevel(m.champion, b?.level, "hr"),
