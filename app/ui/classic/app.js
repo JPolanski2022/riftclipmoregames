@@ -486,7 +486,7 @@ function showTab(tab) {
   // Storage and Trash share one sidebar entry.
   for (const b of $("tabs").querySelectorAll("button[data-tab]")) b.classList.toggle("active", b.dataset.tab === (tab === "trash" ? "storage" : tab));
   const shown = tab;
-  for (const t of ["matches", "history", "champselect", "clips", "trash", "storage", "insights", "settings"]) $("view-" + t).hidden = t !== shown;
+  for (const t of ["matches", "history", "champselect", "clips", "trash", "storage", "insights", "champions", "settings"]) $("view-" + t).hidden = t !== shown;
   if (tab === "champselect") renderChampSelect();
   // A font picked in Settings but not saved is only a preview.
   // Leaving Settings without saving puts the saved font and colors back.
@@ -497,6 +497,7 @@ function showTab(tab) {
   if (tab === "matches") loadMatches().catch(fail);
   if (tab === "history") Promise.all([loadMatches(), loadRanks()]).then(renderHistory).catch(fail);
   if (tab === "insights") loadInsights().catch(fail);
+  if (tab === "champions") Champions.show().catch(fail);
   if (tab === "clips") loadClips().catch(fail);
   if (tab === "settings") loadSettings().catch(fail);
   if (tab === "trash") loadTrash().catch(fail);
@@ -2206,7 +2207,8 @@ const DETAILS_TEXT = {
   unavailable: ["Not available for this game: the League client doesn't keep a timeline for it (Practice Tool, custom games, or older than its recent history).", false],
 };
 // The background reader reports progress: refresh a waiting deaths card.
-if (tauri.event) tauri.event.listen("details-changed", () => {
+if (tauri.event) tauri.event.listen("details-changed", (e) => {
+  if (!e?.payload?.busy) refreshRows().catch(() => {});
   const card = document.getElementById("deaths-card");
   if (card && card._reload) card._reload();
 }).catch(() => {});
@@ -2853,10 +2855,29 @@ function renderHistory() {
 }
 
 /** Ask for the players of the rows just drawn, then add teams, CS and kill share to them. */
+/** Whether a row has all it will get: until the game's record has been
+ *  read, its players have no score or items, and are asked for again. */
+const rowComplete = (id) => !!hist.players.get(id)?.some((p) => p.build);
+
+/** A game's record was just read: fill in the rows on screen drawn without it. */
+async function refreshRows() {
+  const before = new Map(state.matches.map((m) => [m.id, m]));
+  // Only League games get a score and items (not Practice Tool or other games).
+  const rows = [...document.querySelectorAll(`#view-${state.tab} .hrow`)].filter((el) => {
+    const m = before.get(Number(el.dataset.match));
+    return m && (m.game || "league") === "league" && !isPractice(m) && !rowComplete(m.id);
+  });
+  if (!rows.length) return;
+  await loadMatches();
+  const known = new Map(state.matches.map((m) => [m.id, m]));
+  const keep = rows.filter((el) => known.has(Number(el.dataset.match)));
+  if (keep.length) await fillPlayers(keep.map((el) => known.get(Number(el.dataset.match))), keep);
+}
+
 async function fillPlayers(matches, rows) {
-  const want = matches.filter((m) => !hist.players.has(m.id)).map((m) => m.id);
+  const want = matches.filter((m) => !rowComplete(m.id)).map((m) => m.id);
   if (want.length) {
-    for (const id of want) hist.players.set(id, []);
+    for (const id of want) if (!hist.players.has(id)) hist.players.set(id, []);
     try { for (const [id, players] of await invoke("match_players", { ids: want })) hist.players.set(id, players); } catch (e) { fail(e); }
   }
   wantIcons(matches.flatMap((m) => hist.players.get(m.id).map((p) => p.champion)));
@@ -4875,3 +4896,194 @@ async function offerRemoveHighlightCopies() {
     await loadMatches();
   } catch (e) { fail(e); }
 }
+
+// ================================================================ champions
+/* global ChampionCards */
+//
+// A page for each champion I play: splash art on top, how it's going, what
+// stands out, matchups (with my notes), deaths, leads and wins, its clips and
+// recent games. The cards are the shared ones (champion-cards.js).
+const Champions = (() => {
+  const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many || one + "s"}`;
+  let ui = null, all = [], version = 0, artName = "";
+  const prefs = () => (ui ??= { champ: loadPref("champ", ""), queue: loadPref("champQueue", ""), period: loadPref("champPeriod", "all"), mode: loadPref("champMatchups", "map"), sort: loadPref("champSort", "games"), opp: "", list: false });
+
+  const notes = new Map(); // champion -> { opponent: note }, or null while loading
+  function notesFor(champion, then) {
+    if (notes.has(champion)) return notes.get(champion) || {};
+    notes.set(champion, null);
+    invoke("matchup_notes", { champion }).then((n) => { notes.set(champion, n || {}); then?.(); }).catch(() => notes.delete(champion));
+    return {};
+  }
+  function noteBox(champion, opponent) {
+    const box = h("div", { class: "ch-note" });
+    const show = () => {
+      const text = notesFor(champion, () => { if (box.isConnected && !box.querySelector("textarea")) show(); })[opponent];
+      box.replaceChildren(...(text
+        ? [h("div", { class: "ch-note-h dim" }, h("span", {}, "Your note"), h("button", { type: "button", class: "ghost", onclick: edit }, "Edit")), h("p", {}, text)]
+        : [h("button", { type: "button", class: "ghost ch-note-add", onclick: edit }, `Add a note for ${opponent}`)]));
+    };
+    const edit = () => {
+      const area = h("textarea", { rows: 3, maxLength: 600, "aria-label": `Note for ${champion} against ${opponent}`, placeholder: "What works here, and what to avoid" });
+      area.value = notesFor(champion)[opponent] || "";
+      const save = async () => {
+        const text = area.value.trim();
+        try {
+          await invoke("set_matchup_note", { champion, opponent, note: text });
+          const mine = { ...notesFor(champion) };
+          if (text) mine[opponent] = text; else delete mine[opponent];
+          notes.set(champion, mine);
+          show();
+        } catch (e) { fail(e); }
+      };
+      box.replaceChildren(area, h("div", { class: "ch-note-do" }, h("button", { type: "button", class: "primary", onclick: save }, "Save"), h("button", { type: "button", class: "ghost", onclick: show }, "Cancel")));
+      area.focus();
+    };
+    show();
+    return box;
+  }
+
+  async function show() {
+    const mine = ++version;
+    prefs();
+    $("view-champions").scrollTop = 0;
+    const games = await invoke("insight_matches");
+    if (mine !== version || state.tab !== "champions") return;
+    // League games only: other games' matches have no champions.
+    const games2 = new Map(state.matches.map((m) => [m.id, m.game || "league"]));
+    all = (games || []).filter((m) => m.c && (games2.get(m.id) || "league") === "league" && !isPractice({ game_mode: m.gm, queue: m.q }));
+    if (!ui.queue) ui.queue = RiftInsights.defaultQueue(all);
+    if (ui.wanted) { choose(ui.wanted); ui.wanted = null; }
+    draw();
+  }
+  function open(name) { prefs().wanted = name; showTab("champions"); }
+  function choose(name) {
+    if (!all.some((m) => m.c === name)) return;
+    if (!inScope().some((m) => m.c === name)) { ui.queue = "all"; ui.period = "all"; }
+    ui.champ = name; ui.opp = ""; ui.list = false;
+    savePref("champ", name);
+  }
+  function inScope() {
+    const since = ui.period === "all" ? 0 : Date.now() / 1000 - Number(ui.period) * 86400;
+    return all.filter((m) => m.started_at >= since && RiftInsights.inQueue(m, ui.queue));
+  }
+  function filters() {
+    const counts = new Map();
+    for (const m of all) counts.set(RiftInsights.queueOf(m), (counts.get(RiftInsights.queueOf(m)) || 0) + 1);
+    const queues = [...counts].sort((a, b) => b[1] - a[1]);
+    const ranked = queues.reduce((n, [q, c]) => n + (/ranked/i.test(q) ? c : 0), 0);
+    if (ui.queue === "ranked" ? !ranked : ui.queue !== "all" && !counts.has(ui.queue)) ui.queue = "all";
+    const pick = (label, key, pref, options) => h("select", { "aria-label": label, onchange: (e) => { ui[key] = e.target.value; savePref(pref, ui[key]); ui.opp = ""; draw(); } },
+      ...options.map(([v, text]) => h("option", { value: v, selected: v === ui[key] }, text)));
+    return h("div", { class: "ch-filters" },
+      pick("Queue", "queue", "champQueue", [["all", "All queues"], ...(ranked ? [["ranked", `Ranked (${ranked})`]] : []), ...queues.map(([q, n]) => [q, `${q} (${n})`])]),
+      pick("Period", "period", "champPeriod", [["30", "30 days"], ["90", "90 days"], ["365", "1 year"], ["all", "All time"]]));
+  }
+
+  function setArt(name) {
+    if (name === artName) return;
+    artName = name;
+    const box = $("champion-art"), view = $("view-champions");
+    view.classList.toggle("no-art", !name);
+    const old = [...box.children];
+    const gone = () => old.forEach((el) => { el.classList.remove("on"); setTimeout(() => el.remove(), 600); });
+    if (!name) return gone();
+    invoke("champion_art", { name }).then((path) => {
+      if (artName !== name) return;
+      if (!path) { view.classList.add("no-art"); return gone(); }
+      const img = h("img", { alt: "", decoding: "async", draggable: false });
+      img.addEventListener("load", () => { if (artName !== name) return; gone(); box.append(img); img.getBoundingClientRect(); img.classList.add("on"); });
+      img.addEventListener("error", () => { if (artName === name) { view.classList.add("no-art"); gone(); } });
+      img.src = fileUrl(path);
+    }).catch(() => { if (artName === name) { artName = ""; view.classList.add("no-art"); gone(); } });
+  }
+
+  function clipsRow(name) {
+    const clips = (state.allClips || []).filter((c) => {
+      const m = state.matches.find((x) => x.id === c.match_id);
+      return m && m.champion === name;
+    }).sort((a, b) => Number(b.favorite) - Number(a.favorite) || Number(a.auto) - Number(b.auto) || b.created_at - a.created_at);
+    if (!clips.length) return null;
+    const opp = new Map(all.map((m) => [m.id, m.f?.opp]));
+    return h("section", { class: "ch-clips" },
+      h("div", { class: "sec-title" }, h("h2", {}, "Clips on " + name), h("button", { class: "ghost link", onclick: () => { $("clip-search").value = name; state.clipSearch = name; showTab("clips"); } }, `All ${plural(clips.length, "clip")}`, icon("chevr"))),
+      h("div", { class: "cards" }, ...clips.slice(0, 4).map((c) => clipCard(c, { events: null, champion: name, open: () => openClipPlayer(c), after: () => draw(),
+        sub: [opp.get(c.match_id) ? "vs " + opp.get(c.match_id) : "", shortDate(c.created_at)].filter(Boolean).join(" · ") }))));
+  }
+
+  function recent(name, games) {
+    const ids = new Map(state.matches.map((m) => [m.id, m]));
+    const rows = games.map((m) => ids.get(m.id)).filter(Boolean), first = rows.slice(0, 5);
+    if (!first.length) return null;
+    const els = first.map((m) => historyRow(m));
+    fillPlayers(first, els).catch(() => {});
+    return h("section", {}, h("div", { class: "sec-title" }, h("h2", {}, "Recent games"),
+      h("button", { class: "ghost link", onclick: () => { hist.champ = name; hist.acct = ""; showTab("history"); } }, `All ${plural(rows.length, "game")}`, icon("chevr"))),
+      h("div", { class: "hist-list" }, ...els));
+  }
+
+  const SORTS = {
+    name: ["Champion", (a, b) => a.name.localeCompare(b.name)],
+    games: ["Games", (a, b) => b.games.length - a.games.length],
+    wr: ["Win rate", (a, b) => (b.r.n >= 3) - (a.r.n >= 3) || (b.r.wr ?? -1) - (a.r.wr ?? -1)],
+    kda: ["KDA", (a, b) => b.r.kda - a.r.kda],
+    cs: ["CS / min", (a, b) => (b.r.csm ?? -1) - (a.r.csm ?? -1)],
+    lane: ["Gold at 10", (a, b) => (b.lane ?? -1e9) - (a.lane ?? -1e9)],
+    lp: ["LP", (a, b) => (b.lpGames > 0) - (a.lpGames > 0) || b.lp - a.lp],
+    last: ["Last played", (a, b) => b.last - a.last],
+  };
+  function champTable(list) {
+    if (!SORTS[ui.sort]) ui.sort = "games";
+    const rows = [...list].sort((a, b) => SORTS[ui.sort][1](a, b) || b.games.length - a.games.length);
+    const go = (c) => { choose(c.name); draw(); $("view-champions").scrollTop = 0; };
+    const lp = (c) => (c.lpGames ? h("span", { class: sideClass(c.lp) }, signed(c.lp) || "0") : h("span", { class: "dim" }, "—"));
+    return h("section", { class: "card ch-table" }, h("table", {},
+      h("thead", {}, h("tr", {}, ...Object.entries(SORTS).map(([k, [label]]) => h("th", { "aria-sort": k === ui.sort ? (k === "name" ? "ascending" : "descending") : null },
+        h("button", { type: "button", class: "ghost" + (k === ui.sort ? " on" : ""), onclick: () => { ui.sort = k; savePref("champSort", k); draw(); } }, label))))),
+      h("tbody", {}, ...rows.map((c) => h("tr", { onclick: () => go(c) },
+        h("td", {}, h("span", { class: "ch-who" }, champIcon(c.name), c.name)),
+        h("td", { class: "num" }, String(c.games.length)),
+        h("td", { class: "num" }, h("span", { class: "ch-wrc" }, h("span", { class: "ch-wr", "aria-hidden": "true" }, h("i", { style: `width:${c.r.n ? 100 * c.r.wr : 0}%` })), h("b", {}, c.r.n ? Math.round(100 * c.r.wr) + "%" : "—"), h("span", { class: "dim" }, `${c.r.w}W ${c.r.l}L`))),
+        h("td", { class: "num" }, c.r.kda.toFixed(2)), h("td", { class: "num" }, c.r.csm === null ? "—" : c.r.csm.toFixed(1)),
+        h("td", { class: "num" }, c.lane === null ? "—" : signed(c.lane) || "0"), h("td", { class: "num" }, lp(c)), h("td", { class: "num dim" }, shortDate(c.last)))))));
+  }
+
+  function draw() {
+    const box = $("champions-root"), bar = filters(), scope = inScope(), list = ChampionCards.roster(scope);
+    wantIcons(list.map((c) => c.name));
+    if (!all.length || !list.length || ui.list) {
+      setArt("");
+      box.replaceChildren(h("div", { class: "page-head" }, h("h1", {}, "Champions"), h("span", { class: "dim num" }, list.length ? `${list.length} played` : ""), all.length ? bar : ""),
+        list.length ? champTable(list) : h("div", { class: "empty" }, all.length ? "No games in this selection." : "No League games yet. Play one and your champions show up here."));
+      return;
+    }
+    const me = list.find((c) => c.name === ui.champ) || list[0];
+    ui.champ = me.name;
+    const games = [...me.games].sort((a, b) => b.started_at - a.started_at), others = scope.filter((m) => m.c !== me.name);
+    setArt(me.name);
+    const top = list.slice(0, 6);
+    if (!top.includes(me)) top.splice(5, 1, me);
+    const roles = new Map();
+    for (const m of games) if (m.f?.pos) roles.set(m.f.pos, (roles.get(m.f.pos) || 0) + 1);
+    const role = [...roles].sort((a, b) => b[1] - a[1])[0];
+    const roleName = role && { TOP: "top", JUNGLE: "jungle", MIDDLE: "mid", BOTTOM: "bot", UTILITY: "support" }[role[0]];
+    wantIcons(games.map((m) => m.f?.opp).filter(Boolean));
+    const matchups = ChampionCards.matchups(me.name, games, { icon: champIcon, date: shortDate, note: noteBox, at: ui,
+      changed: (mode) => savePref("champMatchups", mode), open: (m) => openMatch(m.id) });
+    box.replaceChildren(...[
+      h("header", { class: "ch-head" }, champIcon(me.name, "portrait"),
+        h("div", {}, h("h1", {}, me.name), h("p", { class: "num" }, `${plural(games.length, "game")}${roleName ? `, ${role[1] === games.length ? "all" : "mostly"} ${roleName}` : ""}. Last played ${shortDate(me.last)}.`))),
+      h("div", { class: "ch-bar" },
+        h("nav", { class: "ch-tabs", "aria-label": "Your champions" }, ...top.map((c) => h("button", { type: "button", class: c === me ? "active" : "", "aria-current": c === me ? "page" : null, onclick: () => { choose(c.name); draw(); } },
+          champIcon(c.name), h("span", {}, c.name), h("small", { class: "num" }, String(c.games.length))))),
+        list.length > 1 ? h("button", { type: "button", class: "ghost ch-all", onclick: () => { ui.list = true; draw(); $("view-champions").scrollTop = 0; } }, `See all ${list.length}`) : null,
+        bar),
+      h("div", { class: "ch-top" }, ChampionCards.going(me.name, games, others), ChampionCards.standsOut(me.name, games, others)),
+      matchups,
+      h("div", { class: "ch-three" }, ...[ChampionCards.dying(games, others), ChampionCards.leading(games), ChampionCards.winning(games)].filter(Boolean)),
+      clipsRow(me.name),
+      recent(me.name, games)].filter(Boolean));
+  }
+
+  return { show, open };
+})();

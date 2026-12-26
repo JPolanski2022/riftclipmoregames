@@ -4,12 +4,13 @@
 // Clip titles stay in SQLite and are searched only after the Clips action.
 const Nav = (() => {
   const labels = { home: "Home", history: "Matches", clips: "Clips",
-    insights: "Insights", champselect: "Champ select", storage: "Storage", settings: "Settings" };
+    champions: "Champions", insights: "Insights", champselect: "Champ select", storage: "Storage", settings: "Settings" };
   const shapes = {
     home: "M3 10 12 3l9 7v10H15v-6H9v6H3Z",
     history: "M3 5h18v14H3z M3 9h18 M8 9v10 M3 14h5",
     clips: "M4 4h16v16H4z M10 9l5 3-5 3z",
     favorites: "m12 3 2.8 5.8 6.4.9-4.6 4.5 1.1 6.3-5.7-3-5.7 3 1.1-6.3-4.6-4.5 6.4-.9z",
+    champions: "M12 3l7 3v5c0 4.4-3 8.2-7 10-4-1.8-7-5.6-7-10V6z",
     insights: "M4 4v16h16 M8 15l4-5 3 2 5-7",
     champselect: "M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2 M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M17 4a3.5 3.5 0 0 1 0 7 M18 14q3 1 3 5",
     storage: "M3 14l3-9h12l3 9v5H3z M3 14h18 M16.5 16.5h1",
@@ -94,8 +95,11 @@ const Nav = (() => {
       if (!q || words.every((word) => fields.includes(word))) matches.push(m);
       if (matches.length === (q ? 6 : 3)) break;
     }
+    // A champion's own page, from the first letters of the name.
+    const champs = q.length < 2 ? [] : [...new Set(games.map((m) => m.champion))].filter((c) => c && c.toLowerCase().startsWith(q)).slice(0, 3);
     return [
       ...pages.map(([page, title]) => ({ page, title })),
+      ...champs.map((champion) => ({ champion, title: champion })),
       ...matches.map((match) => ({ match, title: matchName(match) })),
       ...(q ? [{ term: term.trim(), title: "Search all clips for “" + term.trim() + "”" }] : []),
     ];
@@ -115,6 +119,7 @@ const Nav = (() => {
     if (!option) return;
     $("quick-find").close();
     if (option.page) return visit(option.page);
+    if (option.champion) return Champ.open(option.champion);
     if (option.match) return openMatch(option.match.id);
     clearTimeout(searchTimer);
     for (const id of ["clip-champ", "clip-event", "clip-date"]) $(id).value = "";
@@ -127,15 +132,14 @@ const Nav = (() => {
 
   function draw() {
     options = search($("find-input").value, state.matches, !!livePhase);
-    const games = options.filter((o) => o.match);
-    wantIcons(games.map((o) => o.match.champion));
+    wantIcons(options.map((o) => o.champion || o.match?.champion).filter(Boolean));
     $("find-list").replaceChildren(...options.map((option, i) => {
       const m = option.match;
       return h("div", { class: "find-row", role: "option", id: "result-" + i,
         onclick: () => choose(option) },
-        m ? champIcon(m.champion) : symbol(option.page || "clips"),
+        m || option.champion ? champIcon(option.champion || m.champion) : symbol(option.page || "clips"),
         h("span", {}, option.title),
-        h("small", {}, m ? [m.queue, dateText(m.started_at)].filter(Boolean).join(" · ") : option.page ? "Page" : "Clips"));
+        h("small", {}, m ? [m.queue, dateText(m.started_at)].filter(Boolean).join(" · ") : option.page ? "Page" : option.champion ? "Champion" : "Clips"));
     }));
     pick(0);
   }

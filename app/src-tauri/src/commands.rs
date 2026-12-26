@@ -2272,7 +2272,24 @@ pub fn set_match_kda(state: State<AppState>, match_id: i64, kills: i64, deaths: 
         return Err("Kills, deaths and assists must be between 0 and 999.".into());
     }
     lib(&state)?.set_my_kda(match_id, kills, deaths, assists).map_err(|e| e.to_string())
+}
 
+/// A champion's splash art as a local image file, or nothing when it can't
+/// be had; downloaded once and cached in the data folder.
+#[tauri::command(async)]
+pub fn champion_art(state: State<AppState>, name: String) -> Option<String> {
+    league::ddragon::champion_art(&state.base_dir.join("ddragon"), &name).map(|p| p.to_string_lossy().into_owned())
+}
+
+/// My notes on a champion's matchups, by opponent.
+#[tauri::command]
+pub fn matchup_notes(state: State<AppState>, champion: String) -> Result<std::collections::BTreeMap<String, String>, String> {
+    lib(&state)?.matchup_notes(&champion).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn set_matchup_note(state: State<AppState>, champion: String, opponent: String, note: String) -> Result<(), String> {
+    lib(&state)?.set_matchup_note(&champion, &opponent, &note).map_err(|e| e.to_string())
 }
 
 /// Summoner profile icon image files by icon id, for the ids that have one;

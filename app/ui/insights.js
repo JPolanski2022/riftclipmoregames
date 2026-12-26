@@ -1263,5 +1263,5 @@ window.RiftInsights = (() => {
       faces.length ? row : null);
   }
 
-  return { gameStrip, layoutFaces, slice, splitFace, render, ladder, rankName, rec, sessionsOf, card, h, highlights, deathsCard, fightsCard, takenText, DEATH_KINDS, rankLpCard, findings, queueName };
+  return { gameStrip, layoutFaces, slice, splitFace, render, ladder, rankName, rec, sessionsOf, card, h, highlights, deathsCard, fightsCard, takenText, DEATH_KINDS, LEAD_ROWS, rankLpCard, findings, queueName, queueOf, inQueue, defaultQueue, opponents };
 })();

@@ -1524,6 +1524,32 @@ impl Library {
         Ok(())
     }
 
+    /// My notes on `champion`'s matchups: opponent → note.
+    pub fn matchup_notes(&self, champion: &str) -> Result<std::collections::BTreeMap<String, String>> {
+        Ok(self.all_matchup_notes()?.remove(champion).unwrap_or_default())
+    }
+
+    /// Keep a note on playing `champion` against `opponent`; an empty one removes it.
+    pub fn set_matchup_note(&self, champion: &str, opponent: &str, note: &str) -> Result<()> {
+        let mut all = self.all_matchup_notes()?;
+        let mine = all.entry(champion.to_string()).or_default();
+        match note.trim() {
+            "" => mine.remove(opponent),
+            text => mine.insert(opponent.to_string(), text.to_string()),
+        };
+        all.retain(|_, notes| !notes.is_empty());
+        self.store_value("matchup_notes", Some(&serde_json::to_string(&all)?))
+    }
+
+    /// Champion → opponent → note. Stored notes that can't be read are an
+    /// error, not an empty list: saving over them would lose them.
+    fn all_matchup_notes(&self) -> Result<std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>> {
+        Ok(match self.value("matchup_notes")? {
+            Some(json) => serde_json::from_str(&json)?,
+            None => Default::default(),
+        })
+    }
+
     // ---- online history
 
     /// Uploaded matches: id → hash of what was sent.

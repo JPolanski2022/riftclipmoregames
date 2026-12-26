@@ -229,6 +229,35 @@ mod fetch {
         Some(path)
     }
 
+    /// A champion's splash art (by display name), framed on the champion,
+    /// cached as `cache/art/<Id>.jpg` for every patch. Downloaded the first
+    /// time it is needed.
+    pub fn champion_art(cache: &Path, name: &str) -> Option<PathBuf> {
+        let dir = cache.join(newest_cached(cache)?);
+        let ids = ChampionIds::from_json(&std::fs::read_to_string(dir.join("champion.json")).ok()?).ok()?;
+        let id = ids.id_for(name)?;
+        let path = cache.join("art").join(format!("{id}.jpg"));
+        if path.is_file() {
+            return Some(path);
+        }
+        let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(15)).build().ok()?;
+        // The one champion whose art is spelled differently from its id.
+        let file = if id == "Fiddlesticks" { "FiddleSticks" } else { id };
+        let resp = client.get(format!("{BASE}/cdn/img/champion/centered/{file}_0.jpg")).send().ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let bytes = resp.bytes().ok()?;
+        if !bytes.starts_with(&[0xff, 0xd8]) {
+            return None;
+        }
+        std::fs::create_dir_all(path.parent()?).ok()?;
+        let tmp = path.with_extension("part");
+        std::fs::write(&tmp, &bytes).ok()?;
+        std::fs::rename(&tmp, &path).ok()?;
+        Some(path)
+    }
+
     /// A summoner's profile icon by its id, cached under
     /// `cache/<patch>/profileicon/<id>.png`, downloaded the first time.
     pub fn profile_icon(cache: &Path, id: u32) -> Option<PathBuf> {
@@ -347,7 +376,7 @@ mod fetch {
 }
 
 #[cfg(feature = "client")]
-pub use fetch::{ability_icons, cached_champion_names, champion_icon, load, profile_icon, rank_emblem};
+pub use fetch::{ability_icons, cached_champion_names, champion_art, champion_icon, load, profile_icon, rank_emblem};
 
 #[cfg(test)]
 mod tests {

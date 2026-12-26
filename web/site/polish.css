@@ -122,6 +122,28 @@ html[data-theme] .tl-faces-btn.on { background: var(--fill); color: var(--text);
 html[data-theme] .ins-strip b { font-size: 24px; font-weight: var(--num-w); letter-spacing: -.03em; }
 .ins-host > .chips + *, .ins-host .ins-filters { margin-top: 12px; }
 
+/* ---------- one champion (app.js buildChampion, champion-cards.css) */
+.ch-page { --gap: 14px; --num-ls: -.03em; --hover: var(--fill); --bg: var(--ll-bg); }
+.ch-page > * + * { margin-top: var(--gap); }
+.ch-page .ch-top, .ch-page .ch-three { gap: var(--gap); }
+.ch-clips:empty { display: none; }
+/* The art scrolls away with the page and fades out before the cards. */
+.ch-art { position: absolute; top: 0; right: 0; left: 0; height: calc(290px + env(safe-area-inset-top)); overflow: hidden; pointer-events: none;
+  --side: linear-gradient(#000, #000); --foot: linear-gradient(to bottom, #000 28%, transparent 74%);
+  -webkit-mask-image: var(--side), var(--foot); mask-image: var(--side), var(--foot); -webkit-mask-composite: source-in; mask-composite: intersect; }
+.ch-art img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; opacity: 0; transform: scale(1.03); transition: opacity .55s ease-out, transform .9s var(--ease); }
+.ch-art img.on { opacity: 1; transform: none; }
+.has-art > .screen-body { position: relative; }
+.ch-head { display: flex; align-items: center; gap: 14px; }
+.has-art .ch-head { padding-top: 124px; }
+.ch-head .champ.lg { width: 62px; height: 62px; border-radius: 14px; }
+html[data-theme] .ch-head h1 { font-size: 34px; font-weight: var(--head-w); letter-spacing: -.035em; line-height: 1.05; }
+.ch-head p { margin-top: 4px; font-size: 14px; }
+.ch-filters { display: flex; gap: 8px; }
+.ch-filters select { flex: 1; min-width: 0; min-height: 44px; font-size: 16px; }
+/* Over art, the back button gets a ground of its own. */
+.top.on-art:not(.titled) .tb-back { min-height: 36px; margin-left: 6px; padding: 0 14px 0 6px; border-radius: 999px; background: rgba(12, 12, 14, .78); color: #f4f4f2; }
+
 /* ---------- controls */
 html[data-theme] select { appearance: none; padding-right: 34px; text-overflow: ellipsis; cursor: pointer;
   background-image: linear-gradient(45deg, transparent 50%, var(--dim) 50%), linear-gradient(-45deg, transparent 50%, var(--dim) 50%);
@@ -187,8 +209,11 @@ html[data-theme] .tabbar button.on .ic svg { stroke-width: 2.3; }
   html[data-theme] body .tabbar button.on { background: var(--fill); color: var(--text); }
   html[data-theme] body .tabbar button.on span:not(.ic) { font-weight: 620; }
   html[data-theme=keycap] body .tabbar :is(button, button.on) .ic { padding: 5px; margin-left: -5px; border-radius: 9px; }
+  .ch-art { left: auto; width: min(100%, 1000px); height: 330px; --side: linear-gradient(to right, transparent 6%, #000 60%); --foot: linear-gradient(to bottom, #000 38%, transparent 92%); }
+  .has-art .ch-head { padding-top: 84px; } .ch-head .champ.lg { width: 72px; height: 72px; } html[data-theme] .ch-head h1 { font-size: 40px; }
+  .ch-filters select { flex: none; min-height: 38px; font-size: 14px; }
   .screen-body { max-width: 1120px; padding-inline: 32px; padding-bottom: 48px; }
   .sticky-chips { margin-inline: -32px; padding-inline: 32px; }
   .cl-grid { gap: 22px 16px; }
 }
-@media (prefers-reduced-motion: reduce) { .play-disc { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .play-disc, .ch-art img { transition: none; } }

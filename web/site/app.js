@@ -357,7 +357,11 @@ async function fill(scr) {
 
 /** The large title of a root screen; the top bar takes the title over once it scrolls away. */
 function largeTitle(scr, text, extra) {
-  const h1 = h("h1", { class: "large" }, text, extra || null);
+  return watchTitle(scr, h("h1", { class: "large" }, text, extra || null));
+}
+/** Keep the top bar bare while a screen's own title is in view. */
+function watchTitle(scr, h1) {
+  scr.large = true;
   const io = new IntersectionObserver(([e]) => {
     scr.compact = !e.isIntersecting;
     if (scr === curScreen()) shell.top.classList.toggle("titled", scr.compact);
@@ -369,6 +373,7 @@ function largeTitle(scr, text, extra) {
 function drawTop() {
   const stack = stacks[curTab], scr = curScreen();
   const prev = stack[stack.length - 2];
+  shell.top.classList.toggle("on-art", !!scr.art);
   shell.top.classList.toggle("titled", !scr.large || scr.compact);
   shell.top.replaceChildren(
     h("div", { class: "tb-l" }, prev
@@ -919,29 +924,78 @@ function champRow(c) {
     icon("chev"));
 }
 
+// One champion: the same cards as the app's own page (champion-cards.js),
+// under its splash art. Matchup notes are kept on the PC, so they aren't here.
+
+const champPage = { queue: pref("champQueue", ""), period: pref("champPeriod", "all") };
+const centredArt = (name) => { const url = champUrl(name); return url && url.replace(/\/cdn\/[^/]+\/img\/champion\/(\w+)\.png$/, (_, id) => `/cdn/img/champion/centered/${id === "Fiddlesticks" ? "FiddleSticks" : id}_0.jpg`); };
+
+/** The champion's splash art behind the top of a screen, faded in once it has loaded. */
+async function showArt(scr, name) {
+  if (stealth || scr.art) return;
+  await icons.ready; // the champion list has the picture's name
+  const url = centredArt(name);
+  if (!url || scr.art) return;
+  scr.art = h("div", { class: "ch-art", "aria-hidden": "true" });
+  const img = h("img", { alt: "", decoding: "async" }), gone = () => { scr.art?.remove(); scr.art = null; scr.el.classList.remove("has-art"); if (scr === curScreen()) drawTop(); };
+  img.addEventListener("load", () => img.classList.add("on"));
+  img.addEventListener("error", gone);
+  img.src = url;
+  scr.art.append(img);
+  scr.el.prepend(scr.art);
+  scr.el.classList.add("has-art");
+  if (scr === curScreen()) drawTop();
+}
+
 async function buildChampion(scr, name) {
-  if (!data.index) put(scr.body, h("div", { class: "card sk-card" }), skeletonRows(4));
-  const index = await loadIndex();
-  const games = index.filter((m) => m.c === name);
-  const [c] = champStats(games.filter((m) => !isPractice(m)).length ? games.filter((m) => !isPractice(m)) : games);
-  if (!c) { put(scr.body, h("div", { class: "card empty" }, h("h2", {}, "No games"), h("p", {}, `No matches on ${name} online.`))); return; }
-  const pct = winPct(c.w, c.l);
+  showArt(scr, name);
+  if (!data.facts) put(scr.body, h("div", { class: "ch-head" }, champ(name, "lg"), h("div", {}, h("h1", {}, name))), h("div", { class: "card sk-card tall" }), h("div", { class: "card sk-card tall" }));
+  const [index, facts] = await Promise.all([loadIndex(), loadFacts()]);
   setTint(scr, name);
-  const queues = [...games.reduce((n, m) => n.set(queueKey(m), (n.get(queueKey(m)) || { w: 0, l: 0, n: 0 })), new Map())];
-  for (const m of games) { const e = queues.find(([q]) => q === queueKey(m))[1]; e.n++; e.w += m.r === "win"; e.l += m.r === "loss"; }
-  queues.sort((a, b) => b[1].n - a[1].n);
-  const form = games.slice(0, 10);
-  const head = h("div", { class: "card" },
-    h("div", { class: "mhead" }, champ(name, "lg"),
-      h("div", {}, h("h1", {}, name), h("div", { class: "meta" }, `${plural(c.n, "game")} · last played ${dayLabel(c.last).toLowerCase().replace(/^(mon|tue|wed|thu|fri|sat|sun)/, (d) => d[0].toUpperCase() + d.slice(1))}`))),
-    h("div", { class: "tiles" },
-      h("div", { class: "tile" }, h("b", { class: "num " + (pct === null ? "" : pct >= 50 ? "up" : "down") }, pct === null ? "—" : pct + "%"), h("span", {}, `Win rate · ${c.w}W ${c.l}L`)),
-      h("div", { class: "tile" }, h("b", { class: "num" }, `${(c.k / c.n).toFixed(1)} / `, h("span", { class: "down" }, (c.d / c.n).toFixed(1)), ` / ${(c.a / c.n).toFixed(1)}`), h("span", {}, `${kdaText(c.k, c.d, c.a)} KDA average`))),
-    h("div", { class: "form" }, h("span", { class: "dim" }, "Last " + form.length),
-      h("div", { class: "form-row", role: "img", "aria-label": form.map((m) => (m.r === "win" ? "win" : m.r === "loss" ? "loss" : "no result")).join(", ") },
-        ...form.map((m) => h("span", { class: m.r === "win" ? "w" : m.r === "loss" ? "l" : "" }, m.r === "win" ? "W" : m.r === "loss" ? "L" : "–")))),
-    queues.length > 1 ? h("div", { class: "qlist" }, ...queues.map(([q, e]) => h("div", {}, h("span", {}, q), h("span", { class: "num dim" }, `${e.n} · `, h("span", { class: (winPct(e.w, e.l) ?? 0) >= 50 ? "up" : "down" }, `${winPct(e.w, e.l) ?? "—"}%`))))) : null);
-  put(scr.body, head, matchList(scr, games));
+  const real = index.filter((m) => !isPractice(m)).map((m) => ({ ...m, f: facts.get(m.id) || null }));
+  const mine = real.filter((m) => m.c === name);
+  if (!mine.length) { put(scr.body, h("div", { class: "card empty" }, h("h2", {}, "No games"), h("p", {}, `No matches on ${name} online.`))); return; }
+  const counts = mine.reduce((n, m) => n.set(queueKey(m), (n.get(queueKey(m)) || 0) + 1), new Map());
+  const queues = [...counts].sort((a, b) => b[1] - a[1]), ranked = mine.filter((m) => inQueueFilter(m, "ranked")).length;
+  const inPeriod = (m) => champPage.period === "all" || Date.now() / 1000 - m.started_at < Number(champPage.period) * 86400;
+  const at = { opp: "", mode: pref("champMatchups", "map") };
+  const box = h("div", { class: "ch-page" });
+  const title = watchTitle(scr, h("h1", {}, name)), about = h("p", { class: "num" }), bar = h("div", { class: "ch-filters" });
+  put(scr.body, h("header", { class: "ch-head" }, champ(name, "lg"), h("div", {}, title, about)), bar, box);
+
+  const draw = () => {
+    // Start on the queue Insights would, unless this champion has no games in it.
+    let queue = champPage.queue || RiftInsights.defaultQueue(real);
+    if (queue !== "all" && (queue === "ranked" ? !ranked : !counts.has(queue))) queue = "all";
+    const scope = real.filter((m) => inQueueFilter(m, queue) && inPeriod(m)), games = scope.filter((m) => m.c === name), others = scope.filter((m) => m.c !== name);
+    const pick = (label, value, options, set) => h("select", { "aria-label": label, onchange: (e) => { set(e.target.value); draw(); bar.querySelector(`[aria-label="${label}"]`)?.focus(); } }, ...options.map(([v, text]) => h("option", { value: v, selected: v === value }, text)));
+    bar.replaceChildren(
+      pick("Queue", queue, [["all", `All queues (${mine.length})`], ...(ranked ? [["ranked", `Ranked (${ranked})`]] : []), ...queues.map(([q, n]) => [q, `${shortQueue(q)} (${n})`])], (v) => { champPage.queue = v; setPref("champQueue", v); }),
+      pick("Period", champPage.period, [["30", "30 days"], ["90", "90 days"], ["365", "1 year"], ["all", "All time"]], (v) => { champPage.period = v; setPref("champPeriod", v); }));
+    const roles = games.reduce((n, m) => (m.f?.pos ? n.set(m.f.pos, (n.get(m.f.pos) || 0) + 1) : n), new Map());
+    const role = [...roles].sort((a, b) => b[1] - a[1])[0];
+    about.textContent = games.length ? `${plural(games.length, "game")}${role && POSITIONS[role[0]] ? `, ${role[1] === games.length ? "all" : "mostly"} ${POSITIONS[role[0]].toLowerCase()}` : ""}. Last played ${shortDay(games[0].started_at)}.` : "";
+    if (!games.length) { put(box, h("div", { class: "card empty" }, h("h2", {}, "No games here"), h("p", {}, `No games on ${name} in this selection.`))); return; }
+    const C = ChampionCards, three = [C.dying(games, others), C.leading(games), C.winning(games)].filter(Boolean);
+    put(box,
+      h("div", { class: "ch-top" }, C.going(name, games, others), C.standsOut(name, games, others)),
+      C.matchups(name, games, { icon: champ, date: shortDay, seg: "ins-seg", at, changed: (mode) => setPref("champMatchups", mode), open: (m) => go(`#/m/${m.id}`) }),
+      three.length ? h("div", { class: "ch-three" }, ...three) : null,
+      championClips(name),
+      matchList(scr, games));
+  };
+  draw();
+}
+const shortDay = (unix) => { const d = new Date(unix * 1000); return d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" }); };
+
+/** Clips online on this champion, starred ones first. */
+function championClips(name) {
+  const box = h("div", { class: "ch-clips" });
+  loadClips().then((all) => {
+    const list = all.filter((c) => clipChampion(c) === name).sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite));
+    if (list.length) box.replaceChildren(clipStrip(list.slice(0, 12), list.length));
+  }).catch(() => {});
+  return box;
 }
 
 // ================================================================ clips
@@ -998,9 +1052,9 @@ function clipCard(c, thumbs, day = true) {
 }
 
 /** The clips of one match, on its page. */
-function clipStrip(list) {
+function clipStrip(list, total = list.length) {
   const row = h("div", { class: "cl-strip" });
-  const card = h("div", { class: "card" }, h("h3", {}, "Clips", h("span", { class: "r dim" }, `${list.length}`)), row);
+  const card = h("div", { class: "card" }, h("h3", {}, "Clips", h("span", { class: "r dim" }, `${total}`)), row);
   fileUrls(list.map((c) => c.thumb)).then((thumbs) => row.replaceChildren(...list.map((c) => clipCard(c, thumbs)))).catch(() => {});
   row.replaceChildren(...list.map((c) => clipCard(c, new Map())));
   return card;
@@ -2338,7 +2392,7 @@ sb.auth.onAuthStateChange((event, session) => {
 
 if (!cfg.url || !cfg.key) shell.views.replaceChildren(h("div", { class: "card empty" }, "This site is missing its Supabase settings (see web/SETUP.md)."));
 else {
-  loadIcons();
+  icons.ready = loadIcons();
   // A sign-in link lands with its tokens in the address; supabase-js reads
   // them while starting, then the address is tidied for the app's routes.
   sb.auth.getSession().then(({ data: { session } }) => {

@@ -1235,6 +1235,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
+  { v: "0.2.98", items: ["Champions: a page for each champion you play, with its splash art, how it is going, matchups (with your own notes), deaths, leads, clips and recent games. See all lists every champion.", "Match history rows fill in their score and items once the game has been read, without reopening Riftclips."] },
   { v: "0.2.97", items: ["Match review: a new Gold lead and your moments chart, with your kills and deaths as champions at their time (multikills share one circle). Click one, or the line, to watch from there."] },
   { v: "0.2.96", items: ["Deaths say what the enemy took while you were dead, if a teammate was already down, and level gaps; a new card lists fights you won after laning and what came of them.", "Insights: pages as tabs with one row of filters, a full-width Rank & LP card, and new findings."] },
   { v: "0.2.95", items: ["Clips are kept with your recordings: Make clips and Find moments saved theirs in the app's data folder. Storage offers to move clips from elsewhere into the recordings folder."] },

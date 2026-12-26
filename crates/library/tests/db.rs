@@ -320,3 +320,28 @@ fn clip_pages_preserve_ties_filters_and_detached_clips() {
     let q = ClipQuery { filter: "fav".into(), since: 200, ..Default::default() };
     assert_eq!(db.clip_page(&q).unwrap()[0].id, ids[0]);
 }
+
+#[test]
+fn matchup_notes_are_kept_per_champion_and_opponent() {
+    let lib = Library::open_in_memory().unwrap();
+    assert!(lib.matchup_notes("Irelia").unwrap().is_empty());
+    lib.set_matchup_note("Irelia", "Camille", "  Don't fight at 6.\nGive the wave.  ").unwrap();
+    lib.set_matchup_note("Irelia", "Jax", "Wait out his E.").unwrap();
+    lib.set_matchup_note("Gwen", "Camille", "Hold W for her ult.").unwrap();
+    let notes = lib.matchup_notes("Irelia").unwrap();
+    assert_eq!(notes.len(), 2);
+    assert_eq!(notes["Camille"], "Don't fight at 6.\nGive the wave.");
+    // Saving settings leaves them alone; an empty note removes only that one.
+    lib.save_settings(&lib.settings().unwrap()).unwrap();
+    lib.set_matchup_note("Irelia", "Camille", " ").unwrap();
+    assert_eq!(lib.matchup_notes("Irelia").unwrap().into_keys().collect::<Vec<_>>(), ["Jax"]);
+    assert_eq!(lib.matchup_notes("Gwen").unwrap()["Camille"], "Hold W for her ult.");
+}
+
+#[test]
+fn unreadable_matchup_notes_are_never_saved_over() {
+    let lib = Library::open_in_memory().unwrap();
+    lib.store_value("matchup_notes", Some("not json")).unwrap();
+    assert!(lib.set_matchup_note("Irelia", "Camille", "Note").is_err());
+    assert_eq!(lib.value("matchup_notes").unwrap().as_deref(), Some("not json"));
+}

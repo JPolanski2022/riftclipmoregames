@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Riftclips</title>
+<link rel="stylesheet" href="../champion-cards.css">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="champions.css">
 <link rel="stylesheet" href="nightrelay.css">
 <link rel="stylesheet" href="keycap.css">
 <link rel="stylesheet" href="coverdash.css">
@@ -28,6 +30,7 @@
     <button data-tab="storage"><span class="ti" data-icon="drive"></span>Storage &amp; Trash</button>
     <button data-tab="history"><span class="ti" data-icon="calendar"></span>Match history</button>
     <button data-tab="insights"><span class="ti" data-icon="chart"></span>Insights</button>
+    <button data-tab="champions"><span class="ti" data-icon="sword"></span>Champions</button>
   </nav>
   <div class="recent-head"><h5>Recent</h5><button id="cal-toggle" class="ghost" title="Calendar"><span class="ti" data-icon="calendar"></span></button></div>
   <div class="seg group-by" id="group-by">
@@ -84,6 +87,10 @@
     <div class="cards" id="clip-grid"></div>
   </section>
 
+  <section id="view-champions" class="view pad no-art" hidden>
+    <div id="champion-art" aria-hidden="true"></div>
+    <div id="champions-root" class="ch-page"><div class="empty">Working out your stats …</div></div>
+  </section>
   <section id="view-insights" class="view pad" hidden>
     <div class="page-head"><h1>Insights</h1></div>
     <div id="insights-root"><div class="empty">Working out your stats …</div></div>
@@ -108,6 +115,7 @@
 <script src="../links.js"></script>
 <script src="../extras.js"></script>
 <script src="../insights.js"></script>
+<script src="../champion-cards.js"></script>
 <script src="../footage.js"></script>
 <script src="app.js"></script>
 </body>
