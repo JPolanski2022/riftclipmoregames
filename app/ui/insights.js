@@ -1029,11 +1029,11 @@ window.RiftInsights = (() => {
 /* A multikill: one circle, a slice for each champion, a little larger. */
 .gs-face.multi { --gs: 42px; } .many .gs-face.multi { --gs: 38px; }
 :root:root:root .gs-face.gs-face.multi { border-radius: 50%; }
-.split { position: relative; display: block; width: 100%; height: 100%; border-radius: 50%; overflow: hidden; background: var(--s1); }
-.split > span { position: absolute; inset: 0; }
-.split i { position: absolute; }
+.gs-split { position: relative; display: block; width: 100%; height: 100%; border-radius: 50%; overflow: hidden; background: var(--s1); }
+.gs-split > span { position: absolute; inset: 0; }
+.gs-split i { position: absolute; }
 .gs-face.multi > .gs-n { right: -3px; bottom: -5px; }
-:root .split.split.split .champ { display: grid; width: 100%; height: 100%; border-radius: 0; filter: none; }
+:root .gs-split.gs-split.gs-split .champ { display: grid; width: 100%; height: 100%; border-radius: 0; filter: none; }
 @media (hover: hover) { :root:root:root .gs-face.gs-face:hover:not(:disabled) { transform: translateY(-3px); z-index: 2; } }
 @media (prefers-reduced-motion: reduce) { .gs-face { transition: none !important; } }
 `;
@@ -1116,7 +1116,7 @@ window.RiftInsights = (() => {
   }
   /** Several portraits as one circle, a slice each, clockwise from the left. */
   function splitFace(portraits) {
-    return h("span", { class: "split" }, ...portraits.map((p, i) => {
+    return h("span", { class: "gs-split" }, ...portraits.map((p, i) => {
       const s = slice(i, portraits.length);
       return h("span", { style: `clip-path:polygon(${s.points.map(([x, y]) => `${x.toFixed(1)}% ${y.toFixed(1)}%`).join(",")});transform:translate(${s.out.map((v) => (v * 0.9).toFixed(2) + "px").join(",")})` },
         h("i", { style: `left:${s.left.toFixed(1)}%;top:${s.top.toFixed(1)}%;width:${s.side.toFixed(1)}%;height:${s.side.toFixed(1)}%` }, p));
