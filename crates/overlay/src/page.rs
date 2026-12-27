@@ -108,8 +108,8 @@ fn lane_opponent<'a>(state: &'a State, p: &LivePlayer) -> Option<&'a LivePlayer>
 }
 
 /// Room for one item with its time under it, and how large its picture is.
-const ITEM: f32 = 38.0;
-const ITEM_PIC: f32 = 28.0;
+const ITEM: f32 = 46.0;
+const ITEM_PIC: f32 = 32.0;
 
 /// Where a row's columns are, from its left edge: left edges for the rank and
 /// mastery, right edges for the numbers. What doesn't fit goes to the details.
@@ -119,40 +119,29 @@ struct Cols {
     mastery: Option<f32>,
     cs: Option<f32>,
     kills: Option<f32>,
-    items: f32,
-    /// How many items there is room for; the newest are shown.
-    shown: usize,
-    lead: Option<f32>,
+    lead: f32,
 }
 
 fn cols(width: f32) -> Cols {
-    let end = width - 30.0;
-    let none = Cols { rank: width * 0.36, mastery: None, cs: None, kills: None, items: end, shown: 2, lead: None };
+    let lead = width - 30.0;
+    let row = Cols { rank: width * 0.38, mastery: None, cs: None, kills: None, lead };
     if width < 470.0 {
-        return none;
+        return row;
     }
-    let part = Cols { items: end - 72.0, lead: Some(end), ..none };
     if width < 540.0 {
-        return part;
+        return Cols { cs: Some(lead - 74.0), ..row };
     }
-    // Left edge of the items, then each column before them.
-    let left = |shown: usize| part.items - ITEM * shown as f32;
-    if width < 690.0 {
-        let shown = if width < 580.0 { 2 } else { 3 };
-        let cs = left(shown) - 12.0;
-        return Cols { rank: (cs - 182.0).max(150.0), cs: Some(cs), shown, ..part };
+    // Wider rows get more air between the numbers.
+    let gap = ((width - 700.0) * 0.12).clamp(0.0, 14.0);
+    let kills = lead - 74.0 - gap;
+    let cs = kills - 64.0 - gap;
+    let row = Cols { cs: Some(cs), kills: Some(kills), ..row };
+    match width {
+        w if w < 640.0 => row,
+        // Too narrow for the mastery crest and the rank's emblem.
+        w if w < 700.0 => Cols { mastery: Some(cs - 112.0), rank: cs - 240.0, ..row },
+        _ => Cols { mastery: Some(cs - 158.0 - gap), rank: cs - 340.0 - gap, ..row },
     }
-    // The rank's emblem shows from 171 px, once there is room for four items.
-    let (shown, rank) = match width {
-        w if w >= 825.0 => (5, 178.0),
-        w if w >= 795.0 => (4, 178.0),
-        w if w >= 735.0 => (4, 128.0),
-        _ => (3, 128.0),
-    };
-    let kills = left(shown) - 12.0;
-    let cs = kills - 62.0;
-    let mastery = cs - 112.0;
-    Cols { rank: mastery - rank, mastery: Some(mastery), cs: Some(cs), kills: Some(kills), shown, ..part }
 }
 
 fn gold_k(g: u32) -> String {
@@ -185,7 +174,7 @@ pub fn open_url(url: &str) {
 }
 
 fn page_width(screen: Rect) -> f32 {
-    (screen.width() - 32.0).clamp(1.0, 1720.0)
+    (screen.width() - 32.0).clamp(1.0, 1520.0)
 }
 
 pub fn centred_pos(ctx: &egui::Context) -> egui::Pos2 {
@@ -276,7 +265,7 @@ fn header(ui: &mut egui::Ui, state: &State, outcome: &mut Outcome) {
         x = fact(x, "Full items", 78.0, format!("{} – {}", full(true), full(false)), INK, None);
     }
     if close.left() - x > 320.0 {
-        line(ui, slot(close.left() - 292.0, y, 282.0), "Click a row for more  ·  Names open OP.GG", 12.5, DIM, false);
+        line(ui, slot(close.left() - 292.0, y, 282.0), "Click a row for items  ·  Names open OP.GG", 12.5, DIM, false);
     }
     ui.painter().hline(rect.x_range(), rect.bottom(), egui::Stroke::new(1.0, EDGE));
 }
@@ -303,7 +292,8 @@ fn team(
     }
     if list.iter().any(|c| c.live.is_some()) {
         let lanes = list.iter().any(|c| c.live.is_some_and(|l| l.lane_gold.is_some()));
-        let names = [(c.cs, "CS / min"), (c.kills, "Kill part."), (Some(c.items), "Full items"), (c.lead, if lanes { "Gold lead" } else { "Item gold" })];
+        let lead = if lanes { "Gold lead" } else { "Item gold" };
+        let names = [(c.cs, "CS / min"), (c.kills, "Kill part."), (Some(c.lead), lead)];
         for (at, name) in names.into_iter().filter_map(|(at, name)| Some((at?, name))) {
             right(ui, pos2(x + at, y), name, 12.0, DIM, false);
         }
@@ -370,14 +360,14 @@ fn card(ui: &mut egui::Ui, state: &State, c: &Card, emblems: &Emblems, open_card
         painter.hline(name_rect.x_range(), name_rect.bottom(), egui::Stroke::new(1.0, FROST));
     }
     let cells = |x, end| Rect::from_x_y_ranges(x..=end, rect.y_range());
-    let numbers = rect.left() + at.cs.map_or(at.items - ITEM * at.shown as f32 - 6.0, |x| x - 52.0);
+    let numbers = rect.left() + at.cs.map_or(at.lead - 62.0, |x| x - 52.0);
     rank(ui, c.rank, emblems, cells(rank_x, at.mastery.map_or(numbers, |m| rect.left() + m) - 6.0));
     if let Some((r, x)) = c.rank.zip(at.mastery) {
         mastery_cell(ui, r, emblems, cells(rect.left() + x, numbers));
     }
     let foe = c.live.and_then(|l| lane_opponent(state, l));
     if let Some(l) = c.live {
-        numbers_cells(ui, l, foe, emblems, &at, pos2(rect.left(), y));
+        numbers_cells(ui, l, &at, pos2(rect.left(), y));
     }
     let tip = pos2(rect.right() - 14.0, y);
     let sign = if open { -1.0 } else { 1.0 };
@@ -405,10 +395,10 @@ fn card(ui: &mut egui::Ui, state: &State, c: &Card, emblems: &Emblems, open_card
                 let wrapped = |ui: &mut egui::Ui, text: String, size, color| {
                     ui.add(egui::Label::new(RichText::new(text).size(size).color(color)).wrap());
                 };
-                if let Some(l) = c.live {
-                    let done: Vec<_> =
-                        l.full_items.iter().map(|i| format!("{} {}", i.name, i.at.map_or_else(|| "(earlier)".into(), clock))).collect();
-                    wrapped(ui, if done.is_empty() { "No full item yet".into() } else { done.join("   ·   ") }, 13.0, INK);
+                match c.live {
+                    Some(l) if l.full_items.is_empty() => wrapped(ui, "No full item yet".into(), 13.0, INK),
+                    Some(l) => item_row(ui, l, foe, emblems),
+                    None => {}
                 }
                 let facts = facts(c, foe, &at);
                 if !facts.is_empty() {
@@ -432,7 +422,7 @@ fn item_picture(ui: &egui::Ui, emblems: &Emblems, item: &FullItem, rect: Rect) {
 
 /// A row's numbers, right-aligned under their captions. Only my team's are
 /// coloured against the lane opponent, so green is always good for me.
-fn numbers_cells(ui: &egui::Ui, l: &LivePlayer, foe: Option<&LivePlayer>, emblems: &Emblems, at: &Cols, origin: egui::Pos2) {
+fn numbers_cells(ui: &egui::Ui, l: &LivePlayer, at: &Cols, origin: egui::Pos2) {
     let (top, below) = (origin.y - 9.0, origin.y + 10.0);
     let mine = |color| if l.ally { color } else { NEUTRAL };
     // CS says nothing about a support.
@@ -453,36 +443,39 @@ fn numbers_cells(ui: &egui::Ui, l: &LivePlayer, foe: Option<&LivePlayer>, emblem
     if let Some(x) = at.kills {
         right(ui, pos2(origin.x + x, origin.y), l.kill_share.map_or("—".into(), |v| format!("{v:.0}%")), 15.0, INK, true);
     }
-    // Full items in the order finished, each over its time.
-    let (x, n) = (origin.x + at.items, l.full_items.len());
-    if n == 0 {
-        right(ui, pos2(x, origin.y), "none yet", 12.5, DIM, false);
+    let x = origin.x + at.lead;
+    match l.lane_gold {
+        Some(g) => {
+            right(ui, pos2(x, top), gold_diff(g), 15.0, mine(diff_color(g)), true);
+            right(ui, pos2(x, below), format!("of {}", gold_k(l.item_gold)), 12.5, DIM, false);
+        }
+        None => right(ui, pos2(x, origin.y), gold_k(l.item_gold), 15.0, INK, true),
     }
+}
+
+/// Full items in the order finished, each over its time. On my team's rows
+/// the time is green when it beat the lane opponent's, red when it didn't.
+fn item_row(ui: &mut egui::Ui, l: &LivePlayer, foe: Option<&LivePlayer>, emblems: &Emblems) {
     let color = |n: usize| match foe {
         Some(_) if l.ally && finished_first(l, foe, n) => GOOD,
         Some(f) if l.ally && f.full_items.len() >= n && finished_first(f, Some(l), n) => BAD,
         _ => NEUTRAL,
     };
-    for (i, item) in l.full_items.iter().enumerate().skip(n.saturating_sub(at.shown)) {
-        let middle = x - ITEM * (n - 1 - i) as f32 - ITEM_PIC / 2.0;
-        item_picture(ui, emblems, item, Rect::from_center_size(pos2(middle, origin.y - 8.0), vec2(ITEM_PIC, ITEM_PIC)));
-        ui.painter().text(
-            pos2(middle, origin.y + 16.0),
-            egui::Align2::CENTER_CENTER,
-            item.at.map_or_else(|| "done".into(), clock),
-            egui::FontId::new(11.0, crate::panels::semibold()),
-            color(i + 1),
-        );
-    }
-    if let Some(x) = at.lead.map(|x| origin.x + x) {
-        match l.lane_gold {
-            Some(g) => {
-                right(ui, pos2(x, top), gold_diff(g), 15.0, mine(diff_color(g)), true);
-                right(ui, pos2(x, below), format!("of {}", gold_k(l.item_gold)), 12.5, DIM, false);
-            }
-            None => right(ui, pos2(x, origin.y), gold_k(l.item_gold), 15.0, INK, true),
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        for (i, item) in l.full_items.iter().enumerate() {
+            let (rect, _) = ui.allocate_exact_size(vec2(ITEM, ITEM_PIC + 19.0), egui::Sense::hover());
+            let pic = Rect::from_min_size(rect.min, vec2(ITEM_PIC, ITEM_PIC));
+            item_picture(ui, emblems, item, pic);
+            ui.painter().text(
+                pos2(pic.center().x, pic.bottom() + 9.0),
+                egui::Align2::CENTER_CENTER,
+                item.at.map_or_else(|| "done".into(), clock),
+                egui::FontId::new(12.0, crate::panels::semibold()),
+                color(i + 1),
+            );
         }
-    }
+    });
 }
 
 /// The smaller facts of an open row, with whatever had no room as a column.
@@ -490,9 +483,6 @@ fn facts(c: &Card, foe: Option<&LivePlayer>, at: &Cols) -> Vec<String> {
     let mut out = Vec::new();
     if let Some(l) = c.live {
         out.extend(item_race(l, foe));
-        if at.lead.is_none() {
-            out.extend(l.lane_gold.map(|g| format!("{} item gold on their lane", gold_diff(g))));
-        }
         out.extend(l.recent_gold.filter(|g| *g > 0).map(|g| format!("{} of items in 5 min", gold_diff(g))));
         if l.parts_gold > 0 {
             out.push(format!("{} in boots and parts", gold_k(l.parts_gold)));
@@ -608,7 +598,7 @@ mod tests {
                 assert!(m >= end, "mastery at {w}");
                 end = m + 60.0;
             }
-            for (at, need) in [(c.cs, 50.0), (c.kills, 52.0), (Some(c.items), ITEM * c.shown as f32), (c.lead, 58.0)] {
+            for (at, need) in [(c.cs, 50.0), (c.kills, 52.0), (Some(c.lead), 58.0)] {
                 let Some(at) = at else { continue };
                 assert!(at - need >= end - 0.01, "a column at {w} starts at {} before {end}", at - need);
                 end = at;
