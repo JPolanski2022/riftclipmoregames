@@ -78,11 +78,6 @@ fn nth(n: usize) -> String {
     format!("{n}{end}")
 }
 
-/// "2nd 17:10", or "2nd done" for one finished before the app was watching.
-fn item_time(n: usize, item: &FullItem) -> String {
-    format!("{} {}", nth(n), item.at.map_or_else(|| "done".into(), clock))
-}
-
 /// Differences in finishing times smaller than this say nothing.
 const SAME_TIME: f64 = 15.0;
 
@@ -112,6 +107,10 @@ fn lane_opponent<'a>(state: &'a State, p: &LivePlayer) -> Option<&'a LivePlayer>
     state.live.players.iter().find(|o| !p.position.is_empty() && o.ally != p.ally && o.position == p.position)
 }
 
+/// Room for one item with its time under it, and how large its picture is.
+const ITEM: f32 = 38.0;
+const ITEM_PIC: f32 = 28.0;
+
 /// Where a row's columns are, from its left edge: left edges for the rank and
 /// mastery, right edges for the numbers. What doesn't fit goes to the details.
 #[derive(Clone, Copy)]
@@ -121,28 +120,39 @@ struct Cols {
     cs: Option<f32>,
     kills: Option<f32>,
     items: f32,
+    /// How many items there is room for; the newest are shown.
+    shown: usize,
     lead: Option<f32>,
 }
 
 fn cols(width: f32) -> Cols {
     let end = width - 30.0;
+    let none = Cols { rank: width * 0.36, mastery: None, cs: None, kills: None, items: end, shown: 2, lead: None };
     if width < 470.0 {
-        return Cols { rank: width * 0.4, mastery: None, cs: None, kills: None, items: end, lead: None };
+        return none;
     }
-    let items = end - 76.0;
+    let part = Cols { items: end - 72.0, lead: Some(end), ..none };
     if width < 540.0 {
-        return Cols { rank: width * 0.36, mastery: None, cs: None, kills: None, items, lead: Some(end) };
+        return part;
     }
+    // Left edge of the items, then each column before them.
+    let left = |shown: usize| part.items - ITEM * shown as f32;
     if width < 690.0 {
-        let cs = items - 98.0;
-        return Cols { rank: (cs - 188.0).max(150.0), mastery: None, cs: Some(cs), kills: None, items, lead: Some(end) };
+        let shown = if width < 580.0 { 2 } else { 3 };
+        let cs = left(shown) - 12.0;
+        return Cols { rank: (cs - 182.0).max(150.0), cs: Some(cs), shown, ..part };
     }
-    let kills = items - 98.0;
-    let cs = kills - 64.0;
-    let mastery = cs - 134.0;
-    // The rank's emblem shows from 171 px; the name gets what is left.
-    let rank = mastery - ((mastery - 200.0) * 0.55 + 70.0).clamp(130.0, 178.0);
-    Cols { rank, mastery: Some(mastery), cs: Some(cs), kills: Some(kills), items, lead: Some(end) }
+    // The rank's emblem shows from 171 px, once there is room for four items.
+    let (shown, rank) = match width {
+        w if w >= 825.0 => (5, 178.0),
+        w if w >= 795.0 => (4, 178.0),
+        w if w >= 735.0 => (4, 128.0),
+        _ => (3, 128.0),
+    };
+    let kills = left(shown) - 12.0;
+    let cs = kills - 62.0;
+    let mastery = cs - 112.0;
+    Cols { rank: mastery - rank, mastery: Some(mastery), cs: Some(cs), kills: Some(kills), shown, ..part }
 }
 
 fn gold_k(g: u32) -> String {
@@ -360,14 +370,14 @@ fn card(ui: &mut egui::Ui, state: &State, c: &Card, emblems: &Emblems, open_card
         painter.hline(name_rect.x_range(), name_rect.bottom(), egui::Stroke::new(1.0, FROST));
     }
     let cells = |x, end| Rect::from_x_y_ranges(x..=end, rect.y_range());
-    let numbers = rect.left() + at.cs.map_or(at.items - 90.0, |x| x - 60.0);
+    let numbers = rect.left() + at.cs.map_or(at.items - ITEM * at.shown as f32 - 6.0, |x| x - 52.0);
     rank(ui, c.rank, emblems, cells(rank_x, at.mastery.map_or(numbers, |m| rect.left() + m) - 6.0));
     if let Some((r, x)) = c.rank.zip(at.mastery) {
         mastery_cell(ui, r, emblems, cells(rect.left() + x, numbers));
     }
     let foe = c.live.and_then(|l| lane_opponent(state, l));
     if let Some(l) = c.live {
-        numbers_cells(ui, l, foe, &at, pos2(rect.left(), y));
+        numbers_cells(ui, l, foe, emblems, &at, pos2(rect.left(), y));
     }
     let tip = pos2(rect.right() - 14.0, y);
     let sign = if open { -1.0 } else { 1.0 };
@@ -409,9 +419,20 @@ fn card(ui: &mut egui::Ui, state: &State, c: &Card, emblems: &Emblems, open_card
     }
 }
 
+/// An item's picture; its first letter until that has arrived.
+fn item_picture(ui: &egui::Ui, emblems: &Emblems, item: &FullItem, rect: Rect) {
+    if let Some(tex) = emblems.get(&format!("ITEM:{}", item.id)) {
+        egui::Image::new((tex.id(), rect.size())).corner_radius(6).paint_at(ui, rect);
+    } else {
+        ui.painter().rect_filled(rect, 6.0, EDGE);
+        let letter: String = item.name.chars().take(1).collect();
+        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, letter, egui::FontId::new(13.0, crate::panels::semibold()), NEUTRAL);
+    }
+}
+
 /// A row's numbers, right-aligned under their captions. Only my team's are
 /// coloured against the lane opponent, so green is always good for me.
-fn numbers_cells(ui: &egui::Ui, l: &LivePlayer, foe: Option<&LivePlayer>, at: &Cols, origin: egui::Pos2) {
+fn numbers_cells(ui: &egui::Ui, l: &LivePlayer, foe: Option<&LivePlayer>, emblems: &Emblems, at: &Cols, origin: egui::Pos2) {
     let (top, below) = (origin.y - 9.0, origin.y + 10.0);
     let mine = |color| if l.ally { color } else { NEUTRAL };
     // CS says nothing about a support.
@@ -432,20 +453,26 @@ fn numbers_cells(ui: &egui::Ui, l: &LivePlayer, foe: Option<&LivePlayer>, at: &C
     if let Some(x) = at.kills {
         right(ui, pos2(origin.x + x, origin.y), l.kill_share.map_or("—".into(), |v| format!("{v:.0}%")), 15.0, INK, true);
     }
-    // The last two full items, newest on top.
+    // Full items in the order finished, each over its time.
     let (x, n) = (origin.x + at.items, l.full_items.len());
-    let color = |n, plain| match foe {
+    if n == 0 {
+        right(ui, pos2(x, origin.y), "none yet", 12.5, DIM, false);
+    }
+    let color = |n: usize| match foe {
         Some(_) if l.ally && finished_first(l, foe, n) => GOOD,
         Some(f) if l.ally && f.full_items.len() >= n && finished_first(f, Some(l), n) => BAD,
-        _ => plain,
+        _ => NEUTRAL,
     };
-    match n {
-        0 => right(ui, pos2(x, origin.y), "none yet", 12.5, DIM, false),
-        1 => right(ui, pos2(x, origin.y), item_time(1, &l.full_items[0]), 15.0, color(1, INK), true),
-        _ => {
-            right(ui, pos2(x, top), item_time(n, &l.full_items[n - 1]), 15.0, color(n, INK), true);
-            right(ui, pos2(x, below), item_time(n - 1, &l.full_items[n - 2]), 12.5, color(n - 1, DIM), false);
-        }
+    for (i, item) in l.full_items.iter().enumerate().skip(n.saturating_sub(at.shown)) {
+        let middle = x - ITEM * (n - 1 - i) as f32 - ITEM_PIC / 2.0;
+        item_picture(ui, emblems, item, Rect::from_center_size(pos2(middle, origin.y - 8.0), vec2(ITEM_PIC, ITEM_PIC)));
+        ui.painter().text(
+            pos2(middle, origin.y + 16.0),
+            egui::Align2::CENTER_CENTER,
+            item.at.map_or_else(|| "done".into(), clock),
+            egui::FontId::new(11.0, crate::panels::semibold()),
+            color(i + 1),
+        );
     }
     if let Some(x) = at.lead.map(|x| origin.x + x) {
         match l.lane_gold {
@@ -492,18 +519,18 @@ fn facts(c: &Card, foe: Option<&LivePlayer>, at: &Cols) -> Vec<String> {
 /// Sample live numbers for `--demo-page`, matching the demo rank rows.
 pub fn demo_live() -> proto::Live {
     // CS a minute, kill share, vision a minute, gold in parts, items (gold,
-    // name, minutes and seconds).
-    type Sample<'a> = (&'a str, &'a str, &'a str, f32, f32, f32, u32, &'a [(u32, &'a str, f64)]);
+    // id, name, seconds).
+    type Sample<'a> = (&'a str, &'a str, &'a str, f32, f32, f32, u32, &'a [(u32, u32, &'a str, f64)]);
     let samples: [Sample; 10] = [
-        ("TopAlly", "Garen", "TOP", 7.5, 36.0, 0.5, 2200, &[(3000, "Stridebreaker", 802.0)]),
-        ("JungleAlly", "Vi", "JUNGLE", 5.2, 64.0, 0.9, 1700, &[(2900, "Eclipse", 851.0)]),
-        ("You", "Ahri", "MIDDLE", 8.4, 57.0, 0.8, 700, &[(2750, "Luden's Companion", 688.0), (3000, "Shadowflame", 1090.0)]),
-        ("AdcAlly", "Jinx", "BOTTOM", 8.0, 43.0, 0.4, 2800, &[(3100, "Kraken Slayer", 763.0)]),
-        ("SupAlly", "Lulu", "UTILITY", 1.2, 64.0, 2.1, 700, &[(2200, "Moonstone Renewer", 941.0)]),
-        ("TopFoe", "Darius", "TOP", 7.9, 50.0, 0.4, 1950, &[(3333, "Trinity Force", 745.0)]),
-        ("JungleFoe", "Lee Sin", "JUNGLE", 4.8, 63.0, 1.0, 1250, &[(2850, "Profane Hydra", 902.0)]),
-        ("MidFoe", "Zed", "MIDDLE", 7.0, 38.0, 0.6, 1750, &[(2750, "Youmuu's Ghostblade", 801.0)]),
-        ("", "Caitlyn", "BOTTOM", 7.3, 38.0, 0.5, 1400, &[(3450, "Infinity Edge", 770.0)]),
+        ("TopAlly", "Garen", "TOP", 7.5, 36.0, 0.5, 2200, &[(3000, 6631, "Stridebreaker", 802.0)]),
+        ("JungleAlly", "Vi", "JUNGLE", 5.2, 64.0, 0.9, 1700, &[(2900, 6692, "Eclipse", 851.0)]),
+        ("You", "Ahri", "MIDDLE", 8.4, 57.0, 0.8, 700, &[(2750, 6655, "Luden's Companion", 688.0), (3000, 4645, "Shadowflame", 1090.0)]),
+        ("AdcAlly", "Jinx", "BOTTOM", 8.0, 43.0, 0.4, 2800, &[(3100, 6672, "Kraken Slayer", 763.0)]),
+        ("SupAlly", "Lulu", "UTILITY", 1.2, 64.0, 2.1, 700, &[(2200, 6617, "Moonstone Renewer", 941.0)]),
+        ("TopFoe", "Darius", "TOP", 7.9, 50.0, 0.4, 1950, &[(3333, 3078, "Trinity Force", 745.0)]),
+        ("JungleFoe", "Lee Sin", "JUNGLE", 4.8, 63.0, 1.0, 1250, &[(2850, 6698, "Profane Hydra", 902.0)]),
+        ("MidFoe", "Zed", "MIDDLE", 7.0, 38.0, 0.6, 1750, &[(2750, 3142, "Youmuu's Ghostblade", 801.0)]),
+        ("", "Caitlyn", "BOTTOM", 7.3, 38.0, 0.5, 1400, &[(3450, 3031, "Infinity Edge", 770.0)]),
         ("SupFoe", "Thresh", "UTILITY", 1.3, 50.0, 1.8, 2600, &[]),
     ];
     let gold = |s: &Sample| s.6 + s.7.iter().map(|i| i.0).sum::<u32>();
@@ -520,13 +547,13 @@ pub fn demo_live() -> proto::Live {
                 position: s.2.into(),
                 item_gold: gold(s),
                 lane_gold: Some(gold(s) as i64 - gold(foe) as i64),
-                recent_gold: Some(s.7.iter().filter(|i| i.2 > 834.0).map(|i| i.0 as i64 / 2).sum::<i64>() + 650),
+                recent_gold: Some(s.7.iter().filter(|i| i.3 > 834.0).map(|i| i.0 as i64 / 2).sum::<i64>() + 650),
                 parts_gold: s.6,
                 cs_min: Some(s.3),
                 lane_cs: Some(s.3 - foe.3),
                 kill_share: Some(s.4),
                 vision_min: Some(s.5),
-                full_items: s.7.iter().map(|i| FullItem { name: i.1.into(), at: Some(i.2) }).collect(),
+                full_items: s.7.iter().map(|i| FullItem { id: i.1, name: i.2.into(), at: Some(i.3) }).collect(),
             }
         })
         .collect();
@@ -556,12 +583,10 @@ mod tests {
 
     #[test]
     fn full_items_are_compared_with_the_lane_opponents() {
-        let item = |at| FullItem { name: "X".into(), at };
+        let item = |at| FullItem { id: 1, name: "X".into(), at };
         let with = |items: Vec<FullItem>| LivePlayer { champion: "Darius".into(), full_items: items, ..Default::default() };
         let me = with(vec![item(Some(700.0)), item(Some(1090.0))]);
         let foe = with(vec![item(Some(780.0))]);
-        assert_eq!(item_time(2, &me.full_items[1]), "2nd 18:10");
-        assert_eq!(item_time(3, &item(None)), "3rd done");
         assert!(finished_first(&me, Some(&foe), 1) && finished_first(&me, Some(&foe), 2));
         assert!(!finished_first(&foe, Some(&me), 1) && !finished_first(&me, None, 1));
         assert!(!finished_first(&with(vec![item(Some(770.0))]), Some(&foe), 1), "ten seconds is no difference");
@@ -583,7 +608,7 @@ mod tests {
                 assert!(m >= end, "mastery at {w}");
                 end = m + 60.0;
             }
-            for (at, need) in [(c.cs, 50.0), (c.kills, 52.0), (Some(c.items), 76.0), (c.lead, 58.0)] {
+            for (at, need) in [(c.cs, 50.0), (c.kills, 52.0), (Some(c.items), ITEM * c.shown as f32), (c.lead, 58.0)] {
                 let Some(at) = at else { continue };
                 assert!(at - need >= end - 0.01, "a column at {w} starts at {} before {end}", at - need);
                 end = at;

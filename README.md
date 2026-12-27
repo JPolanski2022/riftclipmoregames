@@ -214,11 +214,11 @@ signed. The game must be in **Borderless** mode.
   Each row also shows the player's mastery of the champion they are on (crest, level, points), from
   the League client; a match's Players table keeps it too.
 - **Match overview** opens and closes with **Ctrl+X** by default. Drag the header to move it. It shows
-  what Tab doesn't: rank and mastery, CS a minute and kill participation, when each full item was
-  finished, and item gold against the lane opponent. On your team's rows green is ahead of the lane
+  what Tab doesn't: rank and mastery, CS a minute and kill participation, each full item with the
+  time it was finished under it, and item gold against the lane opponent. On your team's rows green is ahead of the lane
   opponent and red behind. The header has your team's item gold lead, how it moved in the last five
   minutes, and full items on each side. Select a row for its items with their times, how they compare
-  with the lane opponent's, vision and account level, and any column a narrow screen has no room for.
+  with the lane opponent's, vision and account level, and any column or older item a narrow screen has no room for.
   Select a linked player name to open OP.GG. The F7 and Tab panels stay click-through.
   The game rounds everyone's live CS down to the nearest 10, so CS a minute is a close estimate. Item
   times need Riftclips running when the item was finished ("done" otherwise), and a full item is one

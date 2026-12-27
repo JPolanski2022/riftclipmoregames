@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 /// Raised whenever the messages change, so the app can tell when
 /// `riftclip-overlay` was built from older code (`riftclip-overlay --protocol`
 /// prints it).
-pub const PROTOCOL: u32 = 9;
+pub const PROTOCOL: u32 = 10;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -127,6 +127,8 @@ pub struct LivePlayer {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FullItem {
+    /// Riot's item id; its picture arrives as emblem "ITEM:<id>".
+    pub id: u32,
     pub name: String,
     pub at: Option<f64>,
 }
@@ -219,7 +221,7 @@ mod tests {
                     champion: "Ahri".into(),
                     item_gold: 3100,
                     cs_min: Some(7.4),
-                    full_items: vec![FullItem { name: "Luden's Companion".into(), at: Some(640.0) }],
+                    full_items: vec![FullItem { id: 6655, name: "Luden's Companion".into(), at: Some(640.0) }],
                     ..Default::default()
                 }],
             }),

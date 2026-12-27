@@ -158,7 +158,7 @@ impl Tracker {
                     lane_cs: foe.and_then(|o| Some(tenth(rate(p)?) - tenth(rate(o)?))).map(|d| tenth(d as f64)),
                     kill_share: (kills > 0).then(|| ((p.scores.kills + p.scores.assists) as f32 / kills as f32 * 100.0).round().min(100.0)),
                     vision_min: (t >= 60.0).then(|| tenth(p.scores.ward_score / (t / 60.0))),
-                    full_items: seen.items.iter().map(|d| FullItem { name: d.name.clone(), at: d.at.map(f64::round) }).collect(),
+                    full_items: seen.items.iter().map(|d| FullItem { id: d.id, name: d.name.clone(), at: d.at.map(f64::round) }).collect(),
                 }
             })
             .collect();
@@ -216,7 +216,7 @@ mod tests {
         assert!(times(&l, 0).is_empty());
         let l = t.look(&game(1400.0, [140, 140], [&[FIRST], &[(3042, 2900)]]), None);
         assert_eq!((times(&l, 0), times(&l, 1)), (vec![Some(1400.0)], vec![Some(700.0)]));
-        assert_eq!(l.players[1].full_items[0].name, "Item 3042");
+        assert_eq!((l.players[1].full_items[0].name.as_str(), l.players[1].full_items[0].id), ("Item 3042", 3042));
     }
 
     #[test]

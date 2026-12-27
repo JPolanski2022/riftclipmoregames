@@ -122,12 +122,14 @@ fn send_portraits(sender: overlay_proc::OverlaySender, cache: PathBuf, champions
     });
 }
 
-/// Download summoner icons (cached) and hand them to the overlay as "ICON:<id>".
-fn send_profile_icons(sender: overlay_proc::OverlaySender, cache: PathBuf, icons: Vec<u32>) {
+/// Download pictures by id (cached) and hand them to the overlay as
+/// "<kind>:<id>": "ICON" for summoner icons, "ITEM" for items.
+fn send_pictures(sender: overlay_proc::OverlaySender, cache: PathBuf, kind: &'static str, ids: Vec<u32>) {
+    let find = if kind == "ITEM" { league::ddragon::item_icon } else { league::ddragon::profile_icon };
     std::thread::spawn(move || {
-        let files: Vec<(String, String)> = icons
+        let files: Vec<(String, String)> = ids
             .iter()
-            .filter_map(|&i| league::ddragon::profile_icon(&cache, i).map(|p| (format!("ICON:{i}"), p.to_string_lossy().into_owned())))
+            .filter_map(|&i| find(&cache, i).map(|p| (format!("{kind}:{i}"), p.to_string_lossy().into_owned())))
             .collect();
         if !files.is_empty() {
             sender.send(&proto::Message::Emblems { files });
@@ -293,12 +295,15 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
                     if !new.is_empty() {
                         send_portraits(p.sender(), base_dir.join("ddragon"), new);
                     }
-                    // Summoner icons, for the in-game page.
-                    if let proto::Message::Ranks { rows } = &message {
-                        let icons: Vec<u32> = rows.iter().map(|r| r.profile_icon).filter(|&i| i > 0 && portraits_sent.insert(format!("ICON:{i}"))).collect();
-                        if !icons.is_empty() {
-                            send_profile_icons(p.sender(), base_dir.join("ddragon"), icons);
-                        }
+                    // Summoner icons and finished items, for the in-game page.
+                    let (kind, ids): (_, Vec<u32>) = match &message {
+                        proto::Message::Ranks { rows } => ("ICON", rows.iter().map(|r| r.profile_icon).collect()),
+                        proto::Message::Live(live) => ("ITEM", live.players.iter().flat_map(|p| &p.full_items).map(|i| i.id).collect()),
+                        _ => ("", Vec::new()),
+                    };
+                    let new: Vec<u32> = ids.into_iter().filter(|&i| i > 0 && portraits_sent.insert(format!("{kind}:{i}"))).collect();
+                    if !new.is_empty() {
+                        send_pictures(p.sender(), base_dir.join("ddragon"), kind, new);
                     }
                 }
                 if let Some(p) = overlay.as_mut() {
