@@ -13,6 +13,7 @@ pub mod merge;
 pub mod outplayed;
 pub mod champdetect;
 pub mod champselect;
+pub mod derived;
 mod naming;
 pub mod overlay;
 pub mod post;

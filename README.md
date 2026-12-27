@@ -213,9 +213,16 @@ signed. The game must be in **Borderless** mode.
 - **Ranks:** on the loading screen and for 10 seconds into the game, then while **F7** is held.
   Each row also shows the player's mastery of the champion they are on (crest, level, points), from
   the League client; a match's Players table keeps it too.
-- **Match overview** opens and closes with **Ctrl+X** by default. Drag the header to move it.
-  Select a player row for items, KDA and account level. On narrow layouts, mastery moves into
-  these details. Select a linked player name to open OP.GG. The F7 and Tab panels stay click-through.
+- **Match overview** opens and closes with **Ctrl+X** by default. Drag the header to move it. It shows
+  what Tab doesn't: rank and mastery, CS a minute and kill participation, when each full item was
+  finished, and item gold against the lane opponent. On your team's rows green is ahead of the lane
+  opponent and red behind. The header has your team's item gold lead, how it moved in the last five
+  minutes, and full items on each side. Select a row for its items with their times, how they compare
+  with the lane opponent's, vision and account level, and any column a narrow screen has no room for.
+  Select a linked player name to open OP.GG. The F7 and Tab panels stay click-through.
+  The game rounds everyone's live CS down to the nearest 10, so CS a minute is a close estimate. Item
+  times need Riftclips running when the item was finished ("done" otherwise), and a full item is one
+  costing 1,900 gold or more.
 - **Gold difference:** while **Tab** is held (the scoreboard), between each pair of lane
   opponents, plus the team total. Green means your side has more item gold.
 - Settings > In game turns each part on or off, sets the panel size and moves the gold numbers if they do not line up with the scoreboard. Its keys are in Settings > Hotkeys.

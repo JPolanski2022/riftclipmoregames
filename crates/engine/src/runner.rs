@@ -523,7 +523,7 @@ impl Runner {
                     }
                     let prices = (!statics.prices.is_empty()).then_some(&statics.prices);
                     if let Some(d) = data.as_ref() {
-                        overlay_out!(overlay.set_live(crate::overlay::live_message(d, prices)));
+                        overlay_out!(overlay.set_live(d, prices));
                     }
                     if let Some(report) = data.as_ref().and_then(|d| gold_report(d, prices)) {
                         self.engine.record_gold(&report);

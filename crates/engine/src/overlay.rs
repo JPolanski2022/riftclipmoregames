@@ -2,7 +2,7 @@
 //! messages. Pure state: the caller forwards the returned messages to the
 //! overlay process.
 
-use league::gold::{item_gold, PriceTable};
+use league::gold::PriceTable;
 use league::ranks::{my_team, RankedPlayer};
 use league::{AllGameData, GoldReport};
 use library::settings::OverlaySettings;
@@ -26,6 +26,7 @@ pub struct OverlayState {
     rows: Vec<RankRow>,
     gold: Option<Gold>,
     live: Option<proto::Live>,
+    tracker: crate::derived::Tracker,
     held: bool,
     gold_on: bool,
     ranks_until: f64,
@@ -57,44 +58,6 @@ pub fn rank_rows(players: &[RankedPlayer], region: &str) -> Vec<RankRow> {
     allies.chain(enemies).collect()
 }
 
-/// Everyone's live numbers, for the in-game page.
-pub fn live_message(data: &AllGameData, prices: Option<&PriceTable>) -> proto::Live {
-    let me = data.me();
-    let my_team = me.map(|m| m.team.clone()).unwrap_or_default();
-    let players = data
-        .all_players
-        .iter()
-        .map(|p| proto::LivePlayer {
-            ally: p.team == my_team,
-            is_me: me.is_some_and(|m| std::ptr::eq(m, p)),
-            name: if p.riot_id_game_name.is_empty() {
-                p.summoner_name.clone()
-            } else {
-                p.riot_id_game_name.clone()
-            },
-            champion: p.champion_name.clone(),
-            position: p.position.clone(),
-            level: p.level,
-            kills: p.scores.kills,
-            deaths: p.scores.deaths,
-            assists: p.scores.assists,
-            cs: p.scores.creep_score,
-            item_gold: item_gold(p, prices),
-            dead: p.is_dead,
-            items: p
-                .items
-                .iter()
-                .filter(|i| !i.display_name.is_empty())
-                .map(|i| i.display_name.clone())
-                .collect(),
-        })
-        .collect();
-    proto::Live {
-        game_time: data.game_data.game_time,
-        players,
-    }
-}
-
 pub fn gold_message(report: &GoldReport) -> Gold {
     Gold {
         par: None,
@@ -122,6 +85,7 @@ impl OverlayState {
             rows: Vec::new(),
             gold: None,
             live: None,
+            tracker: Default::default(),
             held: false,
             gold_on,
             ranks_until: 0.0,
@@ -177,6 +141,7 @@ impl OverlayState {
                 self.rows.clear();
                 self.gold = None;
                 self.live = None;
+                self.tracker = Default::default();
                 self.held = false;
             }
             Phase::Loading | Phase::InGame => {
@@ -235,13 +200,15 @@ impl OverlayState {
         out
     }
 
-    /// New live numbers for the in-game page; sent only while in game, with
+    /// A new look at the live game, for the in-game page. Followed for the
+    /// whole match, so the page knows when things happened; sent only with
     /// the page enabled, and when something changed.
-    pub fn set_live(&mut self, live: proto::Live) -> Vec<Message> {
-        if self.phase != Phase::InGame
-            || !self.cfg.page_enabled
-            || self.live.as_ref() == Some(&live)
-        {
+    pub fn set_live(&mut self, data: &AllGameData, prices: Option<&PriceTable>) -> Vec<Message> {
+        if self.phase != Phase::InGame {
+            return Vec::new();
+        }
+        let live = self.tracker.look(data, prices);
+        if !self.cfg.page_enabled || self.live.as_ref() == Some(&live) {
             return Vec::new();
         }
         self.live = Some(live.clone());
@@ -364,28 +331,22 @@ mod tests {
             "../../league/tests/fixtures/allgamedata_sample.json"
         ))
         .unwrap();
-        let live = live_message(&data, None);
-        assert_eq!(live.players.len(), 10);
-        assert_eq!(live.players.iter().filter(|p| p.is_me).count(), 1);
-        assert_eq!(live.players.iter().filter(|p| p.ally).count(), 5);
-        assert!(live.players.iter().any(|p| p.item_gold > 0));
-
         let mut o = OverlayState::new(OverlaySettings::default());
         assert!(o.toggle_page().is_empty()); // no game, no page
-        assert!(o.set_live(live.clone()).is_empty());
+        assert!(o.set_live(&data, None).is_empty());
         o.set_phase(Phase::Loading, 0.0);
         assert_eq!(o.toggle_page(), vec![Message::TogglePage]);
-        assert!(o.set_live(live.clone()).is_empty()); // not before the game starts
+        assert!(o.set_live(&data, None).is_empty()); // not before the game starts
         o.set_phase(Phase::InGame, 1.0);
-        assert!(matches!(o.set_live(live.clone())[..], [Message::Live(_)]));
-        assert!(o.set_live(live.clone()).is_empty()); // unchanged is not resent
+        assert!(matches!(o.set_live(&data, None)[..], [Message::Live(_)]));
+        assert!(o.set_live(&data, None).is_empty()); // unchanged is not resent
 
         let mut off = OverlayState::new(OverlaySettings {
             page_enabled: false,
             ..Default::default()
         });
         off.set_phase(Phase::InGame, 0.0);
-        assert!(off.toggle_page().is_empty() && off.set_live(live).is_empty());
+        assert!(off.toggle_page().is_empty() && off.set_live(&data, None).is_empty());
     }
 
     #[test]

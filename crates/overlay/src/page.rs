@@ -1,12 +1,14 @@
-//! The in-game page: a full view of both teams (rank, mastery and live
-//! scores), opened and closed with its hotkey. Unlike the panels it takes the
-//! mouse while it is open: cards open to show items, and it has a Close button.
+//! The in-game page: both teams with what the game's own scoreboard doesn't
+//! say (rank, mastery, CS a minute, kill participation, when items were
+//! finished, gold leads), opened and closed with its hotkey. Unlike the
+//! panels it takes the mouse while it is open: rows open to show more, and it
+//! has a Close button.
 
 use crate::format::*;
 use crate::panels::{line, mastery_cell, portrait, rank, slot, Emblems, EDGE, MINE, ROW};
 use crate::State;
 use eframe::egui::{self, pos2, vec2, Color32, Rect, RichText};
-use proto::{LivePlayer, RankRow};
+use proto::{FullItem, LivePlayer, RankRow};
 
 /// One player as the page shows them: rank data, live data, or both.
 struct Card<'a> {
@@ -65,6 +67,84 @@ fn clock(secs: f64) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
+/// "1st", "2nd", "3rd", "4th" …
+fn nth(n: usize) -> String {
+    let end = match (n % 10, n % 100) {
+        (1, x) if x != 11 => "st",
+        (2, x) if x != 12 => "nd",
+        (3, x) if x != 13 => "rd",
+        _ => "th",
+    };
+    format!("{n}{end}")
+}
+
+/// "2nd 17:10", or "2nd done" for one finished before the app was watching.
+fn item_time(n: usize, item: &FullItem) -> String {
+    format!("{} {}", nth(n), item.at.map_or_else(|| "done".into(), clock))
+}
+
+/// Differences in finishing times smaller than this say nothing.
+const SAME_TIME: f64 = 15.0;
+
+/// Whether the `n`th full item (from 1) was finished clearly before the lane
+/// opponent's `n`th, or while they still have none.
+fn finished_first(p: &LivePlayer, foe: Option<&LivePlayer>, n: usize) -> bool {
+    let (Some(mine), Some(foe)) = (p.full_items.get(n - 1), foe) else { return false };
+    match foe.full_items.get(n - 1) {
+        None => true,
+        Some(theirs) => mine.at.zip(theirs.at).is_some_and(|(a, b)| b - a >= SAME_TIME),
+    }
+}
+
+/// "2nd item 1:20 before Darius", for the last item both have finished.
+fn item_race(p: &LivePlayer, foe: Option<&LivePlayer>) -> Option<String> {
+    let foe = foe?;
+    let n = p.full_items.len().min(foe.full_items.len());
+    let (a, b) = (p.full_items.get(n.checked_sub(1)?)?.at?, foe.full_items[n - 1].at?);
+    Some(match b - a {
+        d if d >= SAME_TIME => format!("{} item {} before {}", nth(n), clock(d), foe.champion),
+        d if d <= -SAME_TIME => format!("{} item {} after {}", nth(n), clock(-d), foe.champion),
+        _ => format!("{} item level with {}", nth(n), foe.champion),
+    })
+}
+
+fn lane_opponent<'a>(state: &'a State, p: &LivePlayer) -> Option<&'a LivePlayer> {
+    state.live.players.iter().find(|o| !p.position.is_empty() && o.ally != p.ally && o.position == p.position)
+}
+
+/// Where a row's columns are, from its left edge: left edges for the rank and
+/// mastery, right edges for the numbers. What doesn't fit goes to the details.
+#[derive(Clone, Copy)]
+struct Cols {
+    rank: f32,
+    mastery: Option<f32>,
+    cs: Option<f32>,
+    kills: Option<f32>,
+    items: f32,
+    lead: Option<f32>,
+}
+
+fn cols(width: f32) -> Cols {
+    let end = width - 30.0;
+    if width < 470.0 {
+        return Cols { rank: width * 0.4, mastery: None, cs: None, kills: None, items: end, lead: None };
+    }
+    let items = end - 76.0;
+    if width < 540.0 {
+        return Cols { rank: width * 0.36, mastery: None, cs: None, kills: None, items, lead: Some(end) };
+    }
+    if width < 690.0 {
+        let cs = items - 98.0;
+        return Cols { rank: (cs - 188.0).max(150.0), mastery: None, cs: Some(cs), kills: None, items, lead: Some(end) };
+    }
+    let kills = items - 98.0;
+    let cs = kills - 64.0;
+    let mastery = cs - 134.0;
+    // The rank's emblem shows from 171 px; the name gets what is left.
+    let rank = mastery - ((mastery - 200.0) * 0.55 + 70.0).clamp(130.0, 178.0);
+    Cols { rank, mastery: Some(mastery), cs: Some(cs), kills: Some(kills), items, lead: Some(end) }
+}
+
 fn gold_k(g: u32) -> String {
     if g >= 1000 {
         format!("{}.{}k", g / 1000, g % 1000 / 100)
@@ -95,7 +175,7 @@ pub fn open_url(url: &str) {
 }
 
 fn page_width(screen: Rect) -> f32 {
-    (screen.width() - 32.0).clamp(1.0, 1520.0)
+    (screen.width() - 32.0).clamp(1.0, 1720.0)
 }
 
 pub fn centred_pos(ctx: &egui::Context) -> egui::Pos2 {
@@ -166,20 +246,27 @@ fn header(ui: &mut egui::Ui, state: &State, outcome: &mut Outcome) {
     let live = !state.live.players.is_empty();
     let title = if live { "Match overview" } else { "Team ranks" };
     x = line(ui, slot(x, y, 180.0), title, 20.0, INK, true).right() + 16.0;
-    if state.live.game_time > 0.0 {
-        x = line(ui, slot(x, y, 80.0), clock(state.live.game_time), 15.0, NEUTRAL, false).right() + 22.0;
+    let fact = |x: f32, label: &str, width: f32, value: String, color, note: Option<String>| {
+        if x + 190.0 > close.left() {
+            return x;
+        }
+        let at = line(ui, slot(x, y, width), label, 13.0, DIM, false).right() + 8.0;
+        let mut end = line(ui, slot(at, y, 90.0), value, 16.0, color, true).right();
+        if let Some(note) = note.filter(|_| end + 170.0 < close.left()) {
+            end = line(ui, slot(end + 8.0, y, 150.0), note, 13.0, NEUTRAL, false).right();
+        }
+        end + 24.0
+    };
+    if !state.gold.lanes.is_empty() || state.gold.team_diff != 0 {
+        let swing = state.live.recent_swing.map(|g| format!("{} in 5 min", gold_diff(g)));
+        x = fact(x, "Item gold", 78.0, gold_diff(state.gold.team_diff), diff_color(state.gold.team_diff), swing);
     }
-    if live && x + 130.0 < close.left() {
-        let kills = |ally| state.live.players.iter().filter(|p| p.ally == ally).map(|p| p.kills).sum::<u32>();
-        line(ui, slot(x, y, 36.0), "Kills", 13.0, DIM, false);
-        x = line(ui, slot(x + 36.0, y, 92.0), format!("{} – {}", kills(true), kills(false)), 16.0, INK, true).right() + 22.0;
-    }
-    if (!state.gold.lanes.is_empty() || state.gold.team_diff != 0) && x + 150.0 < close.left() {
-        line(ui, slot(x, y, 78.0), "Item gold", 13.0, DIM, false);
-        x = line(ui, slot(x + 69.0, y, 90.0), gold_diff(state.gold.team_diff), 16.0, diff_color(state.gold.team_diff), true).right();
+    if live {
+        let full = |ally| state.live.players.iter().filter(|p| p.ally == ally).map(|p| p.full_items.len()).sum::<usize>();
+        x = fact(x, "Full items", 78.0, format!("{} – {}", full(true), full(false)), INK, None);
     }
     if close.left() - x > 320.0 {
-        line(ui, slot(close.left() - 292.0, y, 282.0), "Click a row for items  ·  Names open OP.GG", 12.5, DIM, false);
+        line(ui, slot(close.left() - 292.0, y, 282.0), "Click a row for more  ·  Names open OP.GG", 12.5, DIM, false);
     }
     ui.painter().hline(rect.x_range(), rect.bottom(), egui::Stroke::new(1.0, EDGE));
 }
@@ -193,29 +280,39 @@ fn team(
     outcome: &mut Outcome,
 ) {
     let list = cards(state, ally);
-    let gold: u32 = list.iter().filter_map(|c| c.live).map(|l| l.item_gold).sum();
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), egui::Sense::hover());
     let y = r.center().y;
-    let x = r.left() + 8.0;
-    line(ui, slot(x, y, 118.0), if ally { "Your team" } else { "Enemy team" }, 15.0, INK, true);
-    if gold > 0 {
-        ui.painter().text(
-            pos2(r.right() - 10.0, y),
-            egui::Align2::RIGHT_CENTER,
-            format!("{} item gold", gold_k(gold)),
-            egui::FontId::proportional(13.0),
-            NEUTRAL,
-        );
+    let x = r.left();
+    let c = cols(r.width());
+    line(ui, slot(x + 8.0, y, c.rank - 14.0), if ally { "Your team" } else { "Enemy team" }, 15.0, INK, true);
+    if !list.is_empty() {
+        line(ui, slot(x + c.rank, y, 60.0), "Rank", 12.0, DIM, false);
+        if let Some(m) = c.mastery {
+            line(ui, slot(x + m, y, 60.0), "Mastery", 12.0, DIM, false);
+        }
+    }
+    if list.iter().any(|c| c.live.is_some()) {
+        let lanes = list.iter().any(|c| c.live.is_some_and(|l| l.lane_gold.is_some()));
+        let names = [(c.cs, "CS / min"), (c.kills, "Kill part."), (Some(c.items), "Full items"), (c.lead, if lanes { "Gold lead" } else { "Item gold" })];
+        for (at, name) in names.into_iter().filter_map(|(at, name)| Some((at?, name))) {
+            right(ui, pos2(x + at, y), name, 12.0, DIM, false);
+        }
     }
     if list.is_empty() {
         ui.label(RichText::new("Waiting for players…").color(DIM));
     }
     for c in &list {
-        card(ui, c, emblems, open_cards, outcome);
+        card(ui, state, c, emblems, open_cards, outcome);
     }
 }
 
-fn card(ui: &mut egui::Ui, c: &Card, emblems: &Emblems, open_cards: &mut std::collections::HashSet<String>, outcome: &mut Outcome) {
+/// One line of text ending at `at`.
+fn right(ui: &egui::Ui, at: egui::Pos2, text: impl ToString, size: f32, color: Color32, bold: bool) {
+    let family = if bold { crate::panels::semibold() } else { egui::FontFamily::Proportional };
+    ui.painter().text(at, egui::Align2::RIGHT_CENTER, text, egui::FontId::new(size, family), color);
+}
+
+fn card(ui: &mut egui::Ui, state: &State, c: &Card, emblems: &Emblems, open_cards: &mut std::collections::HashSet<String>, outcome: &mut Outcome) {
     let key = c.key();
     let open = open_cards.contains(&key);
     let me = c.is_me();
@@ -238,36 +335,13 @@ fn card(ui: &mut egui::Ui, c: &Card, emblems: &Emblems, open_cards: &mut std::co
     }
     let y = rect.center().y;
     let small = width < 490.0;
-    let wide = width >= 620.0;
+    let wide = width >= 690.0;
     let icon = if small || !tall { 34.0 } else { 44.0 };
     let pic = Rect::from_center_size(pos2(rect.left() + 10.0 + icon / 2.0, y), vec2(icon, icon));
     portrait(ui, emblems, c.champion(), pic);
-    if let Some(l) = c.live {
-        if l.dead || l.level > 0 {
-            let tag = if l.dead { "Dead".into() } else { l.level.to_string() };
-            let badge = Rect::from_center_size(pic.right_bottom() - vec2(6.0, 3.0), vec2(if l.dead { 37.0 } else { 21.0 }, 16.0));
-            painter.rect_filled(badge, 4.0, Color32::from_rgb(10, 16, 22));
-            painter.text(
-                badge.center(),
-                egui::Align2::CENTER_CENTER,
-                tag,
-                egui::FontId::new(11.0, crate::panels::semibold()),
-                if l.dead { BAD } else { INK },
-            );
-        }
-    }
     let left = pic.right() + 10.0;
-    let end = rect.right() - 30.0;
-    let score_x = end - if small { 63.0 } else { 82.0 };
-    let mastery_x = score_x
-        - if wide {
-            105.0
-        } else if !small {
-            70.0
-        } else {
-            0.0
-        };
-    let rank_x = rect.left() + width * if small { 0.414 } else { 0.365 };
+    let at = cols(width);
+    let rank_x = rect.left() + at.rank;
     let champ = if c.champion().is_empty() { "Unknown" } else { c.champion() };
     let name = if c.name().is_empty() { "Hidden" } else { c.name() };
     let name_w = rank_x - left - 8.0;
@@ -286,21 +360,14 @@ fn card(ui: &mut egui::Ui, c: &Card, emblems: &Emblems, open_cards: &mut std::co
         painter.hline(name_rect.x_range(), name_rect.bottom(), egui::Stroke::new(1.0, FROST));
     }
     let cells = |x, end| Rect::from_x_y_ranges(x..=end, rect.y_range());
-    rank(ui, c.rank, emblems, cells(rank_x, mastery_x - 4.0));
-    if !small {
-        if let Some(r) = c.rank {
-            mastery_cell(ui, r, emblems, cells(mastery_x, score_x - 3.0));
-        }
+    let numbers = rect.left() + at.cs.map_or(at.items - 90.0, |x| x - 60.0);
+    rank(ui, c.rank, emblems, cells(rank_x, at.mastery.map_or(numbers, |m| rect.left() + m) - 6.0));
+    if let Some((r, x)) = c.rank.zip(at.mastery) {
+        mastery_cell(ui, r, emblems, cells(rect.left() + x, numbers));
     }
+    let foe = c.live.and_then(|l| lane_opponent(state, l));
     if let Some(l) = c.live {
-        painter.text(
-            pos2(end, y - 10.0),
-            egui::Align2::RIGHT_CENTER,
-            gold_k(l.item_gold),
-            egui::FontId::new(15.0, crate::panels::semibold()),
-            INK,
-        );
-        painter.text(pos2(end, y + 10.0), egui::Align2::RIGHT_CENTER, format!("{} CS", l.cs), egui::FontId::proportional(12.5), DIM);
+        numbers_cells(ui, l, foe, &at, pos2(rect.left(), y));
     }
     let tip = pos2(rect.right() - 14.0, y);
     let sign = if open { -1.0 } else { 1.0 };
@@ -325,75 +392,145 @@ fn card(ui: &mut egui::Ui, c: &Card, emblems: &Emblems, open_cards: &mut std::co
             ui,
             |ui| {
                 ui.set_width(width - 24.0);
-                let mut facts = Vec::new();
+                let wrapped = |ui: &mut egui::Ui, text: String, size, color| {
+                    ui.add(egui::Label::new(RichText::new(text).size(size).color(color)).wrap());
+                };
                 if let Some(l) = c.live {
-                    facts.push(format!("{} / {} / {} KDA", l.kills, l.deaths, l.assists));
+                    let done: Vec<_> =
+                        l.full_items.iter().map(|i| format!("{} {}", i.name, i.at.map_or_else(|| "(earlier)".into(), clock))).collect();
+                    wrapped(ui, if done.is_empty() { "No full item yet".into() } else { done.join("   ·   ") }, 13.0, INK);
                 }
-                if let Some(r) = c.rank {
-                    if r.account_level > 0 {
-                        facts.push(format!("Account level {}", r.account_level));
-                    }
-                    if small && r.mastery_level > 0 {
-                        facts.push(mastery(r.mastery_level, r.mastery_points));
-                    }
-                }
+                let facts = facts(c, foe, &at);
                 if !facts.is_empty() {
-                    ui.label(RichText::new(facts.join("   ·   ")).size(12.0).color(DIM));
+                    wrapped(ui, facts.join("   ·   "), 12.0, DIM);
                 }
-                let items = c.live.map(|l| l.items.join("  ·  ")).filter(|s| !s.is_empty()).unwrap_or_else(|| "No items yet".into());
-                ui.label(RichText::new(items).size(13.0).color(INK));
             },
         );
     }
 }
 
+/// A row's numbers, right-aligned under their captions. Only my team's are
+/// coloured against the lane opponent, so green is always good for me.
+fn numbers_cells(ui: &egui::Ui, l: &LivePlayer, foe: Option<&LivePlayer>, at: &Cols, origin: egui::Pos2) {
+    let (top, below) = (origin.y - 9.0, origin.y + 10.0);
+    let mine = |color| if l.ally { color } else { NEUTRAL };
+    // CS says nothing about a support.
+    let support = l.position == "UTILITY";
+    if let Some(x) = at.cs.map(|x| origin.x + x) {
+        let text = l.cs_min.map_or("—".into(), |v| format!("{v:.1}"));
+        let lane = l.lane_cs.filter(|_| !support);
+        right(ui, pos2(x, if lane.is_some() { top } else { origin.y }), text, 15.0, if support { DIM } else { INK }, true);
+        if let Some(d) = lane {
+            let (text, color) = match d {
+                d if d >= 0.2 => (format!("+{d:.1}"), mine(GOOD)),
+                d if d <= -0.2 => (format!("-{:.1}", -d), mine(BAD)),
+                _ => ("even".into(), DIM),
+            };
+            right(ui, pos2(x, below), text, 12.5, color, false);
+        }
+    }
+    if let Some(x) = at.kills {
+        right(ui, pos2(origin.x + x, origin.y), l.kill_share.map_or("—".into(), |v| format!("{v:.0}%")), 15.0, INK, true);
+    }
+    // The last two full items, newest on top.
+    let (x, n) = (origin.x + at.items, l.full_items.len());
+    let color = |n, plain| match foe {
+        Some(_) if l.ally && finished_first(l, foe, n) => GOOD,
+        Some(f) if l.ally && f.full_items.len() >= n && finished_first(f, Some(l), n) => BAD,
+        _ => plain,
+    };
+    match n {
+        0 => right(ui, pos2(x, origin.y), "none yet", 12.5, DIM, false),
+        1 => right(ui, pos2(x, origin.y), item_time(1, &l.full_items[0]), 15.0, color(1, INK), true),
+        _ => {
+            right(ui, pos2(x, top), item_time(n, &l.full_items[n - 1]), 15.0, color(n, INK), true);
+            right(ui, pos2(x, below), item_time(n - 1, &l.full_items[n - 2]), 12.5, color(n - 1, DIM), false);
+        }
+    }
+    if let Some(x) = at.lead.map(|x| origin.x + x) {
+        match l.lane_gold {
+            Some(g) => {
+                right(ui, pos2(x, top), gold_diff(g), 15.0, mine(diff_color(g)), true);
+                right(ui, pos2(x, below), format!("of {}", gold_k(l.item_gold)), 12.5, DIM, false);
+            }
+            None => right(ui, pos2(x, origin.y), gold_k(l.item_gold), 15.0, INK, true),
+        }
+    }
+}
+
+/// The smaller facts of an open row, with whatever had no room as a column.
+fn facts(c: &Card, foe: Option<&LivePlayer>, at: &Cols) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(l) = c.live {
+        out.extend(item_race(l, foe));
+        if at.lead.is_none() {
+            out.extend(l.lane_gold.map(|g| format!("{} item gold on their lane", gold_diff(g))));
+        }
+        out.extend(l.recent_gold.filter(|g| *g > 0).map(|g| format!("{} of items in 5 min", gold_diff(g))));
+        if l.parts_gold > 0 {
+            out.push(format!("{} in boots and parts", gold_k(l.parts_gold)));
+        }
+        if at.cs.is_none() {
+            out.extend(l.cs_min.map(|v| format!("{v:.1} CS a minute")));
+        }
+        if at.kills.is_none() {
+            out.extend(l.kill_share.map(|v| format!("{v:.0}% kill participation")));
+        }
+        out.extend(l.vision_min.map(|v| format!("{v:.1} vision a minute")));
+    }
+    if let Some(r) = c.rank {
+        if at.mastery.is_none() && r.mastery_level > 0 {
+            out.push(mastery(r.mastery_level, r.mastery_points));
+        }
+        if r.account_level > 0 {
+            out.push(format!("Account level {}", r.account_level));
+        }
+    }
+    out
+}
+
 /// Sample live numbers for `--demo-page`, matching the demo rank rows.
 pub fn demo_live() -> proto::Live {
-    let p =
-        |ally: bool, me: bool, name: &str, champ: &str, pos: &str, lv: u32, k: u32, d: u32, a: u32, cs: u32, gold: u32, items: &[&str]| {
-            LivePlayer {
-                ally,
-                is_me: me,
-                name: name.into(),
-                champion: champ.into(),
-                position: pos.into(),
-                level: lv,
-                kills: k,
-                deaths: d,
-                assists: a,
-                cs,
-                item_gold: gold,
-                dead: false,
-                items: items.iter().map(|s| s.to_string()).collect(),
-            }
-        };
-    let mut players = vec![
-        p(true, false, "TopAlly", "Garen", "TOP", 11, 2, 1, 3, 142, 5200, &["Stridebreaker", "Plated Steelcaps", "Phage"]),
-        p(true, false, "JungleAlly", "Vi", "JUNGLE", 10, 3, 2, 6, 98, 4600, &["Eclipse", "Mercury's Treads"]),
-        p(
-            true,
-            true,
-            "You",
-            "Ahri",
-            "MIDDLE",
-            12,
-            5,
-            1,
-            3,
-            160,
-            6400,
-            &["Luden's Companion", "Sorcerer's Shoes", "Lost Chapter", "Amplifying Tome"],
-        ),
-        p(true, false, "AdcAlly", "Jinx", "BOTTOM", 10, 4, 3, 2, 151, 5900, &["Kraken Slayer", "Berserker's Greaves"]),
-        p(true, false, "SupAlly", "Lulu", "UTILITY", 8, 0, 2, 9, 22, 2900, &["Moonstone Renewer", "Ionian Boots of Lucidity"]),
-        p(false, false, "TopFoe", "Darius", "TOP", 11, 3, 2, 1, 150, 5400, &["Trinity Force", "Plated Steelcaps"]),
-        p(false, false, "JungleFoe", "Lee Sin", "JUNGLE", 10, 2, 4, 3, 90, 4100, &["Profane Hydra", "Ionian Boots of Lucidity"]),
-        p(false, false, "MidFoe", "Zed", "MIDDLE", 10, 1, 4, 2, 133, 4500, &["Youmuu's Ghostblade", "Serrated Dirk"]),
-        p(false, false, "", "Caitlyn", "BOTTOM", 9, 2, 2, 1, 139, 4800, &["Infinity Edge", "Berserker's Greaves"]),
-        p(false, false, "SupFoe", "Thresh", "UTILITY", 8, 0, 2, 4, 25, 2600, &["Celestial Opposition", "Mobility Boots"]),
+    // CS a minute, kill share, vision a minute, gold in parts, items (gold,
+    // name, minutes and seconds).
+    type Sample<'a> = (&'a str, &'a str, &'a str, f32, f32, f32, u32, &'a [(u32, &'a str, f64)]);
+    let samples: [Sample; 10] = [
+        ("TopAlly", "Garen", "TOP", 7.5, 36.0, 0.5, 2200, &[(3000, "Stridebreaker", 802.0)]),
+        ("JungleAlly", "Vi", "JUNGLE", 5.2, 64.0, 0.9, 1700, &[(2900, "Eclipse", 851.0)]),
+        ("You", "Ahri", "MIDDLE", 8.4, 57.0, 0.8, 700, &[(2750, "Luden's Companion", 688.0), (3000, "Shadowflame", 1090.0)]),
+        ("AdcAlly", "Jinx", "BOTTOM", 8.0, 43.0, 0.4, 2800, &[(3100, "Kraken Slayer", 763.0)]),
+        ("SupAlly", "Lulu", "UTILITY", 1.2, 64.0, 2.1, 700, &[(2200, "Moonstone Renewer", 941.0)]),
+        ("TopFoe", "Darius", "TOP", 7.9, 50.0, 0.4, 1950, &[(3333, "Trinity Force", 745.0)]),
+        ("JungleFoe", "Lee Sin", "JUNGLE", 4.8, 63.0, 1.0, 1250, &[(2850, "Profane Hydra", 902.0)]),
+        ("MidFoe", "Zed", "MIDDLE", 7.0, 38.0, 0.6, 1750, &[(2750, "Youmuu's Ghostblade", 801.0)]),
+        ("", "Caitlyn", "BOTTOM", 7.3, 38.0, 0.5, 1400, &[(3450, "Infinity Edge", 770.0)]),
+        ("SupFoe", "Thresh", "UTILITY", 1.3, 50.0, 1.8, 2600, &[]),
     ];
-    players[8].dead = true;
-    proto::Live { game_time: 1134.0, players }
+    let gold = |s: &Sample| s.6 + s.7.iter().map(|i| i.0).sum::<u32>();
+    let players = samples
+        .iter()
+        .enumerate()
+        .map(|(n, s)| {
+            let foe = &samples[(n + 5) % 10];
+            LivePlayer {
+                ally: n < 5,
+                is_me: n == 2,
+                name: s.0.into(),
+                champion: s.1.into(),
+                position: s.2.into(),
+                item_gold: gold(s),
+                lane_gold: Some(gold(s) as i64 - gold(foe) as i64),
+                recent_gold: Some(s.7.iter().filter(|i| i.2 > 834.0).map(|i| i.0 as i64 / 2).sum::<i64>() + 650),
+                parts_gold: s.6,
+                cs_min: Some(s.3),
+                lane_cs: Some(s.3 - foe.3),
+                kill_share: Some(s.4),
+                vision_min: Some(s.5),
+                full_items: s.7.iter().map(|i| FullItem { name: i.1.into(), at: Some(i.2) }).collect(),
+            }
+        })
+        .collect();
+    proto::Live { players, recent_swing: Some(1350) }
 }
 
 #[cfg(test)]
@@ -415,6 +552,44 @@ mod tests {
         // Without live numbers (loading screen) the rank rows still show.
         state.live = Default::default();
         assert_eq!(cards(&state, false).len(), 5);
+    }
+
+    #[test]
+    fn full_items_are_compared_with_the_lane_opponents() {
+        let item = |at| FullItem { name: "X".into(), at };
+        let with = |items: Vec<FullItem>| LivePlayer { champion: "Darius".into(), full_items: items, ..Default::default() };
+        let me = with(vec![item(Some(700.0)), item(Some(1090.0))]);
+        let foe = with(vec![item(Some(780.0))]);
+        assert_eq!(item_time(2, &me.full_items[1]), "2nd 18:10");
+        assert_eq!(item_time(3, &item(None)), "3rd done");
+        assert!(finished_first(&me, Some(&foe), 1) && finished_first(&me, Some(&foe), 2));
+        assert!(!finished_first(&foe, Some(&me), 1) && !finished_first(&me, None, 1));
+        assert!(!finished_first(&with(vec![item(Some(770.0))]), Some(&foe), 1), "ten seconds is no difference");
+        assert!(!finished_first(&with(vec![item(None)]), Some(&foe), 1), "nothing is claimed about an unknown time");
+        assert_eq!(item_race(&me, Some(&foe)).as_deref(), Some("1st item 1:20 before Darius"));
+        assert_eq!(item_race(&foe, Some(&me)).as_deref(), Some("1st item 1:20 after Darius"));
+        assert_eq!(item_race(&with(vec![]), Some(&foe)), None);
+        assert_eq!([1, 2, 3, 4, 11, 21].map(nth), ["1st", "2nd", "3rd", "4th", "11th", "21st"]);
+    }
+
+    #[test]
+    fn columns_never_overlap_at_any_width() {
+        for w in 360..=860 {
+            let w = w as f32;
+            let c = cols(w);
+            assert!(c.rank >= 118.0, "room for the name at {w}: {}", c.rank);
+            let mut end = c.rank + 105.0; // the narrowest rank and record
+            if let Some(m) = c.mastery {
+                assert!(m >= end, "mastery at {w}");
+                end = m + 60.0;
+            }
+            for (at, need) in [(c.cs, 50.0), (c.kills, 52.0), (Some(c.items), 76.0), (c.lead, 58.0)] {
+                let Some(at) = at else { continue };
+                assert!(at - need >= end - 0.01, "a column at {w} starts at {} before {end}", at - need);
+                end = at;
+            }
+            assert!(end <= w - 30.0);
+        }
     }
 
     #[test]

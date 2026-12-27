@@ -4688,7 +4688,7 @@ function renderSettings(info) {
       [card("In-game overlay",
         field("Rank panel", `Everyone's rank and wins, on the loading screen and while ${keys.show_ranks} is held.`, check("s-ov-ranks", s.overlay.ranks_enabled)),
         field("Gold difference on the scoreboard", "While you hold Tab: item gold between each pair of lane opponents, and the team total.", check("s-ov-gold", s.overlay.gold_enabled)),
-        field("Full in-game page", `Both teams with rank, mastery, scores and items. ${keys.toggle_page || "Ctrl+X"} opens and closes it, and you can click around it.`, check("s-ov-page", s.overlay.page_enabled !== false)),
+        field("Full in-game page", `What Tab doesn't show for both teams: rank, mastery, CS a minute, kill participation, when items were finished and gold leads. ${keys.toggle_page || "Ctrl+X"} opens and closes it, and you can click around it.`, check("s-ov-page", s.overlay.page_enabled !== false)),
         field("Panel size", null, h("select", { id: "s-ov-scale" }, ...[[0.85, "Small"], [1, "Normal"], [1.25, "Large"], [1.5, "Extra large"]].map(([v, l]) =>
           h("option", { value: v, selected: Math.abs(s.overlay.scale - v) < 0.01 }, l)))),
       h("details", { class: "more" }, h("summary", {}, "Gold number positions"),
