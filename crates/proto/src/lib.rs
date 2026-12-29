@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 /// Raised whenever the messages change, so the app can tell when
 /// `riftclip-overlay` was built from older code (`riftclip-overlay --protocol`
 /// prints it).
-pub const PROTOCOL: u32 = 8;
+pub const PROTOCOL: u32 = 10;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -84,13 +84,15 @@ pub struct RankRow {
     pub profile_icon: u32,
 }
 
-/// The live game, as the in-game page shows it.
+/// The live game, as the in-game page shows it: what can be worked out from
+/// the scoreboard, not the scoreboard itself.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Live {
-    /// Seconds since the game started.
-    pub game_time: f64,
     pub players: Vec<LivePlayer>,
+    /// How my team's item gold lead changed over the last five minutes;
+    /// `None` until there are five to look back on.
+    pub recent_swing: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -104,16 +106,32 @@ pub struct LivePlayer {
     pub champion: String,
     /// "TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY" or empty.
     pub position: String,
-    pub level: u32,
-    pub kills: u32,
-    pub deaths: u32,
-    pub assists: u32,
-    pub cs: u32,
-    /// What their items cost.
+    /// What their items cost, that against their lane opponent's, and how
+    /// much of it was bought in the last five minutes.
     pub item_gold: u32,
-    pub dead: bool,
-    /// Item names, in inventory order.
-    pub items: Vec<String>,
+    pub lane_gold: Option<i64>,
+    pub recent_gold: Option<i64>,
+    /// Item gold not in full items: boots, components, wards.
+    pub parts_gold: u32,
+    pub cs_min: Option<f32>,
+    /// CS a minute more (or fewer) than the lane opponent's.
+    pub lane_cs: Option<f32>,
+    /// Kills they took part in, of their team's, in percent.
+    pub kill_share: Option<f32>,
+    pub vision_min: Option<f32>,
+    /// Finished items, in the order finished.
+    pub full_items: Vec<FullItem>,
+}
+
+/// A finished item and the game time in seconds when it was; `None` when
+/// that was before the app was watching.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FullItem {
+    /// Riot's item id; its picture arrives as emblem "ITEM:<id>".
+    pub id: u32,
+    pub name: String,
+    pub at: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -219,17 +237,15 @@ mod tests {
             Message::Show { ranks: true, gold: false },
             Message::TogglePage,
             Message::Live(Live {
-                game_time: 312.5,
+                recent_swing: Some(-450),
                 players: vec![LivePlayer {
                     ally: true,
                     is_me: true,
                     name: "Mid Me".into(),
                     champion: "Ahri".into(),
-                    level: 9,
-                    kills: 3,
-                    cs: 88,
                     item_gold: 3100,
-                    items: vec!["Luden's Companion".into()],
+                    cs_min: Some(7.4),
+                    full_items: vec![FullItem { id: 6655, name: "Luden's Companion".into(), at: Some(640.0) }],
                     ..Default::default()
                 }],
             }),

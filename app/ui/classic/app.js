@@ -3532,7 +3532,7 @@ function renderSettings(info) {
       field("Rank panel place", null, h("button", { type: "button", onclick: () => invoke("reset_rank_panel").then(() => toast("The rank panel goes back to its first place")).catch(fail) }, "Put it back where it started"), true),
       field("Hold to show ranks", null, h("input", { type: "text", id: "s-ov-ranks-key", value: s.hotkeys.show_ranks }), true),
       field("Gold difference on the scoreboard", "While you hold Tab: item gold difference between each pair of lane opponents, and the team total.", check("s-ov-gold", s.overlay.gold_enabled)),
-      field("Full in-game page", "A bigger view of both teams with rank, mastery, scores and items. Opens and closes with the key below during a match; you can click around it while it's open.", check("s-ov-page", s.overlay.page_enabled !== false)),
+      field("Full in-game page", "What Tab doesn't show for both teams: rank, mastery, CS a minute, kill participation and gold leads, with item times when you open a player. Opens and closes with the key below during a match; you can click around it while it's open.", check("s-ov-page", s.overlay.page_enabled !== false)),
       field("Show in screen shares", "Lets Discord, OBS and other screen sharing show the overlay when you share your whole screen (sharing just the League window never includes it). Off: only you see it. Takes effect from the next game.", check("s-ov-captures", !!s.overlay.show_in_captures)),
       field("Open or close the page", null, h("input", { type: "text", id: "s-ov-page-key", value: s.hotkeys.toggle_page || "Ctrl+X" }), true),
       field("Panel size", null, h("select", { id: "s-ov-scale" }, ...[[0.85, "Small"], [1, "Normal"], [1.25, "Large"], [1.5, "Extra large"]].map(([v, l]) =>

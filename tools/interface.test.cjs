@@ -669,3 +669,15 @@ test("a match row is asked for again until its game's record has been read", asy
   await fill();
   assert.equal(asked.length, 3, "and not again once it is complete");
 });
+
+test("styles shared with the website keep to their own class names", () => {
+  // insights.js adds its styles to whole pages: a plain name such as "split"
+  // would also restyle whatever else on the page uses it.
+  const source = read("app/ui/insights.js"), start = source.indexOf("const css = `") + 13;
+  const css = source.slice(start, source.indexOf("`;", start)).replace(/\/\*[\s\S]*?\*\//g, "").replace(/@(media|container)[^{]*\{/g, "");
+  const own = /^(ins|dm|gs|pf|lp)-/;
+  for (const [, selectors] of css.matchAll(/([^{}]+)\{/g)) for (const selector of selectors.split(/,(?![^(]*\))/)) {
+    const classes = [...selector.matchAll(/\.([a-zA-Z][\w-]*)/g)].map((m) => m[1]);
+    if (classes.length) assert.ok(classes.some((c) => own.test(c)), `"${selector.trim()}" could restyle other parts of the page`);
+  }
+});

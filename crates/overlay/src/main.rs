@@ -13,7 +13,7 @@
 //!   --show-in-captures                   let screen sharing (Discord, OBS) see it
 //!   --log FILE                           write a diagnostic log
 //!   --protocol                           print the message version and exit
-//!   --emblems FOLDER                     images for the demo: emblem-<tier>.png, mastery-<n>.png, champ-<Name>.png
+//!   --emblems FOLDER                     images for the demo: emblem-<tier>.png, mastery-<n>.png, champ-<Name>.png, item-<id>.png
 
 mod emblem;
 mod format;
@@ -314,6 +314,8 @@ fn emblem_files(dir: &std::path::Path) -> Vec<(String, String)> {
                 format!("CHAMP:{champ}")
             } else if let Some(icon) = stem.strip_prefix("icon-") {
                 format!("ICON:{icon}")
+            } else if let Some(item) = stem.strip_prefix("item-") {
+                format!("ITEM:{item}")
             } else {
                 format!("MASTERY{}", stem.strip_prefix("mastery-")?.parse::<u32>().ok()?)
             };
