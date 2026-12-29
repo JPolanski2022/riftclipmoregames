@@ -159,6 +159,10 @@ body:not(.large) .watch-main:has(.notice-line, .sound-switch:not([hidden])) .pla
 .tl-face > .mk-n { top: auto; right: -8px; bottom: -6px; }
 body.large .watch .player { width: min(100%, calc((100vh - 130px - var(--tb, 0px) - var(--tl-up, 0px)) * 16 / 9)); }
 .tl-face.multi > .mk-n { right: -6px; bottom: -3px; }
+.tl-face.ours { --ring: var(--gold); } .tl-face.theirs { --ring: var(--faint); }
+.tl-face.theirs .champ { filter: grayscale(.85) brightness(.85); }
+:root .tl-face.major { width: 32px; height: 32px; margin-left: -16px; border-radius: 10px; }
+.tl-face.major .champ { width: 32px; height: 32px; border-radius: 10px; }
 .tl-face.off { opacity: .4; }
 #faces-btn.on { color: var(--text); background: var(--nav-fill); }
 

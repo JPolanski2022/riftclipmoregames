@@ -1909,7 +1909,7 @@ function renderTransport() {
     h("button", { id: "play-btn", onclick: togglePlay }, icon("play"), "Play"),
     h("span", { class: "time num", id: "time-label", title: "Recording time" }, "00:00 / 00:00"),
     volume, speed, h("span", { class: "gap" }),
-    h("button", { id: "faces-btn", class: "ghost" + (timelineFaces ? " on" : ""), "aria-pressed": String(timelineFaces), "aria-label": "Champions on the timeline", title: "Show champions on the timeline",
+    h("button", { id: "faces-btn", class: "ghost" + (timelineFaces ? " on" : ""), "aria-pressed": String(timelineFaces), "aria-label": "Portraits on the timeline", title: "Show champions and monsters on the timeline",
       onclick: (e) => {
         timelineFaces = !timelineFaces;
         savePref("timelineFaces", timelineFaces);
@@ -1917,7 +1917,7 @@ function renderTransport() {
         e.currentTarget.setAttribute("aria-pressed", String(timelineFaces));
         hideTip();
         renderTimeline();
-      } }, icon("face"), "Champions"),
+      } }, icon("face"), "Portraits"),
     h("details", { class: "wide-filters" }, h("summary", {}, "Filters"), momentFilters()),
     h("button", { id: "large-btn", "aria-label": "Toggle larger player", class: "ghost", onclick: () => setView(view === "large" ? "normal" : "large"), title: "Larger player (L)" }, icon("larger"), view === "large" ? "Smaller" : "Larger"),
     h("button", { id: "full-btn", "aria-label": "Toggle full screen", class: "ghost", onclick: () => setView(view === "full" ? "normal" : "full"), title: "Full screen (F, Esc to leave)" }, icon("full"), view === "full" ? "Exit full screen" : "Full screen"),
@@ -1969,7 +1969,46 @@ function eventChampion(e) {
   return known ? who : null;
 }
 
+/** The monster an objective event is about, as its portrait's name; towers
+ *  and inhibitors have none. League names the dragons by element. */
+const DRAGONS = { fire: "fire", infernal: "fire", water: "water", ocean: "water", earth: "earth", mountain: "earth", air: "air", cloud: "air", chemtech: "chemtech", hextech: "hextech", elder: "elder" };
+function eventMonster(e) {
+  if (e.type === "dragon") return "dragon-" + (DRAGONS[(e.detail || "").toLowerCase().split(" ")[0]] || "any");
+  return ["baron", "herald", "voidgrubs", "atakhan"].includes(e.type) ? e.type : null;
+}
+const monsterIcons = new Map(); // portrait name -> image URL, or null while asked for
+function wantMonsters(names) {
+  const missing = [...new Set(names)].filter((n) => !monsterIcons.has(n));
+  if (!missing.length) return;
+  for (const n of missing) monsterIcons.set(n, null);
+  invoke("monster_icons", { names: missing }).then((found) => {
+    for (const n of missing) {
+      // Not found (no connection): asked for again the next time.
+      if (found?.[n]) monsterIcons.set(n, fileUrl(found[n])); else monsterIcons.delete(n);
+    }
+    if (found && Object.keys(found).length) renderTimeline();
+  }).catch(() => { for (const n of missing) monsterIcons.delete(n); });
+}
+/** Voidgrubs come three at a time: those one team took together are one
+ *  marker. Returns each group's first event with the whole group. */
+function grubGroups(events) {
+  const groups = [];
+  for (const e of events.filter((x) => x.type === "voidgrubs").sort((a, b) => a.rec_time - b.rec_time)) {
+    const g = groups.find((x) => (x[0].involvement === "enemy") === (e.involvement === "enemy") && e.rec_time - x[x.length - 1].rec_time <= 30);
+    if (g) g.push(e); else groups.push([e]);
+  }
+  return groups;
+}
+
 let timelineFaces = loadPref("timelineFaces", false);
+/** An objective as the monster's portrait: gold ring when my team took it,
+ *  drained of colour when the enemy did. The big ones are larger. */
+function monsterMarker(e, url, n, cls) {
+  const major = e.type === "baron" || e.type === "atakhan" || eventMonster(e) === "dragon-elder";
+  const face = h("span", { class: "champ" });
+  face.style.backgroundImage = `url("${url}")`;
+  return h("span", { class: `tl-marker tl-face ${category(e) === "objectives" ? "ours" : "theirs"}${major ? " major" : ""} ${cls}` }, face, n > 1 ? h("b", { class: "mk-n" }, "×" + n) : null);
+}
 /** A marker as the champion's portrait, ringed by what happened; a multikill's
  *  `victims` share one circle. */
 function faceMarker(e, who, victims, cls) {
@@ -1979,7 +2018,8 @@ function faceMarker(e, who, victims, cls) {
 /** With portraits, markers close together take a second or third row above
  *  the track; the player gives up that much height (--tl-up). */
 function layTimeline(box, items) {
-  const size = 26, step = size + 8, ns = "http://www.w3.org/2000/svg";
+  // Multikills and the big monsters are larger, and need more room.
+  const size = items.some((i) => i.el.matches(".multi, .major")) ? 30 : 26, step = size + 8, ns = "http://www.w3.org/2000/svg";
   items.sort((a, b) => a.share - b.share);
   const stems = document.createElementNS(ns, "svg");
   stems.setAttribute("class", "tl-stems");
@@ -2055,12 +2095,16 @@ function renderTimeline() {
     mk.addEventListener("click", (ev) => { ev.stopPropagation(); seekToEvent(first); });
     return mk;
   });
-  const markers = shown.filter((e) => !merged.has(e)).map((e) => {
+  // With portraits, voidgrubs taken together are one marker.
+  const grubs = new Map(timelineFaces ? grubGroups(shown).map((g) => [g[0], g]) : []);
+  const alone = (e) => !merged.has(e) && !(timelineFaces && e.type === "voidgrubs" && !grubs.has(e));
+  const markers = shown.filter(alone).map((e) => {
     const off = playable(e.rec_time) ? "" : " off", who = timelineFaces && eventChampion(e);
-    const mk = who ? faceMarker(e, who, [], off) : eventBadge(e, "tl-marker" + off);
+    const monster = timelineFaces && monsterIcons.get(eventMonster(e)), n = grubs.get(e)?.length || 1;
+    const mk = who ? faceMarker(e, who, [], off) : monster ? monsterMarker(e, monster, n, off) : eventBadge(e, "tl-marker" + off);
     mk.style.left = pct(e.rec_time);
     laid.push({ el: mk, share: share(e.rec_time) });
-    mk.addEventListener("mouseenter", () => { const r = mk.getBoundingClientRect(); showTip(momentTitle(e, playable(e.rec_time)), r.left + r.width / 2, r.top); });
+    mk.addEventListener("mouseenter", () => { const r = mk.getBoundingClientRect(); showTip(momentTitle(n > 1 ? { ...e, detail: `${n} Voidgrubs` } : e, playable(e.rec_time)) + (monster && e.involvement === "enemy" ? "\nTaken by the enemy" : ""), r.left + r.width / 2, r.top); });
     mk.addEventListener("mouseleave", hideTip);
     mk.addEventListener("click", (ev) => { ev.stopPropagation(); seekToEvent(e); });
     return mk;
@@ -2074,6 +2118,7 @@ function renderTimeline() {
   box.classList.toggle("faces", timelineFaces);
   if (timelineFaces) {
     wantIcons(shown.map(eventChampion).filter(Boolean));
+    wantMonsters(shown.map(eventMonster).filter(Boolean));
     layTimeline(box, laid);
   } else $("watch")?.style.setProperty("--tl-up", "0px");
   tl = { box, track, progress, sel, playhead, hStart, hEnd };

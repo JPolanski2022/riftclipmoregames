@@ -590,6 +590,7 @@ fn main() {
             commands::set_fullscreen,
             commands::match_stats,
             commands::champion_icons,
+            commands::monster_icons,
             commands::rank_icons,
             commands::profile_icons,
             commands::match_par,

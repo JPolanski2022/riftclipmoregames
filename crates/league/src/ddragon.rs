@@ -331,6 +331,45 @@ mod fetch {
         Some(path)
     }
 
+    /// A monster's portrait, as `dir/<name>.png`, from Community Dragon the
+    /// first time: "baron", "herald", "voidgrubs", "atakhan" or
+    /// "dragon-<element>" ("dragon-any" when League didn't say which).
+    pub fn monster_icon(dir: &Path, name: &str) -> Option<PathBuf> {
+        let file = match name {
+            "baron" => "sru_baron/hud/baron_square",
+            "herald" => "sru_riftherald/hud/sruriftherald_square",
+            "voidgrubs" => "sru_horde/hud/sru_voidgrub_square",
+            "atakhan" => "sru_atakhan/hud/atakhan_r_square_128",
+            "dragon-any" => "sru_dragon/hud/dragon_square",
+            "dragon-fire" => "sru_dragon_fire/hud/dragon_square_fire",
+            "dragon-water" => "sru_dragon_water/hud/dragon_square_water",
+            "dragon-earth" => "sru_dragon_earth/hud/dragon_square_earth",
+            "dragon-air" => "sru_dragon_air/hud/dragon_air_square",
+            "dragon-chemtech" => "sru_dragon_chemtech/hud/icons2d/dragon_square_chemtech",
+            "dragon-hextech" => "sru_dragon_hextech/hud/icons2d/dragon_square_hextech",
+            "dragon-elder" => "sru_dragon_elder/hud/dragon_square_elder",
+            _ => return None,
+        };
+        let path = dir.join(format!("{name}.png"));
+        if path.is_file() {
+            return Some(path);
+        }
+        let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(15)).build().ok()?;
+        let resp = client.get(format!("https://raw.communitydragon.org/latest/game/assets/characters/{file}.png")).send().ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let bytes = resp.bytes().ok()?;
+        if !bytes.starts_with(b"\x89PNG") {
+            return None;
+        }
+        std::fs::create_dir_all(dir).ok()?;
+        let tmp = path.with_extension("part");
+        std::fs::write(&tmp, &bytes).ok()?;
+        std::fs::rename(&tmp, &path).ok()?;
+        Some(path)
+    }
+
     /// Every champion's ability icons for the newest patch, as PNG files under
     /// `cache/<patch>/spell/`, downloaded the first time (a few hundred small
     /// images). Champions whose icons could not all be fetched are left out.
@@ -385,7 +424,7 @@ mod fetch {
 }
 
 #[cfg(feature = "client")]
-pub use fetch::{ability_icons, champion_art, champion_icon, item_icon, load, profile_icon, rank_emblem};
+pub use fetch::{ability_icons, champion_art, champion_icon, item_icon, load, monster_icon, profile_icon, rank_emblem};
 
 #[cfg(test)]
 mod tests {
