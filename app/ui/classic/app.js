@@ -1581,11 +1581,11 @@ function renderTransport() {
       saveFilters(); renderTransport(); renderTimeline(); renderBelow();
     } }, label, h("span", { class: "n" }, String(counts[id] || 0)))));
 
-  box.replaceChildren(
+  box.replaceChildren(...[
     h("button", { id: "play-btn", onclick: togglePlay }, icon("play"), "Play"),
     h("span", { class: "time num", id: "time-label" }, "00:00 / 00:00"),
     volume, speed,
-    h("button", { id: "faces-btn", class: "ghost" + (timelineFaces ? " on" : ""), "aria-pressed": String(timelineFaces), title: "Show champions and monsters on the timeline",
+    league && h("button", { id: "faces-btn", class: "ghost" + (timelineFaces ? " on" : ""), "aria-pressed": String(timelineFaces), title: "Show champions and monsters on the timeline",
       onclick: (e) => {
         timelineFaces = !timelineFaces;
         savePref("timelineFaces", timelineFaces);
@@ -1597,7 +1597,7 @@ function renderTransport() {
     h("button", { id: "large-btn", class: "ghost", onclick: () => setView(view === "large" ? "normal" : "large"), title: "Larger player (L)" }, icon("larger"), view === "large" ? "Smaller" : "Larger"),
     h("button", { id: "full-btn", class: "ghost", onclick: () => setView(view === "full" ? "normal" : "full"), title: "Full screen (F, Esc to leave)" }, icon("full"), view === "full" ? "Exit full screen" : "Full screen"),
     h("span", { class: "gap" }),
-    chips);
+    chips].filter(Boolean));
   updatePlaying();
   updatePlayhead();
 }
