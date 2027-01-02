@@ -2272,6 +2272,7 @@ pub fn set_match_kda(state: State<AppState>, match_id: i64, kills: i64, deaths: 
         return Err("Kills, deaths and assists must be between 0 and 999.".into());
     }
     lib(&state)?.set_my_kda(match_id, kills, deaths, assists).map_err(|e| e.to_string())
+}
 
 /// Portraits of Baron, the dragons and the other big monsters as local image
 /// files, by name; downloaded once. Those that can't be had are left out.
