@@ -3849,8 +3849,23 @@ function renderCloud(box, st) {
 async function loadInsights() {
   const root = $("insights-root");
   const [all, opts] = await Promise.all([invoke("insight_matches"), insightsOptions()]);
-  const matches = state.settings?.ignore_practice_tool ? all.filter((m) => !isPractice({ game_mode: m.gm, queue: m.q })) : all;
+  const kept = state.settings?.ignore_practice_tool ? all.filter((m) => !isPractice({ game_mode: m.gm, queue: m.q })) : all;
   opts.queueName = tidyQueue;
+  // One game at a time (League by default), so other games' matches don't
+  // count in League's win rate, champions and findings.
+  const gameOf = new Map(state.matches.map((m) => [m.id, isLeague(m) ? "league" : m.game]));
+  const counts = new Map();
+  for (const m of kept) { const g = gameOf.get(m.id) || "league"; counts.set(g, (counts.get(g) || 0) + 1); }
+  let pick = loadPref("insightsGame", "league");
+  if (pick !== "all" && !counts.has(pick)) pick = counts.has("league") ? "league" : [...counts.keys()][0] || "all";
+  const label = (g) => (g === "league" ? "League of Legends" : GAME_NAMES[g] || (g === "custom" ? "Other games" : g));
+  const games = [...counts].sort((a, b) => (a[0] === "league" ? -1 : b[0] === "league" ? 1 : b[1] - a[1]));
+  $("insights-game").replaceChildren(games.length > 1
+    ? h("select", { "aria-label": "Game", onchange: (e) => { savePref("insightsGame", e.target.value); loadInsights().catch(fail); } },
+      ...games.map(([g, n]) => h("option", { value: g, selected: g === pick }, `${label(g)} (${n})`)),
+      h("option", { value: "all", selected: pick === "all" }, `All games (${kept.length})`))
+    : "");
+  const matches = pick === "all" ? kept : kept.filter((m) => (gameOf.get(m.id) || "league") === pick);
   if (!matches.length) {
     root.replaceChildren(h("div", { class: "empty" }, "No matches yet. Play a game and its stats show up here."));
     return;

@@ -1235,7 +1235,7 @@ function addCustomGame() {
 
 /** Changes by version, newest first. Add an entry with every release. */
 const CHANGELOG = [
-  { v: "0.3.1", items: ["The Portraits button only shows for League games."] },
+  { v: "0.3.1", items: ["The Portraits button only shows for League games.", "Insights: a game switch at the top (League by default). Siege, Valorant and other games no longer count in League's win rate, champions and findings; All games shows them together."] },
   { v: "0.3.0", items: ["Timeline: a Portraits button under the video shows champions for kills and deaths, and dragons, Baron, Herald, voidgrubs and Atakhan as themselves (gold ring when your team took them, grey when the enemy did). A multikill is one circle split between the champions; voidgrubs taken together are one marker."] },
   { v: "0.2.99", items: ["In-game page (Ctrl+X): shows what Tab doesn't, like CS a minute against your lane opponent, kill participation, item gold leads and when each full item was finished. Open a row for its item times, spending and vision.", "Review: the team bars are full size again."] },
   { v: "0.2.98", items: ["Champions: a page for each champion you play, with its splash art, how it is going, matchups (with your own notes), deaths, leads, clips and recent games. See all lists every champion.", "Match history rows fill in their score and items once the game has been read, without reopening Riftclips."] },

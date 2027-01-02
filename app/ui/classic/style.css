@@ -1093,3 +1093,5 @@ table.players td.scorec { white-space: nowrap; }
 #timeline .tl-face > .mk-n { position: absolute; right: -8px; bottom: -6px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; display: grid; place-items: center; font-size: 10px; font-weight: 700; line-height: 1; background: var(--text); color: var(--bg); box-shadow: 0 0 0 2px var(--bg); }
 #timeline .tl-face.off { opacity: .4; }
 #faces-btn.on { color: var(--text); background: var(--s3); }
+
+#view-insights .page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
