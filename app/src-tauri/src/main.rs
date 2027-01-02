@@ -737,6 +737,7 @@ fn main() {
             commands::champion_icons,
             commands::valorant_agent_icons,
             commands::audio_track_file,
+            commands::monster_icons,
             commands::rank_icons,
             commands::profile_icons,
             commands::match_par,

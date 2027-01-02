@@ -1585,6 +1585,15 @@ function renderTransport() {
     h("button", { id: "play-btn", onclick: togglePlay }, icon("play"), "Play"),
     h("span", { class: "time num", id: "time-label" }, "00:00 / 00:00"),
     volume, speed,
+    h("button", { id: "faces-btn", class: "ghost" + (timelineFaces ? " on" : ""), "aria-pressed": String(timelineFaces), title: "Show champions and monsters on the timeline",
+      onclick: (e) => {
+        timelineFaces = !timelineFaces;
+        savePref("timelineFaces", timelineFaces);
+        e.currentTarget.classList.toggle("on", timelineFaces);
+        e.currentTarget.setAttribute("aria-pressed", String(timelineFaces));
+        hideTip();
+        renderTimeline();
+      } }, icon("users"), "Portraits"),
     h("button", { id: "large-btn", class: "ghost", onclick: () => setView(view === "large" ? "normal" : "large"), title: "Larger player (L)" }, icon("larger"), view === "large" ? "Smaller" : "Larger"),
     h("button", { id: "full-btn", class: "ghost", onclick: () => setView(view === "full" ? "normal" : "full"), title: "Full screen (F, Esc to leave)" }, icon("full"), view === "full" ? "Exit full screen" : "Full screen"),
     h("span", { class: "gap" }),
@@ -1594,6 +1603,60 @@ function renderTransport() {
 }
 
 // ================================================================ timeline
+
+// ---- portraits on the timeline (League): champions for kills and deaths,
+// monsters for objectives, in place of the badges.
+let timelineFaces = loadPref("timelineFaces", false);
+/** The other champion in a kill, death or assist, when it was a player of
+ *  this match (a turret or minion has no portrait). */
+function eventChampion(e) {
+  if (e.type !== "champion_kill") return null;
+  const [killer, victim] = (e.detail || "").split(" killed ");
+  const who = e.involvement === "victim" ? killer : victim;
+  const players = state.details.players || [];
+  const known = players.length ? players.some((p) => p.champion === who) : !!who && !/turret|minion|tower|monster|dragon|baron|herald|unknown/i.test(who);
+  return known ? who : null;
+}
+/** The monster an objective is about, as its portrait's name (League names
+ *  the dragons by element); towers and inhibitors have none. */
+const DRAGONS = { fire: "fire", infernal: "fire", water: "water", ocean: "water", earth: "earth", mountain: "earth", air: "air", cloud: "air", chemtech: "chemtech", hextech: "hextech", elder: "elder" };
+function eventMonster(e) {
+  if (e.type === "dragon") return "dragon-" + (DRAGONS[(e.detail || "").toLowerCase().split(" ")[0]] || "any");
+  return ["baron", "herald", "voidgrubs", "atakhan"].includes(e.type) ? e.type : null;
+}
+const monsterIcons = new Map(); // portrait name -> image URL, or null while asked for
+function wantMonsters(names) {
+  const missing = [...new Set(names)].filter((n) => !monsterIcons.has(n));
+  if (!missing.length) return;
+  for (const n of missing) monsterIcons.set(n, null);
+  invoke("monster_icons", { names: missing }).then((found) => {
+    // Not found (no connection): asked for again the next time.
+    for (const n of missing) if (found?.[n]) monsterIcons.set(n, fileUrl(found[n])); else monsterIcons.delete(n);
+    if (found && Object.keys(found).length && timelineFaces) renderTimeline();
+  }).catch(() => { for (const n of missing) monsterIcons.delete(n); });
+}
+/** Voidgrubs one team took together are one marker: each group by its first event. */
+function grubGroups(events) {
+  const groups = [];
+  for (const e of events.filter((x) => x.type === "voidgrubs").sort((a, b) => a.rec_time - b.rec_time)) {
+    const g = groups.find((x) => (x[0].involvement === "enemy") === (e.involvement === "enemy") && e.rec_time - x[x.length - 1].rec_time <= 30);
+    if (g) g.push(e); else groups.push([e]);
+  }
+  return groups;
+}
+/** A champion portrait ringed by what happened; a multikill's victims share one circle. */
+function faceMarker(e, who, victims, cls) {
+  const kind = { killer: "kill", victim: "death", assist: "assist" }[e.involvement] || "other";
+  return h("span", { class: `tl-marker tl-face ${kind}${victims.length > 1 ? " multi" : ""} ${cls}` },
+    victims.length > 1 ? RiftInsights.splitFace(victims.map((c) => champIcon(c, ""))) : champIcon(who, ""),
+    victims.length > 1 ? h("b", { class: "mk-n" }, "×" + victims.length) : eventBadge(e));
+}
+/** An objective as the monster: gold ring when my team took it, drained of colour when the enemy did. */
+function monsterMarker(e, url, n, cls) {
+  const face = h("span", { class: "champ" });
+  face.style.backgroundImage = `url("${url}")`;
+  return h("span", { class: `tl-marker tl-face ${e.involvement === "enemy" ? "theirs" : "ours"} ${cls}` }, face, n > 1 ? h("b", { class: "mk-n" }, "×" + n) : null);
+}
 
 function renderTimeline() {
   const box = $("timeline");
@@ -1627,11 +1690,35 @@ function renderTimeline() {
     stars.push(star);
   }
 
-  const markers = visibleEvents(state.details.events).filter((e) => e.rec_time >= lo - 0.5 && e.rec_time <= hi + 0.5).map((e) => {
-    const mk = eventBadge(e, "tl-marker" + (playable(e.rec_time) ? "" : " off"));
+  const shown = visibleEvents(state.details.events).filter((e) => e.rec_time >= lo - 0.5 && e.rec_time <= hi + 0.5);
+  // With portraits (League only): a multikill is one circle split between the
+  // champions killed, and voidgrubs taken together are one marker.
+  const faces = timelineFaces && (state.details.match.game || "league") === "league";
+  const multis = faces ? multikillGroups(shown).groups.filter((g) => g.kills.every((k) => eventChampion(k))) : [];
+  const merged = new Set(multis.flatMap((g) => [...g.kills, ...g.steps]));
+  const grubs = new Map(faces ? grubGroups(shown).map((g) => [g[0], g]) : []);
+  const multiMarkers = multis.map((g) => {
+    const first = g.kills[0], victims = g.kills.map((k) => eventChampion(k));
+    const mk = faceMarker(g.multi, victims[0], victims, playable(first.rec_time) ? "" : "off");
+    mk.style.left = pct(first.rec_time);
+    const words = `${clock(first.rec_time)}  ${g.multi.detail.split(" by ")[0]}: ${victims.join(", ")}`;
+    mk.addEventListener("mouseenter", () => { const r = mk.getBoundingClientRect(); showTip(words, r.left + r.width / 2, r.top); });
+    mk.addEventListener("mouseleave", hideTip);
+    mk.addEventListener("click", (ev) => { ev.stopPropagation(); seekToEvent(first); });
+    return mk;
+  });
+  if (faces) {
+    wantIcons(shown.map(eventChampion).filter(Boolean));
+    wantMonsters(shown.map(eventMonster).filter(Boolean));
+  }
+  const markers = shown.filter((e) => !merged.has(e) && !(faces && e.type === "voidgrubs" && !grubs.has(e))).map((e) => {
+    const off = playable(e.rec_time) ? "" : " off", who = faces && eventChampion(e);
+    const monster = faces && monsterIcons.get(eventMonster(e)), n = grubs.get(e)?.length || 1;
+    const mk = who ? faceMarker(e, who, [], off) : monster ? monsterMarker(e, monster, n, off) : eventBadge(e, "tl-marker" + off);
     mk.style.left = pct(e.rec_time);
-    const note = playable(e.rec_time) ? "" : "  (not in a clip)";
-    mk.addEventListener("mouseenter", () => { const r = mk.getBoundingClientRect(); showTip(`${clock(e.rec_time)}  ${e.detail}${note}`, r.left + r.width / 2, r.top); });
+    const note = (playable(e.rec_time) ? "" : "  (not in a clip)") + (monster && e.involvement === "enemy" ? "  · taken by the enemy" : "");
+    const detail = n > 1 ? `${n} Voidgrubs` : e.detail;
+    mk.addEventListener("mouseenter", () => { const r = mk.getBoundingClientRect(); showTip(`${clock(e.rec_time)}  ${detail}${note}`, r.left + r.width / 2, r.top); });
     mk.addEventListener("mouseleave", hideTip);
     mk.addEventListener("click", (ev) => { ev.stopPropagation(); seekToEvent(e); });
     // A moment found by sound or the grey screen can be wrong: right-click removes it.
@@ -1645,7 +1732,8 @@ function renderTimeline() {
   const playhead = h("div", { class: "tl-playhead" });
   const hStart = h("div", { class: "tl-handle", hidden: true, title: "Drag to move the clip start" });
   const hEnd = h("div", { class: "tl-handle", hidden: true, title: "Drag to move the clip end" });
-  box.replaceChildren(track, ...markers, ...stars, playhead, hStart, hEnd);
+  box.replaceChildren(track, ...markers, ...multiMarkers, ...stars, playhead, hStart, hEnd);
+  box.classList.toggle("faces", faces);
   tl = { box, track, progress, sel, playhead, hStart, hEnd };
 
   const timeAt = (clientX) => {

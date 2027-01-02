@@ -1078,3 +1078,18 @@ table.players td.scorec { white-space: nowrap; }
 .home-look .st-danger > div { display: grid; gap: 2px; flex: 1; font-size: 13px; }
 @media (max-width: 1100px) { .home-look .st-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .home-look .st-row { grid-template-columns: auto minmax(0, 1fr) auto 140px auto; } }
 .home-look .st-row.ins { grid-template-columns: minmax(0, 1fr) auto 190px auto; }
+
+/* Portraits on the timeline: champions for kills and deaths, monsters for
+   objectives. One row, the same place the badges go. */
+#timeline .tl-face { width: 24px; height: 24px; margin-left: -12px; top: 1px; border-radius: 7px; background: var(--s2); box-shadow: 0 0 0 2px var(--ring), 0 2px 8px rgba(0,0,0,.45); --ring: var(--faint); }
+#timeline .tl-face.kill { --ring: var(--up); } #timeline .tl-face.death { --ring: var(--down); } #timeline .tl-face.assist { --ring: var(--assist, var(--accent)); }
+#timeline .tl-face.ours { --ring: var(--gold); } #timeline .tl-face.theirs .champ { filter: grayscale(.85) brightness(.85); }
+#timeline .tl-face .champ { display: grid; place-items: center; font-size: 11px; font-weight: 600; color: var(--dim); width: 24px; height: 24px; border-radius: 7px; background-size: 112%; background-position: center; pointer-events: none; }
+#timeline .tl-face.death .champ { filter: grayscale(.75); }
+#timeline .tl-face.multi { width: 28px; height: 28px; margin-left: -14px; top: -1px; border-radius: 50%; }
+#timeline .tl-face.multi > *:first-child { width: 28px; height: 28px; border-radius: 50%; overflow: hidden; }
+#timeline .tl-face > .badge-ev { position: absolute; right: -6px; bottom: -5px; width: 14px; height: 14px; border-radius: 5px; box-shadow: 0 0 0 2px var(--bg); }
+#timeline .tl-face > .badge-ev .ico { width: 8px; height: 8px; }
+#timeline .tl-face > .mk-n { position: absolute; right: -8px; bottom: -6px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; display: grid; place-items: center; font-size: 10px; font-weight: 700; line-height: 1; background: var(--text); color: var(--bg); box-shadow: 0 0 0 2px var(--bg); }
+#timeline .tl-face.off { opacity: .4; }
+#faces-btn.on { color: var(--text); background: var(--s3); }
